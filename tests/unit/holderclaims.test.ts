@@ -60,4 +60,26 @@ describe('who holds an object', () => {
     expect(holder(x)).toBe(B);
     expect(x.engine.lastTrace!.attempts[0].violations).toEqual([]);
   });
+  it('HC6 a false holder claim from discover on a standing-box clause is ignored even when other clauses in the same sentence contain pronouns or names', async () => {
+    const x = await setup();
+    const draft = '她推开窗，门旁立着那只锡盒，Cy还在门外。[HC6]';
+    x.model.on('discover', (i) => String(i.text).includes('[HC6]'), {
+      references: [{ id: 'r1', quote: '门旁立着那只锡盒', phrase: 'Tin Box', ref_kind: 'object', mode: 'indirect', assertion: 'narrator', temporal: 'present', candidate_ids: ['box'] }],
+      claims: [{ id: 'c1', quote: '门旁立着那只锡盒', kind: 'state', entity_phrases: ['Tin Box'], assertion: 'narrator', expected: { entity_id: 'box', predicate: 'holder', value: C } }],
+    });
+    expect(await turn(x, 'I wait.', draft, { claim_checks: [{ claim_id: 'c1', verdict: 'consistent', record_ids: [], note: 'box stands by the door' }] })).toBe(true);
+    expect(holder(x)).toBe(B);
+    expect(x.engine.lastTrace!.attempts[0].violations).toEqual([]);
+  });
+  it('HC7 a holder claim from discover whose own clause names the claimed holder is still caught', async () => {
+    const x = await setup();
+    const draft = '风停了，Cy拎着那只锡盒走进大厅。[HC7]';
+    x.model.on('discover', (i) => String(i.text).includes('[HC7]'), {
+      references: [{ id: 'r1', quote: '那只锡盒', phrase: 'Tin Box', ref_kind: 'object', mode: 'indirect', assertion: 'narrator', temporal: 'present', candidate_ids: ['box'] }],
+      claims: [{ id: 'c1', quote: 'Cy拎着那只锡盒', kind: 'state', entity_phrases: ['Tin Box'], assertion: 'narrator', expected: { entity_id: 'box', predicate: 'holder', value: C } }],
+    });
+    await turn(x, 'I look up.', draft, { claim_checks: [{ claim_id: 'c1', verdict: 'consistent', record_ids: [], note: '' }] });
+    expect(x.engine.lastTrace!.attempts[0].violations.join(' ')).toMatch(/Claim "Cy拎着那只锡盒" presupposes Tin Box\.holder="cy"/);
+    expect(holder(x)).toBe(B);
+  });
 });

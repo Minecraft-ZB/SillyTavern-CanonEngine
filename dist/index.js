@@ -37140,7 +37140,7 @@ TASK: Reference and claim discovery over the COMPLETE candidate text. Find the r
 - state-dependent claim, explicit or implicit: shopping/trading requires an operating venue; greeting someone in person requires them alive and present; using/holding an object requires its existence and possession; an organization acting requires it to exist/operate; recollections assert what happened; time statements.
 Skip generic scenery that no record could contradict (drinks, traffic lights, clothing, furniture, weather, unnamed passers-by): include an object only when its existence, possession or condition matters, and an unnamed person only when they act or speak. Group repeated mentions of the same thing into one reference. Ordinary dialogue (greetings, feelings, reactions, small talk) is not a claim unless it asserts a past event or the state of a known person/place/object. Keep quotes short (a few words).
 Label each with assertion: narrator (narration asserts truth), new_event (the text proposes something happening now), belief, rumor, lie, hypothetical, flashback, dialogue (a character's claim), plan.
-Give candidate_ids from the registry/occurrence catalogue when you can. When a claim maps to a typed fact give "expected" (e.g. {"entity_id":"old-market","predicate":"condition","value":"intact"} for "busy stalls of the Old Market").
+Give candidate_ids from the registry/occurrence catalogue when you can. When a claim maps to a typed fact give "expected" (e.g. {"entity_id":"old-market","predicate":"condition","value":"intact"} for "busy stalls of the Old Market"). For "holder", give "expected" only where the words say who has, carries, keeps or owns the object now \u2014 where a thing stands, lies or is stored (by the door, on a table, in a room, whoever's room it is) says nothing about its holder: leave "expected" null for that.
 SHAPE: {"references":[{"id":"r1","quote":"","phrase":"","ref_kind":"person|place|object|organization|event|other","mode":"direct|indirect|alias|pronoun","assertion":"narrator|new_event|belief|rumor|lie|hypothetical|flashback|dialogue|user_input|plan","temporal":"present|past|flashback|future","candidate_ids":[]}],"claims":[{"id":"c1","quote":"","kind":"state|capability|recollection|causal|location|presence|operation|time","entity_phrases":[],"assertion":"narrator|new_event|belief|rumor|lie|hypothetical|flashback|dialogue|user_input|plan","expected":null}]}
 Enum fields take EXACTLY one of the listed values ("a|b|c" lists the choices). A described or epithet reference ("the girl in the nun habit") is mode "indirect". Something happening now is not a claim kind: put it under the fitting kind (state/presence/location/operation/causal) with assertion "new_event". A plan, intention or appointment is not a claim kind either: use the fitting kind with assertion "plan".`,
   evaluate: `${COMMON}
@@ -40888,10 +40888,10 @@ function runGate(g) {
   const cp = { tick: Math.max(sceneEnd.lo, g.clockTick) };
   const setInReply = (eid, pred, v) => occRecords.some((r) => r.factsSetOrUnset.some((d) => d.entity_id === eid && d.predicate === pred && (d.op === "set" ? valuesEqual(d.value, v) : d.op === "add" && claimMatches(d.value, v))));
   const mentionsPlace = (eid) => index.allNames(eid).some((n) => !!n && (text.includes(n) || n.split(/\s+/).some((w) => w.length >= 4 && new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(text))));
-  const sentenceOf = (quote) => {
+  const clauseOf = (quote) => {
     const at2 = text.indexOf(quote);
     if (at2 < 0) return quote;
-    const stop = /[。！？!?.\n]/;
+    const stop = /[，,；;。！？!?.\n]/;
     let a = at2, b = at2 + quote.length;
     while (a > 0 && !stop.test(text[a - 1])) a--;
     while (b < text.length && !stop.test(text[b])) b++;
@@ -40908,8 +40908,8 @@ function runGate(g) {
         warnings.push(`state claim "${quote.slice(0, 60)}" filed on ${index.entityName(eid)}.${pred} ignored: the reply does not mention that place`);
         return;
       }
-      if (pred === HOLDER && typeof value === "string" && !speaksOf(sentenceOf(quote), value)) {
-        warnings.push(`state claim "${quote.slice(0, 60)}" filed as ${index.entityName(eid)}.${pred}=${JSON.stringify(value)} ignored: the sentence does not speak of that holder`);
+      if (pred === HOLDER && typeof value === "string" && !speaksOf(clauseOf(quote), value)) {
+        warnings.push(`state claim "${quote.slice(0, 60)}" filed as ${index.entityName(eid)}.${pred}=${JSON.stringify(value)} ignored: the clause does not speak of that holder`);
         return;
       }
       const revival = typeof f.value === "boolean" && f.value === false && value === true && /alive|living|存活|生存/i.test(pred);

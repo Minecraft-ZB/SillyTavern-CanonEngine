@@ -565,17 +565,18 @@ export function runGate(g: GateInput): GateResult {
   // A name or alias, or one of its words ("the market" for Old Market).
   const mentionsPlace = (eid: Id) => index.allNames(eid).some((n) => !!n && (text.includes(n)
     || n.split(/\s+/).some((w) => w.length >= 4 && new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(text))));
-  // The sentence of the reply a quote stands in.
-  const sentenceOf = (quote: string) => {
+  // The clause of the reply a quote stands in (splitting on commas/semicolons as well as sentence breaks so an
+  // unrelated name or pronoun in another clause of a long sentence does not trigger a false holder claim).
+  const clauseOf = (quote: string) => {
     const at = text.indexOf(quote);
     if (at < 0) return quote;
-    const stop = /[。！？!?.\n]/;
+    const stop = /[，,；;。！？!?.\n]/;
     let a = at, b = at + quote.length;
     while (a > 0 && !stop.test(text[a - 1])) a--;
     while (b < text.length && !stop.test(text[b])) b++;
     return text.slice(a, b);
   };
-  // Does the sentence speak of this person at all: by a name, or of someone by a pronoun (whom, code cannot tell: the
+  // Does the clause speak of this person at all: by a name, or of someone by a pronoun (whom, code cannot tell: the
   // claim is then left to the check)?
   const speaksOf = (s: string, who: Id) => index.scanEntities(s).some((m) => m.id === who) || index.allNames(who).some((n) => !!n && s.includes(n))
     || /[你您我他她]|\b(you|your|yours|I|my|me|he|him|his|she|her|hers|they|them|their)\b/i.test(s);
@@ -595,8 +596,8 @@ export function runGate(g: GateInput): GateResult {
       // Who holds an object is presupposed only by words about that person: where a thing stands or lies says
       // nothing of who has it (live finding: "the silver box standing by the shoe cabinet" filed as held by the
       // player a few hours after the player gave it away, and the game stopped at that message).
-      if (pred === HOLDER && typeof value === 'string' && !speaksOf(sentenceOf(quote), value)) {
-        warnings.push(`state claim "${quote.slice(0, 60)}" filed as ${index.entityName(eid)}.${pred}=${JSON.stringify(value)} ignored: the sentence does not speak of that holder`);
+      if (pred === HOLDER && typeof value === 'string' && !speaksOf(clauseOf(quote), value)) {
+        warnings.push(`state claim "${quote.slice(0, 60)}" filed as ${index.entityName(eid)}.${pred}=${JSON.stringify(value)} ignored: the clause does not speak of that holder`);
         return;
       }
       // The reply shows the change happening (the dog is hit and collapses) but the reviewer filed the new
