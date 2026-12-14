@@ -6,8 +6,7 @@
     "js": "dist/index.js",
     "css": "style.css",
     "author": "Canon Engine contributors",
-    "version": "1.56.1",
-    "homePage": "",
+    "version": "1.56.2",
     "auto_update": false,
     "generate_interceptor": "canonEngineGenerateInterceptor"
 }

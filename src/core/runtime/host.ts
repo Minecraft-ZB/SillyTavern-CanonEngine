@@ -60,6 +60,8 @@ export interface HostPort {
   integrity(): string | null;
   /** Current selected transcript with stable identities (assigns missing ids in memory). */
   readTranscript(): SourceEntry[];
+  /** Narrative for analysis of a GM reply. Publication, continuation and message identity use the full text. */
+  reviewText?(text: string): string;
   /** Compute the content hash the host would assign to an assistant message with this text. */
   hashAssistant(text: string): string;
   getCampaign(): CampaignData | null;

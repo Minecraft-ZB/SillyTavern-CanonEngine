@@ -885,7 +885,7 @@ export class CanonEngine {
       message: entry.text,
       ...(oocParts.length ? { ooc_parts: oocParts } : {}),
       persona,
-      current_time: { label: formatTick(tick, origin), day: Math.floor(tick / 1440), minute: tick % 1440 },
+      current_time: { label: formatTick(tick, origin), ...fromTick(tick) },
       ...this.currentFrameInput(index, tick),
       registry: this.registry(index, entry.text, [...(prof ? [prof.profile.playerId] : []), ...peopleOfNow(index), ...present]),
       occurrences: this.occurrenceCatalogue(index, entry.text),
@@ -988,7 +988,7 @@ export class CanonEngine {
         intents.push({ quote: s.quote, summary: `[${s.kind}] ${s.summary}` });
         // the target time, so the GM can be told which canon events begin during the jump
         const to = jumpOf(s);
-        if (to !== null) timeJumpTo = Math.max(timeJumpTo ?? 0, to);
+        if (to !== null) timeJumpTo = Math.max(timeJumpTo ?? tick, to);
       } else if (s.kind === 'ooc_config_request') {
         configRequests.push(`Out-of-character request "${s.quote}" was not applied to the engine. Use Canon Engine settings to change the binding or disable it.`);
       } else {
@@ -1003,7 +1003,7 @@ export class CanonEngine {
     const refs: RefInput[] = out.references.map((r, i) => ({ id: `u${i + 1}`, quote: r.quote, phrase: r.phrase, kind: r.kind, assertion: 'user_input', temporal: r.kind === 'event' ? 'past' : 'present', candidates: r.candidates }));
     const interp: Interpretation = {
       key: baseKey(entry), messageId: entry.messageId, variantId: entry.variantId, contentHash: entry.contentHash, role: 'user', commitId: newId('cmt'),
-      createdAt: this.host.now(), origin: 'extraction', records, intents, ...(leap?.target ? { leapTo: leap.target, timeJumpTo: leap.target, ...(leap.final ? { leapFinal: leap.final } : {}) } : timeJumpTo ? { timeJumpTo } : {}), stateClaims: [], playerActions: [], dependsOn: [], sceneEnd: null, flashback: false,
+      createdAt: this.host.now(), origin: 'extraction', records, intents, ...(leap?.target ? { leapTo: leap.target, timeJumpTo: leap.target, ...(leap.final ? { leapFinal: leap.final } : {}) } : timeJumpTo != null ? { timeJumpTo } : {}), stateClaims: [], playerActions: [], dependsOn: [], sceneEnd: null, flashback: false,
       sceneEntities: uniq([...(out.scene_entities || []).filter((x) => index.entityExists(x)), ...out.statements.flatMap((s) => (s.entities || []).filter((x) => index.entityExists(x)))]),
       offscreenBasis: [], warnings, configRequests, declines, basisStateHash: undefined,
       ...(groups.length && out.scene_groups !== undefined ? { sceneGroups: groupNames(groups, out.scene_groups) } : {}),
@@ -1062,7 +1062,7 @@ export class CanonEngine {
     if (unauthorized && !accept) gate.violations.unshift(`Narrated player action "${unauthorized.quote}" is not authorized by the edited user message, and no separate cause is described.`);
     const conflict = !accept && (review.evaluation.decision === 'conflict' || gate.violations.length > 0);
     const interp = this.interpretationFromGate(entry.messageId, entry.variantId, entry.contentHash, gate, review, rIndex, userEntry, r.state.clock.lo, 'retained_reeval', newId('cmt'));
-    this.stampBasis(interp, index, entry.text);
+    this.stampBasis(interp, index, review.text);
     // The plan the reply is settled with is the one of its own time: the one it was written under where that is
     // known and still kept; for the newest reply the plan in force; for an older one none (the plan in force now was
     // made for the story after it, and its steps are not what happened then).
@@ -1405,7 +1405,7 @@ export class CanonEngine {
   // ---------------------------------------------------------------------------------------------
   // Candidate review: whole-draft discovery -> fresh retrieval -> evaluator -> deterministic gate
 
-  async reviewCandidate(a: {
+  async reviewCandidate(input: {
     text: string; index: WorldIndex; userEntry: SourceEntry | null; operationId: string; signal?: AbortSignal; mode: 'draft' | 'retained';
     plan: PlanRevision | null; forced: boolean; sceneSeeds: Id[]; reevalReasons: string[] | null; stagedNotes: string[]; stagedHard?: Map<Id, import('../domain/types').Occurrence>;
     fences?: Fences; attempt?: number; expectedEnd?: number;
@@ -1427,6 +1427,9 @@ export class CanonEngine {
     /** The player takes the text as it stands (GateInput.accept). */
     accept?: boolean;
   }): Promise<ReviewResult> {
+    // Keep the original for identity and publication. The gate, discovery, retrieval and
+    // evaluator must all see the same narrative, even when staged events cause a second pass.
+    const a = { ...input, text: this.host.reviewText?.(input.text) ?? input.text };
     const { index } = a;
     const pack = index.pack;
     const tick = index.state.clock.lo;
@@ -1491,14 +1494,16 @@ export class CanonEngine {
     const due = pendingHard(pack, index.state).filter((h) => h.lo <= tick + this.settings.horizonMinutes);
     const groups = prof ? recognitionGroups(index, prof.profile) : [];
     const evalPrompt = [PROMPTS.evaluate, pack.frames.frames.size ? EVAL_FRAMES_NOTE : '', groups.length ? EVAL_GROUPS_NOTE : '', EVAL_CHANCE_NOTE, a.leapTo ? EVAL_LEAP_NOTE : ''].filter(Boolean).join('\n');
+    const jumpTo = a.jumpTo ?? this.jumpOf(a.userEntry, tick);
+    const origin = this.campaign()?.binding.originDate || null;
     const evalInput = {
       mode: a.mode,
       candidate: a.text,
       player_action_scope: a.userEntry ? this.ooc(a.userEntry.text).story : '',
       ...(a.userEntry && this.ooc(a.userEntry.text).ooc.length ? { player_ooc_instructions: this.ooc(a.userEntry.text).ooc } : {}),
-      current_time: { label: formatTick(tick, this.campaign()?.binding.originDate || null), day: Math.floor(tick / 1440), minute: tick % 1440 },
+      current_time: { label: formatTick(tick, origin), ...fromTick(tick) },
       ...(a.mode !== 'retained' ? this.horaeTimeHint() : {}),
-      ...((() => { const j = a.jumpTo ?? this.jumpOf(a.userEntry, tick); return j ? { player_time_jump: { to: formatTick(j, this.campaign()?.binding.originDate || null), day: Math.floor(j / 1440), minute: j % 1440 } } : {}; })()),
+      ...(jumpTo !== null ? { player_time_jump: { to: formatTick(jumpTo, origin), ...fromTick(jumpTo) } } : {}),
       retrieved_context: packet.text,
       claims: claims.map((c) => ({ id: c.id, quote: c.quote, kind: c.kind, assertion: c.assertion, expected: c.expected })),
       references: refs.map((r) => ({ id: r.id, quote: r.quote, kind: r.kind, assertion: r.assertion })),
@@ -1513,7 +1518,7 @@ export class CanonEngine {
       ...(a.required?.length ? { required_contacts: a.required.map((o) => ({ opportunity_id: o.id, scope_kind: o.scopeKind, scope_ref: o.scopeRef, about: o.scopeLabel, actors: o.actors, kind: o.kind, contact: o.contact })) } : {}),
       offered_contact: a.offered ? { opportunity_id: a.offered.id, scope_kind: a.offered.scopeKind, scope_ref: a.offered.scopeRef, about: a.offered.scopeLabel, actors: a.offered.actors, kind: a.offered.kind, contact: a.offered.contact, direct_impact: a.offered.directImpact, cleared_by_engine: true } : null,
       recent_contacts: index.state.contacts.slice(-6).map((k) => ({ id: k.recordId, kind: k.contactKind, about: k.scopeLabel, scope: `${k.scopeKind}:${k.scopeRef}`, quote: k.quote, ...(jobLapsed(index.state, k, tick) ? { lapsed: true } : {}) })),
-      canon_events_now: this.canonNow(index, tick, a.jumpTo ?? this.jumpOf(a.userEntry, tick)),
+      canon_events_now: this.canonNow(index, tick, jumpTo),
       ...this.framesInput(index, tick, a.text + ' ' + (a.userEntry?.text || ''), [...retrieval.canonEvents, ...this.canonNow(index, tick).map((c) => c.id)]),
       player_voice: a.leapTo ? { gm_may_write: Object.keys(LEAP_VOICE), player_only: [] } : voiceInput(playerVoice(this.settings.playerVoice)),
       ...(a.leapTo ? { time_leap: { from: formatTick(tick), to: formatTick(a.leapTo) } } : {}),
@@ -1561,10 +1566,10 @@ export class CanonEngine {
     const c = this.campaign();
     const manifest: CoverageManifest | null = c ? {
       manifestId: newId('cov'), sessionId: c.sessionId, branchId: c.branchId, revision: c.revision, sourcePrefixHash: a.fences?.sourcePrefixHash || this.current?.replay.fingerprint || '',
-      packHash: c.packHash, operationId: a.operationId, candidateHash: sha256(a.text), sceneCheckpoint: gate.sceneEnd || index.state.clock,
+      packHash: c.packHash, operationId: a.operationId, candidateHash: sha256(input.text), sceneCheckpoint: gate.sceneEnd || index.state.clock,
       overlayHash: hashObject(a.stagedNotes), entries: gate.coverage, suppliedContextHash: sha256(packet.text), complete: gate.coverageGaps.length === 0, gaps: gate.coverageGaps, attempt: a.attempt ?? 0,
     } : null;
-    return { gate, evaluation, retrieval, manifest, facts: packet.facts, packetText: packet.text, claims, refs, names };
+    return { text: a.text, gate, evaluation, retrieval, manifest, facts: packet.facts, packetText: packet.text, claims, refs, names };
   }
 
   /** Plain-text report of a turn: error, every attempt's problems, resent calls, step timings. With drafts (debug
@@ -1604,7 +1609,7 @@ export class CanonEngine {
     const c = this.campaign();
     if (!entry || !c) return null;
     const t = interpretationsFor(c.interpretations, baseKey(entry))[0]?.timeJumpTo;
-    return t && t > tick ? t : null;
+    return t != null && t > tick ? t : null;
   }
 
   /** Canonical events open around the scene: from now to 12 hours after it — after a time jump, after where the
@@ -1659,9 +1664,9 @@ export class CanonEngine {
     const out: { id: string; title: string; window: string; original: string; in_progress?: string[] }[] = [];
     const at = jumpTo ?? tick;
     const dist = (x: { lo: number; hi: number }) => (x.lo <= at && x.hi >= at ? 0 : Math.min(Math.abs(x.lo - at), Math.abs(x.hi - at)));
-    const order = jumpTo ? [...pack.timeIndex].sort((x, y) => dist(x) - dist(y) || x.lo - y.lo) : pack.timeIndex;
+    const order = jumpTo !== null ? [...pack.timeIndex].sort((x, y) => dist(x) - dist(y) || x.lo - y.lo) : pack.timeIndex;
     for (const t of order) {
-      if (t.lo > at + 720) { if (jumpTo) continue; break; }
+      if (t.lo > at + 720) { if (jumpTo !== null) continue; break; }
       if (t.hi < tick || index.state.dispositions.has(t.id)) continue;
       const ev = pack.events.get(t.id)!;
       if (ev.classification === 'HARD') continue;
@@ -1846,12 +1851,13 @@ export class CanonEngine {
         // Planning (rolling, bounded) and, in parallel, how the world reacts to the player (separate goals).
         this.setStatus('planning', 'Planning…');
         const fresh = !!userEntry && (lastIsUser || op === 'regenerate' || op === 'swipe');
-        const jumpTo = fresh && userInterp?.timeJumpTo && userInterp.timeJumpTo > clock ? userInterp.timeJumpTo : null;
+        const jumpTo = fresh && userInterp?.timeJumpTo != null && userInterp.timeJumpTo > clock ? userInterp.timeJumpTo : null;
         // a time leap ({{time_leap:…}}): no world reaction, companions or quiet-day job this turn (the leap plan covers
         // the time in between, and the landing scene starts fresh)
         const leapTo = fresh && userInterp?.leapTo && userInterp.leapTo > clock ? userInterp.leapTo : null;
         const prof = c.integration ? this.profileFor(null) : null;
-        const prevGm = (() => { for (let k = entries.length - (continuing ? 2 : 1); k >= 0; k--) if (entries[k].role === 'gm') return entries[k]; return null; })();
+        const previous = (() => { for (let k = entries.length - (continuing ? 2 : 1); k >= 0; k--) if (entries[k].role === 'gm') return entries[k]; return null; })();
+        const prevGm = previous && this.host.reviewText ? { ...previous, text: this.host.reviewText(previous.text) } : previous;
         const prevGmInterp = prevGm ? interpretationsFor(c.interpretations, baseKey(prevGm))[0] : null;
         // NSFW 模式 (nsfw/index.ts, turned on by the player): the world does not reach out to the player in this reply —
         // no world reaction, required contact, grudge, danger, chance event or pack hook; what was due comes after
@@ -2019,7 +2025,7 @@ export class CanonEngine {
             review = await this.reviewCandidate({ text: candidate, index: stagedIndex, userEntry: lastIsUser || op !== 'continue' ? userEntry : null, operationId, signal: abort.signal, mode: 'draft', plan, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: [...(lp?.notes || []), ...adj.notes], stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept });
             // Gate HARD crossing with staged offscreen occurrences against the committed clock
             review.gate = runGate({
-              pack, index: stagedIndex, text: candidate, userText: userEntry?.text || '', userSource: userEntry ? { messageId: userEntry.messageId, contentHash: userEntry.contentHash } : null,
+              pack, index: stagedIndex, text: review.text, userText: userEntry?.text || '', userSource: userEntry ? { messageId: userEntry.messageId, contentHash: userEntry.contentHash } : null,
               evaluation: review.evaluation, retrieval: review.retrieval, claims: review.claims, plan, clockTick: clock, stagedHard, mode: 'draft', forced: planInfo.forced, voice: playerVoice(this.settings.playerVoice), bindingDecisions: (() => { const e = engagementView(stagedIndex.state, pack), t = stagedIndex.state.clock.lo; return e.binding(t).length + e.answers(t).length; })(), hasOoc: this.ooc(userEntry?.text).ooc.length > 0, playerId: prof?.profile.playerId || null, personaName: prof?.profile.personaName, offered, required, chanceCompanions: chance, chanceBlocking: attempt === 0, leap: !!leapTo,
               combat: combatReview(pack, { leap: !!leapTo, draft: true, ruling, failed: combatFailed }),
               hostility: { due: hostile, playerId: prof?.profile.playerId || null }, names: review.names, accept: !!turn?.accept,
@@ -2116,7 +2122,7 @@ export class CanonEngine {
         // what the events this reply settles do to the relations this game has to work out (carried with a continuation)
         for (const r of await this.relationRecords(index.state, interp.records, abort.signal, operationId)) { r.triggerCommitId = commitId; interp.records.push(r); }
         this.checkFences(fences, excludeLast);
-        this.stampBasis(interp, index, candidate);
+        this.stampBasis(interp, index, accepted.review.text);
         // Only the accepted candidate's coverage manifest is retained (rejected drafts stay out of storage).
         if (accepted.review.manifest) { c.manifests[accepted.review.manifest.manifestId] = accepted.review.manifest; trimManifests(c); }
         const info = this.host.model.lastDraftInfo?.() || null;
@@ -2821,7 +2827,7 @@ export class CanonEngine {
     const tick = index.state.clock.lo;
     const focus = c.focusEvents || [];
     const candidates = integrationCandidates(index, profile, tick, { jumpTo, focus });
-    const quiet = this.settings.quietDayJobs && !jumpTo && quietDay(index, tick);
+    const quiet = this.settings.quietDayJobs && jumpTo === null && quietDay(index, tick);
     const key = integrationKey(index, profile, candidates, focus, jumpTo, quiet);
     if (!force && c.integrationCache?.key === key) return c.integrationCache;
     const eng = engagementView(index.state, index.pack);
@@ -2837,8 +2843,8 @@ export class CanonEngine {
     // the small matters the player was actually brought (records: they follow edits, swipes and deletes), so the next one differs
     const recentJobs = index.state.contacts.filter((k) => k.sideJob).slice(-8).map((k) => `${k.actors.map((a) => index.entityName(a)).join(', ') || k.scopeLabel}: ${k.job || k.quote}`.slice(0, 300));
     const out = await this.withTimeout(callStructured<IntegrateOut>(this.host.model, 'integrate', PROMPTS.integrate, {
-      now: { label: formatTick(tick, c.binding.originDate || null), day: Math.floor(tick / 1440), minute: tick % 1440 },
-      ...(jumpTo ? { time_jump_to: formatTick(jumpTo) } : {}),
+      now: { label: formatTick(tick, c.binding.originDate || null), ...fromTick(tick) },
+      ...(jumpTo !== null ? { time_jump_to: formatTick(jumpTo) } : {}),
       player_input: this.ooc(userEntry?.text).story,
       recent_scene: this.recentSituation(index),
       player: playerContext(index, profile, tick, { historyWith: withIds }),
@@ -4127,6 +4133,8 @@ export interface TiePatch {
 }
 
 export interface ReviewResult {
+  /** Text read by both the evaluator and the deterministic checks. */
+  text: string;
   gate: GateResult;
   evaluation: EvalOutput;
   retrieval: Retrieval;

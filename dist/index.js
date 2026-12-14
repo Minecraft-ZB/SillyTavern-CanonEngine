@@ -37459,7 +37459,7 @@ function withUntil(d, u) {
 
 // src/core/runtime/types.ts
 var STORAGE_VERSION = 1;
-var ENGINE_RELEASE = "1.56.1";
+var ENGINE_RELEASE = "1.56.2";
 
 // src/core/runtime/integration.ts
 var INTEGRATION_LEAD_MINUTES = 24 * 60;
@@ -38045,7 +38045,8 @@ function answeredBy(state, c) {
 function integrationCandidates(index, profile2, tick, opts = {}) {
   const pack2 = index.pack;
   const st = index.state;
-  const end = Math.max(tick + (opts.lead ?? INTEGRATION_LEAD_MINUTES), opts.jumpTo ?? 0);
+  const landing = Math.max(tick, opts.jumpTo ?? tick);
+  const end = Math.max(tick + (opts.lead ?? INTEGRATION_LEAD_MINUTES), landing);
   const focus = new Set(opts.focus || []);
   const linked = new Set([...playedProfile(index, profile2).relationships.filter((r) => !r.ended).map((r) => r.entityId), ...profile2.affiliations.map((a) => a.entityId), ...playLinks(index, profile2)].filter(Boolean));
   const members = memberships(index, tick);
@@ -38053,7 +38054,7 @@ function integrationCandidates(index, profile2, tick, opts = {}) {
   const underWay = new Set([...st.occurrences.values()].map((o) => o.inProgressOf).filter(Boolean));
   const out = [];
   for (const t2 of pack2.timeIndex) {
-    if (t2.lo > Math.max(end, Math.max(tick, opts.jumpTo ?? 0) + 3 * 1440)) break;
+    if (t2.lo > Math.max(end, landing + 3 * 1440)) break;
     const ev = pack2.events.get(t2.id);
     const settled = st.dispositions.get(t2.id);
     if (settled) {
@@ -38345,7 +38346,7 @@ function reached(st, o, contacts = st.contacts) {
 function dueRequired(cache, index, tick, jumpTo = null, avoided = /* @__PURE__ */ new Set()) {
   if (!cache) return [];
   const eng = engagementView(index.state, index.pack);
-  const until = Math.max(tick + INTEGRATION_LEAD_MINUTES, jumpTo ?? 0);
+  const until = Math.max(tick + INTEGRATION_LEAD_MINUTES, jumpTo ?? tick);
   return cache.opportunities.filter((o) => {
     if (!o.required) return false;
     if (avoided.has(`${o.scopeKind}:${o.scopeRef}`)) return false;
@@ -39399,7 +39400,7 @@ function buildPacket(inp, compact = false) {
   if (inp.decisions) required.push(inp.decisions);
   const canon = [...retrieval.canonEvents].map((id) => index.canonStatus(id, checkpointTick)).filter(Boolean);
   if (canon.length) required.push("REFERENCED CANON EVENTS \u2014 status in THIS branch (pending/future/omitted are NOT accomplished):\n" + canon.map(canonLine).join("\n"));
-  const jump = inp.timeJumpTo && inp.timeJumpTo > checkpointTick ? inp.timeJumpTo - checkpointTick : 0;
+  const jump = Math.max(0, (inp.timeJumpTo ?? checkpointTick) - checkpointTick);
   const starting = upcomingRoute(pack2, index.state, checkpointTick, Math.max(START_SOON_MINUTES, jump), jump > START_SOON_MINUTES ? 10 : 6);
   if (starting.length && !inp.review) {
     const head = jump > START_SOON_MINUTES ? `CANON EVENTS ABOUT TO START \u2014 the player's message jumps story time to ${formatTick(inp.timeJumpTo, inp.origin)}; these start before then (NOT happened yet). Each begins at its time during the jump \u2014 the world does not wait: reflect the ones the player character would witness, be woken or interrupted by, or plausibly hear about; the others happen out of sight and you do not mention them. Keep the jump the player asked for: do not cut it short or stretch it to reach or avoid an event; how far their original routes bind depends on their class (rule below)` : `CANON EVENTS ABOUT TO START (within ${START_SOON_MINUTES / 60} hours of story time; NOT happened yet). If the story time of your reply reaches an event's start, it begins then \u2014 the world does not wait: show its start where the player character is present or would plausibly notice; otherwise it begins out of sight and you do not mention it. Do not speed up or slow down time to reach or avoid it; how far its original route binds depends on its class (rule below)`;
@@ -42136,7 +42137,7 @@ async function runPlanning(args) {
   const tryOnce = async (mode, why) => {
     attempts++;
     const input = {
-      now: { tick: clockTick, label: formatTick(clockTick), day: Math.floor(clockTick / 1440), minute: clockTick % 1440 },
+      now: { tick: clockTick, label: formatTick(clockTick), ...fromTick(clockTick) },
       allowed_mode: mode,
       forced_reason: why,
       protected_hard_detailed: hardInput(scope.detailed),
@@ -43250,7 +43251,7 @@ ${EXTRACT_GROUPS_NOTE}` : PROMPTS.extract_user;
       message: entry.text,
       ...oocParts.length ? { ooc_parts: oocParts } : {},
       persona,
-      current_time: { label: formatTick(tick, origin), day: Math.floor(tick / 1440), minute: tick % 1440 },
+      current_time: { label: formatTick(tick, origin), ...fromTick(tick) },
       ...this.currentFrameInput(index, tick),
       registry: this.registry(index, entry.text, [...prof ? [prof.profile.playerId] : [], ...peopleOfNow(index), ...present]),
       occurrences: this.occurrenceCatalogue(index, entry.text),
@@ -43366,7 +43367,7 @@ ${EXTRACT_GROUPS_NOTE}` : PROMPTS.extract_user;
       } else if (s.kind === "time_proposal") {
         intents.push({ quote: s.quote, summary: `[${s.kind}] ${s.summary}` });
         const to = jumpOf(s);
-        if (to !== null) timeJumpTo = Math.max(timeJumpTo ?? 0, to);
+        if (to !== null) timeJumpTo = Math.max(timeJumpTo ?? tick, to);
       } else if (s.kind === "ooc_config_request") {
         configRequests.push(`Out-of-character request "${s.quote}" was not applied to the engine. Use Canon Engine settings to change the binding or disable it.`);
       } else {
@@ -43390,7 +43391,7 @@ ${EXTRACT_GROUPS_NOTE}` : PROMPTS.extract_user;
       origin: "extraction",
       records,
       intents,
-      ...leap2?.target ? { leapTo: leap2.target, timeJumpTo: leap2.target, ...leap2.final ? { leapFinal: leap2.final } : {} } : timeJumpTo ? { timeJumpTo } : {},
+      ...leap2?.target ? { leapTo: leap2.target, timeJumpTo: leap2.target, ...leap2.final ? { leapFinal: leap2.final } : {} } : timeJumpTo != null ? { timeJumpTo } : {},
       stateClaims: [],
       playerActions: [],
       dependsOn: [],
@@ -43468,7 +43469,7 @@ ${EXTRACT_GROUPS_NOTE}` : PROMPTS.extract_user;
     if (unauthorized && !accept) gate.violations.unshift(`Narrated player action "${unauthorized.quote}" is not authorized by the edited user message, and no separate cause is described.`);
     const conflict = !accept && (review.evaluation.decision === "conflict" || gate.violations.length > 0);
     const interp = this.interpretationFromGate(entry.messageId, entry.variantId, entry.contentHash, gate, review, rIndex, userEntry, r.state.clock.lo, "retained_reeval", newId("cmt"));
-    this.stampBasis(interp, index, entry.text);
+    this.stampBasis(interp, index, review.text);
     const c = this.campaign();
     const writtenUnder = Object.keys(c.interpretations).filter((k) => k.startsWith(`${entry.messageId}:${entry.variantId}:`)).flatMap((k) => interpretationsFor(c.interpretations, k)).filter((x) => x.planId).sort((p, q) => p.createdAt - q.createdAt).pop()?.planId;
     const newest = !entries.slice(idx + 1).some((e) => e.role === "gm");
@@ -43837,7 +43838,8 @@ ${EXTRACT_GROUPS_NOTE}` : PROMPTS.extract_user;
   }
   // ---------------------------------------------------------------------------------------------
   // Candidate review: whole-draft discovery -> fresh retrieval -> evaluator -> deterministic gate
-  async reviewCandidate(a) {
+  async reviewCandidate(input) {
+    const a = { ...input, text: this.host.reviewText?.(input.text) ?? input.text };
     const { index } = a;
     const pack2 = index.pack;
     const tick = index.state.clock.lo;
@@ -43908,17 +43910,16 @@ ${EXTRACT_GROUPS_NOTE}` : PROMPTS.extract_user;
     const due = pendingHard(pack2, index.state).filter((h) => h.lo <= tick + this.settings.horizonMinutes);
     const groups = prof ? recognitionGroups(index, prof.profile) : [];
     const evalPrompt = [PROMPTS.evaluate, pack2.frames.frames.size ? EVAL_FRAMES_NOTE : "", groups.length ? EVAL_GROUPS_NOTE : "", EVAL_CHANCE_NOTE, a.leapTo ? EVAL_LEAP_NOTE : ""].filter(Boolean).join("\n");
+    const jumpTo = a.jumpTo ?? this.jumpOf(a.userEntry, tick);
+    const origin = this.campaign()?.binding.originDate || null;
     const evalInput = {
       mode: a.mode,
       candidate: a.text,
       player_action_scope: a.userEntry ? this.ooc(a.userEntry.text).story : "",
       ...a.userEntry && this.ooc(a.userEntry.text).ooc.length ? { player_ooc_instructions: this.ooc(a.userEntry.text).ooc } : {},
-      current_time: { label: formatTick(tick, this.campaign()?.binding.originDate || null), day: Math.floor(tick / 1440), minute: tick % 1440 },
+      current_time: { label: formatTick(tick, origin), ...fromTick(tick) },
       ...a.mode !== "retained" ? this.horaeTimeHint() : {},
-      ...(() => {
-        const j = a.jumpTo ?? this.jumpOf(a.userEntry, tick);
-        return j ? { player_time_jump: { to: formatTick(j, this.campaign()?.binding.originDate || null), day: Math.floor(j / 1440), minute: j % 1440 } } : {};
-      })(),
+      ...jumpTo !== null ? { player_time_jump: { to: formatTick(jumpTo, origin), ...fromTick(jumpTo) } } : {},
       retrieved_context: packet.text,
       claims: claims.map((c2) => ({ id: c2.id, quote: c2.quote, kind: c2.kind, assertion: c2.assertion, expected: c2.expected })),
       references: refs.map((r) => ({ id: r.id, quote: r.quote, kind: r.kind, assertion: r.assertion })),
@@ -43933,7 +43934,7 @@ ${EXTRACT_GROUPS_NOTE}` : PROMPTS.extract_user;
       ...a.required?.length ? { required_contacts: a.required.map((o) => ({ opportunity_id: o.id, scope_kind: o.scopeKind, scope_ref: o.scopeRef, about: o.scopeLabel, actors: o.actors, kind: o.kind, contact: o.contact })) } : {},
       offered_contact: a.offered ? { opportunity_id: a.offered.id, scope_kind: a.offered.scopeKind, scope_ref: a.offered.scopeRef, about: a.offered.scopeLabel, actors: a.offered.actors, kind: a.offered.kind, contact: a.offered.contact, direct_impact: a.offered.directImpact, cleared_by_engine: true } : null,
       recent_contacts: index.state.contacts.slice(-6).map((k) => ({ id: k.recordId, kind: k.contactKind, about: k.scopeLabel, scope: `${k.scopeKind}:${k.scopeRef}`, quote: k.quote, ...jobLapsed(index.state, k, tick) ? { lapsed: true } : {} })),
-      canon_events_now: this.canonNow(index, tick, a.jumpTo ?? this.jumpOf(a.userEntry, tick)),
+      canon_events_now: this.canonNow(index, tick, jumpTo),
       ...this.framesInput(index, tick, a.text + " " + (a.userEntry?.text || ""), [...retrieval.canonEvents, ...this.canonNow(index, tick).map((c2) => c2.id)]),
       player_voice: a.leapTo ? { gm_may_write: Object.keys(LEAP_VOICE), player_only: [] } : voiceInput(playerVoice(this.settings.playerVoice)),
       ...a.leapTo ? { time_leap: { from: formatTick(tick), to: formatTick(a.leapTo) } } : {},
@@ -44022,7 +44023,7 @@ ${EXTRACT_GROUPS_NOTE}` : PROMPTS.extract_user;
       sourcePrefixHash: a.fences?.sourcePrefixHash || this.current?.replay.fingerprint || "",
       packHash: c.packHash,
       operationId: a.operationId,
-      candidateHash: sha256(a.text),
+      candidateHash: sha256(input.text),
       sceneCheckpoint: gate.sceneEnd || index.state.clock,
       overlayHash: hashObject(a.stagedNotes),
       entries: gate.coverage,
@@ -44031,7 +44032,7 @@ ${EXTRACT_GROUPS_NOTE}` : PROMPTS.extract_user;
       gaps: gate.coverageGaps,
       attempt: a.attempt ?? 0
     } : null;
-    return { gate, evaluation, retrieval, manifest, facts: packet.facts, packetText: packet.text, claims, refs, names };
+    return { text: a.text, gate, evaluation, retrieval, manifest, facts: packet.facts, packetText: packet.text, claims, refs, names };
   }
   /** Plain-text report of a turn: error, every attempt's problems, resent calls, step timings. With drafts (debug
    *  mode) also each draft's text and the reviewer's notes that did not block it. */
@@ -44077,7 +44078,7 @@ ${EXTRACT_GROUPS_NOTE}` : PROMPTS.extract_user;
     const c = this.campaign();
     if (!entry || !c) return null;
     const t2 = interpretationsFor(c.interpretations, baseKey(entry))[0]?.timeJumpTo;
-    return t2 && t2 > tick ? t2 : null;
+    return t2 != null && t2 > tick ? t2 : null;
   }
   /** Canonical events open around the scene: from now to 12 hours after it — after a time jump, after where the
    *  jump lands (live: a five-day skip to 10/15; the reviewer called the 10/15 tunnel explosion a contradiction
@@ -44130,10 +44131,10 @@ ${EXTRACT_GROUPS_NOTE}` : PROMPTS.extract_user;
     const out = [];
     const at = jumpTo ?? tick;
     const dist = (x) => x.lo <= at && x.hi >= at ? 0 : Math.min(Math.abs(x.lo - at), Math.abs(x.hi - at));
-    const order = jumpTo ? [...pack2.timeIndex].sort((x, y) => dist(x) - dist(y) || x.lo - y.lo) : pack2.timeIndex;
+    const order = jumpTo !== null ? [...pack2.timeIndex].sort((x, y) => dist(x) - dist(y) || x.lo - y.lo) : pack2.timeIndex;
     for (const t2 of order) {
       if (t2.lo > at + 720) {
-        if (jumpTo) continue;
+        if (jumpTo !== null) continue;
         break;
       }
       if (t2.hi < tick || index.state.dispositions.has(t2.id)) continue;
@@ -44322,13 +44323,14 @@ ${EXTRACT_GROUPS_NOTE}` : PROMPTS.extract_user;
         }
         this.setStatus("planning", "Planning\u2026");
         const fresh = !!userEntry && (lastIsUser || op === "regenerate" || op === "swipe");
-        const jumpTo = fresh && userInterp?.timeJumpTo && userInterp.timeJumpTo > clock ? userInterp.timeJumpTo : null;
+        const jumpTo = fresh && userInterp?.timeJumpTo != null && userInterp.timeJumpTo > clock ? userInterp.timeJumpTo : null;
         const leapTo = fresh && userInterp?.leapTo && userInterp.leapTo > clock ? userInterp.leapTo : null;
         const prof = c.integration ? this.profileFor(null) : null;
-        const prevGm = (() => {
+        const previous = (() => {
           for (let k = entries.length - (continuing ? 2 : 1); k >= 0; k--) if (entries[k].role === "gm") return entries[k];
           return null;
         })();
+        const prevGm = previous && this.host.reviewText ? { ...previous, text: this.host.reviewText(previous.text) } : previous;
         const prevGmInterp = prevGm ? interpretationsFor(c.interpretations, baseKey(prevGm))[0] : null;
         const privateScene = !!c.nsfwMode && !leapTo;
         if (privateScene) this.debugLog("turn", "NSFW mode: the world does not reach out to the player in this reply");
@@ -44497,7 +44499,7 @@ ${EXTRACT_GROUPS_NOTE}` : PROMPTS.extract_user;
             review.gate = runGate({
               pack: pack2,
               index: stagedIndex,
-              text: candidate,
+              text: review.text,
               userText: userEntry?.text || "",
               userSource: userEntry ? { messageId: userEntry.messageId, contentHash: userEntry.contentHash } : null,
               evaluation: review.evaluation,
@@ -44627,7 +44629,7 @@ ${continuedEntry.text}` : ""), excludeLastAssistant: excludeLast, signal: abort.
           interp.records.push(r);
         }
         this.checkFences(fences, excludeLast);
-        this.stampBasis(interp, index, candidate);
+        this.stampBasis(interp, index, accepted.review.text);
         if (accepted.review.manifest) {
           c.manifests[accepted.review.manifest.manifestId] = accepted.review.manifest;
           trimManifests(c);
@@ -45403,7 +45405,7 @@ ${lines.join("\n")}`;
     const tick = index.state.clock.lo;
     const focus = c.focusEvents || [];
     const candidates = integrationCandidates(index, profile2, tick, { jumpTo, focus });
-    const quiet = this.settings.quietDayJobs && !jumpTo && quietDay(index, tick);
+    const quiet = this.settings.quietDayJobs && jumpTo === null && quietDay(index, tick);
     const key2 = integrationKey(index, profile2, candidates, focus, jumpTo, quiet);
     if (!force && c.integrationCache?.key === key2) return c.integrationCache;
     const eng = engagementView(index.state, index.pack);
@@ -45414,8 +45416,8 @@ ${lines.join("\n")}`;
     const keptScopes = new Set(kept.map((o) => `${o.scopeKind}:${o.scopeRef}`));
     const recentJobs = index.state.contacts.filter((k) => k.sideJob).slice(-8).map((k) => `${k.actors.map((a) => index.entityName(a)).join(", ") || k.scopeLabel}: ${k.job || k.quote}`.slice(0, 300));
     const out = await this.withTimeout(callStructured(this.host.model, "integrate", PROMPTS.integrate, {
-      now: { label: formatTick(tick, c.binding.originDate || null), day: Math.floor(tick / 1440), minute: tick % 1440 },
-      ...jumpTo ? { time_jump_to: formatTick(jumpTo) } : {},
+      now: { label: formatTick(tick, c.binding.originDate || null), ...fromTick(tick) },
+      ...jumpTo !== null ? { time_jump_to: formatTick(jumpTo) } : {},
       player_input: this.ooc(userEntry?.text).story,
       recent_scene: this.recentSituation(index),
       player: playerContext(index, profile2, tick, { historyWith: withIds }),
@@ -49925,6 +49927,45 @@ var HoraeAdapter = class _HoraeAdapter {
   }
 };
 
+// src/hosts/sillytavern/story.ts
+function storyForReview(raw2) {
+  if (!/<story_scene[\s>]/i.test(raw2)) return raw2;
+  const tags = /<(\/?)(story_scene|locator|bbi_image|combat_driver|story_driver|memory_log|wlog|status|affinity|selection|options)(?:\s[^<>]*)?>/gi;
+  const parts = [];
+  const stack = [];
+  let cursor = 0;
+  let hasProse = false;
+  for (const match of raw2.matchAll(tags)) {
+    const tag = match[2].toLowerCase();
+    const parent = stack.at(-1);
+    const visible = !parent || parent === "story_scene" || parent === "locator";
+    if (!visible && tag !== parent && tag !== "story_scene") continue;
+    if (visible) {
+      const chunk = raw2.slice(cursor, match.index);
+      if (parent === "story_scene" && chunk.trim()) hasProse = true;
+      if (chunk.trim()) parts.push(chunk);
+    }
+    if (match[1]) {
+      if (stack.pop() !== tag) return raw2;
+    } else {
+      if (tag === "story_scene") {
+        if (parent) return raw2;
+        hasProse = false;
+      } else if (tag === "locator") {
+        if (parent !== "story_scene") return raw2;
+      } else if (parent === "story_scene" && tag !== "bbi_image" || parent === "locator") {
+        return raw2;
+      }
+      stack.push(tag);
+    }
+    if (match[1] && tag === "story_scene" && !hasProse) return raw2;
+    cursor = match.index + match[0].length;
+  }
+  if (stack.length || !hasProse) return raw2;
+  parts.push(raw2.slice(cursor));
+  return parts.join("\n").trim();
+}
+
 // src/hosts/sillytavern/st.ts
 var NS = "canonEngine";
 var EXT_PROMPT_KEY = "canon_engine_context";
@@ -49999,6 +50040,9 @@ function contentHashOf(role, name2, text, attach) {
   return sha256(`${role}\0${name2}\0${text}\0${attach}`);
 }
 var StHost = class {
+  reviewText(text) {
+    return storyForReview(text);
+  }
   sceneTracker;
   /** Set when SillyTavern hands its World Info scan to extensions (本局设定 then rewrites the scan itself). */
   loreAppliesOverrides = false;
@@ -50727,8 +50771,7 @@ var StModel = class {
       gen.lastDraftReasoning = "";
       gen.lastDraftInfo = null;
       const origFetch = window.fetch;
-      let apiReasoning = null;
-      let toolReply = null;
+      const capturedReply = {};
       const tap = async (input, init2) => {
         const res = await origFetch(input, init2);
         try {
@@ -50741,8 +50784,8 @@ var StModel = class {
             } catch {
             }
             const body = res.clone().json().catch(() => null);
-            toolReply = body.then((d) => toolCallReply(d?.choices?.[0]?.message)).catch(() => null);
-            apiReasoning = body.then((d) => {
+            capturedReply.tool = body.then((d) => toolCallReply(d?.choices?.[0]?.message)).catch(() => null);
+            capturedReply.reasoning = body.then((d) => {
               const u = d?.usage || {};
               gen.lastDraftInfo = { finish: d?.choices?.[0]?.finish_reason || void 0, outputTokens: u.completion_tokens, reasoningTokens: u.completion_tokens_details?.reasoning_tokens, maxTokens };
               return String(rmod.extractReasoningFromData?.(d) || "");
@@ -50781,7 +50824,7 @@ var StModel = class {
           throw new EngineError("capacity", "SillyTavern dropped the Canon Engine context from the prompt because it did not fit the configured context size. Increase \u201CContext Size (tokens)\u201D in the API settings, or lower budgetChars in Canon Engine advanced settings.");
         }
         let text = String(out ?? "");
-        const viaTool = !text.trim() && toolReply ? await toolReply : null;
+        const viaTool = !text.trim() && capturedReply.tool ? await capturedReply.tool : null;
         if (viaTool) text = viaTool.text;
         let parsed = "";
         const stripped = typeof rmod.removeReasoningFromString === "function" ? String(rmod.removeReasoningFromString(text)) : text;
@@ -50789,7 +50832,7 @@ var StModel = class {
           parsed = String(rmod.parseReasoningFromString?.(text)?.reasoning || "");
           text = stripped;
         }
-        gen.lastDraftReasoning = [(apiReasoning ? await apiReasoning : "") || parsed, viaTool?.reasoning || ""].filter(Boolean).join("\n\n");
+        gen.lastDraftReasoning = [(capturedReply.reasoning ? await capturedReply.reasoning : "") || parsed, viaTool?.reasoning || ""].filter(Boolean).join("\n\n");
         return text;
       } finally {
         if (window.fetch === tap) window.fetch = origFetch;

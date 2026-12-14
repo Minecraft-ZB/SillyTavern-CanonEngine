@@ -693,7 +693,8 @@ export interface Candidate {
 export function integrationCandidates(index: WorldIndex, profile: PlayerProfile, tick: number, opts: { jumpTo?: number | null; focus?: Id[]; lead?: number } = {}): Candidate[] {
   const pack = index.pack;
   const st = index.state;
-  const end = Math.max(tick + (opts.lead ?? INTEGRATION_LEAD_MINUTES), opts.jumpTo ?? 0);
+  const landing = Math.max(tick, opts.jumpTo ?? tick);
+  const end = Math.max(tick + (opts.lead ?? INTEGRATION_LEAD_MINUTES), landing);
   const focus = new Set(opts.focus || []);
   // connections: the Persona's as play changed them, and the people the player has actually dealt with in play
   // (live: 滨面/泷壶, met on 10/10, were nobody's connection because they are not in the Persona)
@@ -706,7 +707,7 @@ export function integrationCandidates(index: WorldIndex, profile: PlayerProfile,
   const out: Candidate[] = [];
   for (const t of pack.timeIndex) {
     // connections' events: the next three days from where the scene is (after a time jump, from where it lands)
-    if (t.lo > Math.max(end, Math.max(tick, opts.jumpTo ?? 0) + 3 * 1440)) break;
+    if (t.lo > Math.max(end, landing + 3 * 1440)) break;
     const ev = pack.events.get(t.id)!;
     const settled = st.dispositions.get(t.id);
     if (settled) {
@@ -946,7 +947,7 @@ export function reached(st: WorldState, o: Pick<Opportunity, 'scopeKind' | 'scop
 export function dueRequired(cache: IntegrationCache | null, index: WorldIndex, tick: number, jumpTo: number | null = null, avoided: Set<string> = new Set()): Opportunity[] {
   if (!cache) return [];
   const eng = engagementView(index.state, index.pack);
-  const until = Math.max(tick + INTEGRATION_LEAD_MINUTES, jumpTo ?? 0);
+  const until = Math.max(tick + INTEGRATION_LEAD_MINUTES, jumpTo ?? tick);
   return cache.opportunities.filter((o) => {
     if (!o.required) return false;
     if (avoided.has(`${o.scopeKind}:${o.scopeRef}`)) return false;

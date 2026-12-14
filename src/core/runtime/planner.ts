@@ -5,7 +5,7 @@ import { valuesEqual } from '../domain/pack';
 import type { WorldState } from '../domain/reducer';
 import { evalCondition, factAt, triLabel } from '../domain/reducer';
 import { causeOf, pendingHard, explainCondition, upcomingRoute } from '../domain/schedule';
-import { eventTimeText, formatTick, toTick } from '../domain/time';
+import { eventTimeText, formatTick, fromTick, toTick } from '../domain/time';
 import { newId } from '../domain/util';
 import type { WorldIndex } from '../domain/world-query';
 import { callStructured, type ModelPort } from './model';
@@ -243,7 +243,7 @@ export async function runPlanning(args: {
   const tryOnce = async (mode: 'NORMAL' | 'FORCED_CONVERGENCE', why: string) => {
     attempts++;
     const input = {
-      now: { tick: clockTick, label: formatTick(clockTick), day: Math.floor(clockTick / 1440), minute: clockTick % 1440 },
+      now: { tick: clockTick, label: formatTick(clockTick), ...fromTick(clockTick) },
       allowed_mode: mode,
       forced_reason: why,
       protected_hard_detailed: hardInput(scope.detailed),

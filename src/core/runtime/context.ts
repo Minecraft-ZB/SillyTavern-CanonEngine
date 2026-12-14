@@ -548,7 +548,7 @@ export function buildPacket(inp: PacketInput, compact = false): Packet {
   // Canon events starting shortly: the reply's own end time is only decided after it is written, so the GM
   // is told what begins if its story time gets there (not a reason to steer toward them).
   // A time jump the player asked for ("睡到明天早上") reaches further: everything starting before its target.
-  const jump = inp.timeJumpTo && inp.timeJumpTo > checkpointTick ? inp.timeJumpTo - checkpointTick : 0;
+  const jump = Math.max(0, (inp.timeJumpTo ?? checkpointTick) - checkpointTick);
   const starting = upcomingRoute(pack, index.state, checkpointTick, Math.max(START_SOON_MINUTES, jump), jump > START_SOON_MINUTES ? 10 : 6);
   if (starting.length && !inp.review) {
     const head = jump > START_SOON_MINUTES

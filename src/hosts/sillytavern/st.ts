@@ -7,6 +7,7 @@
 //   neutralized by restoring the exact task messages at CHAT_COMPLETION_PROMPT_READY.
 import { TASK_TAG, isTransient, newId, sha256, deepClone, EngineError, type HostPort, type Persona, type PublishRequest, type LoreEntry, type CampaignData, type Interpretation, type OpType, type SourceEntry, type ChatMsg, type DraftRequest, type ModelPort, type TaskName } from '../../core';
 import { HoraeAdapter } from './horae';
+import { storyForReview } from './story';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 declare const SillyTavern: { getContext(): any };
@@ -112,6 +113,7 @@ export function contentHashOf(role: string, name: string, text: string, attach: 
 }
 
 export class StHost implements HostPort {
+  reviewText(text: string): string { return storyForReview(text); }
   sceneTracker: HoraeAdapter | null;
   /** Set when SillyTavern hands its World Info scan to extensions (本局设定 then rewrites the scan itself). */
   loreAppliesOverrides = false;
@@ -793,8 +795,7 @@ export class StModel implements ModelPort {
       // Quiet generations return only the text. Read the API's reasoning field from our own draft
       // request's response (identified by the engine context in its body), as ST does for normal replies.
       const origFetch = window.fetch;
-      let apiReasoning: Promise<string> | null = null;
-      let toolReply: Promise<{ text: string; reasoning: string } | null> | null = null;
+      const capturedReply: { reasoning?: Promise<string>; tool?: Promise<ReturnType<typeof toolCallReply>> } = {};
       const tap = async (input: RequestInfo | URL, init?: RequestInit) => {
         const res = await origFetch(input, init);
         try {
@@ -803,8 +804,8 @@ export class StModel implements ModelPort {
             let maxTokens: number | undefined;
             try { const b = JSON.parse(init.body); maxTokens = Number(b.max_tokens ?? b.max_completion_tokens) || undefined; } catch { /* stats are optional */ }
             const body = res.clone().json().catch(() => null);
-            toolReply = body.then((d) => toolCallReply(d?.choices?.[0]?.message)).catch(() => null);
-            apiReasoning = body.then((d) => {
+            capturedReply.tool = body.then((d) => toolCallReply(d?.choices?.[0]?.message)).catch(() => null);
+            capturedReply.reasoning = body.then((d) => {
               const u = d?.usage || {};
               gen.lastDraftInfo = { finish: d?.choices?.[0]?.finish_reason || undefined, outputTokens: u.completion_tokens, reasoningTokens: u.completion_tokens_details?.reasoning_tokens, maxTokens };
               return String(rmod.extractReasoningFromData?.(d) || '');
@@ -842,12 +843,12 @@ export class StModel implements ModelPort {
         // Reasoning inside the text (auto-parse templates such as <think>): split it off as ST would.
         let text = String(out ?? '');
         // a reply given as a tool call (no text): its text (toolCallReply)
-        const viaTool = !text.trim() && toolReply ? await toolReply : null;
+        const viaTool = !text.trim() && capturedReply.tool ? await capturedReply.tool : null;
         if (viaTool) text = viaTool.text;
         let parsed = '';
         const stripped = typeof rmod.removeReasoningFromString === 'function' ? String(rmod.removeReasoningFromString(text)) : text;
         if (stripped !== text) { parsed = String(rmod.parseReasoningFromString?.(text)?.reasoning || ''); text = stripped; }
-        gen.lastDraftReasoning = [(apiReasoning ? await apiReasoning : '') || parsed, viaTool?.reasoning || ''].filter(Boolean).join('\n\n');
+        gen.lastDraftReasoning = [(capturedReply.reasoning ? await capturedReply.reasoning : '') || parsed, viaTool?.reasoning || ''].filter(Boolean).join('\n\n');
         return text;
       } finally {
         if (window.fetch === (tap as typeof fetch)) window.fetch = origFetch;

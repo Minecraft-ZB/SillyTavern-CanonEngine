@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.56.2 — 2026-12-14 (local development build based on 1.56.1)
+
+- SillyTavern reviews the narrative of a structured `<story_scene>` reply. The review keeps the time and place inside `<locator>`, additional prose, and any continuation. It skips preset instructions, illustration prompts, status fields, logs, and choices. Ordinary replies and incomplete scene structures still get a full review. The chat and message hashes retain the original text.
+- Dates before day zero now use the same clock conversion for display and analysis. A day can be negative while its minute is always between 0 and 1439. Player time jumps and upcoming event selection also work before day zero.
+- Preserves the local clause-level check for who holds an object. The regression tests use fictional examples.
+
 ## 1.56.1 — 2026-12-08
 
 - **Where an object stands is not who holds it.** Reported: the engine stopped at a message with `"the silver box standing by the shoe cabinet" presupposes <box>.holder=<the player>, but the actual state is <someone else>`, a few hours of story after the player had handed the box over. The sentence said where the box was, not who had it; the reviewer made a holder of it. Two changes:
