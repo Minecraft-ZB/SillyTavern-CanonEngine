@@ -5,7 +5,7 @@
 .canon-status[data-phase="error"] .canon-dot, .canon-status[data-phase="conflict"] .canon-dot { background:#e44; }
 .canon-status[data-phase="disabled"] .canon-dot { background:#888; }
 .canon-status .canon-msg { flex:1 1 200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; opacity:.85; }
-.canon-status .canon-actions { display:flex; gap:4px; }
+.canon-status .canon-actions { display:flex; flex-wrap:wrap; gap:4px; }
 .canon-btn { padding:1px 8px !important; margin:0 !important; font-size:0.9em; }
 @keyframes canon-pulse { 0%{opacity:1} 50%{opacity:.3} 100%{opacity:1} }
 .canon-row { display:flex; flex-wrap:wrap; gap:4px; margin:6px 0; }
@@ -125,6 +125,11 @@
 .canon-report-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; }
 .canon-report-text { white-space:pre-wrap; word-break:break-word; overflow:auto; margin:0; font-size:0.85em; line-height:1.45; }
 .canon-report-head span { display:flex; gap:6px; flex-shrink:0; } .canon-report-head .canon-btn { white-space:nowrap; width:auto; }
+#canon-report .canon-report-head, #canon-report .canon-report-head span { flex-wrap:wrap; max-width:100%; }
+#canon-report .canon-report-card { min-width:0; }
+#canon-report .canon-report-text { user-select:text; overflow-wrap:anywhere; }
+.canon-report-note, .canon-report-feedback:not(:empty) { font-size:.86em; margin-bottom:8px; }
+.canon-report-note { opacity:.85; }
 
 /* ---------------------------------------------------------------- settings drawer */
 .canon-settings-body { display:flex; flex-direction:column; gap:8px; padding-top:4px; }

@@ -8,6 +8,7 @@ export { COPILOT_GUIDE_EN, COPILOT_GUIDE_ZH } from './copilot';
 export type { HostPort, Persona, PublishRequest, LorePort, SceneTrackerPort, SceneTrackerStatus } from './runtime/host';
 export { TASK_TAG, isTransient, type ChatMsg, type DraftRequest, type ModelPort, type TaskName, type TokenUsage, type DraftInfo } from './runtime/model';
 export { ENGINE_RELEASE, type CampaignData, type Interpretation, type OpType, type SourceEntry } from './runtime/types';
+export { diagnosticReport } from './ui/diagnostic-report';
 export type { LoreEntry } from './runtime/lore';
 export { textHash, type WorldAddition, type WorldOverride } from './runtime/worldset';
 export { VOICE_KINDS, playerVoice } from './runtime/voice';

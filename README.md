@@ -183,6 +183,10 @@ Sometimes the records are wrong and the story is right: a misread record files a
 
 ### Errors and recovery
 
+**诊断报告 / Report** opens a local preview from the status bar above the input box. You can also click an error notification. Choose **复制报告 / Copy report** or **下载 TXT / Save TXT** to share the same text. Export before retrying or reloading, especially if saving itself failed. A successful retry clears the active failure. No debug setting or extra model request is needed.
+
+The top section names the step that stopped the operation. The timeline separates a format retry inside one model request from the rejection of a whole story draft. A report can contain short quotes from errors, character names or other story details. Review the preview before sharing. Older chats cannot reconstruct steps that were never recorded.
+
 Operational problems are shown out of story: invalid pack, unresolved starting time, conflicting retained transcript, provider failure, invalid model JSON, narrative validation failure (after at most 2 repairs, plus one final repair when a HARD event is still broken: the planner first works out a concrete in-world route from the actual situation, and the repair realizes the HARD outcome along it — never an unexplained vanishing), stale response, incompatible adapter, stale memory, persistence failure, context capacity. **Retry** reruns the failed turn or re-saves after a failed save; **Details** shows a copyable report of every attempt. Your input and the last valid state are always kept; no empty or error message is ever added to the chat.
 
 ## Reply length, scene grouping, story time

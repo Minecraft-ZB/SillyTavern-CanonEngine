@@ -20,6 +20,7 @@ import { factAt, reduce as reduceRecords } from '../domain/reducer';
 import type { HostPort } from './host';
 import { checkProposal, copilotSystem, correctionRecord, COPILOT_GUIDE_EN, COPILOT_GUIDE_ZH, type CopilotOut, type CorrectionLine } from '../copilot';
 import { callStructured, taskDefaults, taskMessages, type ChatMsg, type TaskName } from './model';
+import { TurnLog, turnLog, redactDiagnostic } from './diagnostics';
 import { askEnds, needsUntil, readUntil, withUntil, type EndAsk } from './ends';
 import { checkLeapPlan, leapBatches, leapChapters, mergeLeapPlans, leapEventInput, leapEvents, leapNotes, leapProblem, leapRecord, leapSection, leapText, parseLeap, LEAP_VOICE, type CheckedLeapPlan, type LeapPlanOut } from './leap';
 import { CONTINUE_INSTRUCTION, EVAL_FRAMES_NOTE, EVAL_GROUPS_NOTE, EVAL_CHANCE_NOTE, EVAL_LEAP_NOTE, EXTRACT_GROUPS_NOTE, gmRulesFor, HARD_LAST_RESORT_INSTRUCTION, PROMPTS, REPAIR_INSTRUCTION, replyLengthNote } from './prompts';
@@ -222,7 +223,7 @@ export function splitRejects(all: string[]): { rejects: string[]; fixes: string[
     const v = m[2].match(/\): ([{["].*)$/s);
     if (v && !sample.has(k)) sample.set(k, v[1].slice(0, 120));
   }
-  return { rejects: rejects.slice(-6), fixes: [...fixes].map(([k, n]) => `${n > 1 ? `${k} ×${n}` : k}${sample.has(k) ? ` (e.g. ${sample.get(k)})` : ''}`).slice(0, 6) };
+  return { rejects: rejects.slice(-6).map(r => r.slice(0, 220)), fixes: [...fixes].map(([k, n]) => `${n > 1 ? `${k} ×${n}` : k}${sample.has(k) ? ` (e.g. ${sample.get(k)})` : ''}`).slice(0, 6) };
 }
 
 /** An event closed by the reply that shows beats of it: those beats are part of its result (main story, not after
@@ -311,9 +312,16 @@ export class CanonEngine {
   private rejects: string[] = [];
   lastTimings: { op: string; totalMs: number; steps: { step: string; ms: number; count: number; retries: number }[]; ok: boolean; reply?: ReplyStats | null; repairs?: string[][]; rejects?: string[]; fixes?: string[]; tokens?: import('./model').TokenUsage | null; memo?: number; memoStale?: string[] } | null = null;
   private lastReply: ReplyStats | null = null;
-  private timeStep<T>(step: string, p: Promise<T>): Promise<T> {
+  private async timeStep<T>(step: string, p: Promise<T>): Promise<T> {
     const t0 = Date.now();
-    return p.finally(() => this.stepTimes.push({ step, ms: Date.now() - t0 }));
+    const finish = turnLog(this.host.model)?.begin(step);
+    try {
+      const value = await p;
+      if (typeof value === 'string' && !value.trim() && (step === 'draft' || step === 'repair')) finish?.('failed', 'Empty reply');
+      else finish?.('ok');
+      return value;
+    } catch (e) { finish?.('failed', e as Error); throw e; }
+    finally { this.stepTimes.push({ step, ms: Date.now() - t0 }); }
   }
   /** Lets the user cancel a reconcile that runs outside an operation (chat load, edits). */
   private reconcileAbort: AbortController | null = null;
@@ -674,7 +682,12 @@ export class CanonEngine {
     if (opts.signal) return this.reconcileBody(reason, opts);
     const ac = new AbortController();
     this.reconcileAbort = ac;
-    try { return await this.reconcileBody(reason, { ...opts, signal: ac.signal }); } finally { if (this.reconcileAbort === ac) this.reconcileAbort = null; }
+    const log = !turnLog(this.host.model) && opts.allowModel !== false ? new TurnLog(this.host.model, Date.now()) : null;
+    try { return await this.reconcileBody(reason, { ...opts, signal: ac.signal }); }
+    finally {
+      log?.close();
+      if (this.reconcileAbort === ac) this.reconcileAbort = null;
+    }
   }
 
   private async reconcileBody(reason: string, opts: { allowModel?: boolean; signal?: AbortSignal; excludeLastAssistant?: boolean }): Promise<ReplayResult | null> {
@@ -683,6 +696,12 @@ export class CanonEngine {
     if (this.host.isGroup()) { this.setStatus('disabled', 'group chats unsupported'); return null; }
     const readOnly = !!this.host.isWriter && !this.host.isWriter();
     const allowModel = opts.allowModel !== false && !readOnly;
+    const recordFailure = (kind: string, error: Error, step?: string) => {
+      const log = turnLog(this.host.model);
+      if (!log || this.opActive || readOnly || this.campaign() !== c) return;
+      log.stopAt('reconciling', kind, error, step);
+      c.recoveryState.diagnostic = log.snapshot(c, this.settings, newId('op'), 'rebuild', this.host.now(), undefined, []);
+    };
     taskDefaults.callTimeoutMs = this.settings.taskTimeoutMs;
     taskDefaults.observer = (task, attempt) => {
       const phase = this.status.phase;
@@ -738,7 +757,8 @@ export class CanonEngine {
         if (!this.opActive) this.setStatus(c.recoveryState.status === 'ok' ? 'idle' : prevPhase, c.recoveryState.status === 'ok' ? 'Cancelled.' : this.status.message);
         throw e;
       }
-      c.recoveryState = { status: 'error', errorKind: err.kind || 'provider_failure', reason: err.message, at: this.host.now() };
+      c.recoveryState = { status: 'error', errorKind: err.kind || 'provider_failure', reason: redactDiagnostic(err.message), at: this.host.now() };
+      recordFailure(err.kind || 'provider_failure', err);
       this.setStatus('error', err.message, { errorKind: err.kind, canRetry: true });
       try { await this.host.save(); } catch { /* reported below */ }
       throw e;
@@ -769,10 +789,14 @@ export class CanonEngine {
       this.setStatus('error', c.recoveryState.reason || '', { errorKind: c.recoveryState.errorKind, canRetry: true });
     } else if (issue && (issue.status === 'conflict' || issue.status === 'needs_reeval' || issue.status === 'missing')) {
       const conflictInterp = issue.candidates.find((x) => x.conflict);
+      const previous = c.recoveryState;
       c.recoveryState = {
         status: 'conflict', messageId: issue.entry.messageId, messageIndex: issue.index,
         reason: conflictInterp?.conflict?.reason || issue.reasons.join('; '), quote: conflictInterp?.conflict?.quote, at: this.host.now(),
       };
+      if (previous.status === 'conflict' && previous.messageId === issue.entry.messageId && previous.reason === c.recoveryState.reason && previous.diagnostic) {
+        c.recoveryState.diagnostic = previous.diagnostic;
+      } else recordFailure('conflicting_transcript', new Error(c.recoveryState.reason), 'reconcile');
       this.setStatus('conflict', `Message #${issue.index} conflicts with the edited history: ${c.recoveryState.reason}`, { canRetry: true });
     } else {
       // A rebuild resolves editorial conflicts; operational errors persist until Retry or a successful turn.
@@ -801,6 +825,7 @@ export class CanonEngine {
       }
     } catch (e) {
       c.recoveryState = { status: 'unsaved', reason: (e as Error).message, at: this.host.now() };
+      recordFailure('persistence_failure', e as Error, 'save');
       this.setStatus('error', 'Saving the rebuilt state failed: ' + (e as Error).message, { errorKind: 'persistence_failure', canRetry: true });
     }
     this.emit();
@@ -1785,9 +1810,10 @@ export class CanonEngine {
     const opStart = Date.now();
     const memoAt = this.memo()?.hits ?? 0;
     this.host.model.takeUsage?.(); // count this turn only
-    taskDefaults.onDone = (task, ms, attempt) => { if (this.opActive?.operationId === operationId) this.stepTimes.push({ step: this.status.phase === 'reconciling' && !this.examiningInput ? 'reconcile' : task, ms, retry: attempt > 1 }); };
+    const log = new TurnLog(this.host.model, opStart);
+    log.onDone = (task, ms, attempt) => { if (this.opActive?.operationId === operationId) this.stepTimes.push({ step: this.status.phase === 'reconciling' && !this.examiningInput ? 'reconcile' : task, ms, retry: attempt > 1 }); };
     // Why a structured reply was rejected and sent again (shown in the timing tooltip).
-    taskDefaults.onReject = (task, error) => { if (this.opActive?.operationId === operationId) this.rejects.push(`${task}: ${error.slice(0, 200)}`); };
+    log.onReject = (task, error) => { if (this.opActive?.operationId === operationId) this.rejects.push(`${task}: ${error}`); };
     const trace: OperationTrace = { operationId, op, attempts: [], prompts: [], outcome: 'failed' };
     this.lastTrace = trace;
     this.traces.push(trace);
@@ -1799,7 +1825,9 @@ export class CanonEngine {
       this.setStatus('reconciling', 'Reconciling the selected transcript…');
       await this.host.settle?.();
       // New chats: the player's profile is read from the Persona before the first turn (its seed enters history).
+      log.stage = 'profile';
       await this.ensureProfile(abort.signal, operationId);
+      log.stage = 'reconcile';
       await this.reconcile('operation', { signal: abort.signal, excludeLastAssistant: excludeLast });
       const c = this.campaign()!;
       if (c.recoveryState.status === 'conflict') throw new EngineError('conflicting_transcript', `Retained message #${c.recoveryState.messageIndex} is incompatible with the edited history. Edit that message or regenerate from it in a new branch.`);
@@ -1818,6 +1846,7 @@ export class CanonEngine {
           this.notice('warn', `Pack coverage ended at ${formatTick(pack.coverage.end, c.binding.originDate)}. No further canon is scheduled; bind an updated pack to continue with authored history.`);
         }
         // Horae freshness barrier / stale-memory handling
+        log.stage = 'horae';
         const horaeNote = await this.timeStep('horae', this.horaeBarrier(abort.signal));
         // The GM's current time: Horae's time for the last reply when it is ahead of the committed clock.
         const ctxClock = this.horaeTick(clock) ?? clock;
@@ -1849,6 +1878,7 @@ export class CanonEngine {
         }
 
         // Planning (rolling, bounded) and, in parallel, how the world reacts to the player (separate goals).
+        log.stage = 'plan';
         this.setStatus('planning', 'Planning…');
         const fresh = !!userEntry && (lastIsUser || op === 'regenerate' || op === 'swipe');
         const jumpTo = fresh && userInterp?.timeJumpTo != null && userInterp.timeJumpTo > clock ? userInterp.timeJumpTo : null;
@@ -1878,7 +1908,7 @@ export class CanonEngine {
         this.checkFences(fences, excludeLast);
         // the leap's plan and the canon events it crosses, staged for this reply: the GM and the reviewer see the world
         // as it is where the leap lands
-        if (leapTo) this.setStatus('planning', 'Planning the time leap…');
+        if (leapTo) { log.stage = 'leap'; this.setStatus('planning', 'Planning the time leap…'); }
         const lp = leapTo ? await this.stageLeap(index, userEntry!, leapTo, userInterp?.leapFinal ?? null, abort.signal, operationId) : null;
         if (lp) this.checkFences(fences, excludeLast);
         const rIndex = lp ? lp.index : carriedIndex || index;
@@ -1913,6 +1943,7 @@ export class CanonEngine {
           .map((x) => ({ eventId: x.event.id, personId: x.personId, lo: companionDue(x).at, loose: companionDue(x).loose, title: x.event.title, who: index.entityName(x.personId) }));
         const opps = legacy ? this.opportunities(index, clock).filter((o) => !eng.blockedBy({ eventId: o.id }, clock)) : [];
         const sceneLabel = [horaeScene?.location ? `Location (${this.host.sceneTracker!.name}, supporting): ${horaeScene.location}.` : '', horaeScene?.characters?.length ? `Present: ${horaeScene.characters.join(', ')}.` : '', horaeNote].filter(Boolean).join(' ');
+        log.stage = 'context';
         const packetArgs = {
           pack, index: rIndex, retrieval, checkpointTick: cp, origin: c.binding.originDate, sceneLabel,
           playerScope: fresh ? [this.ooc(userEntry!.text).story, ...(userInterp?.intents || []).map((i) => `intent: ${i.summary}`)] : [],
@@ -1970,6 +2001,7 @@ export class CanonEngine {
         const loreNames = uniq([...[...(offered?.actors || []), ...required.flatMap((o) => o.actors)].map((a) => index.entityName(a)), ...this.loreNames(index, retrieval, plan)]).slice(0, 16);
 
         // Draft (private)
+        log.stage = 'draft';
         this.setStatus('generating', 'Generating (private draft)…');
         trace.prompts.push({ kind: 'engine_context', text: engineContext });
         const firstDraft = () => this.timeStep('draft', this.withTimeout(this.host.model.generateDraft({ engineContext, loreNames, lengthNote: continuing ? '' : this.lengthNote(!!leapTo), instruction: continuing ? CONTINUE_INSTRUCTION : '', excludeLastAssistant: excludeLast, signal: abort.signal }), this.settings.draftTimeoutMs, abort.signal, this.draftTimeoutMessage()));
@@ -1997,6 +2029,7 @@ export class CanonEngine {
         let lastViolations: string[] = [];
         let lastResort = false; // one extra, harsher repair when HARD problems survive the normal repairs
         for (let attempt = 0; attempt <= this.settings.maxRepairs + (lastResort ? 1 : 0); attempt++) {
+          log.stage = 'evaluate';
           this.setStatus('validating', attempt > this.settings.maxRepairs ? 'Re-checking final HARD repair…' : attempt ? `Re-checking repaired draft (${attempt}/${this.settings.maxRepairs})…` : 'Validating…');
           let review = await this.reviewCandidate({ text: candidate, index: rIndex, userEntry: lastIsUser || op !== 'continue' ? userEntry : null, operationId, signal: abort.signal, mode: 'draft', plan, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: lp?.notes || [], stagedHard: lp?.stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept });
           this.checkFences(fences, excludeLast);
@@ -2008,6 +2041,7 @@ export class CanonEngine {
           for (let round = 0; round < 3; round++) {
             const end = review.gate.sceneEnd;
             if (!end || review.gate.flashback || end.lo <= adjTo) break;
+            log.stage = 'adjudicate';
             const more = await adjudicateInterval({
               pack, state: this.overlay(rIndex.state, [...review.gate.records, ...(adj?.records || [])]), fromExclusive: clock, toInclusive: end.lo,
               exclude: new Set(review.gate.records.map((r) => r.packEventId).filter(Boolean) as string[]),
@@ -2020,6 +2054,7 @@ export class CanonEngine {
             adj = prev ? { ...prev, records: [...prev.records, ...more.records], basis: [...prev.basis, ...more.basis], notes: [...prev.notes, ...more.notes], stagedHard: new Map([...prev.stagedHard, ...more.stagedHard]), forcedUsed: prev.forcedUsed || more.forcedUsed } : more;
             if (!more.records.length) break;
             // The evaluator must see staged offscreen history: review again with it (not a repair).
+            log.stage = 'evaluate';
             const stagedIndex = new WorldIndex(pack, this.overlay(rIndex.state, adj.records.filter((r) => r.storyTime.lo <= end.lo)));
             const stagedHard = new Map([...(lp?.stagedHard || []), ...adj.stagedHard]);
             review = await this.reviewCandidate({ text: candidate, index: stagedIndex, userEntry: lastIsUser || op !== 'continue' ? userEntry : null, operationId, signal: abort.signal, mode: 'draft', plan, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: [...(lp?.notes || []), ...adj.notes], stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept });
@@ -2033,6 +2068,7 @@ export class CanonEngine {
             this.checkFences(fences, excludeLast);
           }
           const violations = [...review.gate.violations, ...review.gate.coverageGaps.map((g) => `Coverage gap: ${g}`)];
+          log.reviewed(attempt + 1, candidate.length, review.text.length, review.evaluation.violations.map(v => v.code), violations, review.gate.warnings);
           trace.attempts.push({ candidateHash: sha256(candidate), violations, coverageGaps: review.gate.coverageGaps, manifestId: review.manifest?.manifestId || '',
             ...(this.settings.debug ? { draft: candidate, warnings: review.gate.warnings.slice(0, 20) } : {}) });
           if (!violations.length && review.manifest?.complete) { accepted = { review, adj }; break; }
@@ -2040,6 +2076,7 @@ export class CanonEngine {
           const hardStuck = !lastResort && attempt === this.settings.maxRepairs && violations.some((v) => /\bHARD\b/.test(v));
           if (attempt >= this.settings.maxRepairs && !hardStuck) break;
           if (hardStuck) lastResort = true;
+          log.stage = 'repair';
           this.setStatus('generating', hardStuck ? 'Final HARD repair…' : `Repairing draft (${attempt + 1}/${this.settings.maxRepairs})…`);
           const facts = review.facts || packet.facts;
           const prevRetrieval = packetArgs.retrieval;
@@ -2086,6 +2123,7 @@ export class CanonEngine {
         }
 
         // Commit
+        log.stage = 'commit';
         this.setStatus('committing', 'Saving…');
         this.checkFences(fences, excludeLast);
         const commitId = newId('cmt');
@@ -2136,6 +2174,7 @@ export class CanonEngine {
           for (const m of c.manualRecords || []) if (m.provisional === turn.id) delete m.provisional;
           this.setStatus('committing', 'Saving…');
         }
+        log.stage = 'publish';
         const done = await this.commit(c, { op, interp, fences, candidate, commitId, messageId, variantId, contentHash });
         // from here the reply is in the conversation and the world state includes it
         committed = true;
@@ -2143,6 +2182,7 @@ export class CanonEngine {
           // never reported as a success: the reply is there, but a reload would not have it (Retry saves again)
           const msg = `The reply is in the chat, but saving it failed (${c.recoveryState.reason || 'unknown error'}). Use Retry to save again.`;
           trace.error = msg;
+          log.stopAt('committing', 'persistence_failure', new Error(msg), 'save');
           this.setStatus('error', msg, { errorKind: 'persistence_failure', canRetry: true });
           this.notice('error', `${labelForError('persistence_failure')}: ${msg}`);
           return false;
@@ -2161,8 +2201,10 @@ export class CanonEngine {
         return true;
       });
     } catch (e) {
-      const err = e as EngineError;
+      const err = e instanceof Error ? e as EngineError : new EngineError('provider_failure', String(e));
       const kind = err.kind || 'provider_failure';
+      const phase = this.status.phase === 'error' || this.status.phase === 'conflict' ? 'reconciling' : this.status.phase;
+      log.stopAt(phase, kind, err, kind === 'invalid_pack' || kind.startsWith('pack_') ? 'pack' : undefined);
       trace.outcome = kind === 'cancelled' ? 'cancelled' : kind === 'stale_response' ? 'stale' : 'failed';
       trace.error = err.message;
       // the chat was changed under the operation: the conversation and the campaign the host has now are another
@@ -2181,7 +2223,7 @@ export class CanonEngine {
           const c = this.campaign();
           if (c && kind !== 'conflicting_transcript') {
             if (c.recoveryState.status === 'unsaved') c.recoveryState.op = op;
-            else c.recoveryState = { status: 'error', errorKind: kind, reason: err.message, at: this.host.now(), op };
+            else c.recoveryState = { status: 'error', errorKind: kind, reason: redactDiagnostic(err.message), at: this.host.now(), op };
           }
           this.setStatus(kind === 'conflicting_transcript' ? 'conflict' : 'error', err.message, { errorKind: kind, canRetry: kind !== 'conflicting_transcript' });
           if (!turn) this.notice('error', `${labelForError(kind)}: ${err.message}`);
@@ -2189,14 +2231,21 @@ export class CanonEngine {
       }
       return false;
     } finally {
+      log.close();
       const agg = new Map<string, { ms: number; count: number; retries: number }>();
       for (const s of this.stepTimes) { const a = agg.get(s.step) || { ms: 0, count: 0, retries: 0 }; a.ms += s.ms; a.count++; if (s.retry) a.retries++; agg.set(s.step, a); }
       const ok = trace.outcome === 'committed';
       this.lastTimings = { op, totalMs: Date.now() - opStart, ok, steps: [...agg].map(([step, a]) => ({ step, ...a })), reply: ok ? this.lastReply : null, repairs: trace.attempts.filter((a) => a.violations.length).map((a) => a.violations), ...splitRejects(this.rejects), tokens: this.host.model.takeUsage?.() || null, memo: (this.memo()?.hits ?? memoAt) - memoAt, memoStale: this.memo()?.takeStale() };
-      if (!committed && trace.outcome === 'failed') {
-        // Keep the whole story of a failed turn where the user can read it later (saved with the chat).
-        const c = this.campaign();
-        if (c && c.recoveryState.status === 'error') { c.recoveryState.details = this.failureReport(trace, this.lastTimings); void this.host.save().catch(() => {}); }
+      if (trace.outcome === 'failed' && this.campaign() === c0 && (this.host.chatId() || '') === opChat) {
+        const rs = c0.recoveryState;
+        const clock = this.current?.replay.state.clock.lo;
+        if (rs.status !== 'ok') {
+          rs.diagnostic = log.snapshot(c0, this.settings, operationId, op, this.host.now(), clock == null ? undefined : fromTick(clock), this.rejects, this.lastTimings.tokens);
+          if (rs.status === 'error') {
+            rs.details = redactDiagnostic(this.failureReport(trace, this.lastTimings));
+            void this.host.save().catch(() => {});
+          }
+        }
       }
       this.lastReport = this.settings.debug && trace.outcome !== 'cancelled' && trace.outcome !== 'stale' ? this.failureReport(trace, this.lastTimings, true) : null;
       if (this.settings.debug) this.debugLog('timing', this.lastTimings);
@@ -2300,7 +2349,7 @@ export class CanonEngine {
         await this.host.save();
         this.setStatus('idle', 'Saved');
       } catch (e) {
-        c.recoveryState = { ...before, reason: (e as Error).message, at: this.host.now() };
+        c.recoveryState = { ...before, diagnostic: undefined, reason: redactDiagnostic((e as Error).message), at: this.host.now() };
         this.setStatus('error', 'Save failed again: ' + (e as Error).message, { errorKind: 'persistence_failure', canRetry: true });
         return;
       }

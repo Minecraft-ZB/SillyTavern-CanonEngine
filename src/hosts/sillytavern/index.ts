@@ -5,7 +5,7 @@ import { StHost, StModel, ctx, gen, promptReadyFirst, promptReadyLast, loadStMod
 import { publicClock, installClockEvents } from './api';
 import { HoraeAdapter } from './horae';
 import { WriterLock } from '../browser/lock';
-import { CHAT_PROFILE, mountUi, refreshUi, renderMessageDecorations, t } from './ui';
+import { CHAT_PROFILE, mountUi, refreshUi, renderMessageDecorations, reportError, t } from './ui';
 import { notifyDone, primeNotifications } from './notify';
 import { listLibrary, loadFromLibrary, libraryMemoStore, libraryPackStore } from './library';
 import { applyLoreScan } from './lorescan';
@@ -82,13 +82,14 @@ async function interceptor(chat: any[], _contextSize: number, abort: (immediate:
     setTimeout(() => {
       ctx().deactivateSendButtons?.();
       if (globalSettings().notifyDone) primeNotifications();
-      engine!.runOperation(op, prior).then((ok) => announceDone(ok)).finally(() => {
+      engine!.runOperation(op, prior).then((ok) => announceDone(ok)).catch(e => reportError('interceptor', e)).finally(() => {
         try { ctx().activateSendButtons?.(); } catch { /* ignore */ }
         refreshUi();
       });
     }, 0);
   } catch (e) {
     console.error('[CanonEngine] interceptor error', e);
+    reportError('interceptor', e);
   }
 }
 
@@ -200,6 +201,7 @@ async function init() {
   }
   es.on(et.CHAT_CHANGED, async () => {
     if (!engine) return;
+    document.getElementById('canon-report')?.remove();
     engine.sourceChanged('chat_changed');
     host!.sceneTracker = HoraeAdapter.detect();
     model.horaePresent = !!host!.sceneTracker;
@@ -234,6 +236,7 @@ async function init() {
     if (c?.eventSource) await init();
   } catch (e) {
     console.error('[CanonEngine] failed to initialize', e);
+    reportError('initialize', e);
   }
 })();
 

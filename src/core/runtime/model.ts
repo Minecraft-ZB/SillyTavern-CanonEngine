@@ -30,6 +30,7 @@ const TASK_SCHEMAS: Record<string, Record<string, any>> = {
   extract_user: extractUserSchema, discover: discoverSchema, evaluate: evaluateSchema, adjudicate: adjudicateSchema, impact: impactSchema, plan: planSchema, digest: digestSchema, profile: profileSchema, integrate: integrateSchema, foreknow: foreknowSchema, leap: leapSchema, world_check: worldCheckSchema, mind: mindSchema, affiliations: affiliationsSchema, ends: endsSchema, relate: relateSchema, combat: combatSchema, combat_fill: combatFillSchema, combat_who: combatWhoSchema, persona_abilities: personaAbilitiesSchema, world_changes: worldChangesSchema, world_confirm: worldConfirmSchema, copilot: copilotSchema,
 };
 import { EngineError } from '../domain/util';
+import { turnLog } from './diagnostics';
 
 export type TaskName = 'extract_user' | 'discover' | 'evaluate' | 'adjudicate' | 'impact' | 'plan' | 'digest' | 'profile' | 'integrate' | 'foreknow' | 'leap' | 'world_check' | 'mind' | 'affiliations' | 'ends' | 'relate' | 'combat' | 'combat_fill' | 'combat_who' | 'persona_abilities' | 'world_changes' | 'world_confirm' | 'copilot';
 
@@ -425,12 +426,16 @@ export async function callFollowUp<T>(port: ModelPort, task: TaskName, conversat
 }
 
 async function runStructured<T>(port: ModelPort, task: TaskName, messages: ChatMsg[], opts: StructuredOpts): Promise<T> {
+  const log = turnLog(port);
+  const onDone = log?.onDone ?? taskDefaults.onDone;
+  const onReject = log?.onReject ?? taskDefaults.onReject;
   const maxAttempts = Math.max(1, opts.maxAttempts ?? 3);
   let lastErr = '';
   let budget = opts.maxTokens || 4096;
   let transientRetries = 0;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     if (opts.signal?.aborted) throw new EngineError('cancelled', 'operation cancelled');
+    const finish = log?.begin(task, attempt, budget);
     let raw: string;
     opts.onAttempt?.(attempt);
     try { taskDefaults.observer?.(task, attempt); } catch { /* UI only */ }
@@ -455,23 +460,31 @@ async function runStructured<T>(port: ModelPort, task: TaskName, messages: ChatM
       ]);
     } catch (e) {
       if (opts.signal?.aborted) throw new EngineError('cancelled', 'operation cancelled');
-      if (timedOut) throw new EngineError('provider_failure', `model request for ${task} timed out after ${Math.round(callTimeoutMs / 1000)}s (one call, via ${port.describeTaskConnection?.() || 'the configured connection'}). The model is too slow or not responding: if it is a reasoning model, turn thinking off (Canon Engine settings → extra request parameters), choose a faster analysis connection, or raise taskTimeoutMs.`);
+      if (timedOut) {
+        const error = new EngineError('provider_failure', `model request for ${task} timed out after ${Math.round(callTimeoutMs / 1000)}s (one call, via ${port.describeTaskConnection?.() || 'the configured connection'}). The model is too slow or not responding: if it is a reasoning model, turn thinking off (Canon Engine settings → extra request parameters), choose a faster analysis connection, or raise taskTimeoutMs.`);
+        finish?.('failed', error);
+        throw error;
+      }
       // Temporary provider trouble (503, 429, gateway errors, dropped connections): wait and send the
       // same request again. Nothing was produced, so this does not count as a parse attempt.
       if (isTransient((e as Error).message) && transientRetries < TRANSIENT_DELAYS_MS.length) {
         const wait = TRANSIENT_DELAYS_MS[transientRetries++];
+        finish?.('retry', `retry in ${wait} ms: ${(e as Error).message}`);
         opts.log?.({ task, attempt, ok: false, error: `transient provider error, retrying in ${wait / 1000}s: ${(e as Error).message}`, operationId: opts.operationId });
         await abortableSleep(wait, opts.signal);
         if (opts.signal?.aborted) throw new EngineError('cancelled', 'operation cancelled');
         attempt--;
         continue;
       }
-      throw new EngineError('provider_failure', `model request failed for ${task}: ${(e as Error).message}${transientRetries ? ` (after ${transientRetries} automatic retr${transientRetries === 1 ? 'y' : 'ies'})` : ''}`);
+      const error = new EngineError('provider_failure', `model request failed for ${task}: ${(e as Error).message}${transientRetries ? ` (after ${transientRetries} automatic retr${transientRetries === 1 ? 'y' : 'ies'})` : ''}`);
+      finish?.('failed', error);
+      throw error;
     } finally {
       if (timer) clearTimeout(timer);
       opts.signal?.removeEventListener('abort', onOuterAbort);
-      try { taskDefaults.onDone?.(task, Date.now() - callStart, attempt); } catch { /* UI only */ }
+      try { onDone?.(task, Date.now() - callStart, attempt); } catch { /* UI only */ }
     }
+    let allProblems: string | undefined;
     try {
       let data = extractJson(raw);
       // Schema-driven normalization first (see normalize.ts); only what decides a check is sent back.
@@ -480,7 +493,7 @@ async function runStructured<T>(port: ModelPort, task: TaskName, messages: ChatM
       data = wrapBareItem(data, TASK_SCHEMAS[task], normNotes);
       data = normalizeToSchema(data, TASK_SCHEMAS[task], normNotes);
       const drops = normNotes.filter((n) => n.startsWith('dropped'));
-      for (const n of drops) try { taskDefaults.onReject?.(task, `kept after a fix: ${n}`); } catch { /* UI only */ }
+      for (const n of drops) try { onReject?.(task, `kept after a fix: ${n}`); } catch { /* UI only */ }
       if (normNotes.length > drops.length) opts.log?.({ task, attempt, ok: true, error: `normalized: ${normNotes.filter((n) => !n.startsWith('dropped')).slice(0, 8).join('; ')}`, operationId: opts.operationId });
       const v = validators[task];
       if (!v(data)) {
@@ -494,10 +507,13 @@ async function runStructured<T>(port: ModelPort, task: TaskName, messages: ChatM
           for (let j = 0; j < 6 && repairEnums(data, (v.errors || []) as any[]); j++) if (v(data)) { fixed = true; break; }
         }
         if (fixed) {
+          finish?.('fixed', [...normNotes, ...repairNotes].join('\n'));
           opts.log?.({ task, attempt, ok: true, operationId: opts.operationId });
-          for (const n of repairNotes) try { taskDefaults.onReject?.(task, `kept after a fix: ${n}`); } catch { /* UI only */ }
+          for (const n of repairNotes) try { onReject?.(task, `kept after a fix: ${n}`); } catch { /* UI only */ }
           return data as T;
         }
+        // Keep every failing path for the report, without growing the repair prompt.
+        if (finish) allProblems = (v.errors || []).map(e => `${e.instancePath || '/'} ${e.message}`).join('\n');
         const errs = ((v.errors || []) as any[]).slice(0, 8).map((e) => {
           const allowed = (e.params as { allowedValues?: unknown[] } | undefined)?.allowedValues;
           const extra = (e.params as { additionalProperty?: string } | undefined)?.additionalProperty;
@@ -506,6 +522,7 @@ async function runStructured<T>(port: ModelPort, task: TaskName, messages: ChatM
         }).join('; ');
         throw new Error('schema violation: ' + errs);
       }
+      finish?.(normNotes.length ? 'fixed' : 'ok', normNotes.join('\n'));
       opts.log?.({ task, attempt, ok: true, operationId: opts.operationId });
       return data as T;
     } catch (e) {
@@ -514,7 +531,7 @@ async function runStructured<T>(port: ModelPort, task: TaskName, messages: ChatM
       const cutOff = looksTruncated(text);
       if (/no parseable JSON/.test(lastErr)) lastErr += ` (${text.length} chars${cutOff ? ', cut off mid-JSON: the reply hit its length limit' : ''}; ends with: ${JSON.stringify(text.slice(-80))})`;
       opts.log?.({ task, attempt, ok: false, error: lastErr, operationId: opts.operationId });
-      try { taskDefaults.onReject?.(task, lastErr); } catch { /* UI only */ }
+      try { onReject?.(task, lastErr); } catch { /* UI only */ }
       if (cutOff && SALVAGEABLE.has(task)) {
         // Helper output cut off at the length limit: keep its complete items rather than paying for a
         // longer resend that is likely to be cut off again.
@@ -523,10 +540,18 @@ async function runStructured<T>(port: ModelPort, task: TaskName, messages: ChatM
         const v = validators[task];
         if (part && (v(part) || (() => { for (let k = 0; k < 6 && repairEnums(part, (v.errors || []) as any[]); k++) if (v(part)) return true; return false; })())) {
           opts.log?.({ task, attempt, ok: true, error: 'salvaged complete items from a cut-off reply', operationId: opts.operationId });
-          try { taskDefaults.onReject?.(task, 'reply cut off at the length limit; kept its complete items'); } catch { /* UI only */ }
+          finish?.('fixed', 'Truncated output. Kept complete items only.');
+          try { onReject?.(task, 'reply cut off at the length limit; kept its complete items'); } catch { /* UI only */ }
           return part as T;
         }
       }
+      const problem = allProblems ? 'schema violation:\n' + allProblems : lastErr;
+      if (attempt === maxAttempts) {
+        const error = new EngineError('invalid_model_json', `invalid structured output for ${task}: ${lastErr}`);
+        finish?.('failed', error, problem);
+        throw error;
+      }
+      finish?.('retry', problem);
       if (cutOff) {
         // A truncated reply will be truncated again at the same budget: raise it and ask for brevity.
         budget = Math.min(16384, Math.round(budget * 2));

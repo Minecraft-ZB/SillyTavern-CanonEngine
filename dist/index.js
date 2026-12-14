@@ -28868,10 +28868,10 @@ function applyChange(cur, d) {
   if (d.op === "add") return cur === void 0 ? { value: d.value } : "same";
   return cur !== void 0 && valuesEqual(cur, d.value) ? { value: void 0 } : "same";
 }
-function deltaText(d, name2 = (x) => x) {
-  const who = `${name2(d.entity_id)}.${d.predicate}`;
+function deltaText(d, name3 = (x) => x) {
+  const who = `${name3(d.entity_id)}.${d.predicate}`;
   if (d.op === "unset") return `${who} unset`;
-  const show2 = (v) => Array.isArray(v) ? `[${v.map((x) => name2(String(x))).join(", ")}]` : typeof v === "string" ? name2(v) : JSON.stringify(v);
+  const show2 = (v) => Array.isArray(v) ? `[${v.map((x) => name3(String(x))).join(", ")}]` : typeof v === "string" ? name3(v) : JSON.stringify(v);
   if (d.op === "set") return `${who}=${show2(d.value)}`;
   return `${who} ${d.op === "add" ? "+" : "\u2212"}${show2(d.value)}`;
 }
@@ -29678,10 +29678,10 @@ function lintPack(input) {
   const warnings = [];
   const err = (path, message) => errors.push({ level: "error", path, message });
   const warn = (path, message) => warnings.push({ level: "warning", path, message });
-  const ns = (arr, name2) => {
+  const ns = (arr, name3) => {
     const m = /* @__PURE__ */ new Map();
     arr.forEach((x, i) => {
-      if (m.has(x.id)) err(`/${name2}/${i}/id`, `duplicate ${name2} id "${x.id}"`);
+      if (m.has(x.id)) err(`/${name3}/${i}/id`, `duplicate ${name3} id "${x.id}"`);
       else m.set(x.id, x);
     });
     return m;
@@ -31240,8 +31240,8 @@ function worldResults(items2, outs) {
     for (const r of o.items || []) {
       const it = byRef.get(r.ref);
       if (!it || r.action === "keep") continue;
-      const name2 = it.kind === "entity" && r.action === "replace" ? String(r.name || "").trim().slice(0, 200) : "";
-      const renamed = !!name2 && name2 !== it.title;
+      const name3 = it.kind === "entity" && r.action === "replace" ? String(r.name || "").trim().slice(0, 200) : "";
+      const renamed = !!name3 && name3 !== it.title;
       const content = String(r.content || "").trim() || (renamed ? it.text : "");
       if (r.action === "replace" && (!content || content === it.text.trim() && !renamed)) continue;
       if (r.action === "replace" && content !== it.text.trim()) {
@@ -31258,7 +31258,7 @@ function worldResults(items2, outs) {
         ...it.book !== void 0 ? { book: it.book, uid: it.uid } : {},
         ...it.target ? { target: it.target } : {},
         title: it.title,
-        ...renamed ? { name: name2 } : {},
+        ...renamed ? { name: name3 } : {},
         action: r.action,
         content: r.action === "replace" ? content : "",
         original: it.text,
@@ -31451,12 +31451,12 @@ var WorldIndex = class _WorldIndex {
     const stage = (i) => r && i >= 0 ? { bond: r.stages[i].bond, views: r.stages[i].views, ...r.stages[i].together ? { together: r.stages[i].together } : {} } : null;
     const changes = this.relationChanges(k);
     if (!changes.length) {
-      const line2 = this.canonLine(k);
-      const body2 = stage(line2.index);
-      return body2 ? { people: r.people, ...body2, since: line2.since, source: "pack" } : null;
+      const line3 = this.canonLine(k);
+      const body2 = stage(line3.index);
+      return body2 ? { people: r.people, ...body2, since: line3.since, source: "pack" } : null;
     }
-    const line = this.canonLine(k, changes[0].seq);
-    let body = stage(line.index);
+    const line2 = this.canonLine(k, changes[0].seq);
+    let body = stage(line2.index);
     for (const c of changes) body = mergeRelation(body, c);
     const last2 = changes[changes.length - 1];
     return body ? { people: r?.people || last2.people, ...body, since: last2.tick, source: last2.source } : null;
@@ -31865,7 +31865,7 @@ function checkProposal(index, out) {
       continue;
     }
     seen.add(`${eid}|${c.predicate}`);
-    const name2 = index.entityName(eid);
+    const name3 = index.entityName(eid);
     const why = String(c.why || "").slice(0, 300);
     if (c.value === null) {
       if (!cur.known) {
@@ -31873,7 +31873,7 @@ function checkProposal(index, out) {
         continue;
       }
       deltas.push({ op: "unset", entity_id: eid, predicate: c.predicate });
-      lines.push({ entityId: eid, name: name2, predicate: c.predicate, from: show(index, pack2, c.predicate, cur.value), to: "\u2014", why });
+      lines.push({ entityId: eid, name: name3, predicate: c.predicate, from: show(index, pack2, c.predicate, cur.value), to: "\u2014", why });
       continue;
     }
     let value = coerceClaimValue(pack2, c.predicate, c.value);
@@ -31920,7 +31920,7 @@ function checkProposal(index, out) {
       continue;
     }
     deltas.push({ op: "set", entity_id: eid, predicate: c.predicate, value, until: "lasting" });
-    lines.push({ entityId: eid, name: name2, predicate: c.predicate, from: show(index, pack2, c.predicate, cur.known ? cur.value : void 0), to: show(index, pack2, c.predicate, value), why });
+    lines.push({ entityId: eid, name: name3, predicate: c.predicate, from: show(index, pack2, c.predicate, cur.known ? cur.value : void 0), to: show(index, pack2, c.predicate, value), why });
   }
   if (!errors.length && !deltas.length && !out.accept_as_is) errors.push("the proposal changes nothing: give corrections, or accept_as_is when no fact can solve it");
   return errors.length ? { deltas: [], lines: [], errors } : { deltas, lines, errors };
@@ -36408,6 +36408,98 @@ var copilot_schema_default = {
   additionalProperties: false
 };
 
+// src/core/runtime/types.ts
+var STORAGE_VERSION = 1;
+var ENGINE_RELEASE = "1.56.3";
+
+// src/core/runtime/diagnostics.ts
+function redactDiagnostic(text) {
+  return String(text ?? "").replace(/; ends with: .*/gi, "; [response excerpt omitted]").replace(/(?:https?|wss?):\/\/[^\s"'<>()]+/gi, "[URL]").replace(/(?:[A-Z]:[\\/]|\/(?:home|Users)\/)[^\r\n"<>]+/gi, "[path]").replace(/((?:authorization|proxy-authorization|cookie|set-cookie)["']?\s*[:=]\s*)[^\r\n]+/gi, "$1[redacted]").replace(/((?:api[-_ ]?key|access[-_ ]?token|refresh[-_ ]?token|token|secret|password|passwd|x-auth-token)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;&}]+)/gi, "$1[redacted]").replace(/\b(?:Bearer|Basic)\s+\S+|\b(?:sk-|gh[pousr]_|github_pat_)[\w.-]+/gi, "[redacted]");
+}
+var active = /* @__PURE__ */ new WeakMap();
+function turnLog(port) {
+  return active.get(port);
+}
+var TurnLog = class {
+  constructor(port, started) {
+    this.port = port;
+    this.started = started;
+    active.set(port, this);
+  }
+  port;
+  started;
+  onDone;
+  onReject;
+  steps = [];
+  failures = /* @__PURE__ */ new WeakMap();
+  stop;
+  stage = "reconcile";
+  close() {
+    if (active.get(this.port) === this) active.delete(this.port);
+  }
+  reviewed(attempt, rawChars, reviewedChars, codes, violations, warnings) {
+    this.stage = "gate";
+    this.steps.push({
+      step: "gate",
+      startMs: Date.now() - this.started,
+      attempt,
+      result: violations.length ? "blocked" : "ok",
+      reason: violations.map(redactDiagnostic).join("\n"),
+      review: { rawChars, reviewedChars, codes: codes.map(redactDiagnostic), warnings: warnings.map(redactDiagnostic) }
+    });
+  }
+  begin(step2, attempt, budget) {
+    const start = Date.now();
+    const item2 = { step: step2, startMs: start - this.started, result: "pending", attempt, budget };
+    this.steps.push(item2);
+    return (result, error, detail) => {
+      item2.ms = Date.now() - start;
+      item2.result = result;
+      if (error instanceof Error) this.failures.set(error, step2);
+      if (error) item2.reason = redactDiagnostic(detail ?? (typeof error === "string" ? error : error.message));
+    };
+  }
+  stopAt(phase, kind, error, step2) {
+    const stack = error.stack?.split("\n").filter((line2) => /^\s*at /.test(line2)).map((line2) => redactDiagnostic(line2.replace(/(?:https?|file):\/\/.*?\/([^/?#\s]+)(?:[?#][^)\s]*?)?(:\d+:\d+)\)?$/, "$1$2")));
+    const pending = this.steps.filter((s) => s.result === "pending");
+    const where = step2 ?? this.failures.get(error) ?? (pending.length === 1 && /timed out/i.test(error.message) ? pending[0].step : this.stage);
+    this.stop = { phase, kind, step: where, reason: redactDiagnostic(error.message), stack };
+  }
+  snapshot(c, settings, operationId, op, at, clock, notes, usage2) {
+    if (!this.stop) return;
+    const { maxRepairs, budgetChars, taskTimeoutMs, draftTimeoutMs } = settings;
+    return {
+      version: ENGINE_RELEASE,
+      operationId,
+      op,
+      at,
+      ...this.stop,
+      totalMs: Date.now() - this.started,
+      packVersion: c.packVersion,
+      revision: c.revision,
+      messages: c.manifest.length,
+      clock,
+      limits: { maxRepairs, budgetChars, taskTimeoutMs, draftTimeoutMs },
+      steps: this.steps.map((s) => ({ ...s })),
+      notes: notes.map(redactDiagnostic),
+      usage: usage2 ? {
+        input: usage2.input,
+        output: usage2.output,
+        calls: usage2.calls,
+        unreported: usage2.unreported,
+        storyInput: usage2.storyInput,
+        storyOutput: usage2.storyOutput,
+        costUsd: usage2.costUsd,
+        storyCostUsd: usage2.storyCostUsd,
+        costUnreported: usage2.costUnreported,
+        diem: usage2.diem,
+        backup: usage2.backup?.map(redactDiagnostic),
+        byTask: Object.fromEntries(Object.entries(usage2.byTask || {}).map(([key2, { calls, input, cached, output, usd }]) => [redactDiagnostic(key2), { calls, input, cached, output, usd }]))
+      } : void 0
+    };
+  }
+};
+
 // src/core/runtime/model.ts
 var TASK_SCHEMAS = {
   extract_user: extract_user_schema_default,
@@ -36883,12 +36975,16 @@ async function callFollowUp(port, task, conversation, question, opts = {}) {
   return runStructured(port, task, [...conversation, { role: "user", content: question }], opts);
 }
 async function runStructured(port, task, messages, opts) {
+  const log = turnLog(port);
+  const onDone = log?.onDone ?? taskDefaults.onDone;
+  const onReject = log?.onReject ?? taskDefaults.onReject;
   const maxAttempts = Math.max(1, opts.maxAttempts ?? 3);
   let lastErr = "";
   let budget = opts.maxTokens || 4096;
   let transientRetries = 0;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     if (opts.signal?.aborted) throw new EngineError("cancelled", "operation cancelled");
+    const finish = log?.begin(task, attempt, budget);
     let raw2;
     opts.onAttempt?.(attempt);
     try {
@@ -36917,24 +37013,32 @@ async function runStructured(port, task, messages, opts) {
       ]);
     } catch (e) {
       if (opts.signal?.aborted) throw new EngineError("cancelled", "operation cancelled");
-      if (timedOut) throw new EngineError("provider_failure", `model request for ${task} timed out after ${Math.round(callTimeoutMs / 1e3)}s (one call, via ${port.describeTaskConnection?.() || "the configured connection"}). The model is too slow or not responding: if it is a reasoning model, turn thinking off (Canon Engine settings \u2192 extra request parameters), choose a faster analysis connection, or raise taskTimeoutMs.`);
+      if (timedOut) {
+        const error2 = new EngineError("provider_failure", `model request for ${task} timed out after ${Math.round(callTimeoutMs / 1e3)}s (one call, via ${port.describeTaskConnection?.() || "the configured connection"}). The model is too slow or not responding: if it is a reasoning model, turn thinking off (Canon Engine settings \u2192 extra request parameters), choose a faster analysis connection, or raise taskTimeoutMs.`);
+        finish?.("failed", error2);
+        throw error2;
+      }
       if (isTransient(e.message) && transientRetries < TRANSIENT_DELAYS_MS.length) {
         const wait = TRANSIENT_DELAYS_MS[transientRetries++];
+        finish?.("retry", `retry in ${wait} ms: ${e.message}`);
         opts.log?.({ task, attempt, ok: false, error: `transient provider error, retrying in ${wait / 1e3}s: ${e.message}`, operationId: opts.operationId });
         await abortableSleep(wait, opts.signal);
         if (opts.signal?.aborted) throw new EngineError("cancelled", "operation cancelled");
         attempt--;
         continue;
       }
-      throw new EngineError("provider_failure", `model request failed for ${task}: ${e.message}${transientRetries ? ` (after ${transientRetries} automatic retr${transientRetries === 1 ? "y" : "ies"})` : ""}`);
+      const error = new EngineError("provider_failure", `model request failed for ${task}: ${e.message}${transientRetries ? ` (after ${transientRetries} automatic retr${transientRetries === 1 ? "y" : "ies"})` : ""}`);
+      finish?.("failed", error);
+      throw error;
     } finally {
       if (timer) clearTimeout(timer);
       opts.signal?.removeEventListener("abort", onOuterAbort);
       try {
-        taskDefaults.onDone?.(task, Date.now() - callStart, attempt);
+        onDone?.(task, Date.now() - callStart, attempt);
       } catch {
       }
     }
+    let allProblems;
     try {
       let data = extractJson(raw2);
       repairItems(data, "all");
@@ -36943,7 +37047,7 @@ async function runStructured(port, task, messages, opts) {
       data = normalizeToSchema(data, TASK_SCHEMAS[task], normNotes);
       const drops = normNotes.filter((n) => n.startsWith("dropped"));
       for (const n of drops) try {
-        taskDefaults.onReject?.(task, `kept after a fix: ${n}`);
+        onReject?.(task, `kept after a fix: ${n}`);
       } catch {
       }
       if (normNotes.length > drops.length) opts.log?.({ task, attempt, ok: true, error: `normalized: ${normNotes.filter((n) => !n.startsWith("dropped")).slice(0, 8).join("; ")}`, operationId: opts.operationId });
@@ -36966,13 +37070,15 @@ async function runStructured(port, task, messages, opts) {
           }
         }
         if (fixed) {
+          finish?.("fixed", [...normNotes, ...repairNotes].join("\n"));
           opts.log?.({ task, attempt, ok: true, operationId: opts.operationId });
           for (const n of repairNotes) try {
-            taskDefaults.onReject?.(task, `kept after a fix: ${n}`);
+            onReject?.(task, `kept after a fix: ${n}`);
           } catch {
           }
           return data;
         }
+        if (finish) allProblems = (v.errors || []).map((e) => `${e.instancePath || "/"} ${e.message}`).join("\n");
         const errs = (v.errors || []).slice(0, 8).map((e) => {
           const allowed = e.params?.allowedValues;
           const extra = e.params?.additionalProperty;
@@ -36981,6 +37087,7 @@ async function runStructured(port, task, messages, opts) {
         }).join("; ");
         throw new Error("schema violation: " + errs);
       }
+      finish?.(normNotes.length ? "fixed" : "ok", normNotes.join("\n"));
       opts.log?.({ task, attempt, ok: true, operationId: opts.operationId });
       return data;
     } catch (e) {
@@ -36990,7 +37097,7 @@ async function runStructured(port, task, messages, opts) {
       if (/no parseable JSON/.test(lastErr)) lastErr += ` (${text.length} chars${cutOff ? ", cut off mid-JSON: the reply hit its length limit" : ""}; ends with: ${JSON.stringify(text.slice(-80))})`;
       opts.log?.({ task, attempt, ok: false, error: lastErr, operationId: opts.operationId });
       try {
-        taskDefaults.onReject?.(task, lastErr);
+        onReject?.(task, lastErr);
       } catch {
       }
       if (cutOff && SALVAGEABLE.has(task)) {
@@ -37004,13 +37111,21 @@ async function runStructured(port, task, messages, opts) {
           return false;
         })())) {
           opts.log?.({ task, attempt, ok: true, error: "salvaged complete items from a cut-off reply", operationId: opts.operationId });
+          finish?.("fixed", "Truncated output. Kept complete items only.");
           try {
-            taskDefaults.onReject?.(task, "reply cut off at the length limit; kept its complete items");
+            onReject?.(task, "reply cut off at the length limit; kept its complete items");
           } catch {
           }
           return part;
         }
       }
+      const problem = allProblems ? "schema violation:\n" + allProblems : lastErr;
+      if (attempt === maxAttempts) {
+        const error = new EngineError("invalid_model_json", `invalid structured output for ${task}: ${lastErr}`);
+        finish?.("failed", error, problem);
+        throw error;
+      }
+      finish?.("retry", problem);
       if (cutOff) {
         budget = Math.min(16384, Math.round(budget * 2));
         messages.push({ role: "user", content: "Your previous reply was cut off at the length limit before the JSON was complete. Reply again with the COMPLETE JSON object: keep every quote under 15 characters, keep notes to a few words, and skip trivial scenery." });
@@ -37457,10 +37572,6 @@ function withUntil(d, u) {
   return { ...d, until: u };
 }
 
-// src/core/runtime/types.ts
-var STORAGE_VERSION = 1;
-var ENGINE_RELEASE = "1.56.2";
-
 // src/core/runtime/integration.ts
 var INTEGRATION_LEAD_MINUTES = 24 * 60;
 var UNANSWERED_HOLD_MINUTES = 24 * 60;
@@ -37475,9 +37586,9 @@ function worldChangesOf(out, personaText) {
   const words = (xs) => (Array.isArray(xs) ? xs : []).map((t2) => String(t2).trim()).filter(Boolean).slice(0, 12);
   const found = (out.world_changes || []).filter((w) => w?.text?.trim()).map((w) => ({ text: w.text.trim().slice(0, 600), terms: words(w.terms), ...Array.isArray(w.alters) ? { alters: words(w.alters) } : {} }));
   const n = (s) => s.normalize("NFKC").replace(/\s+/g, "").toLowerCase();
-  const marked = markedLines(personaText).map((line) => {
-    const same = found.find((w) => n(w.text).includes(n(line)) || n(line).includes(n(w.text)));
-    return { text: line.slice(0, 600), terms: same?.terms || [], ...same?.alters ? { alters: same.alters } : {}, marked: true };
+  const marked = markedLines(personaText).map((line2) => {
+    const same = found.find((w) => n(w.text).includes(n(line2)) || n(line2).includes(n(w.text)));
+    return { text: line2.slice(0, 600), terms: same?.terms || [], ...same?.alters ? { alters: same.alters } : {}, marked: true };
   });
   const rest = found.filter((w) => !marked.some((m) => n(m.text).includes(n(w.text)) || n(w.text).includes(n(m.text)))).map((w) => ({ ...w, marked: false }));
   return [...marked, ...rest].slice(0, 30);
@@ -37487,15 +37598,15 @@ function buildProfile(out, pack2, index, persona, prev) {
   const runtimeEntities = [];
   const known = (id) => id && pack2.entities.has(id) ? id : null;
   const kindOf = (id) => pack2.entities.get(id)?.kind || index.entityKind(id);
-  const name2 = (out.player?.name || persona.name || "player").trim();
-  const playerId = prev?.playerId || `rt.player.${slug(name2)}.${newId("e").slice(2, 8)}`;
+  const name3 = (out.player?.name || persona.name || "player").trim();
+  const playerId = prev?.playerId || `rt.player.${slug(name3)}.${newId("e").slice(2, 8)}`;
   const parts = (n) => {
     const p = n.split(/[·・\s]+/).filter((x) => x.length >= 2);
     return p.length > 1 ? [p[0], p[p.length - 1]] : [];
   };
-  const aliases = uniq([...out.player?.aliases || [], ...persona.name && persona.name !== name2 ? [persona.name] : [], ...parts(name2)].map((a) => a.trim()).filter((a) => a && a !== name2)).slice(0, 10);
+  const aliases = uniq([...out.player?.aliases || [], ...persona.name && persona.name !== name3 ? [persona.name] : [], ...parts(name3)].map((a) => a.trim()).filter((a) => a && a !== name3)).slice(0, 10);
   const nature = natureOf(out.nature).nature;
-  runtimeEntities.push({ id: playerId, name: name2, aliases, kind: "person", description: `The player character. ${out.player?.summary || ""}`.slice(0, 600), ...nature ? { aspects: { nature: [{ from_event: null, ...nature }] } } : {} });
+  runtimeEntities.push({ id: playerId, name: name3, aliases, kind: "person", description: `The player character. ${out.player?.summary || ""}`.slice(0, 600), ...nature ? { aspects: { nature: [{ from_event: null, ...nature }] } } : {} });
   const reuse = (n, list2) => list2?.find((x) => x.name === n)?.entityId;
   const affiliations2 = [];
   for (const a of out.affiliations || []) {
@@ -37533,7 +37644,7 @@ function buildProfile(out, pack2, index, persona, prev) {
     }
     if (!id && basis === "persona_stated") {
       id = prev?.relationships.find((x) => x.name === r.name.trim())?.entityId || `rt.person.${slug(r.name)}.${newId("e").slice(2, 8)}`;
-      runtimeEntities.push({ id, name: r.name.trim(), aliases: [], kind: "person", description: `${r.relation || ""} (from the Persona of ${name2})`.slice(0, 600) });
+      runtimeEntities.push({ id, name: r.name.trim(), aliases: [], kind: "person", description: `${r.relation || ""} (from the Persona of ${name3})`.slice(0, 600) });
     }
     const person = !!id && (kindOf(id) === "person" || runtimeEntities.some((x) => x.id === id && x.kind === "person"));
     const side = (who, s) => cleanViews(s ? [{ ...s, who }] : [], [who], void 0, false);
@@ -37623,31 +37734,31 @@ function applyPersonaAbilities(out, built, pack2) {
   const abilities = [];
   const key2 = (n) => String(n || "").normalize("NFKC").toLowerCase().replace(/[（(][^）)]*[）)]/g, "").replace(/[\s·・.,，、:：'"“”‘’「」『』_-]+/g, "");
   for (const a of out.abilities || []) {
-    const name2 = String(a.name || "").trim().slice(0, 80);
+    const name3 = String(a.name || "").trim().slice(0, 80);
     const gist = String(a.gist || "").trim().slice(0, 300);
     const parts = (a.parts || []).filter((x) => PARTS.includes(x.part) && String(x.text || "").trim()).filter((x, i, all) => all.findIndex((y) => y.part === x.part) === i).map((x) => ({ part: x.part, text: String(x.text).trim().slice(0, 500), ...x.secret && !a.secret ? { visibility: secret } : {} }));
-    if (!name2) {
+    if (!name3) {
       notes.push("an ability without a name left out");
       continue;
     }
-    if (abilities.some((x) => key2(x.name) === key2(name2))) {
-      notes.push(`ability "${name2}" given twice: kept once`);
+    if (abilities.some((x) => key2(x.name) === key2(name3))) {
+      notes.push(`ability "${name3}" given twice: kept once`);
       continue;
     }
     if (!parts.some((x) => x.part === "effect")) {
       if (!gist) {
-        notes.push(`ability "${name2}" left out: it says nothing it does`);
+        notes.push(`ability "${name3}" left out: it says nothing it does`);
         continue;
       }
       parts.unshift({ part: "effect", text: gist });
-      notes.push(`ability "${name2}": no effect given, its summary taken as what it does`);
+      notes.push(`ability "${name3}": no effect given, its summary taken as what it does`);
     }
-    let id = `${pid}.${slug(name2)}`;
-    for (let i = 2; used.has(id); i++) id = `${pid}.${slug(name2)}-${i}`;
+    let id = `${pid}.${slug(name3)}`;
+    for (let i = 2; used.has(id); i++) id = `${pid}.${slug(name3)}-${i}`;
     used.add(id);
     const links2 = (a.links || []).filter((l) => setting.has(String(l.to))).map((l) => ({ to: String(l.to), label: String(l.label || "\u5C5E\u4E8E").slice(0, 40) }));
-    const ofName = a.of && key2(a.of) !== key2(name2) ? String(a.of) : void 0;
-    abilities.push({ id, name: name2, gist: gist || name2, text: String(a.text || a.gist || "").trim().slice(0, 1200) || name2, parts, ...a.secret ? { visibility: secret } : {}, ...links2.length ? { links: links2 } : {}, source_refs: [], generated: true, ...ofName ? { ofName } : {} });
+    const ofName = a.of && key2(a.of) !== key2(name3) ? String(a.of) : void 0;
+    abilities.push({ id, name: name3, gist: gist || name3, text: String(a.text || a.gist || "").trim().slice(0, 1200) || name3, parts, ...a.secret ? { visibility: secret } : {}, ...links2.length ? { links: links2 } : {}, source_refs: [], generated: true, ...ofName ? { ofName } : {} });
   }
   const keys = (n) => [...new Set([key2(n), ...[...String(n || "").matchAll(/[（(]([^）)]*)[）)]/g)].map((m) => key2(m[1])), key2(String(n || "").replace(/[（(]|[）)]/g, ""))].filter(Boolean))];
   const byKey = (n) => {
@@ -37763,7 +37874,7 @@ function playedProfile(index, profile2) {
   });
   relationships = [...relationships, ...profile2.relationships.filter((r) => !r.person)].slice(-40);
   const n = (s) => String(s || "").normalize("NFKC").replace(/\s+/g, "").toLowerCase();
-  const same = (id, name2, t2) => t2.who && id ? t2.who === id : n(name2) === n(t2.name);
+  const same = (id, name3, t2) => t2.who && id ? t2.who === id : n(name3) === n(t2.name);
   const rank = { exists: 0, identity: 1, secrets: 2 };
   let knowers = profile2.knowers.map((k) => ({ ...k }));
   for (const t2 of index.state.ties) {
@@ -38713,13 +38824,13 @@ function leapEventInput(index, list, origin, focus = /* @__PURE__ */ new Set(), 
   let size = 0, left = 0;
   for (const x of list) {
     if (detailed.has(x.id)) continue;
-    const line = `${x.id} | ${formatTick(x.lo, origin).replace(/ \(D-?\d+\)$/, "")} | ${pack2.events.get(x.id).title}`;
-    if (size + line.length > LEAP_LINES_CHARS) {
+    const line2 = `${x.id} | ${formatTick(x.lo, origin).replace(/ \(D-?\d+\)$/, "")} | ${pack2.events.get(x.id).title}`;
+    if (size + line2.length > LEAP_LINES_CHARS) {
       left++;
       continue;
     }
-    other.push(line);
-    size += line.length + 1;
+    other.push(line2);
+    size += line2.length + 1;
   }
   return { crossed_events: crossed, ...other.length ? { other_events: other } : {}, ...left ? { not_listed: `${left} more events of the leap are not listed; they happen as in the original story` } : {} };
 }
@@ -38820,15 +38931,15 @@ function leapSection(a) {
   const { index, origin, plan: plan2 } = a;
   const pack2 = index.pack;
   const at = (id) => a.list.find((x) => x.id === id);
-  const line = (id) => {
+  const line2 = (id) => {
     const x = at(id);
     const ev = pack2.events.get(id);
     return `${formatTick(x.lo, origin).replace(/ \(D-?\d+\)$/, "")} ${ev.title}`;
   };
   const days = Math.round((a.to - a.from) / DAY);
   const span = days >= 730 ? `about ${Math.round(days / 365)} years` : days >= 60 ? `about ${Math.round(days / 30)} months` : days >= 2 ? `${days} days` : `${Math.round((a.to - a.from) / 60)} hours`;
-  const own = [...plan2.decisions].sort((x, y) => at(x[0]).lo - at(y[0]).lo).map(([id, d]) => `- ${line(id)} \u2014 ${d.decision === "occurred" ? "happens" : d.decision === "diverged" ? "happens differently" : "does not happen"}: ${d.account}${d.part ? ` (the player character: ${d.part})` : ""}`);
-  const mention = plan2.mention.slice().sort((x, y) => at(x).lo - at(y).lo).map((id) => `- ${line(id)}: ${causeOf(pack2.events.get(id))}`);
+  const own = [...plan2.decisions].sort((x, y) => at(x[0]).lo - at(y[0]).lo).map(([id, d]) => `- ${line2(id)} \u2014 ${d.decision === "occurred" ? "happens" : d.decision === "diverged" ? "happens differently" : "does not happen"}: ${d.account}${d.part ? ` (the player character: ${d.part})` : ""}`);
+  const mention = plan2.mention.slice().sort((x, y) => at(x).lo - at(y).lo).map((id) => `- ${line2(id)}: ${causeOf(pack2.events.get(id))}`);
   const limits = VOICE_KINDS.filter((k) => !a.voice[k]);
   const chapter = a.final && a.final > a.to;
   return [
@@ -39281,14 +39392,14 @@ function relationSection(index, retrieval, origin, player, playerText = "", pres
   }));
   if (!pairs.length) return "";
   pairs.sort((x, y) => x.tier - y.tier);
-  const name2 = (id) => index.entityName(id);
+  const name3 = (id) => index.entityName(id);
   const shown = pairs.slice(0, RELATION_MAX);
-  const address = shown.flatMap(({ rel }) => rel.ended ? [] : rel.views.filter((v) => v.address?.length).map((v) => `- ${name2(v.who)} \u2192 ${name2(rel.people.find((x) => x !== v.who))}: ${addressLine(v.address)}`));
+  const address = shown.flatMap(({ rel }) => rel.ended ? [] : rel.views.filter((v) => v.address?.length).map((v) => `- ${name3(v.who)} \u2192 ${name3(rel.people.find((x) => x !== v.who))}: ${addressLine(v.address)}`));
   return RELATION_HEAD + "\n" + shown.map(({ rel }) => {
     const [a, b] = rel.people;
     const from = rel.source === "pack" ? "" : rel.source === "persona" ? " (from the Persona)" : ` (changed in this game, ${formatTick(rel.since, origin)})`;
-    const views = rel.views.filter((v) => v.sees).map((v) => `${name2(v.who)} \u2192 ${name2(v.who === a ? b : a)}: ${v.sees}`);
-    return `- ${name2(a)} [${a}] \u2194 ${name2(b)} [${b}]: ${rel.ended ? "ENDED: " : ""}${rel.bond}${from}${views.length ? " | " + views.join(" | ") : ""}${rel.together ? ` | together: ${rel.together}` : ""}`;
+    const views = rel.views.filter((v) => v.sees).map((v) => `${name3(v.who)} \u2192 ${name3(v.who === a ? b : a)}: ${v.sees}`);
+    return `- ${name3(a)} [${a}] \u2194 ${name3(b)} [${b}]: ${rel.ended ? "ENDED: " : ""}${rel.bond}${from}${views.length ? " | " + views.join(" | ") : ""}${rel.together ? ` | together: ${rel.together}` : ""}`;
   }).join("\n") + (address.length ? `
 
 ${ADDRESS_HEAD}
@@ -39514,20 +39625,20 @@ function fightFromMessage(out, index, text, src, st, playerId, names = [], at) {
   const made = [];
   const byName = /* @__PURE__ */ new Map();
   for (const p of out.new_people || []) {
-    const name2 = String(p.name || "").trim();
-    if (!name2) continue;
+    const name3 = String(p.name || "").trim();
+    if (!name3) continue;
     if (!quoteInText(p.quote, text)) {
-      warnings.push(`fight: new person "${name2}" left out (their words are not in the message)`);
+      warnings.push(`fight: new person "${name3}" left out (their words are not in the message)`);
       continue;
     }
-    const known = index.whoOne(name2, { text, extra: names, at, kind: "person" });
+    const known = index.whoOne(name3, { text, extra: names, at, kind: "person" });
     if (known) {
-      byName.set(normalizeName(name2), known);
+      byName.set(normalizeName(name3), known);
       continue;
     }
-    const id = `rt.${slug2(name2)}.${newId("e").slice(2, 8)}`;
-    made.push({ id, name: name2, aliases: [], kind: "person", description: String(p.description || "").slice(0, 300) });
-    byName.set(normalizeName(name2), id);
+    const id = `rt.${slug2(name3)}.${newId("e").slice(2, 8)}`;
+    made.push({ id, name: name3, aliases: [], kind: "person", description: String(p.description || "").slice(0, 300) });
+    byName.set(normalizeName(name3), id);
   }
   const people = [];
   for (const x of out.participants || []) {
@@ -39565,10 +39676,10 @@ async function judgeFight(a) {
   const bystanders = uniq((a.present || []).filter((id) => a.index.entityExists(id) && !fighters.includes(id) && id !== a.playerId)).slice(0, 8);
   if (fighters.length < 1) return null;
   const notes = [];
-  const name2 = (id) => id === a.playerId ? a.personaName || a.index.entityName(id) : a.index.entityName(id);
+  const name3 = (id) => id === a.playerId ? a.personaName || a.index.entityName(id) : a.index.entityName(id);
   const namesOf = (id) => {
     const e = L.entities.get(id) || a.index.state.runtimeEntities.get(id);
-    return uniq([name2(id), ...e?.aliases || []].filter(Boolean));
+    return uniq([name3(id), ...e?.aliases || []].filter(Boolean));
   };
   const loreOf = new Map(fighters.map((id) => [id, id === a.playerId ? [] : loreAbout(a.lore, namesOf(id))]));
   const linkLine = (l) => `${l.label} ${l.node}${l.via && l.via !== l.node ? ` (through ${l.via}, which they ${l.how === "holds" ? "hold" : "belong to"})` : ""}${l.source === "fill" ? " (filled in: a guess)" : ""}`;
@@ -39589,7 +39700,7 @@ async function judgeFight(a) {
       concepts: concepts.map((n) => `${n.id} | ${n.name} | ${n.gist}`),
       people: lacking.map((id) => ({
         who: id,
-        name: name2(id),
+        name: name3(id),
         description: describe(id),
         sources: id === a.playerId ? [{ ref: "persona", text: a.personaText.slice(0, 4e3) }] : (loreOf.get(id) || []).slice(0, 4).map((e) => ({ ref: loreRef(e), text: e.content.slice(0, 1500) })),
         needs_style: id !== a.playerId && !styleOf(L, index.state, id),
@@ -39631,7 +39742,7 @@ async function judgeFight(a) {
     fixed.push({ ref: `canon:${c.event.id}`, who: o.entity_id, outcome: o, event: c.event.id });
   }
   const fixedRefs = new Set(fixed.map((f) => f.ref));
-  const valueText = (v) => (Array.isArray(v) ? v : [v]).map((x) => typeof x === "string" && index.entityExists(x) ? name2(x) : typeof x === "string" ? x : JSON.stringify(x)).join(", ");
+  const valueText = (v) => (Array.isArray(v) ? v : [v]).map((x) => typeof x === "string" && index.entityExists(x) ? name3(x) : typeof x === "string" ? x : JSON.stringify(x)).join(", ");
   const relations = [];
   for (let i = 0; i < fighters.length; i++) for (let j = i + 1; j < fighters.length; j++) {
     const r = index.relationNow(fighters[i], fighters[j]);
@@ -39650,7 +39761,7 @@ async function judgeFight(a) {
     time: a.timeLabel,
     fighters: fighters.map((id) => ({
       id,
-      name: name2(id),
+      name: name3(id),
       ...called(id),
       ...id === a.playerId ? { player_character: true, ...a.playerPublic ? { known_to_all: a.playerPublic.slice(0, 600) } : {} } : {},
       description: describe(id),
@@ -39666,7 +39777,7 @@ async function judgeFight(a) {
       id: w.node.id,
       kind: w.node.owner === w.node.id ? L.entities.get(w.node.id)?.kind || w.node.kind : w.node.kind,
       name: w.node.name,
-      ...w.node.owner && w.node.owner !== w.node.id ? { of: name2(w.node.owner) } : {},
+      ...w.node.owner && w.node.owner !== w.node.id ? { of: name3(w.node.owner) } : {},
       ...w.node.of ? { use_of: w.node.of } : {},
       reached: w.viaFrom === w.node.id ? `at work in this fight: ${now.things.find((t2) => t2.node === w.node.id)?.why || ""}` : w.via,
       ...w.full ? { text: w.node.text, ...w.node.parts ? { parts: w.node.parts.map((p) => ({ part: p.part, text: p.text })) } : {}, ...w.node.who ? { who: w.node.who } : {} } : { gist: w.node.gist }
@@ -39674,8 +39785,8 @@ async function judgeFight(a) {
     sources: [...sourceText].map(([ref, text]) => ({ ref, text: text.slice(0, 3e3) })),
     relations,
     knows,
-    ...fixed.length ? { canon_fixed: fixed.map((f) => ({ ref: f.ref, who: `${f.who} | ${name2(f.who)}`, what: `${f.outcome.predicate}${f.outcome.op === "add" ? " gains" : f.outcome.op === "remove" ? " loses" : " becomes"} ${valueText(f.outcome.value)}`, only_by: L.events.get(f.event).title })) } : {},
-    present: bystanders.map((id) => ({ id, name: name2(id), ...called(id), description: describe(id), style: styleOf(L, index.state, id)?.style || null, linked: linksOf(L, index.state, id).map(linkLine), relations: fighters.map((f) => index.relationNow(id, f)).filter(Boolean).map((r) => r.bond) })),
+    ...fixed.length ? { canon_fixed: fixed.map((f) => ({ ref: f.ref, who: `${f.who} | ${name3(f.who)}`, what: `${f.outcome.predicate}${f.outcome.op === "add" ? " gains" : f.outcome.op === "remove" ? " loses" : " becomes"} ${valueText(f.outcome.value)}`, only_by: L.events.get(f.event).title })) } : {},
+    present: bystanders.map((id) => ({ id, name: name3(id), ...called(id), description: describe(id), style: styleOf(L, index.state, id)?.style || null, linked: linksOf(L, index.state, id).map(linkLine), relations: fighters.map((f) => index.relationNow(id, f)).filter(Boolean).map((r) => r.bond) })),
     player_message: a.playerMessage,
     statements: a.statements,
     recent: a.recent.slice(-2e3)
@@ -39771,15 +39882,15 @@ async function judgeFight(a) {
     const count = typeof s.count === "number" && Number.isFinite(s.count) ? Math.max(0, Math.round(s.count)) : null;
     let node = s.node && N.has(s.node) ? s.node : null;
     if (node && N.get(node).kind === "ability" && !linksOf(L, index.state, who).some((l) => l.node === node) && fighters.some((f) => f !== who && linksOf(L, index.state, f).some((l) => l.node === node))) {
-      notes.push(`ruling: the state "${text}" of ${name2(who)} names ${N.get(node).name}, another fighter's ability (not linked)`);
+      notes.push(`ruling: the state "${text}" of ${name3(who)} names ${N.get(node).name}, another fighter's ability (not linked)`);
       node = null;
     }
     const w = s.until && typeof s.until === "object" && "while" in s.until ? String(s.until.while) : null;
-    if (w && !inFight.includes(w)) notes.push(`ruling: the state "${text}" of ${name2(who)} lasts while "${w}", not a thing at work in the fight (lasting)`);
+    if (w && !inFight.includes(w)) notes.push(`ruling: the state "${text}" of ${name3(who)} lasts while "${w}", not a thing at work in the fight (lasting)`);
     const until = w ? "lasting" : cleanUntil(s.until);
     const old = s.replaces && !s.removed ? statusesOf(index.state, who).find((x) => normalizeName(x.text) === normalizeName(String(s.replaces)) && normalizeName(x.text) !== normalizeName(text)) : void 0;
     if (old) statuses.push({ entity: who, text: old.text, removed: true, source: "play" });
-    else if (s.replaces && !s.removed) notes.push(`ruling: the state "${text}" of ${name2(who)} replaces "${String(s.replaces).slice(0, 60)}", which they do not have (kept both)`);
+    else if (s.replaces && !s.removed) notes.push(`ruling: the state "${text}" of ${name3(who)} replaces "${String(s.replaces).slice(0, 60)}", which they do not have (kept both)`);
     statuses.push({ entity: who, text, ...count !== null ? { count } : {}, ...until ? { until } : {}, ...w && inFight.includes(w) ? { while: w } : {}, ...node ? { node } : {}, ...s.removed ? { removed: true } : {}, source: "play" });
   }
   const ended = [];
@@ -40048,15 +40159,15 @@ function rulingSection(r, names) {
   ].join("\n");
 }
 var FIGHT_START_RULE = "FIGHTS (Canon Engine judges every fight before it is written): if someone in your reply attacks someone or a fight breaks out, write up to the moment it begins \u2014 the attack comes, the first move is made \u2014 and end the reply there. Do not decide how it goes (who hits, who is hurt, who wins or escapes): Canon Engine judges it on the next turn, after the player has answered.";
-function statesSection(index, ids, name2, tick = index.state.clock.lo) {
-  const lines = uniq(ids).map((id) => ({ id, s: statusesOf(index.state, id, tick) })).filter((x) => x.s.length).map((x) => `- ${name2(x.id)} [${x.id}]: ${x.s.map((s) => `${s.text}${s.count != null ? ` \xD7${s.count}` : ""}${s.endsAt ? ` (until ${Math.max(0, s.endsAt - tick)} min from now)` : ""}`).join("; ")}`);
+function statesSection(index, ids, name3, tick = index.state.clock.lo) {
+  const lines = uniq(ids).map((id) => ({ id, s: statusesOf(index.state, id, tick) })).filter((x) => x.s.length).map((x) => `- ${name3(x.id)} [${x.id}]: ${x.s.map((s) => `${s.text}${s.count != null ? ` \xD7${s.count}` : ""}${s.endsAt ? ` (until ${Math.max(0, s.endsAt - tick)} min from now)` : ""}`).join("; ")}`);
   return lines.length ? `STATES (\u72B6\u6001 of the people here as they stand now \u2014 injuries, conditions, what they carry; they hold until the story changes them: show them where they matter, and keep counts as given):
 ${lines.join("\n")}` : "";
 }
 
 // src/core/combat/turn.ts
-async function combatBeforeReply(index, active, judge, name2) {
-  if (index.pack.combat.none !== null || !active) return { ruling: null, failed: null, section: null };
+async function combatBeforeReply(index, active2, judge, name3) {
+  if (index.pack.combat.none !== null || !active2) return { ruling: null, failed: null, section: null };
   let ruling = null, failed = null;
   if (fightNow(index.state).ongoing) {
     try {
@@ -40066,7 +40177,7 @@ async function combatBeforeReply(index, active, judge, name2) {
       failed = e.message.slice(0, 160);
     }
   }
-  return { ruling, failed, section: ruling ? rulingSection(ruling, name2) : FIGHT_START_RULE };
+  return { ruling, failed, section: ruling ? rulingSection(ruling, name3) : FIGHT_START_RULE };
 }
 
 // src/core/combat/review.ts
@@ -40134,8 +40245,8 @@ function combatEntities(idx) {
 function combatView(idx, spoilers, player, origin, rulings, query = "", focus = null) {
   const L = idx.pack, s = idx.state, tick = s.clock.lo;
   const N = combatNodes(L, s);
-  const name2 = (id) => idx.entityName(id);
-  const basisLabel = (b) => (N.get(b.ref)?.name || (b.ref === "persona" ? "Persona" : b.ref === "judgement" ? "\u5224\u65AD" : b.ref.startsWith("style:") ? `${name2(b.ref.slice(6))}\u7684\u5BF9\u6297\u503E\u5411` : b.ref.startsWith("world:") ? `${name2(b.ref.slice(6))}\u7684\u73B0\u72B6` : b.ref.startsWith("canon:") ? `\u539F\u4F5C\u300C${idx.pack.events.get(b.ref.slice(6))?.title || b.ref.slice(6)}\u300D` : b.ref.startsWith("lore:") ? `\u4E16\u754C\u4E66 ${b.ref.slice(5)}` : b.ref)) + (b.quote ? `\u300C${b.quote}\u300D` : "");
+  const name3 = (id) => idx.entityName(id);
+  const basisLabel = (b) => (N.get(b.ref)?.name || (b.ref === "persona" ? "Persona" : b.ref === "judgement" ? "\u5224\u65AD" : b.ref.startsWith("style:") ? `${name3(b.ref.slice(6))}\u7684\u5BF9\u6297\u503E\u5411` : b.ref.startsWith("world:") ? `${name3(b.ref.slice(6))}\u7684\u73B0\u72B6` : b.ref.startsWith("canon:") ? `\u539F\u4F5C\u300C${idx.pack.events.get(b.ref.slice(6))?.title || b.ref.slice(6)}\u300D` : b.ref.startsWith("lore:") ? `\u4E16\u754C\u4E66 ${b.ref.slice(5)}` : b.ref)) + (b.quote ? `\u300C${b.quote}\u300D` : "");
   const f = fightNow(s);
   const occurred = (e) => !!e && s.dispositions.get(e)?.disposition === "occurred";
   let hidden = 0;
@@ -40148,7 +40259,7 @@ function combatView(idx, spoilers, player, origin, rulings, query = "", focus = 
     const style = styleOf(L, s, id);
     return {
       id,
-      name: name2(id),
+      name: name3(id),
       ...id === player ? { player: true } : {},
       ...f.ongoing && f.participants.includes(id) ? { fighting: true } : {},
       states: statusesOf(s, id, tick).map((x) => ({ text: x.text, count: x.count ?? null, ...x.while ? { while: N.get(x.while)?.name || x.while } : {}, until: x.endsAt ? formatTick(x.endsAt, origin) : x.until && x.until !== "lasting" && "event" in x.until ? L.events.get(x.until.event)?.title || x.until.event : "", source: x.source })),
@@ -40162,7 +40273,7 @@ function combatView(idx, spoilers, player, origin, rulings, query = "", focus = 
     basis: L.combat.basis,
     fight: { ongoing: f.ongoing, people: f.participants.filter((x) => idx.entityExists(x)).map((id) => {
       const w = idx.namesNow().find((x) => x.id === id && x.source !== "ui");
-      return { id, name: name2(id), ...w ? { as: w.words, asWhy: w.why || w.quote } : {} };
+      return { id, name: name3(id), ...w ? { as: w.words, asWhy: w.why || w.quote } : {} };
     }), things: f.things.filter((x) => N.has(x.node)).map((x) => ({ node: x.node, name: N.get(x.node).name, why: x.why })), source: f.source, since: f.since === null ? null : formatTick(f.since, origin) },
     rulings: rulings.slice(-5).reverse().map(({ tick: t2, ruling: r }) => ({
       when: formatTick(t2, origin),
@@ -40173,25 +40284,25 @@ function combatView(idx, spoilers, player, origin, rulings, query = "", focus = 
         kind: N.get(w.node).kind,
         depth: w.depth,
         full: w.full,
-        via: N.get(w.from)?.name || name2(w.from),
+        via: N.get(w.from)?.name || name3(w.from),
         label: w.label,
         ...w.from === w.node ? { inFight: true } : {},
         used: [...r.exchanges.flatMap((x) => x.basis), ...(r.outcomes || []).flatMap((o) => o.basis)].some((b) => b.ref === w.node)
       })),
       cut: r.cut.filter((id) => N.has(id)).map((id) => ({ node: id, name: N.get(id).name })),
-      exchanges: r.exchanges.map((x) => ({ who: name2(x.actor), text: x.text, basis: x.basis.map(basisLabel), ...x.unsupported ? { unsupported: true } : {} })),
+      exchanges: r.exchanges.map((x) => ({ who: name3(x.actor), text: x.text, basis: x.basis.map(basisLabel), ...x.unsupported ? { unsupported: true } : {} })),
       stopped: (r.outcomes || []).filter((o) => !o.stands).map((o) => ({ quote: o.quote, why: o.why, basis: o.basis.map(basisLabel) })),
       states: [
-        ...r.statuses.map((x) => `${name2(x.entity)}\uFF1A${x.removed ? "\u2212" : ""}${x.text}${x.count != null ? ` \xD7${x.count}` : ""}`),
-        ...(r.handovers || []).map((h) => `${name2(h.object)} \u2192 ${h.to ? name2(h.to) : "\u2014"}`)
+        ...r.statuses.map((x) => `${name3(x.entity)}\uFF1A${x.removed ? "\u2212" : ""}${x.text}${x.count != null ? ` \xD7${x.count}` : ""}`),
+        ...(r.handovers || []).map((h) => `${name3(h.object)} \u2192 ${h.to ? name3(h.to) : "\u2014"}`)
       ],
       stands: r.stands,
-      joined: (r.joined || []).map(name2),
+      joined: (r.joined || []).map(name3),
       ...r.ended?.length ? { ended: r.ended.map((n) => N.get(n)?.name || n) } : {},
       over: r.over,
       overWhy: r.overWhy,
       stopAt: r.stopAt,
-      filled: [...r.filled.links.map((l) => `${name2(l.entity)} \u2192 ${N.get(l.node)?.name || l.node}`), ...r.filled.styles.map((x) => `${name2(x.entity)}\uFF1A\u5BF9\u6297\u503E\u5411`)],
+      filled: [...r.filled.links.map((l) => `${name3(l.entity)} \u2192 ${N.get(l.node)?.name || l.node}`), ...r.filled.styles.map((x) => `${name3(x.entity)}\uFF1A\u5BF9\u6297\u503E\u5411`)],
       notes: r.notes
     })),
     people,
@@ -40201,9 +40312,9 @@ function combatView(idx, spoilers, player, origin, rulings, query = "", focus = 
 }
 function settingView(idx, spoilers, listed, query, focusId) {
   const L = idx.pack, s = idx.state, nodes = combatNodes(L, s);
-  const name2 = (id) => idx.entityExists(id) ? idx.entityName(id) : nodes.get(id)?.name || id;
+  const name3 = (id) => idx.entityExists(id) ? idx.entityName(id) : nodes.get(id)?.name || id;
   const occurred = (e) => !!e && s.dispositions.get(e)?.disposition === "occurred";
-  const knowers = (v) => v && v.mode !== "public" ? v.knower_ids.map(name2) : null;
+  const knowers = (v) => v && v.mode !== "public" ? v.knower_ids.map(name3) : null;
   const isEntity = (id) => idx.entityExists(id);
   const isNode = (id) => !isEntity(id) && nodes.has(id);
   const kindOf = (id) => isEntity(id) ? L.entities.get(id)?.kind || s.runtimeEntities.get(id)?.kind || "person" : nodes.get(id)?.kind || "concept";
@@ -40245,7 +40356,7 @@ function settingView(idx, spoilers, listed, query, focusId) {
   const adj = /* @__PURE__ */ new Map();
   for (const l of graphLinks) for (const end of [l.from, l.to]) adj.set(end, [...adj.get(end) || [], l]);
   const usable = (id) => !!id && (isNode(id) ? !spoiler(id) : isEntity(id) && adj.has(id));
-  const byName = (a, b) => name2(a).localeCompare(name2(b), "zh");
+  const byName = (a, b) => name3(a).localeCompare(name3(b), "zh");
   const nodeDegree = /* @__PURE__ */ new Map();
   for (const l of graphLinks) if (isNode(l.from) && isNode(l.to)) for (const end of [l.from, l.to]) nodeDegree.set(end, (nodeDegree.get(end) || 0) + 1);
   const core = shown.map((n) => n.id).sort((a, b) => (nodeDegree.get(b) || 0) - (nodeDegree.get(a) || 0) || Number(kindOf(b) === "concept") - Number(kindOf(a) === "concept") || byName(a, b));
@@ -40257,7 +40368,7 @@ function settingView(idx, spoilers, listed, query, focusId) {
     if (!focus) return { nodes: [], edges: [], morePeople };
     const add2 = (id, depth) => {
       if (pts.has(id) || pts.size >= max) return false;
-      pts.set(id, { id, name: name2(id), kind: kindOf(id), entity: isEntity(id), depth });
+      pts.set(id, { id, name: name3(id), kind: kindOf(id), entity: isEntity(id), depth });
       return true;
     };
     add2(focus, 0);
@@ -40281,12 +40392,12 @@ function settingView(idx, spoilers, listed, query, focusId) {
   };
   const view = (id) => {
     const n = nodes.get(id);
-    const ins = (adj.get(id) || []).filter((l) => l.to === id && l.label !== null).map((l) => ({ id: l.from, name: name2(l.from), label: l.label, source: l.source || "pack", ...l.event ? { later: l.event } : {}, ...l.how ? { how: l.how } : {} }));
-    const outs = (adj.get(id) || []).filter((l) => l.from === id).map((l) => ({ node: l.to, name: name2(l.to), label: l.label, ...l.how ? { how: l.how } : {} }));
+    const ins = (adj.get(id) || []).filter((l) => l.to === id && l.label !== null).map((l) => ({ id: l.from, name: name3(l.from), label: l.label, source: l.source || "pack", ...l.event ? { later: l.event } : {}, ...l.how ? { how: l.how } : {} }));
+    const outs = (adj.get(id) || []).filter((l) => l.from === id).map((l) => ({ node: l.to, name: name3(l.to), label: l.label, ...l.how ? { how: l.how } : {} }));
     if (isEntity(id)) {
       const e = L.entities.get(id), rt = s.runtimeEntities.get(id);
       const fight = n && n.owner === id ? n : null;
-      return { id, kind: kindOf(id), entity: true, name: name2(id), gist: String(e?.static_description || rt?.description || "").slice(0, 300), text: fight ? fight.text : "", generated: false, knowers: fight ? knowers(fight.visibility) : null, parts: [], who: [], event: null, hours: "", frequency: "", out: outs, in: isEntity(id) && kindOf(id) !== "person" ? ins : [] };
+      return { id, kind: kindOf(id), entity: true, name: name3(id), gist: String(e?.static_description || rt?.description || "").slice(0, 300), text: fight ? fight.text : "", generated: false, knowers: fight ? knowers(fight.visibility) : null, parts: [], who: [], event: null, hours: "", frequency: "", out: outs, in: isEntity(id) && kindOf(id) !== "person" ? ins : [] };
     }
     if (!n) return { id, kind: "concept", entity: false, name: id, gist: "", text: "", generated: false, knowers: null, parts: [], who: [], event: null, hours: "", frequency: "", out: outs, in: ins };
     return {
@@ -40294,14 +40405,14 @@ function settingView(idx, spoilers, listed, query, focusId) {
       kind: n.kind,
       entity: false,
       name: n.name,
-      ...n.owner ? { owner: name2(n.owner) } : {},
-      ...n.of ? { of: { id: n.of, name: name2(n.of) } } : {},
+      ...n.owner ? { owner: name3(n.owner) } : {},
+      ...n.of ? { of: { id: n.of, name: name3(n.of) } } : {},
       gist: n.gist,
       text: n.text,
       generated: !!n.generated,
       knowers: knowers(n.visibility),
       parts: (n.parts || []).map((p) => ({ part: p.part, text: p.text, knowers: knowers(p.visibility) })),
-      who: (n.who || []).filter(isEntity).map(name2),
+      who: (n.who || []).filter(isEntity).map(name3),
       event: n.event_id ? L.events.get(n.event_id)?.title || n.event_id : null,
       hours: n.hours ? `${n.hours.from}\u2013${n.hours.to}` : "",
       frequency: n.frequency || "",
@@ -40316,9 +40427,9 @@ function settingView(idx, spoilers, listed, query, focusId) {
     const hits = shown.filter((n) => hay(n).includes(q)).sort((a, b) => Number(!a.name.toLowerCase().includes(q)) - Number(!b.name.toLowerCase().includes(q)));
     const who = [...adj.keys()].filter((id) => isEntity(id) && idx.allNames(id).some((x) => x.toLowerCase().includes(q))).sort(byName).slice(0, 10);
     more = Math.max(0, hits.length - SETTING_MAX);
-    found = [...who.map((id) => ({ id, name: name2(id), kind: kindOf(id) })), ...hits.slice(0, SETTING_MAX).map((n) => ({ id: n.id, name: n.name, kind: n.kind }))];
+    found = [...who.map((id) => ({ id, name: name3(id), kind: kindOf(id) })), ...hits.slice(0, SETTING_MAX).map((n) => ({ id: n.id, name: n.name, kind: n.kind }))];
   }
-  const starts = [...listed.filter((p) => adj.has(p.id)).map((p) => p.id), ...core.slice(0, 4)].map((id) => ({ id, name: name2(id), kind: kindOf(id) }));
+  const starts = [...listed.filter((p) => adj.has(p.id)).map((p) => p.id), ...core.slice(0, 4)].map((id) => ({ id, name: name3(id), kind: kindOf(id) }));
   const byKind = ["concept", "rule", "danger"].map((kind) => ({ kind, items: shown.filter((n) => n.kind === kind).map((n) => ({ id: n.id, name: n.name })).sort((a, b) => a.name.localeCompare(b.name, "zh")) })).filter((g) => g.items.length);
   return { focus: focus ? view(focus) : null, graph: graphOf(2, GRAPH_MAX), wide: graphOf(3, WIDE_MAX), found, more, starts, byKind, total: shown.length, hidden: all.length - shown.length };
 }
@@ -40403,7 +40514,7 @@ function gateHostility(h, ev, a) {
   const open = new Map(grudgesNow(st, tick).map((g) => [g.holder, g]));
   const shown = (q) => !!q && (quoteInText(q, a.text) || quoteInText(q, a.userText));
   const changes = [];
-  const name2 = (id) => a.index.entityName(id);
+  const name3 = (id) => a.index.entityName(id);
   const fought = /* @__PURE__ */ new Set([...fightNow(st).ongoing ? fightNow(st).participants : [], ...a.records.flatMap((r) => r.fight?.ongoing ? r.fight.participants : [])]);
   for (const g of open.values()) if (fought.has(g.holder)) changes.push({ holder: g.holder, why: g.why, quote: g.quote, comes: g.comes, ended: "avenged", source: "play" });
   const acted = new Set(changes.map((c) => c.holder));
@@ -40415,7 +40526,7 @@ function gateHostility(h, ev, a) {
       continue;
     }
     if (!shown(quote)) {
-      warnings.push(`grudge of ${name2(who)} left out: its words are not in the reply or the player's message`);
+      warnings.push(`grudge of ${name3(who)} left out: its words are not in the reply or the player's message`);
       continue;
     }
     if (acted.has(who)) continue;
@@ -40428,7 +40539,7 @@ function gateHostility(h, ev, a) {
     const g = who ? open.get(who) : void 0;
     if (!g || acted.has(g.holder)) continue;
     if (!shown(String(x.quote || "").trim())) {
-      warnings.push(`the end of ${name2(g.holder)}'s grudge left out: its words are not in the reply`);
+      warnings.push(`the end of ${name3(g.holder)}'s grudge left out: its words are not in the reply`);
       continue;
     }
     changes.push({ holder: g.holder, why: g.why, quote: g.quote, comes: g.comes, ended: "reconciled", source: "play" });
@@ -40445,9 +40556,9 @@ function gateHostility(h, ev, a) {
       const g = h.due.grudge;
       if (fought.has(g.holder)) {
       } else if (attackers.includes(g.holder)) {
-        begin(attackers, `${name2(g.holder)} comes for the player (grudge: ${g.why})`);
+        begin(attackers, `${name3(g.holder)} comes for the player (grudge: ${g.why})`);
         changes.push({ holder: g.holder, why: g.why, quote: g.quote, comes: g.comes, ended: "avenged", source: "play" });
-      } else violations.push(`${name2(g.holder)} holds a grudge against the player character (${g.why}) and comes for them in this reply, but the reply does not show it. Bring them in where the player character is \u2014 waiting on the way, at a door, catching up in the street \u2014 and stop where the attack begins; leave what the player character does to the player.`);
+      } else violations.push(`${name3(g.holder)} holds a grudge against the player character (${g.why}) and comes for them in this reply, but the reply does not show it. Bring them in where the player character is \u2014 waiting on the way, at a door, catching up in the street \u2014 and stop where the attack begins; leave what the player character does to the player.`);
     } else {
       if (started || attackers.length) {
         danger = { node: h.due.node.id, place: h.due.from };
@@ -40457,7 +40568,7 @@ function gateHostility(h, ev, a) {
   }
   const records = [];
   if (changes.length || danger || fight) {
-    const summary = [...changes.map((c) => `${name2(c.holder)}: ${c.ended ? `grudge over (${c.ended})` : "grudge against the player"}`), ...danger ? [`danger: ${a.index.pack.combat.nodes.get(danger.node)?.name || danger.node}`] : [], ...fight ? ["a fight begins"] : []].join("; ");
+    const summary = [...changes.map((c) => `${name3(c.holder)}: ${c.ended ? `grudge over (${c.ended})` : "grudge against the player"}`), ...danger ? [`danger: ${a.index.pack.combat.nodes.get(danger.node)?.name || danger.node}`] : [], ...fight ? ["a fight begins"] : []].join("; ");
     records.push(hostilityRecord(a.sceneEnd, [], summary, { grudges: uniqChanges(changes), ...danger ? { danger } : {}, ...fight && fight.participants.length >= 2 ? { fight } : {} }));
   }
   return { records, violations, warnings };
@@ -40487,8 +40598,8 @@ function hostilityPanelRecord(idx, change, tick, player) {
     if (!g) return null;
     return hostilityRecord(st, [], `${idx.entityName(g.holder)}: grudge taken away (Canon Engine panel)`, { grudges: [{ holder: g.holder, why: g.why, quote: g.quote, comes: g.comes, ended: "ui", source: "ui" }] });
   }
-  const name2 = change.add.name.trim();
-  const ids = idx.resolveEntity(name2).ids.filter((id) => id !== player && idx.entityKind(id) === "person");
+  const name3 = change.add.name.trim();
+  const ids = idx.resolveEntity(name3).ids.filter((id) => id !== player && idx.entityKind(id) === "person");
   if (ids.length !== 1 || !change.add.why.trim()) return null;
   return hostilityRecord(st, [], `${idx.entityName(ids[0])}: grudge against the player (Canon Engine panel)`, { grudges: [{ holder: ids[0], why: change.add.why.trim().slice(0, 200), quote: "", comes: defaultComes(tick), source: "ui" }] });
 }
@@ -40536,7 +40647,7 @@ function slug3(s) {
   return (String(s).normalize("NFKC").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "entity").slice(0, 24);
 }
 var THINKING_MARK = /<[｜|]\s*(begin|end)[▁_ ]of[▁_ ]thinking\s*[｜|]>|<\/?think(ing)?>/i;
-function namingRecord(names, st, src, name2, kind) {
+function namingRecord(names, st, src, name3, kind) {
   const one = [...new Map(names.filter((n) => NAMED_KINDS.has(kind(n.id))).map((n) => [normalizeName(n.words), n])).values()];
   if (!one.length) return null;
   return {
@@ -40547,7 +40658,7 @@ function namingRecord(names, st, src, name2, kind) {
     factsSetOrUnset: [],
     eventOccurrenceIds: [],
     visibility: { mode: "public", knower_ids: [] },
-    summary: `Names: ${one.map((n) => `\u300C${n.words}\u300D = ${name2(n.id)}`).join("; ").slice(0, 300)}`,
+    summary: `Names: ${one.map((n) => `\u300C${n.words}\u300D = ${name3(n.id)}`).join("; ").slice(0, 300)}`,
     evidenceKind: "direct",
     names: one
   };
@@ -41066,15 +41177,15 @@ function runGate(g) {
   if (/\[CANON[ _]ENGINE|ACTUAL HISTORY|FUTURE OBLIGATIONS|"entity_id"|<\/?canon/i.test(text)) violations.push("The reply leaks internal engine labels/JSON into the narrative.");
   const enactedSteps = [];
   for (const s of ev.step_enactments || []) {
-    const step = g.plan?.steps.find((x) => x.step_id === s.step_id);
+    const step2 = g.plan?.steps.find((x) => x.step_id === s.step_id);
     const occ = occByRef.get(s.occurrence_ref);
-    if (!step || !occ || !hasQuote(s.quote)) {
+    if (!step2 || !occ || !hasQuote(s.quote)) {
       warnings.push(`step enactment ${s.step_id} ignored (unknown step/occurrence or invalid evidence)`);
       continue;
     }
-    enactedSteps.push(step.step_id);
+    enactedSteps.push(step2.step_id);
     const rec = occRecords.find((r) => r.eventOccurrenceIds.includes(occ.occurrenceId));
-    if (rec) rec.enactedStepIds = [...rec.enactedStepIds || [], step.step_id];
+    if (rec) rec.enactedStepIds = [...rec.enactedStepIds || [], step2.step_id];
   }
   if (runtimeEntities.length) {
     records.push({
@@ -41178,13 +41289,13 @@ function runGate(g) {
   };
   const isPerson = (id) => (index.entityExists(id) ? index.entityKind(id) : runtimeEntities.find((r) => r.id === id)?.kind) === "person";
   const said = (t2) => normalizeName(g.userText || "").includes(normalizeName(t2));
-  const formsShown = (list, people, label, name2) => {
+  const formsShown = (list, people, label, name3) => {
     const now = index.relationNow(people[0], people[1]);
     const all = cleanForms(list, people, relationRef);
     const key2 = (t2) => normalizeName(t2);
     const out = [];
     for (const f of all) {
-      const where = `relation "${label}": form of address \u300C${f.term}\u300D (${name2(f.by)} \u2192 ${name2(f.to)}, ${f.use})`;
+      const where = `relation "${label}": form of address \u300C${f.term}\u300D (${name3(f.by)} \u2192 ${name3(f.to)}, ${f.use})`;
       const isPlayer = f.by === g.playerId;
       if (f.use !== "dropped" && !key2(f.quote).includes(key2(f.term))) {
         warnings.push(`${where} ignored: its quote does not have the term`);
@@ -41196,7 +41307,7 @@ function runGate(g) {
       }
       const otherWay = f.use !== "dropped" && (all.some((x) => x !== f && x.by === f.to && x.use !== "dropped" && key2(x.term) === key2(f.term)) || !!now?.views.find((v) => v.who === f.to)?.address?.some((a) => key2(a.term) === key2(f.term)));
       if (otherWay && !(isPlayer && said(f.term))) {
-        warnings.push(`${where} ignored: \u300C${f.term}\u300D is ${name2(f.to)}'s for ${name2(f.by)} \u2014 a form belongs to the one who uses it`);
+        warnings.push(`${where} ignored: \u300C${f.term}\u300D is ${name3(f.to)}'s for ${name3(f.by)} \u2014 a form belongs to the one who uses it`);
         continue;
       }
       out.push(f);
@@ -41228,8 +41339,8 @@ function runGate(g) {
       warnings.push(`relation "${label}" ignored: two with no relation yet need what they are to each other (bond)`);
       continue;
     }
-    const name2 = (id) => index.entityExists(id) ? index.entityName(id) : runtimeEntities.find((x) => x.id === id)?.name || id;
-    const forms = formsShown(r.address, people, label, name2);
+    const name3 = (id) => index.entityExists(id) ? index.entityName(id) : runtimeEntities.find((x) => x.id === id)?.name || id;
+    const forms = formsShown(r.address, people, label, name3);
     const quotes = ["\u300C\u300D", "\u300E\u300F", "\u201C\u201D", '""', "\u2018\u2019", "''"];
     if (bond && index.relationNow(people[0], people[1]) && forms.some((f) => quotes.some((q) => bond.includes(q[0] + f.term + q[1])))) {
       warnings.push(`relation "${label}": bond \u300C${bond}\u300D not taken: it writes out a form of address, which goes in address; the bond stays as it was`);
@@ -41250,7 +41361,7 @@ function runGate(g) {
       factsSetOrUnset: [],
       eventOccurrenceIds: [],
       visibility: { mode: "public", knower_ids: [] },
-      summary: `Relation: ${name2(people[0])} \u2013 ${name2(people[1])}: ${r.ended ? "ENDED: " : ""}${bond || "(as before)"}`.slice(0, 300),
+      summary: `Relation: ${name3(people[0])} \u2013 ${name3(people[1])}: ${r.ended ? "ENDED: " : ""}${bond || "(as before)"}`.slice(0, 300),
       evidenceKind: "direct",
       relations: [{ people, bond, views, ...together ? { together } : {}, ...r.ended ? { ended: true } : {}, quote: String(r.quote).slice(0, 300), source: "play" }]
     });
@@ -41295,16 +41406,16 @@ function runGate(g) {
   }
   if (g.playerId) {
     for (const t2 of ev.player_knowers || []) {
-      const name2 = String(t2.who || "").trim();
-      if (!name2 || !evidence(t2.quote)) {
-        warnings.push(`knower "${name2 || (t2.quote || "").slice(0, 40)}" ignored: evidence not found in text`);
+      const name3 = String(t2.who || "").trim();
+      if (!name3 || !evidence(t2.quote)) {
+        warnings.push(`knower "${name3 || (t2.quote || "").slice(0, 40)}" ignored: evidence not found in text`);
         continue;
       }
-      const id = (t2.existing_id ? resolveId(t2.existing_id) : null) || resolveId(name2);
+      const id = (t2.existing_id ? resolveId(t2.existing_id) : null) || resolveId(name3);
       if (id === g.playerId) continue;
       const about = String(t2.about || "").trim().slice(0, 400);
       if (!about && !t2.level) continue;
-      const label = (id && index.entityExists(id) ? index.entityName(id) : runtimeEntities.find((r) => r.id === id)?.name) || name2;
+      const label = (id && index.entityExists(id) ? index.entityName(id) : runtimeEntities.find((r) => r.id === id)?.name) || name3;
       records.push({
         recordId: newId("rec"),
         kind: "player_tie",
@@ -41866,7 +41977,7 @@ var BATCH = 30;
 async function settleRelations(port, pack2, index, eventIds, opts) {
   const due = index.relationsDue(eventIds);
   if (!due.length) return [];
-  const name2 = (id) => index.entityName(id);
+  const name3 = (id) => index.entityName(id);
   const actual = (e) => {
     const d = index.state.dispositions.get(e);
     const occ = d.occurrenceId ? index.state.occurrences.get(d.occurrenceId) : void 0;
@@ -41881,10 +41992,10 @@ async function settleRelations(port, pack2, index, eventIds, opts) {
       pairs: part.map((p, j) => ({
         n: j + 1,
         event: p.eventId,
-        people: p.people.map((id) => ({ id, name: name2(id) })),
+        people: p.people.map((id) => ({ id, name: name3(id) })),
         change: p.change,
-        ...p.address.length ? { address_change: p.address.map((x) => ({ who: x.who, name: name2(x.who), address: x.address })) } : {},
-        now: p.now ? { bond: p.now.bond, views: p.now.views.map((v) => ({ who: v.who, name: name2(v.who), address: v.address || [], sees: v.sees })), ...p.now.together ? { together: p.now.together } : {}, ...p.now.ended ? { ended: true } : {} } : null
+        ...p.address.length ? { address_change: p.address.map((x) => ({ who: x.who, name: name3(x.who), address: x.address })) } : {},
+        now: p.now ? { bond: p.now.bond, views: p.now.views.map((v) => ({ who: v.who, name: name3(v.who), address: v.address || [], sees: v.sees })), ...p.now.together ? { together: p.now.together } : {}, ...p.now.ended ? { ended: true } : {} } : null
       }))
     }, { signal: opts.signal, operationId: opts.operationId, log: opts.log });
     for (const a of out.pairs || []) if (part[a.n - 1]) answers.set(part[a.n - 1], a);
@@ -41906,7 +42017,7 @@ async function settleRelations(port, pack2, index, eventIds, opts) {
       eventOccurrenceIds: [],
       visibility: { mode: "public", knower_ids: [] },
       evidenceKind: "adjudication",
-      summary: `Relations after ${pack2.events.get(e)?.title || e}: ${relations.map((r) => `${name2(r.people[0])} \u2013 ${name2(r.people[1])}: ${r.ended ? "ENDED: " : ""}${r.bond || "(as before)"}`).join("; ")}`.slice(0, 300),
+      summary: `Relations after ${pack2.events.get(e)?.title || e}: ${relations.map((r) => `${name3(r.people[0])} \u2013 ${name3(r.people[1])}: ${r.ended ? "ENDED: " : ""}${r.bond || "(as before)"}`).join("; ")}`.slice(0, 300),
       relations
     };
   });
@@ -42259,8 +42370,8 @@ function splitOoc(text, keyword) {
     story += ch;
     i++;
   }
-  const line = new RegExp(`^[ \\t]*${escape(kw)}(?![\\p{L}\\p{N}_])[ \\t]*[:\uFF1A][ \\t]*(.*)$`, "gimu");
-  story = story.replace(line, (_all, body) => {
+  const line2 = new RegExp(`^[ \\t]*${escape(kw)}(?![\\p{L}\\p{N}_])[ \\t]*[:\uFF1A][ \\t]*(.*)$`, "gimu");
+  story = story.replace(line2, (_all, body) => {
     if (body.trim()) ooc.push(body.trim());
     return "";
   });
@@ -42462,11 +42573,11 @@ function relationsView(idx, spoilers, player, origin = null) {
   return { rows, hidden };
 }
 function namesView(idx, origin = null) {
-  const name2 = (id) => idx.entityName(id);
+  const name3 = (id) => idx.entityName(id);
   const now = idx.namesNow().filter((n) => idx.entityExists(n.id)).map((n) => ({
     words: n.words,
     id: n.id,
-    name: name2(n.id),
+    name: name3(n.id),
     source: n.source,
     quote: n.quote,
     why: n.why || "",
@@ -42474,7 +42585,7 @@ function namesView(idx, origin = null) {
     until: n.source === "ui" ? null : formatTick(n.last + SCENE_GAP, origin),
     recordId: n.recordId
   }));
-  const denied = idx.namesDenied().filter((n) => idx.entityExists(n.id)).map((n) => ({ words: n.words, id: n.id, name: name2(n.id), since: formatTick(n.since, origin), recordId: n.recordId }));
+  const denied = idx.namesDenied().filter((n) => idx.entityExists(n.id)).map((n) => ({ words: n.words, id: n.id, name: name3(n.id), since: formatTick(n.since, origin), recordId: n.recordId }));
   const all = [...idx.pack.entities.values(), ...idx.state.runtimeEntities.values()];
   const people = [...new Set([...all.filter((e) => e.kind === "person"), ...all.filter((e) => e.kind !== "person")].map((e) => e.name))];
   return { now, denied, people };
@@ -42551,7 +42662,7 @@ function splitRejects(all) {
     const v = m[2].match(/\): ([{["].*)$/s);
     if (v && !sample.has(k)) sample.set(k, v[1].slice(0, 120));
   }
-  return { rejects: rejects.slice(-6), fixes: [...fixes].map(([k, n]) => `${n > 1 ? `${k} \xD7${n}` : k}${sample.has(k) ? ` (e.g. ${sample.get(k)})` : ""}`).slice(0, 6) };
+  return { rejects: rejects.slice(-6).map((r) => r.slice(0, 220)), fixes: [...fixes].map(([k, n]) => `${n > 1 ? `${k} \xD7${n}` : k}${sample.has(k) ? ` (e.g. ${sample.get(k)})` : ""}`).slice(0, 6) };
 }
 function mergeClosingBeats(reply, closing, committed) {
   for (const r of closing) {
@@ -42648,9 +42759,20 @@ var CanonEngine = class {
   rejects = [];
   lastTimings = null;
   lastReply = null;
-  timeStep(step, p) {
+  async timeStep(step2, p) {
     const t0 = Date.now();
-    return p.finally(() => this.stepTimes.push({ step, ms: Date.now() - t0 }));
+    const finish = turnLog(this.host.model)?.begin(step2);
+    try {
+      const value = await p;
+      if (typeof value === "string" && !value.trim() && (step2 === "draft" || step2 === "repair")) finish?.("failed", "Empty reply");
+      else finish?.("ok");
+      return value;
+    } catch (e) {
+      finish?.("failed", e);
+      throw e;
+    } finally {
+      this.stepTimes.push({ step: step2, ms: Date.now() - t0 });
+    }
   }
   /** Lets the user cancel a reconcile that runs outside an operation (chat load, edits). */
   reconcileAbort = null;
@@ -43034,9 +43156,11 @@ var CanonEngine = class {
     if (opts.signal) return this.reconcileBody(reason, opts);
     const ac = new AbortController();
     this.reconcileAbort = ac;
+    const log = !turnLog(this.host.model) && opts.allowModel !== false ? new TurnLog(this.host.model, Date.now()) : null;
     try {
       return await this.reconcileBody(reason, { ...opts, signal: ac.signal });
     } finally {
+      log?.close();
       if (this.reconcileAbort === ac) this.reconcileAbort = null;
     }
   }
@@ -43052,6 +43176,12 @@ var CanonEngine = class {
     }
     const readOnly = !!this.host.isWriter && !this.host.isWriter();
     const allowModel = opts.allowModel !== false && !readOnly;
+    const recordFailure = (kind, error, step2) => {
+      const log = turnLog(this.host.model);
+      if (!log || this.opActive || readOnly || this.campaign() !== c) return;
+      log.stopAt("reconciling", kind, error, step2);
+      c.recoveryState.diagnostic = log.snapshot(c, this.settings, newId("op"), "rebuild", this.host.now(), void 0, []);
+    };
     taskDefaults.callTimeoutMs = this.settings.taskTimeoutMs;
     taskDefaults.observer = (task, attempt) => {
       const phase = this.status.phase;
@@ -43108,7 +43238,8 @@ var CanonEngine = class {
         if (!this.opActive) this.setStatus(c.recoveryState.status === "ok" ? "idle" : prevPhase, c.recoveryState.status === "ok" ? "Cancelled." : this.status.message);
         throw e;
       }
-      c.recoveryState = { status: "error", errorKind: err.kind || "provider_failure", reason: err.message, at: this.host.now() };
+      c.recoveryState = { status: "error", errorKind: err.kind || "provider_failure", reason: redactDiagnostic(err.message), at: this.host.now() };
+      recordFailure(err.kind || "provider_failure", err);
       this.setStatus("error", err.message, { errorKind: err.kind, canRetry: true });
       try {
         await this.host.save();
@@ -43141,6 +43272,7 @@ var CanonEngine = class {
       this.setStatus("error", c.recoveryState.reason || "", { errorKind: c.recoveryState.errorKind, canRetry: true });
     } else if (issue && (issue.status === "conflict" || issue.status === "needs_reeval" || issue.status === "missing")) {
       const conflictInterp = issue.candidates.find((x) => x.conflict);
+      const previous = c.recoveryState;
       c.recoveryState = {
         status: "conflict",
         messageId: issue.entry.messageId,
@@ -43149,6 +43281,9 @@ var CanonEngine = class {
         quote: conflictInterp?.conflict?.quote,
         at: this.host.now()
       };
+      if (previous.status === "conflict" && previous.messageId === issue.entry.messageId && previous.reason === c.recoveryState.reason && previous.diagnostic) {
+        c.recoveryState.diagnostic = previous.diagnostic;
+      } else recordFailure("conflicting_transcript", new Error(c.recoveryState.reason), "reconcile");
       this.setStatus("conflict", `Message #${issue.index} conflicts with the edited history: ${c.recoveryState.reason}`, { canRetry: true });
     } else {
       if (c.recoveryState.status === "conflict") c.recoveryState = { status: "ok" };
@@ -43175,6 +43310,7 @@ var CanonEngine = class {
       }
     } catch (e) {
       c.recoveryState = { status: "unsaved", reason: e.message, at: this.host.now() };
+      recordFailure("persistence_failure", e, "save");
       this.setStatus("error", "Saving the rebuilt state failed: " + e.message, { errorKind: "persistence_failure", canRetry: true });
     }
     this.emit();
@@ -44264,11 +44400,12 @@ ${EXTRACT_GROUPS_NOTE}` : PROMPTS.extract_user;
     const opStart = Date.now();
     const memoAt = this.memo()?.hits ?? 0;
     this.host.model.takeUsage?.();
-    taskDefaults.onDone = (task, ms, attempt) => {
+    const log = new TurnLog(this.host.model, opStart);
+    log.onDone = (task, ms, attempt) => {
       if (this.opActive?.operationId === operationId) this.stepTimes.push({ step: this.status.phase === "reconciling" && !this.examiningInput ? "reconcile" : task, ms, retry: attempt > 1 });
     };
-    taskDefaults.onReject = (task, error) => {
-      if (this.opActive?.operationId === operationId) this.rejects.push(`${task}: ${error.slice(0, 200)}`);
+    log.onReject = (task, error) => {
+      if (this.opActive?.operationId === operationId) this.rejects.push(`${task}: ${error}`);
     };
     const trace = { operationId, op, attempts: [], prompts: [], outcome: "failed" };
     this.lastTrace = trace;
@@ -44280,7 +44417,9 @@ ${EXTRACT_GROUPS_NOTE}` : PROMPTS.extract_user;
     try {
       this.setStatus("reconciling", "Reconciling the selected transcript\u2026");
       await this.host.settle?.();
+      log.stage = "profile";
       await this.ensureProfile(abort.signal, operationId);
+      log.stage = "reconcile";
       await this.reconcile("operation", { signal: abort.signal, excludeLastAssistant: excludeLast });
       const c = this.campaign();
       if (c.recoveryState.status === "conflict") throw new EngineError("conflicting_transcript", `Retained message #${c.recoveryState.messageIndex} is incompatible with the edited history. Edit that message or regenerate from it in a new branch.`);
@@ -44297,6 +44436,7 @@ ${EXTRACT_GROUPS_NOTE}` : PROMPTS.extract_user;
           this.coverageNoticeShown = true;
           this.notice("warn", `Pack coverage ended at ${formatTick(pack2.coverage.end, c.binding.originDate)}. No further canon is scheduled; bind an updated pack to continue with authored history.`);
         }
+        log.stage = "horae";
         const horaeNote = await this.timeStep("horae", this.horaeBarrier(abort.signal));
         const ctxClock = this.horaeTick(clock) ?? clock;
         let userEntry = null;
@@ -44321,6 +44461,7 @@ ${EXTRACT_GROUPS_NOTE}` : PROMPTS.extract_user;
           carried = deepClone((continuedInterp?.records || []).filter((r) => r.triggerCommitId || r.kind === "time_advance"));
           if (carried.length) carriedIndex = new WorldIndex(pack2, this.overlay(rr.state, carried));
         }
+        log.stage = "plan";
         this.setStatus("planning", "Planning\u2026");
         const fresh = !!userEntry && (lastIsUser || op === "regenerate" || op === "swipe");
         const jumpTo = fresh && userInterp?.timeJumpTo != null && userInterp.timeJumpTo > clock ? userInterp.timeJumpTo : null;
@@ -44345,7 +44486,10 @@ ${EXTRACT_GROUPS_NOTE}` : PROMPTS.extract_user;
         let plan2 = planInfo.plan;
         const integ = await integP;
         this.checkFences(fences, excludeLast);
-        if (leapTo) this.setStatus("planning", "Planning the time leap\u2026");
+        if (leapTo) {
+          log.stage = "leap";
+          this.setStatus("planning", "Planning the time leap\u2026");
+        }
         const lp = leapTo ? await this.stageLeap(index, userEntry, leapTo, userInterp?.leapFinal ?? null, abort.signal, operationId) : null;
         if (lp) this.checkFences(fences, excludeLast);
         const rIndex = lp ? lp.index : carriedIndex || index;
@@ -44372,6 +44516,7 @@ ${EXTRACT_GROUPS_NOTE}` : PROMPTS.extract_user;
         const chance = companions.filter((x) => !privateScene && !x.declined && c.foreknowledge?.[foreknowKey(x)]?.knows === false).map((x) => ({ eventId: x.event.id, personId: x.personId, lo: companionDue(x).at, loose: companionDue(x).loose, title: x.event.title, who: index.entityName(x.personId) }));
         const opps = legacy ? this.opportunities(index, clock).filter((o) => !eng.blockedBy({ eventId: o.id }, clock)) : [];
         const sceneLabel = [horaeScene?.location ? `Location (${this.host.sceneTracker.name}, supporting): ${horaeScene.location}.` : "", horaeScene?.characters?.length ? `Present: ${horaeScene.characters.join(", ")}.` : "", horaeNote].filter(Boolean).join(" ");
+        log.stage = "context";
         const packetArgs = {
           pack: pack2,
           index: rIndex,
@@ -44443,6 +44588,7 @@ ${EXTRACT_GROUPS_NOTE}` : PROMPTS.extract_user;
         }
         const engineContext = this.gmContext(packet.text, userEntry?.text, !!leapTo);
         const loreNames = uniq([...[...offered?.actors || [], ...required.flatMap((o) => o.actors)].map((a) => index.entityName(a)), ...this.loreNames(index, retrieval, plan2)]).slice(0, 16);
+        log.stage = "draft";
         this.setStatus("generating", "Generating (private draft)\u2026");
         trace.prompts.push({ kind: "engine_context", text: engineContext });
         const firstDraft = () => this.timeStep("draft", this.withTimeout(this.host.model.generateDraft({ engineContext, loreNames, lengthNote: continuing ? "" : this.lengthNote(!!leapTo), instruction: continuing ? CONTINUE_INSTRUCTION : "", excludeLastAssistant: excludeLast, signal: abort.signal }), this.settings.draftTimeoutMs, abort.signal, this.draftTimeoutMessage()));
@@ -44465,6 +44611,7 @@ ${EXTRACT_GROUPS_NOTE}` : PROMPTS.extract_user;
         let lastViolations = [];
         let lastResort = false;
         for (let attempt = 0; attempt <= this.settings.maxRepairs + (lastResort ? 1 : 0); attempt++) {
+          log.stage = "evaluate";
           this.setStatus("validating", attempt > this.settings.maxRepairs ? "Re-checking final HARD repair\u2026" : attempt ? `Re-checking repaired draft (${attempt}/${this.settings.maxRepairs})\u2026` : "Validating\u2026");
           let review = await this.reviewCandidate({ text: candidate, index: rIndex, userEntry: lastIsUser || op !== "continue" ? userEntry : null, operationId, signal: abort.signal, mode: "draft", plan: plan2, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: lp?.notes || [], stagedHard: lp?.stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept });
           this.checkFences(fences, excludeLast);
@@ -44473,6 +44620,7 @@ ${EXTRACT_GROUPS_NOTE}` : PROMPTS.extract_user;
           for (let round = 0; round < 3; round++) {
             const end = review.gate.sceneEnd;
             if (!end || review.gate.flashback || end.lo <= adjTo) break;
+            log.stage = "adjudicate";
             const more = await adjudicateInterval({
               pack: pack2,
               state: this.overlay(rIndex.state, [...review.gate.records, ...adj?.records || []]),
@@ -44493,6 +44641,7 @@ ${EXTRACT_GROUPS_NOTE}` : PROMPTS.extract_user;
             const prev = adj;
             adj = prev ? { ...prev, records: [...prev.records, ...more.records], basis: [...prev.basis, ...more.basis], notes: [...prev.notes, ...more.notes], stagedHard: new Map([...prev.stagedHard, ...more.stagedHard]), forcedUsed: prev.forcedUsed || more.forcedUsed } : more;
             if (!more.records.length) break;
+            log.stage = "evaluate";
             const stagedIndex = new WorldIndex(pack2, this.overlay(rIndex.state, adj.records.filter((r) => r.storyTime.lo <= end.lo)));
             const stagedHard = new Map([...lp?.stagedHard || [], ...adj.stagedHard]);
             review = await this.reviewCandidate({ text: candidate, index: stagedIndex, userEntry: lastIsUser || op !== "continue" ? userEntry : null, operationId, signal: abort.signal, mode: "draft", plan: plan2, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: [...lp?.notes || [], ...adj.notes], stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept });
@@ -44531,6 +44680,7 @@ ${EXTRACT_GROUPS_NOTE}` : PROMPTS.extract_user;
             this.checkFences(fences, excludeLast);
           }
           const violations = [...review.gate.violations, ...review.gate.coverageGaps.map((g) => `Coverage gap: ${g}`)];
+          log.reviewed(attempt + 1, candidate.length, review.text.length, review.evaluation.violations.map((v) => v.code), violations, review.gate.warnings);
           trace.attempts.push({
             candidateHash: sha256(candidate),
             violations,
@@ -44546,6 +44696,7 @@ ${EXTRACT_GROUPS_NOTE}` : PROMPTS.extract_user;
           const hardStuck = !lastResort && attempt === this.settings.maxRepairs && violations.some((v) => /\bHARD\b/.test(v));
           if (attempt >= this.settings.maxRepairs && !hardStuck) break;
           if (hardStuck) lastResort = true;
+          log.stage = "repair";
           this.setStatus("generating", hardStuck ? "Final HARD repair\u2026" : `Repairing draft (${attempt + 1}/${this.settings.maxRepairs})\u2026`);
           const facts = review.facts || packet.facts;
           const prevRetrieval = packetArgs.retrieval;
@@ -44592,6 +44743,7 @@ ${continuedEntry.text}` : ""), excludeLastAssistant: excludeLast, signal: abort.
         if (!accepted) {
           throw new EngineError("narrative_validation_failure", `The reply could not be validated within ${this.settings.maxRepairs} repairs${lastResort ? " plus a final HARD repair" : ""}. Last problems: ${lastViolations.slice(0, 3).join(" | ")}`);
         }
+        log.stage = "commit";
         this.setStatus("committing", "Saving\u2026");
         this.checkFences(fences, excludeLast);
         const commitId = newId("cmt");
@@ -44644,11 +44796,13 @@ ${continuedEntry.text}` : ""), excludeLastAssistant: excludeLast, signal: abort.
           for (const m of c.manualRecords || []) if (m.provisional === turn.id) delete m.provisional;
           this.setStatus("committing", "Saving\u2026");
         }
+        log.stage = "publish";
         const done = await this.commit(c, { op, interp, fences, candidate, commitId, messageId, variantId, contentHash });
         committed = true;
         if (!done.saved) {
           const msg = `The reply is in the chat, but saving it failed (${c.recoveryState.reason || "unknown error"}). Use Retry to save again.`;
           trace.error = msg;
+          log.stopAt("committing", "persistence_failure", new Error(msg), "save");
           this.setStatus("error", msg, { errorKind: "persistence_failure", canRetry: true });
           this.notice("error", `${labelForError("persistence_failure")}: ${msg}`);
           return false;
@@ -44677,8 +44831,10 @@ ${continuedEntry.text}` : ""), excludeLastAssistant: excludeLast, signal: abort.
         return true;
       });
     } catch (e) {
-      const err = e;
+      const err = e instanceof Error ? e : new EngineError("provider_failure", String(e));
       const kind = err.kind || "provider_failure";
+      const phase = this.status.phase === "error" || this.status.phase === "conflict" ? "reconciling" : this.status.phase;
+      log.stopAt(phase, kind, err, kind === "invalid_pack" || kind.startsWith("pack_") ? "pack" : void 0);
       trace.outcome = kind === "cancelled" ? "cancelled" : kind === "stale_response" ? "stale" : "failed";
       trace.error = err.message;
       const elsewhere = (this.host.chatId() || "") !== opChat;
@@ -44698,7 +44854,7 @@ ${continuedEntry.text}` : ""), excludeLastAssistant: excludeLast, signal: abort.
           const c = this.campaign();
           if (c && kind !== "conflicting_transcript") {
             if (c.recoveryState.status === "unsaved") c.recoveryState.op = op;
-            else c.recoveryState = { status: "error", errorKind: kind, reason: err.message, at: this.host.now(), op };
+            else c.recoveryState = { status: "error", errorKind: kind, reason: redactDiagnostic(err.message), at: this.host.now(), op };
           }
           this.setStatus(kind === "conflicting_transcript" ? "conflict" : "error", err.message, { errorKind: kind, canRetry: kind !== "conflicting_transcript" });
           if (!turn) this.notice("error", `${labelForError(kind)}: ${err.message}`);
@@ -44706,6 +44862,7 @@ ${continuedEntry.text}` : ""), excludeLastAssistant: excludeLast, signal: abort.
       }
       return false;
     } finally {
+      log.close();
       const agg = /* @__PURE__ */ new Map();
       for (const s of this.stepTimes) {
         const a = agg.get(s.step) || { ms: 0, count: 0, retries: 0 };
@@ -44715,13 +44872,17 @@ ${continuedEntry.text}` : ""), excludeLastAssistant: excludeLast, signal: abort.
         agg.set(s.step, a);
       }
       const ok = trace.outcome === "committed";
-      this.lastTimings = { op, totalMs: Date.now() - opStart, ok, steps: [...agg].map(([step, a]) => ({ step, ...a })), reply: ok ? this.lastReply : null, repairs: trace.attempts.filter((a) => a.violations.length).map((a) => a.violations), ...splitRejects(this.rejects), tokens: this.host.model.takeUsage?.() || null, memo: (this.memo()?.hits ?? memoAt) - memoAt, memoStale: this.memo()?.takeStale() };
-      if (!committed && trace.outcome === "failed") {
-        const c = this.campaign();
-        if (c && c.recoveryState.status === "error") {
-          c.recoveryState.details = this.failureReport(trace, this.lastTimings);
-          void this.host.save().catch(() => {
-          });
+      this.lastTimings = { op, totalMs: Date.now() - opStart, ok, steps: [...agg].map(([step2, a]) => ({ step: step2, ...a })), reply: ok ? this.lastReply : null, repairs: trace.attempts.filter((a) => a.violations.length).map((a) => a.violations), ...splitRejects(this.rejects), tokens: this.host.model.takeUsage?.() || null, memo: (this.memo()?.hits ?? memoAt) - memoAt, memoStale: this.memo()?.takeStale() };
+      if (trace.outcome === "failed" && this.campaign() === c0 && (this.host.chatId() || "") === opChat) {
+        const rs = c0.recoveryState;
+        const clock = this.current?.replay.state.clock.lo;
+        if (rs.status !== "ok") {
+          rs.diagnostic = log.snapshot(c0, this.settings, operationId, op, this.host.now(), clock == null ? void 0 : fromTick(clock), this.rejects, this.lastTimings.tokens);
+          if (rs.status === "error") {
+            rs.details = redactDiagnostic(this.failureReport(trace, this.lastTimings));
+            void this.host.save().catch(() => {
+            });
+          }
         }
       }
       this.lastReport = this.settings.debug && trace.outcome !== "cancelled" && trace.outcome !== "stale" ? this.failureReport(trace, this.lastTimings, true) : null;
@@ -44828,7 +44989,7 @@ ${continuedEntry.text}` : ""), excludeLastAssistant: excludeLast, signal: abort.
         await this.host.save();
         this.setStatus("idle", "Saved");
       } catch (e) {
-        c.recoveryState = { ...before, reason: e.message, at: this.host.now() };
+        c.recoveryState = { ...before, diagnostic: void 0, reason: redactDiagnostic(e.message), at: this.host.now() };
         this.setStatus("error", "Save failed again: " + e.message, { errorKind: "persistence_failure", canRetry: true });
         return;
       }
@@ -46247,7 +46408,7 @@ ${lines.join("\n")}`;
     const prof = this.playerProfile();
     const played = prof ? playedProfile(idx, prof.profile) : null;
     const eng = engagementView(s, idx.pack);
-    const active = new Set([...eng.scopes.values()].map((x) => x.current?.recordId).filter(Boolean));
+    const active2 = new Set([...eng.scopes.values()].map((x) => x.current?.recordId).filter(Boolean));
     const lab = (kind, label) => spoilers || !["event", "arc"].includes(kind) ? label : "\u2022\u2022\u2022";
     const members = memberships(idx, s.clock.lo);
     const zh = this.settings.uiLang !== "en";
@@ -46319,7 +46480,7 @@ ${lines.join("\n")}`;
       // read by an older release: what later ones read (who recognizes you 1.17.0, 角色常态 1.26.1) is missing until
       // the Persona is read again
       profileOld: !!prof && (prof.profile.recognizedBy === void 0 || !prof.profile.readBy || olderRelease(prof.profile.readBy, PROFILE_READ_SINCE)),
-      decisions: eng.all.map((e) => ({ recordId: e.recordId, scope: `${e.scopeKind}:${e.scopeRef}`, scopeKind: e.scopeKind, scopeRef: e.scopeRef, label: lab(e.scopeKind, e.scopeLabel), stance: e.stance, quote: e.quote, time: formatTick(e.tick, origin), source: e.source, active: active.has(e.recordId), strong: !!e.strong, binding: isBinding(e) })),
+      decisions: eng.all.map((e) => ({ recordId: e.recordId, scope: `${e.scopeKind}:${e.scopeRef}`, scopeKind: e.scopeKind, scopeRef: e.scopeRef, label: lab(e.scopeKind, e.scopeLabel), stance: e.stance, quote: e.quote, time: formatTick(e.tick, origin), source: e.source, active: active2.has(e.recordId), strong: !!e.strong, binding: isBinding(e) })),
       // contacts filed as a free storyline before 1.8.1 are grouped with the event or matter they name
       // with the player's answer to the matter (a decision, or taken up in play) for the 接受/拒绝/完成 buttons
       contacts: s.contacts.map((k) => ({ ...k, answer: contactDecision(s, k)?.stance ?? null, inPlay: answeredBy(s, k) === "play", ...k.scopeKind === "storyline" ? (() => {
@@ -46420,11 +46581,11 @@ ${lines.join("\n")}`;
    *  relation of the world between the player character and a person (someone not known yet becomes a person of the
    *  chat); what the user gives is the whole of it — what they are to each other, each side (how they see and address
    *  the other) and how they are together — and replaces the relation there. */
-  async editTie(kind, who, name2, patch) {
+  async editTie(kind, who, name3, patch) {
     if (this.opActive) throw new EngineError("incompatible_adapter", "Canon Engine is working on a reply; try again when it is done.");
     const c = this.campaign();
-    name2 = String(name2 || "").trim();
-    if (!c || !name2) return;
+    name3 = String(name3 || "").trim();
+    if (!c || !name3) return;
     if (patch && kind === "relation" && !patch.relation?.trim()) return;
     const last2 = this.host.readTranscript().filter((e) => e.role !== "system").slice(-1)[0];
     const tick = this.current?.replay.state.clock.lo ?? c.binding.startTick;
@@ -46434,18 +46595,18 @@ ${lines.join("\n")}`;
     if (kind === "relation") {
       const me = this.playerProfile()?.profile.playerId;
       if (!me) return;
-      const exact = (x) => idx.allNames(x).some((n) => normalizeName(n) === normalizeName(name2));
-      let id = (who && idx?.entityKind(who) === "person" ? who : null) || idx?.resolveEntity(name2).ids.find((x) => idx.entityKind(x) === "person" && exact(x)) || null;
+      const exact = (x) => idx.allNames(x).some((n) => normalizeName(n) === normalizeName(name3));
+      let id = (who && idx?.entityKind(who) === "person" ? who : null) || idx?.resolveEntity(name3).ids.find((x) => idx.entityKind(x) === "person" && exact(x)) || null;
       const made = [];
       if (!id) {
         if (!patch) return;
-        id = `rt.person.${name2.normalize("NFKC").toLowerCase().replace(/[^a-z0-9㐀-鿿]+/g, "-").replace(/^-|-$/g, "").slice(0, 20) || "x"}.${newId("e").slice(2, 8)}`;
-        made.push({ id, name: name2, aliases: [], kind: "person", description: patch.relation.trim().slice(0, 600) });
+        id = `rt.person.${name3.normalize("NFKC").toLowerCase().replace(/[^a-z0-9㐀-鿿]+/g, "-").replace(/^-|-$/g, "").slice(0, 20) || "x"}.${newId("e").slice(2, 8)}`;
+        made.push({ id, name: name3, aliases: [], kind: "person", description: patch.relation.trim().slice(0, 600) });
       }
       rec = {
         ...base,
         kind: "relation",
-        summary: `Relationship: ${name2} ${patch ? "set" : "removed"} (Canon Engine panel)`,
+        summary: `Relationship: ${name3} ${patch ? "set" : "removed"} (Canon Engine panel)`,
         ...made.length ? { runtimeEntities: made } : {},
         relations: [{
           people: [me, id],
@@ -46460,12 +46621,12 @@ ${lines.join("\n")}`;
         }]
       };
     } else {
-      const id = who || (idx ? idx.resolveEntity(name2).ids.find((x) => idx.entityKind(x) !== "place") : void 0) || null;
+      const id = who || (idx ? idx.resolveEntity(name3).ids.find((x) => idx.entityKind(x) !== "place") : void 0) || null;
       rec = {
         ...base,
         kind: "player_tie",
-        summary: `Who knows: ${name2} ${patch ? "set" : "removed"} (Canon Engine panel)`,
-        tie: { who: id, name: name2, level: patch?.level || "identity", about: String(patch?.about || "").trim().slice(0, 400), quote: "", source: "ui", ...patch ? {} : { removed: true } }
+        summary: `Who knows: ${name3} ${patch ? "set" : "removed"} (Canon Engine panel)`,
+        tie: { who: id, name: name3, level: patch?.level || "identity", about: String(patch?.about || "").trim().slice(0, 400), quote: "", source: "ui", ...patch ? {} : { removed: true } }
       };
     }
     c.manualRecords = [...c.manualRecords || [], { afterMessageId: last2 ? last2.messageId : null, record: rec, at: this.host.now() }];
@@ -47198,6 +47359,36 @@ var D = {
   memoStaleNote: { zh: "\u8FD9\u6B21\u66F4\u65B0\u6539\u4E86\u8FD9\u51E0\u6B65\u95EE\u6A21\u578B\u7684\u65B9\u5F0F\u3002\u4EE5\u524D\u7684\u5BF9\u5C40\u6309\u65E7\u65B9\u5F0F\u95EE\u5230\u7684\u56DE\u7B54\u5BF9\u65B0\u95EE\u6CD5\u4E0D\u4E00\u5B9A\u6210\u7ACB\uFF0C\u6240\u4EE5\u8FD9\u4E00\u5C40\u6309\u65B0\u65B9\u5F0F\u91CD\u65B0\u95EE\u4E86\u4E00\u904D\uFF08\u8D39\u7528\u548C\u7B2C\u4E00\u6B21\u5F00\u5C40\u65F6\u5DEE\u4E0D\u591A\uFF09\u3002\u65B0\u7684\u56DE\u7B54\u5DF2\u7ECF\u5B58\u4E0B\uFF0C\u4E4B\u540E\u7528\u540C\u4E00\u4E2A\u5386\u53F2\u5305\u5F00\u7684\u65B0\u5C40\u53C8\u80FD\u6CBF\u7528\u3002", en: "This update changed how these steps ask the model. Answers earlier games got the old way may not hold for the new question, so this game asked again (about what a first game costs). The new answers are kept; later games with this pack reuse them again." },
   memoNote: { zh: "\u8FD9\u4E9B\u95EE\u9898\u4EE5\u524D\u7684\u5BF9\u5C40\u7528\u540C\u4E00\u4E2A\u5386\u53F2\u5305\u95EE\u8FC7\uFF08\u540C\u6837\u7684 Persona\u3001\u4E16\u754C\u4E66\u6761\u76EE\uFF09\uFF0C\u76F4\u63A5\u6CBF\u7528\u5F53\u65F6\u7684\u56DE\u7B54\uFF0C\u6CA1\u6709\u518D\u8C03\u7528\u6A21\u578B\u3002\u300C\u672C\u5C40\u8BBE\u5B9A\u300D\u91CC\u70B9\u300C\u91CD\u65B0\u68C0\u67E5\u300D\u4F1A\u91CD\u65B0\u95EE\u4E00\u904D\u3002", en: "Earlier games with this pack asked these same questions (same Persona, same lorebook entries); their answers were reused without calling the model. Check again under This game's world asks them anew." },
   details: { zh: "\u8BE6\u60C5", en: "Details" },
+  diagnostic: { zh: "\u5B8C\u6574\u8BCA\u65AD\u62A5\u544A", en: "Full diagnostic report" },
+  reportOpen: { zh: "\u8BCA\u65AD\u62A5\u544A", en: "Report" },
+  reportHint: { zh: "\u70B9\u51FB\u8FD9\u6761\u63D0\u793A\u67E5\u770B\u8BCA\u65AD\u62A5\u544A", en: "Click this notification for the diagnostic report" },
+  reportPrivacy: { zh: "\u4EC5\u5728\u672C\u673A\u9884\u89C8\u548C\u5BFC\u51FA\u3002\u9519\u8BEF\u539F\u6587\u53EF\u80FD\u5F15\u7528\u5267\u60C5\u6216\u4EBA\u7269\uFF0C\u8BF7\u68C0\u67E5\u540E\u518D\u5206\u4EAB\u3002", en: "Local preview and export only. Review errors for story excerpts and names before sharing." },
+  reportCopy: { zh: "\u590D\u5236\u62A5\u544A", en: "Copy report" },
+  reportDownload: { zh: "\u4E0B\u8F7D TXT", en: "Save TXT" },
+  reportCopyFailed: { zh: "\u590D\u5236\u5931\u8D25\uFF0C\u8BF7\u624B\u52A8\u9009\u62E9\u6587\u5B57\u6216\u4E0B\u8F7D", en: "Copy failed. Select the text or save the file." },
+  reportSaveFailed: { zh: "\u65E0\u6CD5\u4E0B\u8F7D\uFF0C\u8BF7\u590D\u5236\u62A5\u544A", en: "Download unavailable. Copy the report instead." },
+  step_gate: { zh: "\u6B63\u6587\u4E0E\u5267\u60C5\u89C4\u5219\u68C0\u67E5", en: "Narrative and rule checks" },
+  step_context: { zh: "\u6574\u7406\u672C\u8F6E\u6A21\u578B\u8D44\u6599", en: "Prepare context" },
+  step_commit: { zh: "\u5199\u5165\u5267\u60C5\u8BB0\u5F55", en: "Update story records" },
+  step_publish: { zh: "\u628A\u56DE\u590D\u653E\u8FDB\u804A\u5929", en: "Publish reply" },
+  step_save: { zh: "\u4FDD\u5B58\u804A\u5929", en: "Save chat" },
+  step_mind: { zh: "\u89D2\u8272\u76D8\u7B97", en: "Character plans" },
+  step_ends: { zh: "\u786E\u8BA4\u72B6\u6001\u6301\u7EED\u65F6\u95F4", en: "Check durations" },
+  step_relate: { zh: "\u66F4\u65B0\u4EBA\u7269\u5173\u7CFB", en: "Update relationships" },
+  step_fight: { zh: "\u5904\u7406\u6218\u6597\u7ED3\u679C", en: "Resolve fight" },
+  step_combat: { zh: "\u6218\u6597\u5224\u5B9A", en: "Combat ruling" },
+  step_combat_fill: { zh: "\u8865\u9F50\u53C2\u6218\u8005\u8D44\u6599", en: "Complete character data" },
+  step_combat_who: { zh: "\u8BC6\u522B\u53C2\u6218\u8005", en: "Identify participants" },
+  step_copilot: { zh: "\u66F4\u6B63\u63D0\u8BAE", en: "Copilot proposal" },
+  step_digest: { zh: "\u6574\u7406\u4E8B\u4EF6\u6458\u8981", en: "Summarize events" },
+  step_initialize: { zh: "\u542F\u52A8\u63D2\u4EF6", en: "Initialize extension" },
+  step_interceptor: { zh: "\u63A5\u7BA1\u9152\u9986\u751F\u6210", en: "Generation interceptor" },
+  step_ui: { zh: "\u754C\u9762\u64CD\u4F5C", en: "Interface action" },
+  step_settings: { zh: "\u63D2\u4EF6\u8BBE\u7F6E", en: "Extension settings" },
+  step_graph: { zh: "\u5386\u53F2\u56FE\u8C31", en: "History graph" },
+  step_retry: { zh: "\u91CD\u8BD5", en: "Retry" },
+  step_branch: { zh: "\u521B\u5EFA\u804A\u5929\u5206\u652F", en: "Create chat branch" },
+  step_pack: { zh: "\u8BFB\u53D6\u5386\u53F2\u5305", en: "Load pack" },
   copy: { zh: "\u590D\u5236", en: "Copy" },
   copied: { zh: "\u5DF2\u590D\u5236", en: "Copied" },
   tabDone: { zh: "\u56DE\u590D\u5B8C\u6210", en: "reply ready" },
@@ -47749,6 +47940,80 @@ function t(key2) {
   return e ? e[lang] : key2;
 }
 
+// src/core/ui/diagnostic-report.ts
+var name = (key2, code) => {
+  const label = t(key2 + code);
+  return label === key2 + code ? code : label + " (" + code + ")";
+};
+var step = (code) => name("step_", code);
+var line = (title, value) => title + "  " + value;
+var timestamp = (at) => at != null && Number.isFinite(new Date(at).getTime()) ? new Date(at).toISOString() : "\u2014";
+function diagnosticReport(rs, action) {
+  const zh = getLang() === "zh";
+  const d = rs.diagnostic;
+  const kind = d?.kind || rs.errorKind || (rs.status === "unsaved" ? "persistence_failure" : rs.status === "conflict" ? "conflicting_transcript" : rs.status);
+  const reason = d?.reason || rs.reason || "\u2014";
+  const where = d?.step || action || (rs.status === "unsaved" ? "save" : kind.startsWith("pack_") || kind === "invalid_pack" ? "pack" : rs.status === "conflict" ? "reconcile" : void 0);
+  const lines = [
+    "Canon Engine " + (d?.version || ENGINE_RELEASE) + " \xB7 " + t("diagnostic"),
+    line(zh ? "\u505C\u6B62\u4F4D\u7F6E" : "Stopped at", [d && name("phase_", d.phase), where ? step(where) : zh ? "\u672A\u8BB0\u5F55" : "Not recorded"].filter(Boolean).join(" \u2192 ")),
+    line(zh ? "\u9519\u8BEF\u7C7B\u578B" : "Error kind", kind),
+    line(zh ? "\u505C\u6B62\u539F\u56E0" : "Reason", reason),
+    line(zh ? "\u53D1\u751F\u65F6\u95F4" : "Time", timestamp(d?.at ?? rs.at))
+  ];
+  if (rs.messageIndex != null) lines.push(line(zh ? "\u76F8\u5173\u6D88\u606F" : "Message", "#" + rs.messageIndex));
+  if (rs.quote) lines.push(line(zh ? "\u51B2\u7A81\u5F15\u6587" : "Conflict excerpt", rs.quote));
+  if (rs.status === "unsaved") lines.push(zh ? "\u4FDD\u5B58\u6CA1\u6709\u6210\u529F\u3002\u8BF7\u5148\u91CD\u8BD5\u4FDD\u5B58\uFF0C\u5237\u65B0\u9875\u9762\u53EF\u80FD\u4E22\u5931\u66F4\u6539\u3002" : "Save failed. Retry saving before reloading to avoid losing changes.");
+  if (!d) {
+    lines.push("", zh ? "\u8FD9\u6B21\u9519\u8BEF\u6CA1\u6709\u9010\u6B65\u8BB0\u5F55\u3002\u4E0B\u65B9\u53EA\u5217\u51FA\u5DF2\u6709\u4FE1\u606F\uFF0C\u9876\u90E8\u7248\u672C\u4E3A\u5F53\u524D\u63D2\u4EF6\u7248\u672C\u3002" : "No step log is available. The header shows the current extension version.");
+    if (rs.op) lines.push(line(zh ? "\u64CD\u4F5C" : "Operation", rs.op));
+    if (rs.details) lines.push("", rs.details);
+    return redactDiagnostic(lines.join("\n"));
+  }
+  const result = zh ? { ok: "\u901A\u8FC7", fixed: "\u81EA\u52A8\u4FEE\u6B63", retry: "\u91CD\u8BD5", failed: "\u5931\u8D25", blocked: "\u672A\u901A\u8FC7", pending: "\u7ED3\u675F\u65F6\u672A\u5B8C\u6210" } : { ok: "OK", fixed: "fixed", retry: "retry", failed: "failed", blocked: "blocked", pending: "unfinished" };
+  const first = d.steps.find((s) => ["failed", "retry", "blocked"].includes(s.result));
+  const gates = d.steps.filter((s) => s.step === "gate");
+  if (first) lines.push(line(zh ? "\u9996\u6B21\u5F02\u5E38" : "First problem", "#" + (d.steps.indexOf(first) + 1) + " " + step(first.step) + " \xB7 " + result[first.result]));
+  lines.push(line(zh ? "\u64CD\u4F5C" : "Operation", d.op + " \xB7 " + d.operationId + " \xB7 " + d.totalMs + " ms"));
+  if (gates.length) lines.push(line(zh ? "\u6B63\u6587\u68C0\u67E5" : "Narrative checks", gates.map((s) => "#" + s.attempt + " " + result[s.result]).join(" \u2192 ")));
+  lines.push("", zh ? "\u6267\u884C\u987A\u5E8F\uFF08\u6309\u5F00\u59CB\u65F6\u95F4\u6392\u5217\uFF0C\u53EF\u5E76\u884C\uFF09" : "Timeline by start time (steps may overlap)");
+  d.steps.forEach((s, i) => {
+    const attempt = s.attempt == null ? "" : s.step === "gate" ? zh ? " \u7B2C" + s.attempt + "\u7A3F" : " draft " + s.attempt : zh ? " \u7B2C" + s.attempt + "\u6B21" : " attempt " + s.attempt;
+    const duration = s.ms == null ? "" : " \xB7 " + s.ms + " ms";
+    const budget = s.budget == null ? "" : " \xB7 max_tokens=" + s.budget;
+    lines.push("#" + (i + 1) + " +" + s.startMs + " ms \xB7 " + step(s.step) + attempt + " \xB7 " + result[s.result] + duration + budget);
+    if (s.reason) lines.push("    " + s.reason.replace(/\n/g, "\n    "));
+    if (s.review) {
+      const r = s.review;
+      lines.push("    " + (zh ? "\u539F\u6587 / \u9001\u5BA1\u5B57\u7B26\u6570 " : "Original / reviewed chars ") + r.rawChars + " / " + r.reviewedChars);
+      if (r.codes.length) lines.push("    " + (zh ? "\u5BA1\u7A3F\u6A21\u578B\u6807\u8BB0 " : "Reviewer codes ") + r.codes.join(", "));
+      for (const w of r.warnings) lines.push("    " + (zh ? "\u63D0\u793A\uFF08\u672A\u963B\u6B62\u901A\u8FC7\uFF09 " : "Non-blocking note ") + w);
+    }
+  });
+  if (!d.steps.length) lines.push(zh ? "\u8FDB\u5165\u9996\u4E2A\u8BB0\u5F55\u6B65\u9AA4\u524D\u5DF2\u4E2D\u6B62\u3002" : "Stopped before the first recorded step.");
+  if (d.notes.length) lines.push("", zh ? "\u91CD\u8BD5\u3001\u81EA\u52A8\u4FEE\u6B63\u548C\u56DE\u9000\u8BB0\u5F55" : "Retry, fix and fallback notes", ...d.notes.map((note) => "- " + note));
+  lines.push(
+    "",
+    zh ? "\u8FD0\u884C\u4FE1\u606F" : "Context",
+    line(zh ? "\u5386\u53F2\u5305\u7248\u672C" : "Pack version", d.packVersion + " \xB7 revision=" + d.revision + " \xB7 messages=" + d.messages)
+  );
+  if (d.clock) lines.push(line(zh ? "\u5267\u60C5\u65F6\u949F" : "Story clock", "day=" + d.clock.day + " minute=" + d.clock.minute));
+  lines.push(Object.entries(d.limits).map(([key2, value]) => key2 + "=" + value).join(" \xB7 "));
+  const u = d.usage;
+  if (u) {
+    lines.push(
+      "",
+      zh ? "\u670D\u52A1\u5546\u8FD4\u56DE\u7684\u7528\u91CF" : "Provider-reported usage",
+      "calls=" + u.calls + " input=" + u.input + " output=" + u.output + " unreported=" + u.unreported
+    );
+    for (const k of ["storyInput", "storyOutput", "costUsd", "storyCostUsd", "costUnreported", "diem"]) if (u[k] != null) lines.push(k + "=" + u[k]);
+    for (const [key2, v] of Object.entries(u.byTask || {})) lines.push(step(key2) + " \xB7 calls=" + v.calls + " input=" + v.input + " cached=" + v.cached + " output=" + v.output + " USD=" + v.usd);
+    for (const item2 of u.backup || []) lines.push((zh ? "\u5907\u7528\u8FDE\u63A5 " : "Backup ") + item2);
+  }
+  if (d.stack?.length) lines.push("", zh ? "\u7A0B\u5E8F\u8C03\u7528\u4F4D\u7F6E" : "Call stack", ...d.stack);
+  return redactDiagnostic(lines.join("\n"));
+}
+
 // src/core/ui/graph.ts
 var ORIGIN_KEYS = /* @__PURE__ */ new Set(["player", "gm", "canon", "offscreen", "bootstrap", "intervention"]);
 var originLabel = (o) => ORIGIN_KEYS.has(o) ? t(`g_origin_${o}`) : o;
@@ -47775,7 +48040,7 @@ function packGraph(L, origin) {
       arc: ev.arc_id,
       detail: [
         ...frame ? [tf("g_frame", { name: frame.name, local: frame.local, until: ti && ti.hi > ti.lo ? tf("g_frameUntil", { t: localTime(fr, ti.hi) }) : "" })] : [],
-        ...ev.outcomes.length ? [t("g_canonOutcome") + ev.outcomes.map((o) => `${name(L, o.entity_id)}.${o.predicate}=${JSON.stringify(o.value)}`).join(t("g_semi"))] : [],
+        ...ev.outcomes.length ? [t("g_canonOutcome") + ev.outcomes.map((o) => `${name2(L, o.entity_id)}.${o.predicate}=${JSON.stringify(o.value)}`).join(t("g_semi"))] : [],
         ...ev.author_note ? [t("g_note") + ev.author_note] : []
       ]
     });
@@ -47809,7 +48074,7 @@ function currentGraph(L, s, origin, spoilers, digest2 = []) {
     else n.status = "unresolved";
     if (d) {
       const occ = d.occurrenceId ? s.occurrences.get(d.occurrenceId) : void 0;
-      const actual = occ?.outcome.length ? [t("g_actualOutcome") + occ.outcome.map((x) => x.op === "unset" ? `${name(L, x.entity_id, s)}.${x.predicate} ${t("g_unknownValue")}` : deltaText(x, (id) => name(L, id, s))).join(t("g_semi"))] : [];
+      const actual = occ?.outcome.length ? [t("g_actualOutcome") + occ.outcome.map((x) => x.op === "unset" ? `${name2(L, x.entity_id, s)}.${x.predicate} ${t("g_unknownValue")}` : deltaText(x, (id) => name2(L, id, s))).join(t("g_semi"))] : [];
       if (occ?.origin === "intervention") n.forced = true;
       if (occ?.linkedFrom?.length) n.linked = true;
       if (/^concluded by the player/.test(d.reason || "")) {
@@ -47842,7 +48107,7 @@ function currentGraph(L, s, origin, spoilers, digest2 = []) {
     const root = sceneRoot(s.occurrences, o.occurrenceId);
     chains.set(root, [...chains.get(root) || [], o]);
   }
-  const outcomeText = (o) => o.outcome.map((d) => d.op === "unset" ? `${name(L, d.entity_id, s)}.${d.predicate} ${t("g_unknownValue")}` : deltaText(d, (id) => name(L, id, s)));
+  const outcomeText = (o) => o.outcome.map((d) => d.op === "unset" ? `${name2(L, d.entity_id, s)}.${d.predicate} ${t("g_unknownValue")}` : deltaText(d, (id) => name2(L, id, s)));
   const segments = [];
   for (const [root, ms] of chains) {
     ms.sort((a, b) => a.time.lo - b.time.lo);
@@ -47908,7 +48173,7 @@ function memberChange(c) {
   if (c.what === "members") return c.op === "add" ? `+${who}` : c.op === "remove" ? `\u2212${who}` : c.op === "set" && c.names.length ? who : t("membersEmptied");
   return c.op === "add" || c.op === "set" ? `${t("membersLeader")} \u2192 ${who}` : c.op === "remove" ? `${t("membersLeader")} \u2212${who}` : `${t("membersLeader")} \u2192 ${t("membersNoLeader")}`;
 }
-function name(L, id, s) {
+function name2(L, id, s) {
   return L.entities.get(id)?.name || s?.runtimeEntities.get(id)?.name || id;
 }
 function statusLabel(st) {
@@ -48626,9 +48891,9 @@ function hostilityChange(b) {
   if (act === "ho-end") return b.dataset.who ? { end: b.dataset.who } : null;
   if (act === "ho-add") {
     const box = b.closest(".ci-fold-in");
-    const name2 = box?.querySelector(".ci-ho-name")?.value.trim() || "";
+    const name3 = box?.querySelector(".ci-ho-name")?.value.trim() || "";
     const why = box?.querySelector(".ci-ho-why")?.value.trim() || "";
-    return name2 && why ? { add: { name: name2, why } } : null;
+    return name3 && why ? { add: { name: name3, why } } : null;
   }
   return null;
 }
@@ -49203,7 +49468,7 @@ function createInspector(d) {
     for (const k of ni.contacts.slice().reverse()) groups.set(k.scope, [...groups.get(k.scope) || [], k]);
     const POS = ["accepted", "joined", "reopened", "answered", "limited"], NEG = ["declined", "deferred", "refused", "ooc_suppress"];
     const ans = (k, stance, label, tone = "") => btn4(t(label), `data-act="ni-answer" data-rec="${esc5(k.recordId)}" data-stance="${stance}"`, tone);
-    const line = (k) => `<div class="ci-meta">${esc5(k.time)} \xB7 ${esc5(k.kind)}${k.by.length ? ` \xB7 ${esc5(k.by.join(", "))}` : ""}</div><div class="ci-quote">\u201C${esc5(k.quote)}\u201D</div>`;
+    const line2 = (k) => `<div class="ci-meta">${esc5(k.time)} \xB7 ${esc5(k.kind)}${k.by.length ? ` \xB7 ${esc5(k.by.join(", "))}` : ""}</div><div class="ci-quote">\u201C${esc5(k.quote)}\u201D</div>`;
     const need = [], rest = [];
     for (const [k, ...older] of groups.values()) {
       const a = k.answer;
@@ -49213,8 +49478,8 @@ function createInspector(d) {
       const card2 = item(
         `c-${k.scope}`,
         `<span class="ci-title">${esc5(k.label)}</span>${k.sideJob ? chip4(t("niSideJob")) : ""}${status}<span class="ci-sp"></span><span class="ci-actions">${actions}</span>`,
-        line(k),
-        older.length ? fold2(`c-old-${k.scope}`, t("niOlderContacts").replace("{n}", String(older.length)), older.map(line).join('<hr class="ci-hr">')) : ""
+        line2(k),
+        older.length ? fold2(`c-old-${k.scope}`, t("niOlderContacts").replace("{n}", String(older.length)), older.map(line2).join('<hr class="ci-hr">')) : ""
       );
       (waiting ? need : rest).push(card2);
     }
@@ -49253,7 +49518,7 @@ function createInspector(d) {
     const dg = /* @__PURE__ */ new Map();
     for (const x of ni.decisions.slice().reverse()) dg.set(x.scope, [...dg.get(x.scope) || [], x]);
     const dLine = (x) => `<div class="ci-meta">${esc5(t(`niStance_${x.stance}`))} \xB7 ${esc5(x.time)}</div>${x.quote ? `<div class="ci-quote">\u201C${esc5(x.quote)}\u201D</div>` : ""}`;
-    const active = [], past = [];
+    const active2 = [], past = [];
     for (const ds of dg.values()) {
       const x = ds.find((y) => y.active) || ds[0];
       const older = ds.filter((y) => y !== x);
@@ -49266,10 +49531,10 @@ function createInspector(d) {
         dLine(x),
         older.length ? fold2(`d-old-${x.scope}`, t("niOlderDecisions").replace("{n}", String(older.length)), older.map(dLine).join('<hr class="ci-hr">')) : ""
       );
-      (x.active ? active : past).push(card2);
+      (x.active ? active2 : past).push(card2);
     }
     return {
-      html: sec2("active", t("niActive"), active.join("") || empty2(), "", d.tip("niDecisionsTip")) + (past.length ? sec2("past", t("ciPast"), past.join("")) : ""),
+      html: sec2("active", t("niActive"), active2.join("") || empty2(), "", d.tip("niDecisionsTip")) + (past.length ? sec2("past", t("ciPast"), past.join("")) : ""),
       secs: past.length ? [{ id: "active", label: t("niActive") }, { id: "past", label: t("ciPast") }] : []
     };
   }
@@ -49711,9 +49976,9 @@ function createInspector(d) {
         const kind = b.dataset.kind === "knows" ? "knows" : "relation";
         const sel = (cls) => el.querySelector(`.${cls}[data-kind="${kind}"][data-i="${CSS.escape(b.dataset.i || "")}"]`);
         const isNew = b.dataset.i === "new";
-        const name2 = isNew ? sel("canon-tie-name")?.value || "" : b.dataset.name || "";
+        const name3 = isNew ? sel("canon-tie-name")?.value || "" : b.dataset.name || "";
         const text = sel("canon-tie-text")?.value.trim() || "";
-        if (act === "tie-save" && (!name2.trim() || kind === "relation" && !text)) {
+        if (act === "tie-save" && (!name3.trim() || kind === "relation" && !text)) {
           b.disabled = false;
           d.toast("warning", t("tieNeedText"));
           return;
@@ -49729,7 +49994,7 @@ function createInspector(d) {
           return { address, sees: f?.querySelector(".ci-side-sees")?.value.trim() || "" };
         };
         const patch = act === "tie-del" ? null : kind === "relation" ? { relation: text, ended: !!sel("canon-tie-ended")?.checked, together: form?.querySelector(".ci-rel-together")?.value.trim() || "", they: side("they"), me: side("me") } : { level: sel("canon-tie-level")?.value || "identity", about: text };
-        run(E0.editTie(kind, isNew ? null : b.dataset.who || null, name2, patch), () => {
+        run(E0.editTie(kind, isNew ? null : b.dataset.who || null, name3, patch), () => {
           const det = b.closest("details[data-key]");
           if (det) opened.delete(`${tab}|${det.dataset.key}`);
         });
@@ -50036,8 +50301,8 @@ function isGenuineSystem(m) {
   if (x[NS]?.mid) return false;
   return !x.api && !x.model && !Array.isArray(m.swipes);
 }
-function contentHashOf(role, name2, text, attach) {
-  return sha256(`${role}\0${name2}\0${text}\0${attach}`);
+function contentHashOf(role, name3, text, attach) {
+  return sha256(`${role}\0${name3}\0${text}\0${attach}`);
 }
 var StHost = class {
   reviewText(text) {
@@ -50357,12 +50622,12 @@ var StHost = class {
   persona() {
     const opts = { ignoreSections: !!this.settings().ignorePersonaSections };
     const c = ctx();
-    const name2 = String(c.name1 || "");
+    const name3 = String(c.name1 || "");
     const raw2 = String(c.powerUserSettings?.persona_description || "");
     const rawCore = personaLibraryCore(c.extensionSettings?.personaLibrarySections?.[stModule?.user_avatar], raw2);
-    const description = withNames(raw2, name2, String(c.name2 || "")), core = rawCore === null ? null : withNames(rawCore, name2, String(c.name2 || ""));
-    if (core === null) return { name: name2, description };
-    return opts?.ignoreSections ? { name: name2, description: core, alt: description, source: "persona_core" } : { name: name2, description, alt: core };
+    const description = withNames(raw2, name3, String(c.name2 || "")), core = rawCore === null ? null : withNames(rawCore, name3, String(c.name2 || ""));
+    if (core === null) return { name: name3, description };
+    return opts?.ignoreSections ? { name: name3, description: core, alt: description, source: "persona_core" } : { name: name3, description, alt: core };
   }
   now() {
     return Date.now();
@@ -50377,9 +50642,9 @@ var usageTapped = false;
 function sseToCompletion(text) {
   let content = "", reasoning = "", finish = null, usage2, id, model, seen = false, cost, unlid;
   const calls = [];
-  for (const line of text.split(/\r?\n/)) {
-    if (!line.startsWith("data:")) continue;
-    const data = line.slice(5).trim();
+  for (const line2 of text.split(/\r?\n/)) {
+    if (!line2.startsWith("data:")) continue;
+    const data = line2.slice(5).trim();
     if (!data || data === "[DONE]") continue;
     let o;
     try {
@@ -51157,8 +51422,8 @@ async function saveToLibrary(text, meta) {
   const existing = lib.find((e) => e.hash === meta.hash);
   if (existing && await fileExists(existing.file)) return existing;
   if (existing) settingsObj().library = lib = lib.filter((e) => e !== existing);
-  const name2 = `canon-pack-${safe(meta.packId)}-${safe(meta.version)}-${meta.hash.slice(0, 10)}.json`;
-  const r = await fetch("/api/files/upload", { method: "POST", headers: headers(), body: JSON.stringify({ name: name2, data: toBase64(text) }) });
+  const name3 = `canon-pack-${safe(meta.packId)}-${safe(meta.version)}-${meta.hash.slice(0, 10)}.json`;
+  const r = await fetch("/api/files/upload", { method: "POST", headers: headers(), body: JSON.stringify({ name: name3, data: toBase64(text) }) });
   if (!r.ok) throw new Error(`Saving the pack to the SillyTavern files folder failed (HTTP ${r.status}): ${(await r.text()).slice(0, 200)}`);
   const { path } = await r.json();
   const entry = { file: String(path), title: meta.title, packId: meta.packId, version: meta.version, hash: meta.hash, size: text.length, added: Date.now() };
@@ -51269,7 +51534,7 @@ function mountTopButton() {
         toast("info", t("reanalyzeDone").replace("{s}", t("reanalyzeStatus_" + st)));
       } else await E.undoForce(id);
     } catch (e) {
-      toast("error", e.message);
+      reportError("graph", e);
     }
   }, (id) => {
     try {
@@ -51332,7 +51597,13 @@ function mountStatus() {
     const act = b.dataset.act;
     if (act === "inspect") toggleInspector(true);
     if (act === "cancel") E.cancel();
-    if (act === "retry") void E.retry().finally(refreshUi);
+    if (act === "retry") void E.retry().catch((e) => reportError("retry", e)).finally(refreshUi);
+    if (act === "diagnostic") {
+      const rs = E.campaign()?.recoveryState;
+      const st = E.status;
+      const current = rs && rs.status !== "ok" && (!st.errorKind || !rs.errorKind || st.errorKind === rs.errorKind);
+      showFailureReport(diagnosticReport(current ? rs : { status: "error", reason: st.message, errorKind: st.errorKind }), true);
+    }
     if (act === "details") {
       const rs = E.campaign()?.recoveryState;
       showFailureReport(rs?.status === "conflict" ? conflictReport(rs) : E.settings.debug && E.lastReport ? E.lastReport : rs?.details);
@@ -51450,6 +51721,7 @@ function renderStatus() {
     <span class="canon-actions">
       ${busy && st.canCancel !== false ? `<button class="menu_button canon-btn" data-act="cancel">${t("cancel")}</button>` : ""}
       ${!busy && (err || conflict) ? `<button class="menu_button canon-btn" data-act="retry">${t("retry")}</button>` : ""}
+      ${!busy && (err || conflict) ? `<button class="menu_button canon-btn" data-act="diagnostic" title="${t("diagnostic")}">${t("reportOpen")}</button>` : ""}
       ${!busy && (err && camp.recoveryState.details || conflict && camp.recoveryState.reason || E.settings.debug && E.lastReport) ? `<button class="menu_button canon-btn" data-act="details">${t("details")}</button>` : ""}
       ${!busy && !conflict && camp.enabled && lockOk && E.pendingLeap() ? `<button class="menu_button canon-btn" data-act="leap-next" title="${esc6(t("leapNextTip"))}">${t("leapNext")}</button>` : ""}
       ${!busy && !conflict && camp.enabled && lockOk ? `<button class="menu_button canon-btn" data-act="leap" title="${esc6(t("leapTip"))}">${t("leap")}</button>` : ""}
@@ -51666,7 +51938,7 @@ async function onSettingsClick(ev) {
   const libEntry = () => listLibrary()[Number(b.dataset.i)];
   try {
     if (act === "copyValue") {
-      if (copyText(b.dataset.value || "")) b.textContent = t("copied");
+      if (await copyText(b.dataset.value || "")) b.textContent = t("copied");
       return;
     }
     if (act === "copilot-open") {
@@ -51704,7 +51976,9 @@ async function onSettingsClick(ev) {
       if (!e) return;
       const r = validatePackText(await loadFromLibrary(e));
       if (!r.ok || !r.loaded) {
-        toast("error", `${t("validation")}: ${t("failed")} \u2014 ${r.errors.slice(0, 3).map((x) => `${x.path} ${x.message}`).join("; ")}`);
+        const errors = r.errors.map((x) => x.path + " " + x.message);
+        const at = Date.now();
+        toast("error", `${t("validation")}: ${t("failed")} \u2014 ${errors.slice(0, 3).join("; ")}`, () => diagnosticReport({ status: "error", errorKind: "invalid_pack", reason: errors.join("\n"), at }, "pack"));
         return;
       }
       packPreview = { label: `${e.title} v${e.version}`, pack: r.loaded, origin: parseOriginLabel(r.loaded.pack.calendar.origin_label) };
@@ -51731,7 +52005,7 @@ async function onSettingsClick(ev) {
       await H.save();
     }
   } catch (e) {
-    toast("error", e.message);
+    reportError("settings", e);
   }
   refreshUi();
 }
@@ -51781,7 +52055,7 @@ async function onFileChosen(fi) {
       else await updateOrRelink(text);
     }
   } catch (e) {
-    toast("error", e.message);
+    reportError("pack", e);
   } finally {
     fi.value = "";
     refreshUi();
@@ -51906,7 +52180,7 @@ function openUpdateWizard(text) {
       await E.applyPackUpdate(text);
       el.remove();
     } catch (e) {
-      toast("error", e.message);
+      reportError("pack", e);
     }
     refreshUi();
   });
@@ -51960,15 +52234,15 @@ async function branchFromConflict() {
       /* @vite-ignore */
       bmUrl
     );
-    const name2 = await bookmarks.branchChat(idx - 1);
-    if (!name2) return;
+    const name3 = await bookmarks.branchChat(idx - 1);
+    if (!name3) return;
     await new Promise((r) => setTimeout(r, 1500));
     const chat = ctx().chat || [];
     const last2 = chat[chat.length - 1];
     if (last2 && last2.is_user) await ctx().generate("normal");
     else await ctx().generate("regenerate");
   } catch (e) {
-    toast("error", e.message);
+    reportError("branch", e);
   }
 }
 function detectCompetingLore() {
@@ -51991,16 +52265,25 @@ ${ch?.scenario || ""}`;
     return { books: [...books], gmRule: false };
   }
 }
-function toast(level, msg) {
+function reportError(action, error) {
+  const reason = error instanceof Error ? error.message : String(error);
+  const kind = error?.kind;
+  const at = Date.now();
+  toast("error", reason, () => diagnosticReport({ status: "error", errorKind: kind, reason, at }, action));
+}
+function toast(level, msg, report) {
   const tr = globalThis.toastr;
-  const opts = level === "error" ? { timeOut: 0, extendedTimeOut: 0, closeButton: true, tapToDismiss: false } : level === "warning" ? { timeOut: 15e3, closeButton: true } : {};
-  if (tr) tr[level === "error" ? "error" : level === "warning" ? "warning" : "info"](msg, "Canon Engine", opts);
+  const at = Date.now();
+  const open = () => showFailureReport(report?.() ?? diagnosticReport({ status: "error", reason: msg, at }, "ui"), true);
+  const opts = level === "error" ? { timeOut: 0, extendedTimeOut: 0, closeButton: true, tapToDismiss: false, onclick: open, escapeHtml: true } : level === "warning" ? { timeOut: 15e3, closeButton: true } : {};
+  if (tr) tr[level === "error" ? "error" : level === "warning" ? "warning" : "info"](level === "error" ? msg + "\n" + t("reportHint") : msg, "Canon Engine", opts);
+  else if (level === "error") open();
   else console.log("[CanonEngine]", msg);
 }
-function download(name2, text) {
+function download(name3, text) {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-  a.download = name2;
+  a.href = URL.createObjectURL(new Blob([text], { type: name3.endsWith(".txt") ? "text/plain;charset=utf-8" : "application/json" }));
+  a.download = name3;
   document.body.appendChild(a);
   a.click();
   setTimeout(() => {
@@ -52008,7 +52291,14 @@ function download(name2, text) {
     a.remove();
   }, 1e3);
 }
-function copyText(text) {
+async function copyText(text) {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+    }
+  }
   const ta = document.createElement("textarea");
   ta.value = text;
   ta.setAttribute("readonly", "");
@@ -52026,11 +52316,6 @@ function copyText(text) {
     ok = false;
   }
   ta.remove();
-  if (!ok) try {
-    void navigator.clipboard?.writeText(text);
-    ok = !!navigator.clipboard;
-  } catch {
-  }
   return ok;
 }
 var copilotSig = "";
@@ -52100,13 +52385,13 @@ async function onCopilotClick(ev, box) {
   try {
     if (act === "wish" || act === "accept") {
       const wish = (box.querySelector(".canon-wish")?.value || "").trim() || t("cpWishDefault");
-      void E.copilotWish(wish, { acceptOnly: act === "accept" }).catch((e) => toast("error", e.message)).finally(refreshUi);
+      void E.copilotWish(wish, { acceptOnly: act === "accept" }).catch((e) => reportError("copilot", e)).finally(refreshUi);
     } else if (act === "stop") E.copilotCancel();
     else if (act === "approve") await E.copilotDecide(true);
     else if (act === "refuse") await E.copilotDecide(false);
     else if (act === "undo") await E.undoCorrection(b.dataset.id || "");
   } catch (e) {
-    toast("error", e.message);
+    reportError("copilot", e);
   }
   refreshUi();
 }
@@ -52135,24 +52420,49 @@ function conflictReport(rs) {
     ...(rs.reason || "").split("; ").map((x) => `- ${x}`)
   ].join(nl);
 }
-function showFailureReport(text) {
+function showFailureReport(text, diagnostic = false) {
   if (!text) return;
   document.getElementById("canon-report")?.remove();
   const box = document.createElement("div");
   box.id = "canon-report";
   box.className = "canon-report";
-  box.innerHTML = `<div class="canon-report-card"><div class="canon-report-head"><b>${t("details")}</b>
-    <span><button class="menu_button canon-btn" data-r="copy">${t("copy")}</button><button class="menu_button canon-btn" data-r="close">${t("close")}</button></span></div>
-    <pre class="canon-report-text"></pre></div>`;
+  box.innerHTML = `<div class="canon-report-card" role="dialog" aria-labelledby="canon-report-title"><div class="canon-report-head"><b id="canon-report-title">${t(diagnostic ? "diagnostic" : "details")}</b>
+    <span><button class="menu_button canon-btn" data-r="copy">${t(diagnostic ? "reportCopy" : "copy")}</button>
+      ${diagnostic ? `<button class="menu_button canon-btn" data-r="download">${t("reportDownload")}</button>` : ""}
+      <button class="menu_button canon-btn" data-r="close">${t("close")}</button></span></div>
+    ${diagnostic ? `<div class="canon-report-note">${t("reportPrivacy")}</div>` : ""}
+    <div class="canon-report-feedback" role="status"></div>
+    <pre class="canon-report-text" tabindex="0"></pre></div>`;
   box.querySelector(".canon-report-text").textContent = text;
-  box.addEventListener("click", (ev) => {
+  const feedback = box.querySelector(".canon-report-feedback");
+  const prior = document.activeElement;
+  const close = () => {
+    box.remove();
+    prior?.focus?.();
+  };
+  box.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") {
+      ev.stopPropagation();
+      close();
+    }
+  });
+  box.addEventListener("click", async (ev) => {
     const r = ev.target.closest("[data-r]");
-    if (ev.target === box || r?.dataset.r === "close") box.remove();
+    if (ev.target === box || r?.dataset.r === "close") close();
     else if (r?.dataset.r === "copy") {
-      if (copyText(text)) r.textContent = t("copied");
+      const ok = await copyText(text);
+      feedback.textContent = ok ? t("copied") : t("reportCopyFailed");
+      r.focus();
+    } else if (r?.dataset.r === "download") {
+      try {
+        download("canon-diagnostic-" + (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-") + ".txt", text);
+      } catch {
+        feedback.textContent = t("reportSaveFailed");
+      }
     }
   });
   document.body.appendChild(box);
+  box.querySelector('[data-r="copy"]')?.focus();
 }
 var wasBusy = false;
 var baseTitle = "";
@@ -52198,7 +52508,11 @@ function refreshUi() {
   }
   if (E.noticeSeq > lastNoticeCount) {
     const fresh = Math.min(E.noticeSeq - lastNoticeCount, E.notices.length);
-    for (const n of E.notices.slice(-fresh)) toast(n.level === "warn" ? "warning" : n.level, n.text);
+    for (const n of E.notices.slice(-fresh)) {
+      const rs = E.campaign()?.recoveryState;
+      const isTurn = n.level === "error" && E.isBusy() && rs && rs.status !== "ok" && E.status.phase === "error";
+      toast(n.level === "warn" ? "warning" : n.level, n.text, isTurn ? () => diagnosticReport(rs) : void 0);
+    }
   }
   lastNoticeCount = E.noticeSeq;
   void NS;
@@ -52335,7 +52649,7 @@ async function interceptor(chat, _contextSize, abort, type) {
     setTimeout(() => {
       ctx().deactivateSendButtons?.();
       if (globalSettings().notifyDone) primeNotifications();
-      engine.runOperation(op, prior).then((ok) => announceDone(ok)).finally(() => {
+      engine.runOperation(op, prior).then((ok) => announceDone(ok)).catch((e) => reportError("interceptor", e)).finally(() => {
         try {
           ctx().activateSendButtons?.();
         } catch {
@@ -52345,6 +52659,7 @@ async function interceptor(chat, _contextSize, abort, type) {
     }, 0);
   } catch (e) {
     console.error("[CanonEngine] interceptor error", e);
+    reportError("interceptor", e);
   }
 }
 function announceDone(ok) {
@@ -52473,6 +52788,7 @@ async function init() {
   }
   es.on(et.CHAT_CHANGED, async () => {
     if (!engine) return;
+    document.getElementById("canon-report")?.remove();
     engine.sourceChanged("chat_changed");
     host.sceneTracker = HoraeAdapter.detect();
     model.horaePresent = !!host.sceneTracker;
@@ -52510,6 +52826,7 @@ async function init() {
     if (c?.eventSource) await init();
   } catch (e) {
     console.error("[CanonEngine] failed to initialize", e);
+    reportError("initialize", e);
   }
 })();
 export {

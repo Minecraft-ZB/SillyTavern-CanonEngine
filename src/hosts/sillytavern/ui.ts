@@ -2,6 +2,7 @@
 // on-demand inspector (spoilers behind a toggle), per-variant banners and conflict markers.
 import { VOICE_KINDS, playerVoice, labelForError, formatUsd, interpretationsFor, baseKey, parseTickLabel, parseDateLabel, parseOriginLabel, formatTick, parseLeapTime, t, setLang, getLang, COPILOT_GUIDE_EN, COPILOT_GUIDE_ZH, GraphPanel, packGraph, currentGraph, createInspector, validatePackText, type CanonEngine, type EngineSettings, type LoadedPack, timelineData } from '../../core';
 import type { StHost } from './st';
+import { diagnosticReport } from '../../core';
 import { ctx, NS, gen } from './st';
 import { HoraeAdapter } from './horae';
 import type { StSettings } from './settings';
@@ -59,7 +60,7 @@ function mountTopButton() {
       else if (act === 'reanalyze' && ids?.length) { const k = await E.reanalyzeOccurrences(ids); toast('info', t('reanalyzeOccDone').replace('{n}', String(k))); }
       else if (act === 'reanalyze') { const st = await E.reanalyzeEvent(id); toast('info', t('reanalyzeDone').replace('{s}', t('reanalyzeStatus_' + st))); }
       else await E.undoForce(id);
-    } catch (e) { toast('error', (e as Error).message); }
+    } catch (e) { reportError('graph', e); }
   }, (id) => { try { return E.linkCandidates(id); } catch { return []; } }, () => { try { return E.membershipView(!!E.campaign()?.uiPreferences.spoilers); } catch { return null; } }, () => { try { return E.natureView(!!E.campaign()?.uiPreferences.spoilers); } catch { return null; } }, () => { try { return E.relationsView(!!E.campaign()?.uiPreferences.spoilers); } catch { return null; } });
   graphPanel.onPreviewEnd = () => { packPreview = null; };
   const holder = document.getElementById('top-settings-holder');
@@ -92,7 +93,13 @@ function mountStatus() {
     const act = b.dataset.act;
     if (act === 'inspect') toggleInspector(true);
     if (act === 'cancel') E.cancel();
-    if (act === 'retry') void E.retry().finally(refreshUi);
+    if (act === 'retry') void E.retry().catch(e => reportError('retry', e)).finally(refreshUi);
+    if (act === 'diagnostic') {
+      const rs = E.campaign()?.recoveryState;
+      const st = E.status;
+      const current = rs && rs.status !== 'ok' && (!st.errorKind || !rs.errorKind || st.errorKind === rs.errorKind);
+      showFailureReport(diagnosticReport(current ? rs : { status: 'error', reason: st.message, errorKind: st.errorKind }), true);
+    }
     if (act === 'details') {
       const rs = E.campaign()?.recoveryState;
       showFailureReport(rs?.status === 'conflict' ? conflictReport(rs) : E.settings.debug && E.lastReport ? E.lastReport : rs?.details);
@@ -216,6 +223,7 @@ function renderStatus() {
     <span class="canon-actions">
       ${busy && st.canCancel !== false ? `<button class="menu_button canon-btn" data-act="cancel">${t('cancel')}</button>` : ''}
       ${!busy && (err || conflict) ? `<button class="menu_button canon-btn" data-act="retry">${t('retry')}</button>` : ''}
+      ${!busy && (err || conflict) ? `<button class="menu_button canon-btn" data-act="diagnostic" title="${t('diagnostic')}">${t('reportOpen')}</button>` : ''}
       ${!busy && ((err && camp.recoveryState.details) || (conflict && camp.recoveryState.reason) || (E.settings.debug && E.lastReport)) ? `<button class="menu_button canon-btn" data-act="details">${t('details')}</button>` : ''}
       ${!busy && !conflict && camp.enabled && lockOk && E.pendingLeap() ? `<button class="menu_button canon-btn" data-act="leap-next" title="${esc(t('leapNextTip'))}">${t('leapNext')}</button>` : ''}
       ${!busy && !conflict && camp.enabled && lockOk ? `<button class="menu_button canon-btn" data-act="leap" title="${esc(t('leapTip'))}">${t('leap')}</button>` : ''}
@@ -443,7 +451,7 @@ async function onSettingsClick(ev: Event) {
   const file = document.getElementById('canon-engine-file') as HTMLInputElement;
   const libEntry = (): LibraryEntry | undefined => listLibrary()[Number(b.dataset.i)];
   try {
-    if (act === 'copyValue') { if (copyText(b.dataset.value || '')) b.textContent = t('copied'); return; }
+    if (act === 'copyValue') { if (await copyText(b.dataset.value || '')) b.textContent = t('copied'); return; }
     if (act === 'copilot-open') { showCopilot(); return; }
     if (act === 'enable' || act === 'import' || act === 'update') {
       if (!H.chatId()) { toast('error', t('noChat')); return; }
@@ -460,7 +468,13 @@ async function onSettingsClick(ev: Event) {
     } else if (act === 'lib-view') {
       const e = libEntry(); if (!e) return;
       const r = validatePackText(await loadFromLibrary(e));
-      if (!r.ok || !r.loaded) { toast('error', `${t('validation')}: ${t('failed')} — ${r.errors.slice(0, 3).map((x) => `${x.path} ${x.message}`).join('; ')}`); return; }
+      if (!r.ok || !r.loaded) {
+        const errors = r.errors.map(x => x.path + ' ' + x.message);
+        const at = Date.now();
+        toast('error', `${t('validation')}: ${t('failed')} — ${errors.slice(0, 3).join('; ')}`, () =>
+          diagnosticReport({ status: 'error', errorKind: 'invalid_pack', reason: errors.join('\n'), at }, 'pack'));
+        return;
+      }
       packPreview = { label: `${e.title} v${e.version}`, pack: r.loaded, origin: parseOriginLabel(r.loaded.pack.calendar.origin_label) };
       openGraph();
     } else if (act === 'lib-del') {
@@ -480,7 +494,7 @@ async function onSettingsClick(ev: Event) {
       await H.save();
     }
   } catch (e) {
-    toast('error', (e as Error).message);
+    reportError('settings', e);
   }
   refreshUi();
 }
@@ -525,7 +539,7 @@ async function onFileChosen(fi: HTMLInputElement) {
       if (fileMode === 'enable') openBindWizard(text); else await updateOrRelink(text);
     }
   } catch (e) {
-    toast('error', (e as Error).message);
+    reportError('pack', e);
   } finally {
     fi.value = '';
     refreshUi();
@@ -637,7 +651,7 @@ function openUpdateWizard(text: string) {
     (el.querySelector('.canon-apply') as HTMLButtonElement).disabled = false;
   });
   el.querySelector('.canon-apply')!.addEventListener('click', async () => {
-    try { await E.applyPackUpdate(text); el.remove(); } catch (e) { toast('error', (e as Error).message); }
+    try { await E.applyPackUpdate(text); el.remove(); } catch (e) { reportError('pack', e); }
     refreshUi();
   });
 }
@@ -699,7 +713,7 @@ async function branchFromConflict() {
     if (last && last.is_user) await ctx().generate('normal');
     else await ctx().generate('regenerate');
   } catch (e) {
-    toast('error', (e as Error).message);
+    reportError('branch', e);
   }
 }
 
@@ -722,17 +736,28 @@ function detectCompetingLore(): { books: string[]; gmRule: boolean } {
   }
 }
 
-function toast(level: 'info' | 'error' | 'warning', msg: string) {
+/** Errors outside a turn (including before a chat has been bound) have no status bar. */
+export function reportError(action: string, error: unknown) {
+  const reason = error instanceof Error ? error.message : String(error);
+  const kind = (error as { kind?: string } | null)?.kind;
+  const at = Date.now();
+  toast('error', reason, () => diagnosticReport({ status: 'error', errorKind: kind, reason, at }, action));
+}
+
+function toast(level: 'info' | 'error' | 'warning', msg: string, report?: () => string) {
   const tr = (globalThis as any).toastr;
+  const at = Date.now();
+  const open = () => showFailureReport(report?.() ?? diagnosticReport({ status: 'error', reason: msg, at }, 'ui'), true);
   // Errors stay until closed (a long turn often fails while nobody is watching); warnings linger longer than info.
-  const opts = level === 'error' ? { timeOut: 0, extendedTimeOut: 0, closeButton: true, tapToDismiss: false } : level === 'warning' ? { timeOut: 15000, closeButton: true } : {};
-  if (tr) tr[level === 'error' ? 'error' : level === 'warning' ? 'warning' : 'info'](msg, 'Canon Engine', opts);
+  const opts = level === 'error' ? { timeOut: 0, extendedTimeOut: 0, closeButton: true, tapToDismiss: false, onclick: open, escapeHtml: true } : level === 'warning' ? { timeOut: 15000, closeButton: true } : {};
+  if (tr) tr[level === 'error' ? 'error' : level === 'warning' ? 'warning' : 'info'](level === 'error' ? msg + '\n' + t('reportHint') : msg, 'Canon Engine', opts);
+  else if (level === 'error') open();
   else console.log('[CanonEngine]', msg);
 }
 
 function download(name: string, text: string) {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  a.href = URL.createObjectURL(new Blob([text], { type: name.endsWith('.txt') ? 'text/plain;charset=utf-8' : 'application/json' }));
   a.download = name;
   document.body.appendChild(a);
   a.click();
@@ -741,7 +766,10 @@ function download(name: string, text: string) {
 
 /** Copy text. navigator.clipboard only exists on https/localhost; a Tavern on plain http over the LAN
  *  needs the selection + execCommand route. */
-function copyText(text: string): boolean {
+async function copyText(text: string): Promise<boolean> {
+  if (navigator.clipboard?.writeText) {
+    try { await navigator.clipboard.writeText(text); return true; } catch { /* try the LAN fallback */ }
+  }
   const ta = document.createElement('textarea');
   ta.value = text;
   ta.setAttribute('readonly', '');
@@ -751,7 +779,6 @@ function copyText(text: string): boolean {
   let ok = false;
   try { ok = document.execCommand('copy'); } catch { ok = false; }
   ta.remove();
-  if (!ok) try { void navigator.clipboard?.writeText(text); ok = !!navigator.clipboard; } catch { /* ignore */ }
   return ok;
 }
 
@@ -818,12 +845,12 @@ async function onCopilotClick(ev: Event, box: HTMLElement) {
   try {
     if (act === 'wish' || act === 'accept') {
       const wish = ((box.querySelector('.canon-wish') as HTMLTextAreaElement | null)?.value || '').trim() || t('cpWishDefault');
-      void E.copilotWish(wish, { acceptOnly: act === 'accept' }).catch((e) => toast('error', (e as Error).message)).finally(refreshUi);
+      void E.copilotWish(wish, { acceptOnly: act === 'accept' }).catch((e) => reportError('copilot', e)).finally(refreshUi);
     } else if (act === 'stop') E.copilotCancel();
     else if (act === 'approve') await E.copilotDecide(true);
     else if (act === 'refuse') await E.copilotDecide(false);
     else if (act === 'undo') await E.undoCorrection(b.dataset.id || '');
-  } catch (e) { toast('error', (e as Error).message); }
+  } catch (e) { reportError('copilot', e); }
   refreshUi();
 }
 
@@ -851,22 +878,38 @@ function conflictReport(rs: { messageIndex?: number; reason?: string; quote?: st
 
 /** Full report of the last failed turn, readable and copyable at any time (it is saved with the chat); in debug
  *  mode the last turn's report with its drafts (in memory only). */
-function showFailureReport(text: string | undefined) {
+export function showFailureReport(text: string | undefined, diagnostic = false) {
   if (!text) return;
   document.getElementById('canon-report')?.remove();
   const box = document.createElement('div');
   box.id = 'canon-report';
   box.className = 'canon-report';
-  box.innerHTML = `<div class="canon-report-card"><div class="canon-report-head"><b>${t('details')}</b>
-    <span><button class="menu_button canon-btn" data-r="copy">${t('copy')}</button><button class="menu_button canon-btn" data-r="close">${t('close')}</button></span></div>
-    <pre class="canon-report-text"></pre></div>`;
+  box.innerHTML = `<div class="canon-report-card" role="dialog" aria-labelledby="canon-report-title"><div class="canon-report-head"><b id="canon-report-title">${t(diagnostic ? 'diagnostic' : 'details')}</b>
+    <span><button class="menu_button canon-btn" data-r="copy">${t(diagnostic ? 'reportCopy' : 'copy')}</button>
+      ${diagnostic ? `<button class="menu_button canon-btn" data-r="download">${t('reportDownload')}</button>` : ''}
+      <button class="menu_button canon-btn" data-r="close">${t('close')}</button></span></div>
+    ${diagnostic ? `<div class="canon-report-note">${t('reportPrivacy')}</div>` : ''}
+    <div class="canon-report-feedback" role="status"></div>
+    <pre class="canon-report-text" tabindex="0"></pre></div>`;
   (box.querySelector('.canon-report-text') as HTMLElement).textContent = text;
-  box.addEventListener('click', (ev) => {
+  const feedback = box.querySelector('.canon-report-feedback')!;
+  const prior = document.activeElement as HTMLElement | null;
+  const close = () => { box.remove(); prior?.focus?.(); };
+  box.addEventListener('keydown', ev => { if (ev.key === 'Escape') { ev.stopPropagation(); close(); } });
+  box.addEventListener('click', async (ev) => {
     const r = (ev.target as HTMLElement).closest('[data-r]') as HTMLElement | null;
-    if (ev.target === box || r?.dataset.r === 'close') box.remove();
-    else if (r?.dataset.r === 'copy') { if (copyText(text)) r.textContent = t('copied'); }
+    if (ev.target === box || r?.dataset.r === 'close') close();
+    else if (r?.dataset.r === 'copy') {
+      const ok = await copyText(text);
+      feedback.textContent = ok ? t('copied') : t('reportCopyFailed');
+      r.focus();
+    } else if (r?.dataset.r === 'download') {
+      try { download('canon-diagnostic-' + new Date().toISOString().replace(/[:.]/g, '-') + '.txt', text); }
+      catch { feedback.textContent = t('reportSaveFailed'); }
+    }
   });
   document.body.appendChild(box);
+  box.querySelector<HTMLElement>('[data-r="copy"]')?.focus();
 }
 
 // A long turn usually finishes while the user is elsewhere: mark the browser tab until they come back.
@@ -897,7 +940,13 @@ export function refreshUi() {
   if (graphPanel) { const c = E.campaign(); const st = (() => { try { return E.graphSource()?.state; } catch { return null; } })(); graphPanel.refreshIfChanged(`${c?.packHash || ''}|${st?.lastSeq ?? ''}|${st?.clock.lo ?? ''}|${c?.uiPreferences.spoilers ? 1 : 0}`); }
   if (E.noticeSeq > lastNoticeCount) {
     const fresh = Math.min(E.noticeSeq - lastNoticeCount, E.notices.length);
-    for (const n of E.notices.slice(-fresh)) toast(n.level === 'warn' ? 'warning' : n.level, n.text);
+    for (const n of E.notices.slice(-fresh)) {
+      // The log is finalized immediately after the error notice. Keep its recovery object,
+      // not a lookup into whatever chat happens to be selected when the notice is clicked.
+      const rs = E.campaign()?.recoveryState;
+      const isTurn = n.level === 'error' && E.isBusy() && rs && rs.status !== 'ok' && E.status.phase === 'error';
+      toast(n.level === 'warn' ? 'warning' : n.level, n.text, isTurn ? () => diagnosticReport(rs) : undefined);
+    }
   }
   lastNoticeCount = E.noticeSeq;
   void NS;

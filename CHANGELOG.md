@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.56.3 — 2026-12-14 (local development build)
+
+- Open **诊断报告 / Report** after a failure to see the stopping step, the first problem, and each request, retry and validation result in order. Copy the preview or download it as a UTF-8 text file. Debug mode is optional.
+- New failure reports include every failing schema path, reviewer codes, draft and reviewed lengths, timings, limits and reported usage. Reports omit full prompts and drafts and mask common credentials. Check quoted error text before sharing.
+- Older failures and actions outside a tracked turn show the available evidence. The plugin keeps the current failure with the chat when saving works.
+
 ## 1.56.2 — 2026-12-14 (local development build based on 1.56.1)
 
 - SillyTavern reviews the narrative of a structured `<story_scene>` reply. The review keeps the time and place inside `<locator>`, additional prose, and any continuation. It skips preset instructions, illustration prompts, status fields, logs, and choices. Ordinary replies and incomplete scene structures still get a full review. The chat and message hashes retain the original text.

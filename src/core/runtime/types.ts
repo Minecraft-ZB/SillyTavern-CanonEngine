@@ -4,7 +4,7 @@ import type { CanonPack, FactDelta, FactValue, Id, LedgerRecord, NatureVersion, 
 export const STORAGE_VERSION = 1;
 /** Release version: shown to users, and written into campaigns and backups as the version that made them (kept equal
  *  to package.json/manifest.json by a unit test). */
-export const ENGINE_RELEASE = '1.56.2';
+export const ENGINE_RELEASE = '1.56.3';
 
 export type RecordDraft = Omit<LedgerRecord, 'sequence' | 'branchId' | 'commitId'>;
 
@@ -169,6 +169,8 @@ export interface RecoveryState {
   at?: number;
   /** Full plain-text report of the failed turn (every attempt's problems, resent calls, timing). */
   details?: string;
+  /** Full step log for this failure only. Older chats may have only details or a reason. */
+  diagnostic?: import('./diagnostics').FailureDiagnostic;
   /** The operation that failed (Retry runs the same kind again). */
   op?: OpType;
 }
