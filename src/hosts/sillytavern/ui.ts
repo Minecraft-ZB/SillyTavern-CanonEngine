@@ -349,6 +349,12 @@ function renderSettings() {
   const expanded = [...body.querySelectorAll<HTMLDetailsElement>('details[data-section][open]')].map(x => x.dataset.section);
   const advanced = !!body.querySelector('.canon-adv[open]');
   const libOpen = !!body.querySelector('details.canon-lib[open]');
+  // The development lab never receives the current chat, settings or credentials.
+  if (['localhost', '127.0.0.1'].includes(location.hostname)) {
+    out.push('<details class="canon-note"><summary>Canon Engine 2.0 · 隔离试验</summary>' +
+      '<p>仅供本机开发测试。先运行 npm run v2:lab，再打开码头样例。使用模拟请求，不读取当前聊天。</p>' +
+      '<a href="http://127.0.0.1:18762/" target="_blank" rel="noopener noreferrer">打开记忆试验</a></details>');
+  }
   body.innerHTML = out.join('');
   for (const section of body.querySelectorAll<HTMLDetailsElement>('details[data-section]')) {
     if (expanded.includes(section.dataset.section) || (section.dataset.section === 'secModel' && !profileOk)) section.open = true;

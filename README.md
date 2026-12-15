@@ -2,6 +2,8 @@
 
 # Canon Engine
 
+> 本分支基于 [TaihouKai/SillyTavern-CanonEngine](https://github.com/TaihouKai/SillyTavern-CanonEngine) 独立开发。2.0 的[码头试验](docs/v2/TRIAL.md)可以单独运行，使用临时 PostgreSQL 和模拟模型。[开发进度](NEXT.md)记录已验证的范围。下方原有使用说明适用于 1.x。
+
 Canon Engine keeps the **actual history** of an interactive story and steers its future toward immutable, author-selected **HARD anchors**. The player changes the route; the defined anchors stay mandatory. Everything else in the original story (SOFT and FREE events) is default history that the player may change. The world reacts to the player as a person in it: their identity, organizations, relationships and decisions shape who reaches out to them and how. It is a standalone browser extension: no database server, daemon or companion service.
 
 - Input: a history pack `*.canon.json` (pack schema `1.0.0`, see `docs/HISTORY_PACK_AUTHORING_GUIDE.md`). SillyTavern World Info / lorebooks are **not** accepted and are never converted.

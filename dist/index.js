@@ -52969,6 +52969,9 @@ function renderSettings() {
   const expanded = [...body.querySelectorAll("details[data-section][open]")].map((x) => x.dataset.section);
   const advanced = !!body.querySelector(".canon-adv[open]");
   const libOpen = !!body.querySelector("details.canon-lib[open]");
+  if (["localhost", "127.0.0.1"].includes(location.hostname)) {
+    out.push('<details class="canon-note"><summary>Canon Engine 2.0 \xB7 \u9694\u79BB\u8BD5\u9A8C</summary><p>\u4EC5\u4F9B\u672C\u673A\u5F00\u53D1\u6D4B\u8BD5\u3002\u5148\u8FD0\u884C npm run v2:lab\uFF0C\u518D\u6253\u5F00\u7801\u5934\u6837\u4F8B\u3002\u4F7F\u7528\u6A21\u62DF\u8BF7\u6C42\uFF0C\u4E0D\u8BFB\u53D6\u5F53\u524D\u804A\u5929\u3002</p><a href="http://127.0.0.1:18762/" target="_blank" rel="noopener noreferrer">\u6253\u5F00\u8BB0\u5FC6\u8BD5\u9A8C</a></details>');
+  }
   body.innerHTML = out.join("");
   for (const section of body.querySelectorAll("details[data-section]")) {
     if (expanded.includes(section.dataset.section) || section.dataset.section === "secModel" && !profileOk) section.open = true;

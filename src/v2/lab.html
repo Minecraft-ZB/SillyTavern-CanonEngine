@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>码头的早餐 · Canon Engine 2.0</title>
+<style nonce="NONCE_VALUE">
+*{box-sizing:border-box}
+body{margin:0;color:#193634;background:#f1f4ef;font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #ccd9d3;padding:16px max(5vw,16px);font-weight:650}
+header small{color:#42615d;font-weight:500}
+main{max-width:1060px;margin:auto;padding:42px 22px}
+h1{font-size:clamp(29px,5vw,42px);line-height:1.3;margin:8px 0 12px;letter-spacing:.025em}
+h2{font-size:17px;margin:0}
+p{margin:5px 0 12px}
+.lead{max-width:660px;color:#4b6661}
+.kicker{color:#127466;font-weight:650;font-size:13px;letter-spacing:.1em}
+.grid{display:grid;grid-template-columns:300px minmax(0,1fr);gap:18px;margin:24px 0}
+section{background:#fff;border:1px solid #d6e0da;border-radius:18px;padding:22px;min-width:0}
+.controls{display:flex;flex-direction:column;gap:14px}
+label{font-size:14px;font-weight:600;display:block}
+select,textarea,button{font:inherit;color:inherit;background:#fff;border:1px solid #becfc7;border-radius:9px;padding:9px 13px;min-height:44px;max-width:100%}
+textarea,select{display:block;width:100%;margin-top:5px;font-weight:400}
+input{accent-color:#096758}
+textarea{resize:vertical;min-height:74px}
+button{cursor:pointer;font-weight:600}
+button:hover{border-color:#096758}
+button:disabled{opacity:.55;cursor:wait}
+#ask,#recover{background:#096758;color:white;border-color:#096758}
+[hidden]{display:none!important}
+.row{display:flex;justify-content:space-between;align-items:center;gap:9px;flex-wrap:wrap}
+.note,small{font-size:13px;color:#536c65}
+.metric{border-top:1px solid #dae4df;padding-top:14px}
+#level{font-weight:bold;color:#126957}
+progress{width:100%;height:10px;accent-color:#147c6a}
+#history{max-height:350px;overflow:auto;margin:16px 0;overflow-wrap:anywhere}
+#history p{padding:12px 15px;border-radius:12px;background:#eaf4ef;white-space:pre-wrap}
+#history .user{margin-left:8%;background:#f6f2ec}
+#history .empty{background:#f5f8f6;color:#5d706a}
+#status{padding:9px 12px;border-radius:8px;background:#edf3ef;margin-top:12px}
+#status[data-warn="yes"]{background:#fff3d6;color:#834310}
+.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px}
+details{margin-top:17px}
+summary{cursor:pointer;font-weight:600}
+#trace p{font-variant-numeric:tabular-nums;margin:7px 0;padding:4px 0;border-bottom:1px solid #e5ece8}
+footer{color:#526963;font-size:13px}
+@media(max-width:725px){.grid{grid-template-columns:1fr;gap:14px;margin:15px 0}main{padding:22px 14px}section{padding:16px}.controls{display:grid;grid-template-columns:1fr 1fr;gap:12px}.wide{grid-column:1/-1}header{font-size:13px}select{padding:7px 4px}header small{font-size:12px}.actions button{flex:1;font-size:13px;padding:7px}}
+</style>
+</head>
+<body>
+<header><span>Canon Engine　2.0</span><small>隔离试验 · 模拟模型</small></header>
+<main>
+<div class="kicker">人物记忆实验　/　01</div>
+<h1>码头的早餐</h1>
+<p class="lead">岚和舟一起吃过早餐。舟先行离开，岚随后落水获救。再见面时，他们各自还能说出什么？</p>
+<div class="grid">
+<section class="controls">
+<h2 class="wide">试验条件</h2>
+<label>施救者<select id="rescuer"><option>玩家</option><option>船主</option></select></label>
+<label>经过的剧情时间<select id="days"><option value="1">一天后</option><option value="3" selected>三天后</option><option value="30">一个月后</option><option value="10950">三十年后</option></select></label>
+<label class="wide">岚的记忆特性<select id="ability"><option value="ordinary">普通</option><option value="specialist">擅长记住食物</option><option value="perfect">过目不忘</option><option value="forgetful">容易忘记琐事</option></select></label>
+<label class="wide"><input type="checkbox" id="blocked"> 封印岚对获救经过的记忆</label>
+<div class="metric wide">
+<div class="row"><span>岚对早餐的回忆</span><span id="level">读取中</span></div>
+<progress max="1" id="bar" value="0" aria-label="提示后回忆程度"></progress>
+<div class="note" id="clarity"></div>
+</div>
+<small class="wide">舟始终过目不忘。调整条件会从第一天创建或切回对应试验分支。</small>
+</section>
+<section>
+<div class="row"><h2>再次相遇</h2><small id="rev">连接临时数据库</small></div>
+<div id="history" aria-live="polite"></div>
+<label>向他们提问<textarea id="question" maxlength="200">那天吃的早餐是什么？还有，谁在码头救了岚？</textarea></label>
+<div class="actions"><button id="ask">开始推演</button><button id="interrupt">模拟保存后断线</button><button id="recover" hidden>核对并恢复</button></div>
+<div id="status" role="status">正在连接</div>
+<details id="report" hidden><summary>本回合报告</summary>
+<div id="trace"></div><button id="export">导出脱敏报告</button></details>
+</section>
+</div>
+<footer>仅支持早餐、获救和传言等样例问题。此处使用虚构对话和本机模拟请求，不读取酒馆聊天。停掉试验服务后清空数据。</footer>
+</main>
+<script nonce="NONCE_VALUE">
+const el=id=>document.getElementById(id);
+const inputs=['rescuer','ability','days','blocked'];
+const num=x=>Math.round(x*1000)/10+'%';
+const names={world:'世界核对',actor:'人物推演',draft:'组合对白',review:'草稿复核'};
+let busy=false,pending=false,lastReport;
+function row(box,text,cls=''){
+  const p=document.createElement('p');p.className=cls;p.textContent=text;box.append(p);
+}
+function status(text,warn=false){
+  el('status').textContent=text;el('status').dataset.warn=warn?'yes':'no';
+}
+function report(trace,error){
+  lastReport={version:1,error,trace};
+  el('report').hidden=!trace&&!error;
+  const box=el('trace');box.replaceChildren();
+  if(error) row(box,error);
+  if(!trace) return;
+  row(box,trace.calls.length+' 次模拟调用 · 共 '+trace.inputChars+' 个输入字符 · 等待 '+Math.round(trace.elapsed)+' 毫秒');
+  for(const c of trace.calls) row(box,names[c.task]+'　'+Math.round(c.start)+' – '+Math.round(c.end)+' 毫秒　'+c.chars+' 字符');
+}
+async function run(action){
+  if(busy) return;
+  busy=true;
+  for(const id of [...inputs,'ask','interrupt','recover']) el(id).disabled=true;
+  status('正在核对分支与记录…');
+  const selection={rescuer:el('rescuer').value,ability:el('ability').value,days:Number(el('days').value),blocked:el('blocked').checked};
+  try{
+    const response=await fetch('/trial',{method:'POST',headers:{'content-type':'application/json','x-trial':'NONCE_VALUE'},body:JSON.stringify({selection,action,question:el('question').value})});
+    const data=await response.json();
+    if(!response.ok){report(data.trace,data.error);throw Error(data.error);}
+    pending=data.pending;
+    el('rev').textContent='已确认 '+data.revision+' 回合';
+    el('level').textContent={detail:'清楚',gist:'只记得大概',none:'想不起来'}[data.food.level];
+    el('bar').value=data.food.prompted;
+    el('clarity').textContent='清晰度 '+num(data.food.clarity)+' · 追问后 '+num(data.food.prompted);
+    const history=el('history');history.replaceChildren();
+    if(!data.history.length) row(history,'用下方的问题开始，再改变岚的记忆特性，对比两人的回答。','empty');
+    for(const m of data.history) row(history,m.text,m.role);
+    history.scrollTop=history.scrollHeight;
+    status(pending?'回复已保存，世界记录待确认。恢复时不会再调用模型。':action==='recover'?'已核对保存凭据，世界记录已同步。':'当前分支已同步',pending);
+    report(data.trace);
+  }catch(e){
+    if(e.message==='SAVE_UNCERTAIN') pending=true;
+    status('未能完成操作 · '+e.message+'。请检查试验服务或重载页面。',true);
+  }finally{
+    busy=false;
+    for(const id of inputs) el(id).disabled=false;
+    el('recover').hidden=!pending; el('recover').disabled=false;
+    el('ask').disabled=el('interrupt').disabled=pending;
+  }
+}
+for(const id of inputs) el(id).onchange=()=>run('view');
+for(const id of ['ask','recover','interrupt']) el(id).onclick=()=>run(id);
+el('export').onclick=()=>{
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(lastReport,null,2)],{type:'application/json'}));
+  a.download='canon-trial.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+run('view');
+</script>
+</body>
+</html>

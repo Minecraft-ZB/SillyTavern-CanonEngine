@@ -6,6 +6,8 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { PgWorldStore, psql } from '../src/v2/postgres.ts';
 import { harbour } from '../src/v2/harbour.ts';
 import { backup, restore, digest } from '../src/v2/state.ts';
+import { trial } from '../src/v2/trial.ts';
+import { simulate } from '../src/v2/turn.ts';
 
 const docker = (...args) => execFileSync('docker',args,{encoding:'utf8',windowsHide:true}).trim();
 export async function temporary(run) {
@@ -63,6 +65,21 @@ export async function check(sql) {
   await store.cancel(a,cancelled.operation);
   await assert.rejects(store.confirm(cancelled),/SAVE_UNCERTAIN/);
   assert.equal((await store.read(a)).revision,1);
-  console.log('PostgreSQL OK: migration, isolation, fork, race, receipt recovery, cancellation, reindex, restore');
+  const selection={rescuer:'玩家',days:3,ability:'ordinary',blocked:false};
+  const model=async task=>simulate(task);
+  let disk=null;
+  const host={
+    read: async()=>disk,
+    save: async()=>{ throw Error('failed before save'); },
+  };
+  const run=action=>trial(store,host,model,selection,action,'早餐吃了什么');
+  await assert.rejects(run('ask'),/SAVE_FAILED/);
+  assert.equal((await run('view')).pending,false);
+  host.save=async(_,operation,messages)=>{ disk={operation,messages}; throw Error('ack lost'); };
+  await assert.rejects(run('ask'),/SAVE_UNCERTAIN/);
+  assert.equal((await run('view')).pending,true);
+  assert.equal((await run('recover')).revision,1);
+  assert.equal((await run('recover')).revision,1);
+  console.log('PostgreSQL OK: migration, isolation, fork, race, receipt recovery, cancellation, reindex, restore, failed save and lost ack');
 }
 if (import.meta.main) await temporary(check);
