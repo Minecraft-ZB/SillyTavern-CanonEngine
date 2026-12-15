@@ -8,6 +8,7 @@
 import { TASK_TAG, isTransient, newId, sha256, deepClone, EngineError, type HostPort, type Persona, type PublishRequest, type LoreEntry, type CampaignData, type Interpretation, type OpType, type SourceEntry, type ChatMsg, type DraftRequest, type ModelPort, type TaskName } from '../../core';
 import { HoraeAdapter } from './horae';
 import { storyForReview } from './story';
+import { parseAffinity } from './affinity';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 declare const SillyTavern: { getContext(): any };
@@ -113,13 +114,23 @@ export function contentHashOf(role: string, name: string, text: string, attach: 
 }
 
 export class StHost implements HostPort {
-  reviewText(text: string): string { return storyForReview(text); }
+  reviewText(text: string): string { return storyForReview(text,this.settings?.()?.affinityTags); }
+  panelRelations(text:string, forRecord=false) {
+    const settings=this.settings?.();
+    return forRecord && settings?.recordPanelTies===false ? [] : parseAffinity(text,settings?.affinityTags);
+  }
+  selectedReply(index:number, applied:Pick<SourceEntry,'messageId'|'variantId'|'contentHash'>) {
+    const m=ctx().chat?.[index], id=m?.extra?.[NS];
+    if (!id || id.mid!==applied.messageId || (id.vid || 'v0')!==applied.variantId || m.is_user || isGenuineSystem(m)) return null;
+    const text=String(m.mes ?? '');
+    return contentHashOf('gm',String(m.name || ''),text,attachmentIdentity(m))===applied.contentHash ? text : null;
+  }
   sceneTracker: HoraeAdapter | null;
   /** Set when SillyTavern hands its World Info scan to extensions (本局设定 then rewrites the scan itself). */
   loreAppliesOverrides = false;
   lore: NonNullable<HostPort['lore']>;
   /** Reads the host's own settings (Persona Library sections). */
-  settings: () => { ignorePersonaSections?: boolean } = () => ({});
+  settings: () => { ignorePersonaSections?: boolean; affinityTags?: string; recordPanelTies?: boolean } = () => ({});
   packStore?: HostPort['packStore'];
   memo?: HostPort['memo'];
   model: ModelPort;

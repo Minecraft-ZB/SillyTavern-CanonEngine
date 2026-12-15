@@ -863,6 +863,9 @@ try {
     await send(page, '我买烤鱼吃。');
     await send(page, '我看船。');
     await page.evaluate(() => window.CanonEngine && document.querySelector('#canon-engine-top-button .canon-top-toggle')?.click());
+    await page.click('#canon-graph-panel [data-act="map"]');
+    await page.click('.cn-views [data-act="classic"]');
+    await page.click('.cg-tools summary');
     await page.waitForSelector('.cg-digest', { timeout: 10000 });
     const before = await page.$$eval('.cg-node', (n) => n.length);
     await page.click('.cg-digest');
@@ -870,6 +873,7 @@ try {
     const after = await page.$$eval('.cg-node', (n) => n.length);
     const digestCalls = (await taskLogs('digest')).length;
     check(results, 'DG01 the button groups the events into one episode box (display only)', after < before && digestCalls === 1 && (await engineState(page)).occurrences.length >= 3, `nodes ${before}->${after} calls=${digestCalls}`);
+    await page.click('.cg-tools summary');
     await page.click('[data-act="undigest"]');
     await page.waitForFunction(() => ![...document.querySelectorAll('.cg-node')].some((n) => n.textContent.includes('mock episode')), null, { timeout: 10000 });
     check(results, 'DG02 还原 restores the original boxes', (await page.$$eval('.cg-node', (n) => n.length)) === before);
@@ -931,6 +935,8 @@ try {
     await send(page, '我跟着 Mira 走上大路。');
     const st0 = await engineState(page);
     await page.evaluate(() => document.querySelector('#canon-engine-top-button .canon-top-toggle')?.click());
+    await page.click('#canon-graph-panel [data-act="map"]');
+    await page.click('.cn-views [data-act="classic"]');
     await page.waitForSelector('.cg-node[data-id="medic-ambush"]', { timeout: 10000 });
     await page.evaluate(() => document.querySelector('.cg-node[data-id="medic-ambush"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
     await page.waitForSelector('.cg-reanalyze', { timeout: 5000 }).catch(() => {});
@@ -952,6 +958,8 @@ try {
     await mock('/control', { mainQueue: ['第二天十点整，弩箭突然飞向 Mira。CE_A'], taskRules: [rule('evaluate', 'CE_A', amb('ongoing', '弩箭突然飞向')), rule('adjudicate', 'medic-ambush', { adjudications: [{ event_id: 'medic-ambush', decision: 'diverged', time: null, account: '你击退了袭击者，Mira 活了下来。', actors: ['mira'], causes: [], effects: [], plan_step_ids: [], reason: '玩家介入', extraordinary: false }] })], clearLogs: true });
     await send(page, '我跟着 Mira 走上大路。');
     await page.evaluate(() => { window.CanonEngine.engine.campaign().uiPreferences.spoilers = true; document.querySelector('#canon-engine-top-button .canon-top-toggle')?.click(); });
+    await page.click('#canon-graph-panel [data-act="map"]');
+    await page.click('.cn-views [data-act="classic"]');
     await page.waitForSelector('.cg-node[data-id="medic-ambush"]', { timeout: 10000 });
     await page.evaluate(() => document.querySelector('.cg-node[data-id="medic-ambush"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
     const ceLabel = await page.$eval('.cg-conclude', (b) => b.textContent).catch(() => '');
@@ -968,6 +976,8 @@ try {
     await mock('/control', { mainQueue: ['第二天九点五十分，几个人突然扑向 Mira，你把他们赶跑了。LK_A'], taskRules: [rule('evaluate', 'LK_A', plain)], clearLogs: true });
     await send(page, '我陪 Mira 走一段路。');
     await page.evaluate(() => { const c = window.CanonEngine.engine.campaign(); c.uiPreferences.spoilers = true; document.querySelector('#canon-engine-top-button .canon-top-toggle')?.click(); });
+    await page.click('#canon-graph-panel [data-act="map"]');
+    await page.click('.cn-views [data-act="classic"]');
     await page.waitForSelector('.cg-node[data-id="medic-ambush"]', { timeout: 10000 });
     await page.evaluate(() => document.querySelector('.cg-node[data-id="medic-ambush"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
     await page.click('.cg-linkopen');

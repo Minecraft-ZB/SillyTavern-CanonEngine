@@ -87,6 +87,8 @@ try {
 
   // the engine's own panels
   await page.click('#tl');
+  await page.click('.canon-graph-panel [data-act="map"]');
+  await page.click('.cn-views [data-act="classic"]');
   await page.waitForSelector('.canon-graph-panel .cg-node', { timeout: 15000 });
   const nodes = await page.$$eval('.canon-graph-panel .cg-node', (n) => n.length);
   check('PL10 the timeline window opens with the game\'s events', nodes > 0, `${nodes} boxes`);

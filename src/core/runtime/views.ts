@@ -81,15 +81,15 @@ export function natureView(idx: WorldIndex, spoilers: boolean, player?: Id | nul
  *  events are still to come, and the pairs who have not met yet. */
 export interface RelationSide { address?: AddressForm[]; sees: string }
 export interface RelationsViewData {
-  rows: { a: string; b: string; player?: boolean; state: 'now' | 'later'; when: string | null; source?: 'pack' | 'persona' | 'play' | 'ui' | 'event'; bond: string; ended?: boolean; ab?: RelationSide; ba?: RelationSide; together?: string }[];
+  rows: { a: string; b: string; ids?: [string, string]; player?: boolean; state: 'now' | 'later'; when: string | null; source?: 'pack' | 'persona' | 'play' | 'ui' | 'event'; bond: string; ended?: boolean; ab?: RelationSide; ba?: RelationSide; together?: string }[];
   hidden: number;
 }
-export function relationsView(idx: WorldIndex, spoilers: boolean, player?: Id | null, origin: Origin = null): RelationsViewData {
+export function relationsView(idx: WorldIndex, spoilers: boolean, player?: Id | null, origin: Origin = null, canonOnly = false): RelationsViewData {
   const s = idx.state;
   const title = (e?: Id | null) => (e ? idx.pack.events.get(e)?.title || e : null);
   const keys = new Map<string, [Id, Id]>();
   for (const [k, r] of idx.pack.relations) keys.set(k, r.people);
-  for (const c of s.relations) keys.set(pairKey(c.people[0], c.people[1]), c.people);
+  if (!canonOnly) for (const c of s.relations) keys.set(pairKey(c.people[0], c.people[1]), c.people);
   const sides = (a: Id, vs: RelationView[]) => {
     const one = (v?: RelationView) => (v ? { ...(v.address?.length ? { address: v.address } : {}), sees: v.sees } : undefined);
     const ab = one(vs.find((v) => v.who === a)), ba = one(vs.find((v) => v.who !== a));
@@ -98,7 +98,24 @@ export function relationsView(idx: WorldIndex, spoilers: boolean, player?: Id | 
   let hidden = 0;
   const rows: RelationsViewData['rows'] = [];
   for (const [k, [a, b]] of keys) {
-    const base = { a: idx.entityName(a), b: idx.entityName(b), ...(a === player || b === player ? { player: true } : {}) };
+    const base = { a: idx.entityName(a), b: idx.entityName(b), ids: [a,b] as [Id,Id], ...(a === player || b === player ? { player: true } : {}) };
+    if (canonOnly) {
+      // A branch edit or deletion must not replace the original reference in the Canon tab.
+      const stages=idx.pack.relations.get(k)!.stages;
+      let current = -1;
+      stages.forEach((st,i)=>{
+        if(st.from_event===null ? i===0 : s.dispositions.get(st.from_event)?.disposition==='occurred') current=i;
+      });
+      stages.forEach((st,i)=>{
+        if(i<current) return;
+        if(i>current && !spoilers){hidden++;return;}
+        const d=st.from_event && s.dispositions.get(st.from_event);
+        rows.push({...base,state:i===current?'now':'later',source:'pack',
+          when:i===current ? d ? formatTick(d.tick,origin) : null : title(st.from_event),
+          bond:st.bond,...sides(a,st.views),...(st.together?{together:st.together}:{})});
+      });
+      continue;
+    }
     const rel = idx.relationNow(a, b);
     if (rel) rows.push({ ...base, state: 'now', when: rel.since === null ? null : formatTick(rel.since, origin), source: rel.source, bond: rel.bond, ...(rel.ended ? { ended: true } : {}), ...sides(a, rel.views), ...(rel.together ? { together: rel.together } : {}) });
     (idx.pack.relations.get(k)?.stages || []).forEach((st, i) => {

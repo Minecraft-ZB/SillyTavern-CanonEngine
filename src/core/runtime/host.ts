@@ -50,6 +50,8 @@ export interface LorePort {
   readonly appliesOverrides: boolean;
 }
 
+export interface PanelRelation { name:string; affinity:number; trust:number; bond:string; quote:string }
+
 export interface HostPort {
   /** The conversation's id; null when none is open. */
   chatId(): string | null;
@@ -62,6 +64,10 @@ export interface HostPort {
   readTranscript(): SourceEntry[];
   /** Narrative for analysis of a GM reply. Publication, continuation and message identity use the full text. */
   reviewText?(text: string): string;
+  /** Read a complete relationship panel independently of narrative review. */
+  panelRelations?(text: string, forRecord?:boolean): PanelRelation[];
+  /** Read only the selected GM variant if it still matches the replay. Never assigns new identities. */
+  selectedReply?(index:number, applied:Pick<SourceEntry,'messageId'|'variantId'|'contentHash'>): string | null;
   /** Compute the content hash the host would assign to an assistant message with this text. */
   hashAssistant(text: string): string;
   getCampaign(): CampaignData | null;

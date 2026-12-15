@@ -329,6 +329,8 @@ export interface RelationChange {
   removed?: boolean;
   quote: string;
   source: 'persona' | 'play' | 'ui' | 'event';
+  /** Came from an explicit relationship label in a completed preset panel. */
+  fromPanel?: boolean;
   /** source event: the pack event whose result this works out, and the record that settled it (a change for a result
    *  since replaced no longer counts). */
   event?: Id;

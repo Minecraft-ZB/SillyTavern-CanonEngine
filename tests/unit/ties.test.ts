@@ -5,6 +5,8 @@
 // the review of an accepted reply (with the quote), an event of the original story worked out for a pair that no
 // longer follows it, the user in the panel — is merged into it part by part. The GM sees one whole line a pair.
 import { describe, expect, it } from 'vitest';
+import { parseAffinity } from '../../src/hosts/sillytavern/affinity';
+import { storyForReview } from '../../src/hosts/sillytavern/story';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeEngine, tick, at, occ } from './fake';
@@ -63,6 +65,73 @@ const played = (x: X) => playedProfile(x.engine.current!.index, x.engine.playerP
 const me = (x: X) => x.engine.playerProfile()!.profile.playerId;
 
 describe('relations between people, the player character like anyone', () => {
+  it('uses the current GM snapshot for old saves, not the pack or inactive swipes', async()=>{
+    const x=await setup();
+    const snapshot='<affinity>Tomas 💞好感: 52｜🤝信任: 63｜🔗关系: 朋友\nMira 好感: 0|信任: 0|关系: 路人</affinity>';
+    await turn(x,'I walk on.', 'Tomas is away. '+snapshot+' [A0]');
+    const before=JSON.stringify(x.engine.campaign());
+    Object.assign(x.host,{panelRelations:parseAffinity,selectedReply:(i:number)=>x.host.chat[i]?.text??null});
+    const rows=x.engine.relationshipMap('story',true)!.rows;
+    expect(rows).toHaveLength(2);
+    expect(rows.find(r=>r.b==='Tomas')).toMatchObject({player:true,bond:'朋友',source:'panel',panel:{affinity:52,trust:63}});
+    expect(rows.find(r=>r.b==='Mira')).toMatchObject({source:'persona',bond:'close friend since childhood'});
+    expect(x.engine.relationshipMap('canon',true)?.rows.map(r=>r.source)).toEqual(['pack','pack']);
+    expect(x.engine.relationshipMap('canon',false)?.rows).toHaveLength(1);
+    expect(JSON.stringify(x.engine.campaign())).toBe(before);
+    await x.engine.editTie('relation','tomas','Tomas',{relation:'colleague'});
+    expect(x.engine.relationshipMap('story',false)?.rows.find(r=>r.b==='Tomas')?.bond).toBe('colleague');
+    await x.engine.editTie('relation','tomas','Tomas',null);
+    expect(x.engine.relationshipMap('story',true)?.rows.some(r=>r.b==='Tomas')).toBe(false);
+  });
+
+  it('saves explicit preset ties only for people here on accepted replies, with no raw panel in review',async()=>{
+    const x=await setup();
+    Object.assign(x.host,{reviewText:storyForReview,panelRelations:(text:string)=>parseAffinity(text)});
+    const send=async(token:string,bond:string,present:string[])=>{
+      const draft=`<story_scene>Tomas at the quay. ${token}</story_scene><affinity>Tomas 好感: 90｜信任: 80｜关系: ${bond}\nMira 好感: 5｜信任: 0｜关系: 敌人</affinity>`;
+      x.host.addUser('I look at the quay.');
+      x.model.draft(draft);
+      x.model.on('evaluate',i=>String(i.candidate).includes(token),{present,scene_entities:present});
+      await x.engine.runOperation('normal');
+      expect(x.model.tasks('evaluate').at(-1)?.input.candidate).not.toMatch(/affinity|好感/);
+    };
+    const now=()=>x.engine.current!.index.relationNow(me(x),'tomas');
+    await send('[BA]','朋友',[]);
+    expect(now()).toBeNull();
+    await send('[BB]','路人',['tomas']);
+    expect(now()).toBeNull();
+    await send('[BC]','朋友',['tomas','mira']);
+    expect(now()?.bond).toBe('朋友');
+    expect(x.engine.current!.index.relationNow(me(x),'mira')?.source).toBe('persona');
+    await send('[BD]','朋友',['tomas']);
+    expect(st(x).relations.filter(c=>c.fromPanel)).toHaveLength(1);
+    await send('[BE]','挚友',['tomas']);
+    expect(now()?.bond).toBe('挚友');
+    await x.engine.reconcile('test');
+    expect(now()?.bond).toBe('挚友');
+    await x.engine.editTie('relation','tomas','Tomas',{relation:'neighbour'});
+    await send('[BF]','朋友',['tomas']);
+    expect(now()?.bond).toBe('neighbour');
+    expect(x.engine.relationshipMap('story',false)?.rows.find(r=>r.b==='Tomas')?.source).toBe('ui');
+  });
+
+  it('does not treat shared actions or offscreen history as a confirmed tie', async()=>{
+    const x=await setup();
+    const idx=x.engine.current!.index;
+    const original=idx.state.occurrences;
+    const add=(id:string,origin:string)=>original.set(id,{
+      origin,time:{lo:10,hi:10},actors:[me(x),'tomas','tomas'],affected:['tomas'],title:id
+    } as any);
+    add('offscreen','offscreen');
+    add('bootstrap','bootstrap');
+    add('at the pier','gm');
+    const related=x.engine.relationshipMap('shared',true)!.rows.find(r=>r.ids?.includes('tomas') && r.player);
+    expect(related).toMatchObject({source:'shared',bond:'',shared:{count:1}});
+    expect(related?.shared?.recent[0]).toContain('at the pier');
+    expect(x.engine.relationshipMap('story',true)!.rows.some(r=>r.ids?.includes('tomas'))).toBe(false);
+    expect(idx.relationNow(me(x),'tomas')).toBeNull();
+  });
+
   it('RL1 the pack: the stage in force follows the events this branch has reached; the GM sees the pairs in the scene', async () => {
     const x = await setup();
     const idx = () => x.engine.current!.index;

@@ -1,12 +1,15 @@
 // History graph views: the pack's canonical graph and the current playthrough's actual history.
 // Pure SVG (no external libraries). Layout: a real time axis left→right (each box spans its event's
 // start to end), swim lanes by classification (HARD / SOFT / FREE / 本局事件), greedy row packing inside lanes.
+import type { RelationshipMap, RelationshipScope } from '../runtime/relationship-map';
+import { makeNetwork, relationEvidence, layoutNetwork, networkHtml, netDefaults, netDetails, updateNetwork, type Reference, type Network } from './network';
 import type { LoadedPack } from '../domain/pack';
 import type { WorldState } from '../domain/reducer';
 import { formatTick, formatStoryTime, occurrenceTime } from '../domain/time';
 import { localTime } from '../domain/frames';
 import { summaryLines } from '../domain/summary';
 import { sceneRoot, segmentSceneChain, uniq } from '../domain/util';
+import { defaultFilter, filteredGraph, orderedEvents, dayLabel, eventTime, views, allLanes as LANES, type View } from './worldline';
 import { getLang, t } from './i18n';
 import { deltaText } from '../domain/delta';
 import type { FactDelta } from '../domain/types';
@@ -24,6 +27,9 @@ export interface GNode {
   when: string;
   short?: string;
   summary: string;
+  /** What happened in play, distinct from the original pack summary. */
+  account?: string;
+  refs?: Reference[];
   required?: string | null;
   arc?: string | null;
   status?: GStatus;
@@ -61,6 +67,22 @@ const originLabel = (o: string) => (ORIGIN_KEYS.has(o) ? t(`g_origin_${o}`) : o)
 /** A text with {name} fields filled in. */
 const tf = (key: string, vars: Record<string, string | number>) => t(key).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
 
+/** References are explicit: shared involvement in a scene never creates a personal bond. */
+function references(L: LoadedPack, s: WorldState | undefined, groups: [string[], Reference['kind']][]) {
+  const result = new Map<string, Reference>();
+  for (const [ids,kind] of groups) for (const id of ids) {
+    const entry = L.entities.get(id) || s?.runtimeEntities.get(id);
+    if (!entry || result.has(id)) continue;
+    const type = entry.kind === 'person' ? 'Person' : entry.kind === 'place' ? 'Place' : entry.kind === 'organization' ? 'Organization' : null;
+    if (type) result.set(id,{ id, name:entry.name, type,kind });
+  }
+  return [...result.values()];
+}
+
+function sceneRefs(L: LoadedPack, s: WorldState, occurrences: {actors: string[]; affected: string[]; locations: string[]}[]) {
+  return references(L,s,[[occurrences.flatMap(x=>x.locations),'At'],[occurrences.flatMap(x=>x.actors),'Actor'],[occurrences.flatMap(x=>x.affected),'Affected']]);
+}
+
 /** Canonical graph straight from the pack (Graph A). */
 export function packGraph(L: LoadedPack, origin: { y: number; m: number; d: number } | null): GraphData {
   const nodes: GNode[] = [];
@@ -71,6 +93,7 @@ export function packGraph(L: LoadedPack, origin: { y: number; m: number; d: numb
     const frame = fr ? { id: fr.id, name: fr.name, local: localTime(fr, ti ? ti.lo : 0), idx: frameList.findIndex((x) => x.id === fr.id), linked: fr.clock.kind === 'linked' } : undefined;
     nodes.push({
       frame,
+      refs: references(L,undefined,[[ev.location_ids,'At'],[ev.entity_ids,'Involves']]),
       id: ev.id, title: ev.title, lane: ev.classification, tick: ti ? ti.lo : Number.NEGATIVE_INFINITY, tickHi: ti ? ti.hi : undefined,
       when: ti ? (ti.lo === ti.hi ? formatTick(ti.lo, origin) : `${formatTick(ti.lo, origin)} – ${formatTick(ti.hi, origin)}`) + ` · ${ev.when.label}` : ev.when.label,
       short: ti ? shortRange(ti.lo, ti.hi, origin) : ev.when.label,
@@ -115,6 +138,9 @@ export function currentGraph(L: LoadedPack, s: WorldState, origin: { y: number; 
     if (d) {
       const occ = d.occurrenceId ? s.occurrences.get(d.occurrenceId) : undefined;
       const actual = occ?.outcome.length ? [t('g_actualOutcome') + occ.outcome.map((x) => (x.op === 'unset' ? `${name(L, x.entity_id, s)}.${x.predicate} ${t('g_unknownValue')}` : deltaText(x, (id) => name(L, id, s)))).join(t('g_semi'))] : [];
+      if (occ?.account) n.account = occ.account;
+      if (occ) n.refs = sceneRefs(L,s,[occ]);
+      else if (d.disposition !== 'occurred') n.refs = [];
       if (occ?.origin === 'intervention') n.forced = true;
       if (occ?.linkedFrom?.length) n.linked = true;
       if (/^concluded by the player/.test(d.reason || '')) { n.concluded = true; n.forced = true; }
@@ -126,11 +152,12 @@ export function currentGraph(L: LoadedPack, s: WorldState, origin: { y: number; 
     } else {
       // shown under way in play, result not settled yet: judged when it ends
       const beats = [...s.occurrences.values()].filter((o) => o.inProgressOf === n.id).sort((a, b) => a.time.lo - b.time.lo);
-      if (beats.length) n.inProgress = true;
+      if (beats.length) { n.inProgress = true; n.refs = sceneRefs(L,s,beats); }
       n.detail = [t('g_status') + (beats.length ? t('g_underWay') : statusLabel(n.status)), ...beats.map((o) => t('g_soFar') + o.account), ...(n.detail || [])];
     }
     if (!spoilers && (n.status === 'future' || n.status === 'pending')) {
       n.masked = true;
+      n.refs = [];
       n.title = n.lane === 'HARD' ? t('g_hardHidden') : '？？？';
       n.summary = t('g_futureHidden');
       n.required = n.lane === 'HARD' ? t('g_hidden') : null;
@@ -171,6 +198,7 @@ export function currentGraph(L: LoadedPack, s: WorldState, origin: { y: number; 
     g.nodes.push({
       id: root, title: dg ? dg.title + tf('g_parts', { n: members.length }) : members.length > 1 ? first.title + tf('g_parts', { n: members.length }) : first.title, lane: 'RUNTIME', tick: lo, tickHi: hi, when, short: shortRange(lo, hi, origin),
       summary: dg ? `${dg.summary}\n\n${members.map((m) => `· ${formatTick(m.time.lo, origin).split(' ')[1]} ${m.title}`).join('\n')}` : members.length > 1 ? members.map((m) => `${m.title}：${m.account}`).join('\n') : first.account,
+      refs: sceneRefs(L,s,members),
       status: 'runtime', origin: first.origin, members: members.map((m) => m.occurrenceId),
       detail: [t('g_source') + uniq(members.map((m) => originLabel(m.origin))).join(t('g_sep')), ...(members.length > 1 && !dg ? [t('g_sameScene') + members.map((m) => `${formatTick(m.time.lo, origin).split(' ')[1]} ${m.title}`).join(' → ')] : []), ...(outcomes.length ? [t('g_actualOutcome') + outcomes.join(t('g_semi'))] : [])],
     });
@@ -225,7 +253,6 @@ export function statusLabel(st?: GStatus): string {
 // and overlap stay exact. A box runs from its start to its end time; a box too narrow for its text
 // shows the text beside it.
 const NODE_H = 46, ROW_GAP = 10, LANE_PAD = 28, AXIS_H = 40, LEFT = 92, MIN_BAR = 10, UNK_W = 168;
-const LANES: GNode['lane'][] = ['HARD', 'SOFT', 'FREE', 'RUNTIME'];
 const laneLabel = (l: string) => t(`g_lane_${l}`);
 const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const monthLabel = (mo: number) => (getLang() === 'en' ? MONTHS_EN[mo - 1] : t('g_month').replace('{m}', String(mo)));
@@ -445,12 +472,8 @@ export interface NatureView {
   hidden: number;
 }
 
-/** 角色关系 as the timeline shows them (see CanonEngine.relationsView). */
-type RelSide = { address?: { term: string; use: string; when?: string }[]; sees: string };
-export interface RelationsView {
-  rows: { a: string; b: string; player?: boolean; state: 'now' | 'later'; when: string | null; source?: string; bond: string; ended?: boolean; ab?: RelSide; ba?: RelSide; together?: string }[];
-  hidden: number;
-}
+export type RelationsView = RelationshipMap;
+type RelSide = RelationsView['rows'][number]['ab'];
 
 /** Forms of address as the panels show them: 「姐姐大人」（总是）；「那个笨蛋」（有时：跟别人提起他时）. */
 export function addressText(list: { term: string; use: string; when?: string }[]): string {
@@ -461,7 +484,7 @@ export class GraphPanel {
   el: HTMLElement;
   private data: { pack: GraphData | null; current: GraphData | null } = { pack: null, current: null };
   private mode: 'pack' | 'current' = 'current';
-  private filter = { q: '', arc: '', lanes: new Set(['HARD', 'SOFT', 'FREE', 'RUNTIME']) };
+  private filter = defaultFilter();
   private vb = { x: 0, y: 0, w: 1600, h: 600 };
   private keepView = false;
   private sig = '';
@@ -474,7 +497,6 @@ export class GraphPanel {
   private onEventAction: (act: 'force' | 'unforce' | 'focus' | 'digest' | 'undigest' | 'reanalyze' | 'conclude' | 'link-occurred' | 'link-diverged' | 'set-frame', id: string, ids?: string[]) => Promise<void>;
   private linkCandidates: (id: string) => { id: string; title: string; when: string }[];
   private armed: string | null = null;
-  private showMembers = false;
   /** A preview has no game to act on: no game actions (force, link, digest...) are offered. */
   private preview = false;
   private acts() { return this.mode === 'current' && !this.preview; }
@@ -484,10 +506,18 @@ export class GraphPanel {
   private redrawTimer: ReturnType<typeof setTimeout> | null = null;
   private dragged = false;
   private getMembers: (spoilers: boolean) => MembersView | null;
-  private showNature = false;
   private getNature: (spoilers: boolean) => NatureView | null;
-  private showRelations = false;
-  private getRelations: (spoilers: boolean) => RelationsView | null;
+  private getRelations: (spoilers:boolean,scope:RelationshipScope) => RelationsView | null;
+  private sharedOnly = false;
+  private get relationScope(): RelationshipScope {
+    return this.mode==='pack' ? 'canon' : this.sharedOnly ? 'shared' : 'story';
+  }
+  private relations?:RelationsView | null;
+  private relationRows(spoilers:boolean){
+    // A panel render pins one branch snapshot. Searching and paging never re-read the transcript.
+    if (this.relations === undefined) this.relations=this.getRelations(spoilers,this.relationScope);
+    return this.relations;
+  }
 
   constructor(getData: GraphPanel['getData'], setSpoilers: (v: boolean) => void, onEventAction: GraphPanel['onEventAction'] = async () => undefined, linkCandidates: GraphPanel['linkCandidates'] = () => [], getMembers: GraphPanel['getMembers'] = () => null, getNature: GraphPanel['getNature'] = () => null, getRelations: GraphPanel['getRelations'] = () => null) {
     this.getData = getData;
@@ -501,6 +531,25 @@ export class GraphPanel {
     this.el.id = 'canon-graph-panel';
     this.el.className = 'canon-graph-panel';
     this.el.style.display = 'none';
+    this.el.tabIndex = -1;
+    this.el.setAttribute('role','dialog');
+    this.el.setAttribute('aria-label',t('wlTitle'));
+    this.el.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Escape' || ev.isComposing) return;
+      ev.stopPropagation();
+      const open = this.el.querySelector<HTMLDetailsElement>('.cg-popup[open]');
+      if (open) open.open = false;
+      else if (this.diagram && this.el.querySelector('.cg-detail:not([hidden])')) this.closeDetail();
+      else if (this.web && this.narrow() && !this.netSettings.fold) this.toggleLayers();
+      else if (this.el.classList.contains('cg-focus-mode')) this.toggleFocus();
+      else if (this.selected && this.narrow()) this.closeDetail();
+      else this.toggle(false);
+    });
+    this.el.addEventListener('keydown', ev=>{
+      const target = (ev.target as Element).closest<SVGElement>('.cn-node');
+      if (target && (ev.key==='Enter'||ev.key===' ')) { ev.preventDefault(); this.openVertex(Number(target.dataset.vertex)); }
+    });
+    this.el.addEventListener('compositionend', ev => this.onInput(ev));
     document.body.appendChild(this.el);
     this.el.addEventListener('click', (ev) => this.onClick(ev));
     this.el.addEventListener('input', (ev) => this.onInput(ev));
@@ -508,51 +557,308 @@ export class GraphPanel {
   }
 
   isOpen() { return this.el.style.display !== 'none'; }
+  onToggle?: (open: boolean) => void;
+  private returnFocus: HTMLElement | null = null;
+  private filtered: GraphData | null = null;
+  private list: ReturnType<typeof orderedEvents> | null = null;
+  private start = 0;
+  private end = 0;
+  private mapControl?: (op: string) => void;
+  private resize?: ResizeObserver;
+  private loaded?: ReturnType<GraphPanel['getData']>;
+  private panel: 'list' | 'map' | 'members' | 'nature' | 'relations' = 'list';
+  private relationPage = 0;
+  private lastEvents: 'list' | 'map' = 'list';
+  private get events() { return this.panel === 'list' || this.panel === 'map'; }
+  private get activeFilters() {
+    return Number(!!this.filter.arc) + Number(this.filter.lanes.size !== LANES.length) + Number(this.filter.view !== 'all');
+  }
+
   toggle(open?: boolean) {
     const o = open ?? !this.isOpen();
+    if (o && !this.isOpen()) this.returnFocus = document.activeElement as HTMLElement | null;
     this.el.style.display = o ? '' : 'none';
-    if (o) this.refresh(); else this.onPreviewEnd?.();
+    this.onToggle?.(o);
+    if (o) {
+      this.refresh();
+      this.el.focus({ preventScroll: true });
+    } else {
+      this.resize?.disconnect();
+      if (this.redrawTimer) clearTimeout(this.redrawTimer);
+      this.onPreviewEnd?.();
+      this.returnFocus?.focus({ preventScroll: true });
+      this.returnFocus = null;
+      this.resetView();
+      this.mode = 'current';
+      this.panel = this.lastEvents = 'list';
+      this.filter = defaultFilter();
+      this.el.classList.remove('cg-focus-mode');
+      this.el.replaceChildren();
+      this.loaded = undefined;
+      this.relations = undefined;
+      this.sharedOnly = false;
+      this.list = this.filtered = this.GL = null;
+      this.data = { current: null, pack: null };
+      this.mapControl = undefined;
+    }
+  }
+
+  private netSettings = netDefaults();
+  private network?: Network;
+  private temporal = false;
+  private table = false;
+  private get diagram() { return this.panel === 'map' || this.panel === 'relations'; }
+  private get web() { return this.panel === 'map' ? !this.temporal : this.panel === 'relations' && !this.table; }
+  private resetNetwork() {
+    const { light, labels } = this.netSettings;
+    this.netSettings = { ...netDefaults(), light, labels, fold:this.narrow() || this.el.classList.contains('cg-focus-mode') };
+    this.network = undefined;
+  }
+
+  private drawNetwork(canvas: HTMLElement, events: GraphData | null, rows: RelationsView['rows']) {
+    const settings = this.netSettings;
+    this.el.querySelector('[data-act="layers"]')?.setAttribute('aria-expanded',String(!settings.fold));
+    const w = Math.max(300,canvas.clientWidth - (settings.fold || this.narrow() ? 0 : 216));
+    const h = Math.max(180,canvas.clientHeight - 58);
+    const g = makeNetwork(events,rows,settings,w,h);
+    this.network = g;
+    canvas.innerHTML = networkHtml(g,settings,this.panel==='relations');
+    this.bindCanvas();
+  }
+
+  private markVertex(index: number) {
+    const net = this.network;
+    if (!net) return;
+    const here = net.nodes[index];
+    const related = new Set(net.edges.filter(e=>e.a===here || e.b===here).flatMap(e=>[e.a,e.b]));
+    this.el.querySelectorAll<SVGGElement>('.cn-node').forEach((el,i)=>{
+      el.classList.toggle('cn-selected',i===index);
+      el.classList.toggle('cn-dim',!!here && i!==index && !related.has(net.nodes[i]));
+    });
+    this.el.querySelectorAll<SVGPathElement>('.cn-wire').forEach((el,i)=>{
+      const edge=net.edges[i];
+      el.classList.toggle('cn-highlight',!!here && (edge.a===here || edge.b===here));
+      el.classList.toggle('cn-dim',!!here && edge.a!==here && edge.b!==here);
+    });
+  }
+
+  private openVertex(index:number) {
+    const net=this.network, v=net?.nodes[index];
+    if (!net || !v) return;
+    if (this.el.clientWidth<=1030 && !this.netSettings.fold) this.toggleLayers();
+    const detail=this.el.querySelector<HTMLElement>('.cg-detail')!;
+    if (v.event) this.select(v.event,true);
+    else {
+      this.selected=this.armed=null;
+      detail.hidden=false;
+      detail.innerHTML=`<div class="cg-detailbar"><button data-act="back">‹ ${t('wlBack')}</button><b>${t('net'+v.kind)}</b></div><h3>${esc(v.title)}</h3>`;
+    }
+    const center = `<button data-act="net-center" data-at="${index}">${t('netCenter')}</button>`;
+    detail.querySelector('h3')?.insertAdjacentHTML('afterend',center);
+    detail.insertAdjacentHTML('beforeend',netDetails(net,v));
+    detail.scrollTop=0;
+    this.markVertex(index);
+    if (this.narrow()) detail.querySelector('button')?.focus({preventScroll:true});
+  }
+
+  private networkBar() {
+    if (!this.diagram) return '';
+    const focus = this.el.classList.contains('cg-focus-mode');
+    return `<div class="cn-bar">
+      <div class="cn-views"><button data-act="web" aria-pressed="${this.web}">${t('netGraph')}</button>
+      <button data-act="classic" aria-pressed="${!this.web}">${t(this.panel==='map'?'netTime':'netTable')}</button></div>
+      ${this.web ? `<button data-act="layers" aria-expanded="${!this.netSettings.fold}">${t('netOptions')}</button>`:''}
+      <button data-act="net-focus">${t(focus ? 'netExit':'netFocus')}</button>
+    </div>`;
+  }
+
+  private resetView() {
+    this.resetNetwork();
+    this.keepView = false;
+    this.selected = null;
+    this.armed = null;
+    this.start = this.end = this.relationPage = 0;
   }
 
   refresh() {
     if (!this.isOpen()) return;
     const d = this.getData(false);
+    if (this.preview !== !!d.preview || (d.preview && d.preview !== this.loaded?.preview)) {
+      this.mode = d.preview ? 'pack' : 'current';
+      this.panel = this.lastEvents = 'list';
+      this.filter = defaultFilter();
+      this.resetView();
+    }
+    this.loaded = d;
     this.data = { pack: d.pack, current: d.current };
     this.preview = !!d.preview;
-    // a library pack seen without a world: only its canon reference view
-    if (d.preview && !d.current) { this.mode = 'pack'; this.showMembers = false; this.showNature = false; this.showRelations = false; }
-    if (!d.current && this.mode === 'current') this.mode = 'pack';
-    const g0 = this.mode === 'pack' ? d.pack : d.current;
-    const g = g0 ? this.applyFilter(g0) : null;
-    // lay out and draw first: the legend lists the frames near the view
-    const canvasHtml = this.showRelations ? this.relationsHtml(d.spoilers) : this.showNature ? this.natureHtml(d.spoilers) : this.showMembers ? this.membersHtml(d.spoilers) : !g ? `<div class="cg-empty">${t('graphNoData')}</div>` : this.firstSvg(g);
-    const arcs = (d.pack?.arcs || []).map((a) => `<option value="${esc(a.id)}" ${a.id === this.filter.arc ? 'selected' : ''}>${esc(a.title)}</option>`).join('');
+    if (!d.current && d.pack) this.mode = 'pack';
+    if (!d.pack && d.current) this.mode = 'current';
+    this.renderPanel();
+  }
+
+  private renderPanel() {
+    this.relations = undefined;
+    const d = this.loaded!;
+    const g = this.data[this.mode];
+    const current = this.mode === 'current';
+    const tabs = [['list','wlList'], ['map','wlMap'], ...(!d.preview ? [['relations','wlPeople'], ['nature','wlNature'], ['members','wlOrgs']] : [])];
+    const qLabel = t(this.panel === 'map' ? 'netSearch' : this.events ? 'graphSearch' : this.panel==='relations' ? 'relSearch' : 'wlSearch');
+    const tool = (act: string, label: string, extra = '') => `<button type="button" data-act="${act}" ${extra}>${label}</button>`;
+    const time = g && g.nowTick !== null ? formatTick(g.nowTick, g.origin).split(' ').slice(0, 2).join(' ') : '';
+    const choices = ['wlAll','wlStory','wlDiverged','wlPending','wlFollowing'];
+    const tools = this.acts() && d.current && this.events
+      ? `<details class="cg-popup cg-tools"><summary>${t('wlTools')}</summary><div class="cg-options">
+        ${d.current.frames?.now ? this.frameSelect(d.current) : ''}
+        ${tool('digest', t('digest'), 'class="cg-digest"')}<small>${esc(t('digestTip'))}</small>
+        ${d.digested ? tool('undigest', t('undigest')) : ''}</div></details>` : '';
+    const previous = this.keepView ? this.el.querySelector('.cg-stream')?.scrollTop : undefined;
     this.el.innerHTML = `
       <div class="cg-head">
-        <b>${t('graphTitle')}</b>${d.preview ? `<span class="cg-preview">${t('libViewing')}：${esc(d.preview)}</span><button class="menu_button" data-act="preview-exit">${t('libViewExit')}</button>` : ''}
-        <div class="cg-tabs">
-          <button class="menu_button ${this.mode === 'current' ? 'active' : ''}" data-mode="current" ${d.current ? '' : 'disabled'}>${t('graphCurrent')}</button>
-          <button class="menu_button ${this.mode === 'pack' ? 'active' : ''}" data-mode="pack" ${d.pack ? '' : 'disabled'}>${t('graphPack')}</button>
-        </div>
-        <input class="text_pole cg-q" placeholder="${t('graphSearch')}" value="${esc(this.filter.q)}">
-        <select class="text_pole cg-arc"><option value="">${t('graphAllArcs')}</option>${arcs}</select>
-        ${LANES.map((l) => `<label class="cg-lanechk"><input type="checkbox" data-lane="${l}" ${this.filter.lanes.has(l) ? 'checked' : ''}>${laneLabel(l)}</label>`).join('')}
-        ${d.preview ? '' : `<label class="cg-lanechk"><input type="checkbox" class="cg-spoil" ${d.spoilers ? 'checked' : ''}>${t('spoilers')}</label>`}
-        ${this.acts() && d.current ? `<button class="menu_button cg-digest" data-act="digest" title="${esc(t('digestTip'))}">${t('digest')}</button>${d.digested ? `<button class="menu_button" data-act="undigest" title="${esc(t('undigestTip'))}">${t('undigest')}</button>` : ''}` : ''}
-        ${this.mode === 'current' && d.current?.frames?.now ? this.frameSelect(d.current) : ''}
-        ${d.preview && !d.current ? '' : `<button class="menu_button ${this.showMembers ? 'active' : ''}" data-act="members" title="${esc(t('membersTip'))}">${t('members')}</button>`}
-        ${d.preview && !d.current ? '' : `<button class="menu_button cg-nature-btn ${this.showNature ? 'active' : ''}" data-act="nature" title="${esc(t('natureTip'))}">${t('nature')}</button>`}
-        ${d.preview && !d.current ? '' : `<button class="menu_button cg-relations-btn ${this.showRelations ? 'active' : ''}" data-act="relations" title="${esc(t('relationsTip'))}">${t('relations')}</button>`}
-        <button class="menu_button" data-act="fit">${t('graphFit')}</button>
-        <button class="menu_button" data-act="close">✕</button>
+        <div class="cg-brand"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 6v12m0-5c0-5 12 0 12-7"/><circle cx="6" cy="4" r="2"/><circle cx="6" cy="20" r="2"/><circle cx="18" cy="4" r="2"/></svg>
+        <b>${t('wlTitle')}</b>${time ? `<time>${esc(time)}</time>` : ''}</div>
+        ${tools}${tool('close', '✕', `aria-label="${esc(t('ciClose'))}"`)}
       </div>
-      <div class="cg-legend">${this.legend()}<span class="cg-flegend">${this.frameLegend()}</span><span class="cg-hint">${this.mode === 'pack' ? t('graphPackNote') : t('graphCurrentNote')}</span></div>
-      <div class="cg-body">
-        <div class="cg-canvas">${canvasHtml}</div>
-        <div class="cg-detail"${this.showMembers || this.showNature || this.showRelations ? ' style="display:none"' : ''}><div class="cg-empty">${t('graphPick')}</div></div>
-      </div>`;
-    this.bindCanvas();
-    if (this.selected) this.select(this.selected);
+      <div class="cg-source">
+      ${d.preview ? `<span class="cg-preview">${t('libViewing')} · ${esc(d.preview)}</span>${tool('preview-exit',t('libViewExit'))}` :
+        `<div class="cg-tabs">
+          <button data-mode="current" aria-pressed="${current}" ${d.current ? '' : 'disabled'}>${t('wlCurrent')}</button>
+          <button data-mode="pack" aria-pressed="${!current}" ${d.pack ? '' : 'disabled'}>${t('wlPack')}</button>
+        </div>
+        ${d.current && (this.panel==='relations' ? !current : current || !this.events) ? `<label class="cg-lanechk" title="${esc(t('spoilers'))}"><input type="checkbox" class="cg-spoil" ${d.spoilers ? 'checked' : ''}>${t('ciSpoilers')}</label>` : ''}`}
+      </div>
+      <nav class="cg-pages">${tabs.map(([id,key]) => tool(id,t(key),`class="cg-${id}-btn" aria-pressed="${this.panel === id}"`)).join('')}</nav>
+      <div class="cg-bar">
+        ${this.panel==='relations' && current ? `<select class="cn-scope" aria-label="${t('relScope')}">
+          <option value="story" ${!this.sharedOnly?'selected':''}>${t('relStory')}</option>
+          <option value="shared" ${this.sharedOnly?'selected':''}>${t('relShared')}</option></select>` : ''}
+        <input type="search" class="text_pole cg-q" placeholder="${qLabel}" aria-label="${qLabel}" value="${esc(this.filter.q)}">
+        ${this.events && g ? `<details class="cg-popup cg-filters"><summary>${t('wlFilter')}${this.activeFilters ? ' · ' + this.activeFilters : ''}</summary>
+          <div class="cg-options">
+          ${current ? `<div class="cg-picks">${views.map((v,i) => `<button data-scope="${v}" aria-pressed="${v === this.filter.view}">${t(choices[i])}</button>`).join('')}</div>` : ''}
+          <select class="text_pole cg-arc" aria-label="${t('graphAllArcs')}"><option value="">${t('graphAllArcs')}</option>${g.arcs.map((a) => `<option value="${esc(a.id)}" ${a.id === this.filter.arc ? 'selected' : ''}>${esc(a.title)}</option>`).join('')}</select>
+          <div class="cg-lanes">${LANES.filter((l) => current || l !== 'RUNTIME').map((l) => `<label class="cg-lanechk"><input type="checkbox" data-lane="${l}" ${this.filter.lanes.has(l) ? 'checked' : ''}>${laneLabel(l)}</label>`).join('')}</div>
+          ${tool('reset', t('wlReset'))}</div></details>
+          ${g.nowTick !== null ? tool('now',t('wlNow')) : ''}` : ''}
+      </div>
+      ${this.networkBar()}
+      <div class="cg-body"><div class="cg-canvas"></div><div class="cg-detail" hidden></div></div>`;
+    this.draw(previous);
+  }
+
+  private draw(previous?: number) {
+    const d = this.loaded!;
+    const g = this.data[this.mode];
+    this.resize?.disconnect();
+    this.mapControl = undefined;
+    this.GL = null;
+    this.network = undefined;
+    this.list = null;
+    this.filtered = this.events && g ? filteredGraph(g, this.filter, this.panel === 'map') : null;
+    const view = this.filtered;
+    const canvas = this.el.querySelector<HTMLElement>('.cg-canvas')!;
+    const detail = this.el.querySelector<HTMLElement>('.cg-detail')!;
+    const oldTop = this.keepView ? previous : undefined;
+    this.el.dataset.panel = this.panel;
+    this.el.classList.toggle('cg-diagram', this.diagram);
+    if (!this.diagram) this.el.classList.remove('cg-focus-mode');
+    detail.hidden = true;
+    detail.replaceChildren();
+    if (!view?.nodes.some(n => n.id === this.selected)) this.selected = null;
+    if (this.panel === 'relations' && this.web) {
+      const q = this.filter.q.trim().toLowerCase();
+      const data = this.relationRows(d.spoilers);
+      const rows = data?.rows.filter(r=>!q || r.a.toLowerCase().includes(q)||r.b.toLowerCase().includes(q)) || [];
+      if (rows.length) this.drawNetwork(canvas,null,rows);
+      else canvas.innerHTML = `<div class="cg-empty">${t(!data?'graphNoData':q?'ciNoMatch':this.mode==='current'&&!this.sharedOnly?'relNoStory':'relationsNone')}</div>`;
+    } else if (this.panel === 'relations') canvas.innerHTML = this.relationsHtml(d.spoilers);
+    else if (this.panel === 'nature') canvas.innerHTML = this.natureHtml(d.spoilers);
+    else if (this.panel === 'members') canvas.innerHTML = this.membersHtml(d.spoilers);
+    else if (!view || !view.nodes.length) {
+      canvas.innerHTML = `<div class="cg-empty">${t(view ? 'wlEmpty' : 'graphNoData')}
+        ${view && (this.activeFilters || this.filter.q) ? `<button data-act="reset">${t('wlReset')}</button>` : ''}</div>`;
+    } else if (this.web) {
+      this.drawNetwork(canvas,view,[]);
+    } else {
+      if (this.panel === 'list') {
+        this.list = orderedEvents(view);
+        const { nodes, days, nowIndex } = this.list;
+        const target = this.selected ? nodes.findIndex(n => n.id === this.selected) : this.filter.q || this.activeFilters ? 0 : Math.max(0, nowIndex);
+        canvas.innerHTML = `<div class="cg-index"><span>${tf('wlEvents',{n:nodes.length})}</span>
+          <select aria-label="${t('wlDate')}" class="cg-date"><option value="">${t('wlDate')}</option>${[...days].map(([day,i])=>`<option value="${i}">${esc(day)}</option>`).join('')}</select></div>
+          <div class="cg-stream" tabindex="0"></div>`;
+        this.fillStream(target, oldTop !== undefined);
+        if (oldTop !== undefined) canvas.querySelector('.cg-stream')!.scrollTop = oldTop;
+        if (!this.selected && !this.narrow()) this.selected = nodes[target].id;
+      } else {
+        canvas.innerHTML = this.firstSvg(view) + `<div class="cg-map-tools"><button data-act="out" aria-label="${t('wlOut')}">−</button><button data-act="in" aria-label="${t('wlIn')}">＋</button><button data-act="fit">${t('graphFit')}</button>
+          <details class="cg-popup"><summary>${t('wlLegend')}</summary><div class="cg-options cg-legend">${this.legend()}<span class="cg-flegend">${this.frameLegend()}</span><span class="cg-hint">${this.mode === 'pack' ? t('graphPackNote') : t('graphCurrentNote')}</span></div></details></div>`;
+        this.bindCanvas();
+      }
+      if (this.selected) this.select(this.selected);
+    }
+    this.keepView = false;
+    this.labelTables(canvas);
+  }
+
+  private narrow() { return this.el.clientWidth <= 760; }
+
+  private fillStream(target: number, keep = false) {
+    const { nodes, nowIndex } = this.list!;
+    const g = this.filtered!;
+    const stream = this.el.querySelector<HTMLElement>('.cg-stream')!;
+    if (!keep || !this.end) {
+      this.start = Math.max(0, target - 50);
+      this.end = Math.min(nodes.length, this.start + 110);
+    }
+    let html = this.start ? `<button data-act="earlier">${t('wlMoreBefore')}</button>` : '';
+    let day = '';
+    const marker = g.nowTick === null ? '' : `<div class="cg-marker">${esc(nowLabel(g))} · ${esc(formatTick(g.nowTick,g.origin).split(' ').slice(0,2).join(' '))}</div>`;
+    if (nowIndex < 0 && !this.start) html += marker;
+    for (let i = this.start; i < Math.min(this.end, nodes.length); i++) {
+      const n = nodes[i];
+      const date = dayLabel(n.tick, g.origin);
+      if (day !== date) { day = date; html += `<div class="cg-day">${esc(day)}</div>`; }
+      const status = n.inProgress ? t('wlInProgress') : n.status === 'unresolved' ? t('wlSettling') : n.status ? statusLabel(n.status) : laneLabel(n.lane);
+      const title = n.masked ? t('wlHidden') : n.title;
+      const excerpt = n.account || (n.status === 'diverged' || n.status === 'omitted' ? '' : n.summary);
+      html += `<button class="cg-event" data-index="${i}" data-state="${n.status || n.lane}" aria-pressed="${n.id === this.selected}">
+        <span class="cg-meta"><time>${esc(eventTime(n,g.origin))}</time><span>${esc(status)}</span></span>
+        <strong>${esc(title)}</strong>${n.frame ? `<small>${esc(n.frame.name)} · ${esc(n.frame.local)}</small>` : ''}
+        ${!n.masked && excerpt && excerpt !== title ? `<span class="cg-excerpt">${esc(clip(excerpt,130))}</span>` : ''}</button>`;
+      if (i === nowIndex) html += marker;
+    }
+    stream.innerHTML = html + (this.end < nodes.length ? `<button data-act="later">${t('wlMoreAfter')}</button>` : '');
+    if (!keep) this.locate(target);
+  }
+
+  private locate(index: number) {
+    const stream = this.el.querySelector<HTMLElement>('.cg-stream')!;
+    const item = stream.querySelector<HTMLElement>(`[data-index="${index}"]`);
+    if (!item) return;
+    // Keep the date and the complete selected event in view on short screens.
+    let first = item;
+    const room = stream.clientHeight - item.offsetHeight - 86;
+    while (!this.filter.q && !this.activeFilters) {
+      const previous = first.previousElementSibling as HTMLElement | null;
+      if (!previous?.classList.contains('cg-event') || item.offsetTop - previous.offsetTop > room) break;
+      first = previous;
+    }
+    stream.scrollTop = first.offsetTop - 33;
+  }
+
+  private labelTables(canvas: HTMLElement) {
+    for (const table of canvas.querySelectorAll<HTMLTableElement>('.cg-members')) {
+      const [head,...rows] = [...table.rows];
+      for (const row of rows) for (const cell of row.cells) {
+        cell.dataset.label = head.cells[cell.cellIndex].textContent || '';
+        if (cell.childNodes.length > 1) {
+          const body = document.createElement('div');
+          body.append(...cell.childNodes);
+          cell.append(body);
+        }
+      }
+    }
   }
 
   /** Re-render only when the underlying data changed; keeps viewport and selection. */
@@ -566,8 +872,11 @@ export class GraphPanel {
 
   /** 组织成员: organizations now in this game, and the pack's membership changes (upcoming ones only with spoilers). */
   private membersHtml(spoilers: boolean): string {
-    const m = this.getMembers(spoilers);
+    let m = this.getMembers(spoilers);
     if (!m) return `<div class="cg-empty">${t('graphNoData')}</div>`;
+    const q = this.filter.q.trim().toLowerCase();
+    if (q) m = { ...m, now: m.now.filter(o => [o.name,o.leader,...o.members].some(x => x?.toLowerCase().includes(q))),
+      changes: m.changes.filter(c => [c.org,c.event,...c.names].some(x=> x.toLowerCase().includes(q))) };
     const now = m.now.length
       ? `<table class="canon-table cg-members"><tr><th>${t('membersOrg')}</th><th>${t('membersLeader')}</th><th>${t('membersList')}</th><th>${t('membersStatus')}</th></tr>${m.now.map((o) => `<tr><td>${esc(o.name)}</td><td>${esc(o.leader || '—')}</td><td>${esc(o.members.join('、') || '—')}</td><td>${esc(o.status || '')}${o.statusSince ? ` <span class="cg-since">(${t('membersSince')} ${esc(o.statusSince)})</span>` : ''}</td></tr>`).join('')}</table>`
       : `<div class="cg-empty">${t('membersNone')}</div>`;
@@ -584,29 +893,38 @@ export class GraphPanel {
     if (!v.people.length) return `<div class="cg-empty">${t('natureNone')}</div>`;
     const q = this.filter.q.trim().toLowerCase();
     const people = v.people.filter((p) => !q || p.name.toLowerCase().includes(q));
+    if (!people.length) return `<div class="cg-empty">${t('ciNoMatch')}</div>`;
     const field = (k: string, x: string) => (x.trim() ? `<div class="cg-nfield"><b>${t(k.startsWith('mind_') ? k : 'nature_' + k)}</b>${esc(x)}</div>` : '');
     const ver = (x: NatureView['people'][number]['versions'][number], player = false) => {
       const head = player ? t('naturePersona') : x.from ? t('natureFrom').replace('{e}', x.from) + (x.until ? t('natureUntil').replace('{e}', x.until) : '') : t('natureStart');
       return `<div class="cg-nver cg-nver-${x.state}"><div class="cg-nhead">${esc(head)} <span class="cg-key cg-nstate-${x.state}">${t('natureState_' + x.state)}</span>${x.why ? `<span class="cg-nwhy">${esc(x.why)}</span>` : ''}</div>${field('habits', x.habits)}${field('uses', x.uses)}${field('others', x.others)}${field('limits', x.limits)}${x.perceives?.kinds.length ? field('perceives', x.perceives.kinds.map((k) => t('perceive_' + k)).join('、') + (x.perceives.how ? `（${x.perceives.how}）` : '')) : ''}</div>`;
     };
     const mind = (m: NonNullable<NatureView['people'][number]['mind']>) => `<div class="cg-nver cg-nmind"><div class="cg-nhead">${t('mindTitle')} <span class="cg-key">${t('mindDelib_' + m.deliberation)} · ${t('mindSharp_' + m.sharpness)}</span></div>${(['approach', 'thinks_hard_about', 'pushed', 'notices', 'blind', 'speaks'] as const).map((k) => field('mind_' + k, m[k] || '')).join('')}</div>`;
-    return `<div class="cg-memberswrap cg-naturewrap"><div class="cg-hint">${t('natureNote').replace('{n}', String(v.people.length))}</div>${people.map((p) => `<details class="cg-nperson"${people.length <= 3 ? ' open' : ''}><summary>${esc(p.name)}${p.player ? ` <span class="cg-hint">${t('naturePlayer')}</span>` : ''}${p.versions.length > 1 ? ` <span class="cg-hint">${t('natureVersions').replace('{n}', String(p.versions.length))}</span>` : ''}</summary>${p.versions.map((x) => ver(x, !!p.player)).join('')}${p.mind ? mind(p.mind) : ''}</details>`).join('')}${v.hidden ? `<div class="cg-hint">${t('natureHidden').replace('{n}', String(v.hidden))}</div>` : ''}</div>`;
+    return `<div class="cg-memberswrap cg-naturewrap"><div class="cg-hint">${t('natureNote').replace('{n}', String(people.length))}</div>${people.map((p) => `<details class="cg-nperson"${people.length <= 3 ? ' open' : ''}><summary>${esc(p.name)}${p.player ? ` <span class="cg-hint">${t('naturePlayer')}</span>` : ''}${p.versions.length > 1 ? ` <span class="cg-hint">${t('natureVersions').replace('{n}', String(p.versions.length))}</span>` : ''}</summary>${p.versions.map((x) => ver(x, !!p.player)).join('')}${p.mind ? mind(p.mind) : ''}</details>`).join('')}${v.hidden ? `<div class="cg-hint">${t('natureHidden').replace('{n}', String(v.hidden))}</div>` : ''}</div>`;
   }
 
   /** 角色关系: a table, one row a relation — in force in this game now, or (spoilers) a pack stage still to come; the
    *  search box filters by name. */
   private relationsHtml(spoilers: boolean): string {
-    const v = this.getRelations(spoilers);
+    const v = this.relationRows(spoilers);
     if (!v) return `<div class="cg-empty">${t('graphNoData')}</div>`;
-    if (!v.rows.length) return `<div class="cg-empty">${t('relationsNone')}</div>`;
+    if (!v.rows.length) return `<div class="cg-empty">${t(this.relationScope==='story'?'relNoStory':'relationsNone')}</div>`;
     const q = this.filter.q.trim().toLowerCase();
     const rows = v.rows.filter((r) => !q || r.a.toLowerCase().includes(q) || r.b.toLowerCase().includes(q));
+    if (!rows.length) return `<div class="cg-empty">${t('ciNoMatch')}</div>`;
     const side = (x?: RelSide) => (x ? `${x.address?.length ? `<span class="cg-hint">${esc(t('relAddress'))}${esc(addressText(x.address))}</span><br>` : ''}${esc(x.sees)}` : '');
-    const when = (r: RelationsView['rows'][number]) => r.state === 'later'
+    const when = (r: RelationsView['rows'][number]) => r.source==='shared' || r.source==='panel'
+      ? `<span class="cg-key">${t('relSource_'+r.source)}</span>` : r.state === 'later'
       ? `<span class="cg-key cg-nstate-later">${t('natureState_later')}</span><br>${esc(r.when ? t('natureFrom').replace('{e}', r.when) : t('natureStart'))}`
       : `<span class="cg-key cg-nstate-now">${t(r.ended ? 'relationsEnded' : 'natureState_now')}</span><br>${esc(r.when ? t('relSince').replace('{t}', r.when) : t('relStart'))}${r.source && r.source !== 'pack' ? `<br>${t('relSource_' + r.source)}` : ''}`;
-    const body = rows.map((r) => `<tr class="cg-mstate-${r.state}"><td>${esc(r.a)}${r.player ? ` <span class="cg-hint">${t('naturePlayer')}</span>` : ''}</td><td>${esc(r.b)}</td><td>${when(r)}</td><td>${esc(r.bond)}</td><td>${side(r.ab)}</td><td>${side(r.ba)}</td><td>${esc(r.together || '')}</td></tr>`).join('');
-    return `<div class="cg-memberswrap"><div class="cg-hint">${t('relationsNote').replace('{n}', String(rows.length))}</div><table class="canon-table cg-members cg-relations"><tr><th>${t('relationsA')}</th><th>${t('relationsB')}</th><th>${t('relationsWhen')}</th><th>${t('relationsBond')}</th><th>${t('relationsAB')}</th><th>${t('relationsBA')}</th><th>${t('relationsTogether')}</th></tr>${body}</table>${v.hidden ? `<div class="cg-hint">${t('relationsHidden').replace('{n}', String(v.hidden))}</div>` : ''}</div>`;
+    const size = 20, pages = Math.ceil(rows.length/size);
+    this.relationPage = Math.max(0, Math.min(this.relationPage,pages-1));
+    const page = this.relationPage;
+    const nav = `<div class="cg-pager"><span>${tf(this.relationScope==='shared'?'relPairCount':'relationsNote',{n:rows.length})}</span>${pages > 1 ?
+      `<button data-act="prev-page" ${page ? '' : 'disabled'}>${t('wlPrevious')}</button>
+      <span>${page+1} / ${pages}</span><button data-act="next-page" ${page+1 < pages ? '' : 'disabled'}>${t('wlNext')}</button>` : ''}</div>`;
+    const body = rows.slice(page*size, (page+1)*size).map((r) => `<tr class="cg-mstate-${r.state}"><td>${esc(r.a)}${r.player ? ` <span class="cg-hint">${t('naturePlayer')}</span>` : ''}</td><td>${esc(r.b)}</td><td>${when(r)}</td><td>${esc(r.bond)}${relationEvidence(r)}</td><td>${side(r.ab)}</td><td>${side(r.ba)}</td><td>${esc(r.together || '')}</td></tr>`).join('');
+    return `<div class="cg-memberswrap">${nav}<table class="canon-table cg-members cg-relations"><tr><th>${t('relationsA')}</th><th>${t('relationsB')}</th><th>${t('relationsWhen')}</th><th>${t('relationsBond')}</th><th>${t('relationsAB')}</th><th>${t('relationsBA')}</th><th>${t('relationsTogether')}</th></tr>${body}</table>${v.hidden ? `<div class="cg-hint">${t('relationsHidden').replace('{n}', String(v.hidden))}</div>` : ''}</div>`;
   }
 
   /** 当前时空: the scene's time frame, changeable by hand when the reviewer missed a move between frames. */
@@ -628,13 +946,6 @@ export class GraphPanel {
   private legend(): string {
     if (this.mode === 'pack') return `<span class="cg-key cg-c-HARD">HARD</span><span class="cg-key cg-c-SOFT">SOFT</span><span class="cg-key cg-c-FREE">FREE</span><span class="cg-ek cg-edge-enables">${t('g_rel_enables')}</span><span class="cg-ek cg-edge-motivates">${t('g_rel_motivates')}</span><span class="cg-ek cg-edge-precedes">${t('g_rel_precedes')}</span><span class="cg-ek cg-edge-related">${t('g_rel_related')}</span>`;
     return ['occurred', 'diverged', 'omitted', 'pending', 'future', 'runtime'].map((s) => `<span class="cg-key cg-s-${s}">${statusLabel(s as GStatus)}</span>`).join('') + `<span class="cg-ek cg-edge-cause">${t('g_rel_cause')}</span><span class="cg-ek cg-edge-enables">${t('g_rel_pack')}</span>`;
-  }
-
-  private applyFilter(g: GraphData): GraphData {
-    const q = this.filter.q.trim().toLowerCase();
-    const nodes = g.nodes.filter((n) => this.filter.lanes.has(n.lane) && (!this.filter.arc || n.arc === this.filter.arc) && (!q || `${n.title} ${n.summary}`.toLowerCase().includes(q)));
-    const ids = new Set(nodes.map((n) => n.id));
-    return { ...g, nodes, edges: g.edges.filter((e) => ids.has(e.from) && ids.has(e.to)) };
   }
 
   /** The view box for a new graph (near "now" in the current view, else at the beginning), and the SVG drawn for it. */
@@ -675,64 +986,297 @@ export class GraphPanel {
   }
 
   private bindCanvas() {
-    const svg = this.el.querySelector('.cg-svg') as SVGSVGElement | null;
-    if (!svg) return;
-    const W = Number(svg.dataset.w), H = Number(svg.dataset.h);
-    const canvas = this.el.querySelector('.cg-canvas') as HTMLElement;
-    const cw = canvas.clientWidth || 1000, ch = canvas.clientHeight || 600;
-    // the canvas size is known only now: correct the first view box to it (keeping its left edge)
-    if (!this.keepView) this.vb = { x: this.vb.x, y: 0, w: cw, h: ch };
-    this.keepView = false;
-    const apply = () => { svg.setAttribute('viewBox', `${this.vb.x} ${this.vb.y} ${this.vb.w} ${this.vb.h}`); this.scheduleRedraw(); };
-    apply();
-    let drag: { x: number; y: number; vx: number; vy: number } | null = null;
-    svg.addEventListener('mousedown', (e) => { this.dragged = false; if ((e.target as Element).closest('.cg-node')) return; drag = { x: e.clientX, y: e.clientY, vx: this.vb.x, vy: this.vb.y }; svg.classList.add('cg-grab'); });
-    window.addEventListener('mouseup', () => { drag = null; svg.classList.remove('cg-grab'); });
-    svg.addEventListener('mousemove', (e) => {
-      if (!drag) return;
-      if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 4) this.dragged = true;
-      const k = this.vb.w / svg.clientWidth;
-      this.vb.x = drag.vx - (e.clientX - drag.x) * k;
-      this.vb.y = drag.vy - (e.clientY - drag.y) * k;
-      apply();
-    });
-    svg.addEventListener('wheel', (e) => {
-      e.preventDefault();
-      if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) { this.vb.x += (e.deltaX || e.deltaY) * (this.vb.w / svg.clientWidth); apply(); return; }
-      const r = svg.getBoundingClientRect();
-      const px = this.vb.x + ((e.clientX - r.left) / r.width) * this.vb.w;
-      const py = this.vb.y + ((e.clientY - r.top) / r.height) * this.vb.h;
-      const f = e.deltaY > 0 ? 1.15 : 1 / 1.15;
-      const nw = Math.min(Math.max(this.vb.w * f, cw / 3), Math.max(W, cw) * 1.2);
-      const nf = nw / this.vb.w;
-      this.vb = { x: px - (px - this.vb.x) * nf, y: py - (py - this.vb.y) * nf, w: nw, h: this.vb.h * nf };
-      apply();
-    }, { passive: false });
-    (this as unknown as { fit: () => void }).fit = () => {
-      const k = Math.max(W / cw, H / ch, 1); // never zoom in beyond 1:1
-      this.vb = { x: 0, y: 0, w: cw * k, h: ch * k }; apply();
+    const svg = this.el.querySelector<SVGSVGElement>('.cg-svg');
+    if (!svg || (!this.GL && !this.network)) return;
+    const net=this.network;
+    let moving:number | null=null;
+    this.dragged=false;
+    let W = Number(svg.dataset.w), H = Number(svg.dataset.h);
+    let cw = svg.clientWidth || 1, ch = svg.clientHeight || 1;
+    const apply = () => {
+      svg.setAttribute('viewBox', `${this.vb.x} ${this.vb.y} ${this.vb.w} ${this.vb.h}`);
+      if (!net) this.scheduleRedraw();
     };
+    const center = (id?: string) => {
+      const node = id && this.GL?.L.placed.find(n => n.id === id);
+      const x = node ? node.x : this.GL?.L.nowX ?? 0;
+      this.vb = { x: Math.max(0,x - cw * .46), y: node ? Math.max(0,node.y - ch * .4) : 0, w: cw, h: ch };
+      apply();
+    };
+    const zoom = (factor: number, x = cw / 2, y = ch / 2) => {
+      const k = this.vb.w / cw, next = Math.max(.33, Math.min(k * factor, Math.max(W / cw,H / ch,1) * 1.2));
+      this.vb = { x: this.vb.x + x * (k - next), y: this.vb.y + y * (k - next), w: cw * next, h: ch * next };
+      apply();
+    };
+    this.mapControl = op => {
+      if (op === 'fit') {
+        const k = Math.max(W / cw,H / ch,net ? 0 : 1);
+        this.vb = { x: net ? (W-cw*k)/2 : 0, y: net ? (H-ch*k)/2 : 0, w: cw*k, h: ch*k };
+        apply();
+      } else if (op === 'now') center();
+      else if (op === 'selected') center(this.selected || undefined);
+      else zoom(op === 'in' ? .72 : 1/.72);
+    };
+    if (net) this.mapControl('fit');
+    else if (this.keepView) apply();
+    else center(this.selected || (this.filter.q || this.activeFilters ? this.GL?.L.placed[0]?.id : undefined));
+    this.resize = new ResizeObserver(() => {
+      // The phone inspector temporarily covers the entire canvas. Keep its zoom and node positions.
+      if (net && this.narrow() && this.el.querySelector('.cg-detail:not([hidden])')) return;
+      if (!svg.clientWidth || !svg.clientHeight || (cw === svg.clientWidth && ch === svg.clientHeight)) return;
+      const k = this.vb.w / cw;
+      cw = svg.clientWidth; ch = svg.clientHeight;
+      this.vb.w = cw * k; this.vb.h = ch * k;
+      if (net) {
+        layoutNetwork(net,this.netSettings.anchor,cw,ch,svg);
+        W=net.width; H=net.height;
+        this.mapControl?.('fit');
+      } else apply();
+    });
+    this.resize.observe(svg);
+    // Capture only a drag. A tap on a node must still click that node.
+    const points = new Map<number, { x: number; y: number }>();
+    const distance = () => {
+      const [a,b] = [...points.values()];
+      return b ? Math.hypot(a.x-b.x,a.y-b.y) : 0;
+    };
+    svg.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || points.size >= 2) return;
+      points.set(e.pointerId,{ x:e.clientX, y:e.clientY });
+      const target=(e.target as Element).closest<SVGElement>('.cn-node');
+      moving=net && target && points.size===1 ? Number(target.dataset.vertex) : null;
+      this.dragged = points.size > 1;
+      if (this.dragged) for (const id of points.keys()) svg.setPointerCapture(id);
+    });
+    svg.addEventListener('pointermove', e => {
+      const prev = points.get(e.pointerId);
+      if (!prev) return;
+      const dx = e.clientX-prev.x, dy = e.clientY-prev.y;
+      if (!this.dragged && Math.hypot(dx,dy) < 5) return;
+      this.dragged = true;
+      if (!svg.hasPointerCapture(e.pointerId)) svg.setPointerCapture(e.pointerId);
+      svg.classList.add('cg-grab');
+      const dist = distance();
+      points.set(e.pointerId, { x:e.clientX, y:e.clientY });
+      const k = this.vb.w / cw / points.size;
+      if (net && moving !== null) { updateNetwork(svg,net,moving,dx*k,dy*k); return; }
+      this.vb.x -= dx*k;
+      this.vb.y -= dy*k;
+      if (dist > 0 && distance() > 0) {
+        const [a,b] = [...points.values()], r = svg.getBoundingClientRect();
+        zoom(dist / distance(),(a.x+b.x)/2-r.left,(a.y+b.y)/2-r.top);
+      } else apply();
+    });
+    const release = (e: PointerEvent) => {
+      points.delete(e.pointerId);
+      if (!points.size) svg.classList.remove('cg-grab');
+    };
+    svg.addEventListener('pointerup', release);
+    svg.addEventListener('pointercancel', release);
+    svg.addEventListener('pointerleave', e => { if (!svg.hasPointerCapture(e.pointerId)) release(e); });
+    svg.addEventListener('wheel', e => {
+      e.preventDefault();
+      if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) { this.vb.x += (e.deltaX || e.deltaY) * (this.vb.w / cw); apply(); return; }
+      const r = svg.getBoundingClientRect();
+      zoom(e.deltaY > 0 ? 1.15 : 1/1.15, e.clientX-r.left,e.clientY-r.top);
+    }, { passive:false });
   }
 
   private onInput(ev: Event) {
     const tg = ev.target as HTMLInputElement;
-    if (tg.classList.contains('cg-q')) { this.filter.q = tg.value; if (ev.type === 'change') { this.keepView = false; this.refresh(); } return; }
-    if (tg.classList.contains('cg-arc')) { this.filter.arc = tg.value; this.keepView = true; this.refresh(); return; }
-    if (tg.dataset.lane) { if (tg.checked) this.filter.lanes.add(tg.dataset.lane); else this.filter.lanes.delete(tg.dataset.lane); this.keepView = true; this.refresh(); return; }
+    if (tg.classList.contains('cg-q')) {
+      if ((ev as InputEvent).isComposing || tg.value === this.filter.q) return;
+      this.filter.q = tg.value;
+      this.resetView();
+      this.draw();
+      return;
+    }
+    if (ev.type !== 'change') return;
+    if (tg.classList.contains('cn-scope')) {
+      this.sharedOnly = tg.value==='shared';
+      this.resetView();
+      this.renderPanel();
+      return;
+    }
+    const layer=tg.dataset.layer;
+    if (layer) {
+      if (layer==='light' || layer==='labels') {
+        this.netSettings[layer]=tg.checked;
+        this.el.querySelector<HTMLElement>('.cn-work')!.dataset[layer]=String(tg.checked);
+      } else {
+        if(tg.checked) this.netSettings.hidden.delete(layer);
+        else this.netSettings.hidden.add(layer);
+        const y=this.el.querySelector('.cn-sidebar')?.scrollTop || 0;
+        this.draw();
+        const sidebar=this.el.querySelector('.cn-sidebar');
+        if(sidebar) sidebar.scrollTop=y;
+      }
+      return;
+    }
+    if (tg.classList.contains('cg-date') && tg.value) {
+      const index = Number(tg.value);
+      this.fillStream(index);
+      if (!this.narrow()) this.select(this.list!.nodes[index].id);
+      tg.value = '';
+      return;
+    }
+    if (tg.classList.contains('cg-arc') || tg.dataset.lane) {
+      if (tg.dataset.lane) {
+        if (tg.checked) this.filter.lanes.add(tg.dataset.lane); else this.filter.lanes.delete(tg.dataset.lane);
+      } else this.filter.arc = tg.value;
+      this.resetView();
+      this.draw();
+      const sum = this.el.querySelector('.cg-filters summary');
+      if (sum) sum.textContent = t('wlFilter') + (this.activeFilters ? ' · ' + this.activeFilters : '');
+      return;
+    }
     if (tg.classList.contains('cg-spoil')) { this.setSpoilers(tg.checked); this.keepView = true; this.refresh(); return; }
-    if (tg.classList.contains('cg-frame-sel') && ev.type === 'change') { tg.disabled = true; void this.onEventAction('set-frame', tg.value).finally(() => { this.keepView = true; this.refresh(); }); }
+    if (tg.classList.contains('cg-frame-sel')) { tg.disabled = true; void this.onEventAction('set-frame', tg.value).finally(() => { this.keepView = true; this.refresh(); }); }
+  }
+
+  private lastScroll = 0;
+  private closeDetail() {
+    this.markVertex(-1);
+    const detail = this.el.querySelector<HTMLElement>('.cg-detail')!;
+    detail.hidden = true;
+    const stream = this.el.querySelector<HTMLElement>('.cg-stream');
+    if (stream && this.narrow()) stream.scrollTop = this.lastScroll;
+    this.el.querySelector<HTMLElement>('.cg-event[aria-pressed="true"]')?.focus({preventScroll:true});
+    this.el.querySelectorAll('.cg-event[aria-pressed="true"]').forEach(x=> x.setAttribute('aria-pressed','false'));
+    this.el.querySelectorAll('.cg-sel, .cg-hl').forEach(x=>x.classList.remove('cg-sel','cg-hl'));
+    this.armed = this.selected = null;
+    if (this.diagram) this.el.focus({preventScroll:true});
+  }
+
+  private restoreLayers = false;
+  private toggleFocus() {
+    const on=this.el.classList.toggle('cg-focus-mode');
+    if (on) {
+      this.restoreLayers = this.web && !this.netSettings.fold;
+      if (this.restoreLayers) this.toggleLayers();
+      if (this.el.querySelector('.cg-detail:not([hidden])')) this.closeDetail();
+    } else if (this.web && this.restoreLayers && this.netSettings.fold && !this.narrow()) this.toggleLayers();
+    const btn=this.el.querySelector('[data-act="net-focus"]');
+    if (btn) btn.textContent=t(on?'netExit':'netFocus');
+  }
+
+  private toggleLayers() {
+    const options=this.netSettings;
+    options.fold=!options.fold;
+    const work=this.el.querySelector<HTMLElement>('.cn-work');
+    if(work) work.dataset.fold=String(options.fold);
+    this.el.querySelector('[data-act="layers"]')?.setAttribute('aria-expanded',String(!options.fold));
   }
 
   private onClick(ev: Event) {
     const tg = ev.target as HTMLElement;
-    const b = tg.closest('[data-mode],[data-act]') as HTMLElement | null;
-    if (b?.dataset.mode) { this.mode = b.dataset.mode as 'pack' | 'current'; this.selected = null; this.refresh(); return; }
-    if (b?.dataset.act === 'close') { this.toggle(false); return; }
-    if (b?.dataset.act === 'preview-exit') { this.onPreviewEnd?.(); this.selected = null; this.keepView = false; this.refresh(); return; }
-    if (b?.dataset.act === 'members') { this.showMembers = !this.showMembers; this.showNature = false; this.showRelations = false; this.keepView = true; this.refresh(); return; }
-    if (b?.dataset.act === 'nature') { this.showNature = !this.showNature; this.showMembers = false; this.showRelations = false; this.keepView = true; this.refresh(); return; }
-    if (b?.dataset.act === 'relations') { this.showRelations = !this.showRelations; this.showMembers = false; this.showNature = false; this.keepView = true; this.refresh(); return; }
-    if (b?.dataset.act === 'fit') { (this as unknown as { fit?: () => void }).fit?.(); return; }
+    for (const pop of this.el.querySelectorAll<HTMLDetailsElement>('.cg-popup[open]')) if (!pop.contains(tg)) pop.open = false;
+    const b = tg.closest<HTMLElement>('[data-mode],[data-act],[data-scope],[data-index],[data-related]');
+    const act = b?.dataset.act;
+    const vertex = tg.closest<HTMLElement>('[data-vertex]');
+    if (vertex) {
+      if (!this.dragged || vertex.tagName === 'BUTTON') this.openVertex(Number(vertex.dataset.vertex));
+      return;
+    }
+    if (act === 'web' || act === 'classic') {
+      if (this.panel==='map') this.temporal=act==='classic';
+      else this.table=act==='classic';
+      this.resetView();
+      this.renderPanel();
+      return;
+    }
+    if (act === 'layers') {
+      if (this.el.clientWidth<=1030 && this.netSettings.fold && this.el.querySelector('.cg-detail:not([hidden])')) this.closeDetail();
+      this.toggleLayers();
+      return;
+    }
+    if (act === 'net-focus') { this.toggleFocus(); return; }
+    if (act === 'net-center') {
+      const v = this.network?.nodes[Number(b?.dataset.at)];
+      if (!v) return;
+      this.netSettings.anchor=v.id;
+      this.netSettings.page=0;
+      this.selected=null;
+      this.draw();
+      const net=this.network as Network | undefined;
+      if(net) this.markVertex(net.nodes.findIndex(x=>x.id===v.id));
+      return;
+    }
+    if (act === 'net-prev' || act === 'net-next' || act === 'all-layers') {
+      if (act==='all-layers') this.netSettings.hidden.clear();
+      else this.netSettings.page+=act==='net-next'?1:-1;
+      this.selected=null;
+      this.draw();
+      return;
+    }
+    if (b?.dataset.mode) {
+      this.mode = b.dataset.mode as 'pack' | 'current';
+      if(this.panel!=='relations') this.panel = this.lastEvents;
+      this.resetView();
+      this.filter = defaultFilter();
+      this.renderPanel();
+      return;
+    }
+    if (act === 'close') { this.toggle(false); return; }
+    if (act === 'back') { this.closeDetail(); return; }
+    if (act === 'preview-exit') { this.onPreviewEnd?.(); this.refresh(); return; }
+    if (act === 'list' || act === 'map' || act === 'members' || act === 'nature' || act === 'relations') {
+      const wasEvents = this.events;
+      if ((this.events || act==='relations') && this.panel === act) return;
+      this.panel = act === this.panel ? this.lastEvents : act;
+      if (this.panel === 'list' || this.panel === 'map') this.lastEvents = this.panel;
+      if (!wasEvents || !this.events) { this.filter.q = ''; this.resetView(); }
+      if (this.diagram) {
+        const anchor = this.selected;
+        this.resetView();
+        if (anchor && this.panel==='map') this.netSettings.anchor='event:'+anchor;
+      }
+      if (this.narrow()) this.selected = null;
+      this.renderPanel();
+      return;
+    }
+    if (b?.dataset.scope || act === 'reset' || act === 'now') {
+      this.resetView();
+      if (b?.dataset.scope) this.filter.view = b.dataset.scope as View;
+      else this.filter = defaultFilter();
+      this.renderPanel();
+      return;
+    }
+    if (act === 'prev-page' || act === 'next-page') {
+      this.relationPage += act === 'prev-page' ? -1 : 1;
+      this.draw();
+      return;
+    }
+    if (act === 'earlier' || act === 'later') {
+      const stream = this.el.querySelector<HTMLElement>('.cg-stream')!;
+      const top = stream.scrollTop, height = stream.scrollHeight;
+      if (act === 'earlier') this.start = Math.max(0,this.start-80);
+      else this.end = Math.min(this.end+80,this.list!.nodes.length);
+      this.fillStream(this.start,true);
+      stream.scrollTop = top + (act === 'earlier' ? stream.scrollHeight-height : 0);
+      return;
+    }
+    if (b?.dataset.index && this.list) { this.select(this.list.nodes[Number(b.dataset.index)].id, true); return; }
+    if (b?.dataset.related) {
+      const id = b.dataset.related;
+      const i = this.list?.nodes.findIndex(n=>n.id===id) ?? -1;
+      if (i >= 0) this.fillStream(i);
+      if (this.network) {
+        const index = this.network.nodes.findIndex(n=>n.event===id);
+        if(index >= 0) this.openVertex(index);
+        else {
+          this.netSettings.anchor='event:'+id;
+          this.netSettings.page=0;
+          this.draw();
+          this.openVertex(0);
+        }
+      } else {
+        this.select(id,true);
+        this.mapControl?.('selected');
+      }
+      return;
+    }
+    if (act === 'fit' || act === 'in' || act === 'out') { this.mapControl?.(act); return; }
     if (b?.dataset.act === 'digest' || b?.dataset.act === 'undigest') {
       (b as HTMLButtonElement).disabled = true;
       if (b.dataset.act === 'digest') b.textContent = t('digestBusy');
@@ -775,8 +1319,9 @@ export class GraphPanel {
       void this.onEventAction(act as 'force' | 'unforce' | 'reanalyze' | 'conclude', id, members).finally(() => { this.keepView = true; this.refresh(); });
       return;
     }
+    if (tg.closest('.cn-svg') && !this.dragged) { this.closeDetail(); return; }
     const node = tg.closest('.cg-node') as SVGGElement | null;
-    if (node) { this.select(node.dataset.id!); return; }
+    if (node && !this.dragged) { this.select(node.dataset.id!, true); return; }
     if (tg.closest('.cg-far') && !this.dragged) this.zoomTo(ev as MouseEvent);
   }
 
@@ -792,7 +1337,7 @@ export class GraphPanel {
     this.vb = { x: Math.max(0, px - cw / 2), y: Math.max(0, py - ch / 2), w: cw, h: ch };
     svg.setAttribute('viewBox', `${this.vb.x} ${this.vb.y} ${this.vb.w} ${this.vb.h}`);
     this.scheduleRedraw();
-    if (hit) setTimeout(() => this.select(hit.id), 200);
+    if (hit) this.select(hit.id, true);
   }
 
   /** Marks the selected box and its links (again after a redraw of the window). */
@@ -803,29 +1348,45 @@ export class GraphPanel {
     this.el.querySelectorAll(`.cg-edge[data-from="${CSS.escape(id)}"], .cg-edge[data-to="${CSS.escape(id)}"]`).forEach((x) => x.classList.add('cg-hl'));
   }
 
-  private select(id: string) {
-    const g = this.mode === 'pack' ? this.data.pack : this.data.current;
+  private select(id: string, interactive = false) {
+    const g = this.filtered;
     const n = g?.nodes.find((x) => x.id === id);
     if (!g || !n) return;
     this.selected = id;
     this.armed = null;
     this.highlight(id);
-    const titleOf = (x: string) => g.nodes.find((k) => k.id === x)?.title || x;
-    const ins = g.edges.filter((e) => e.to === id).map((e) => `← ${esc(titleOf(e.from))}（${esc(e.kind)}）`);
-    const outs = g.edges.filter((e) => e.from === id).map((e) => `→ ${esc(titleOf(e.to))}（${esc(e.kind)}）`);
-    (this.el.querySelector('.cg-detail') as HTMLElement).innerHTML = `
+    this.el.querySelectorAll('.cg-event[aria-pressed="true"]').forEach(x=>x.setAttribute('aria-pressed','false'));
+    const i = this.list?.nodes.indexOf(n);
+    this.el.querySelector(`.cg-event[data-index="${i}"]`)?.setAttribute('aria-pressed','true');
+    const relation = (other: string, kind: string) => {
+      const item = g.nodes.find(x => x.id === other);
+      if (!item) return '';
+      const label = ['enables','motivates','precedes','related','cause'].includes(kind) ? t('g_rel_'+kind) : kind;
+      return `<button data-related="${esc(other)}"><span>${esc(label)}</span>${esc(item.masked ? t('wlHidden') : item.title)}<b>›</b></button>`;
+    };
+    const ins = g.edges.filter((e) => e.to === id).map((e) => relation(e.from,e.kind));
+    const outs = g.edges.filter((e) => e.from === id).map((e) => relation(e.to,e.kind));
+    const detail = this.el.querySelector<HTMLElement>('.cg-detail')!;
+    if (detail.hidden) this.lastScroll = this.el.querySelector('.cg-stream')?.scrollTop || 0;
+    detail.hidden = false;
+    detail.innerHTML = `
+      <div class="cg-detailbar"><button data-act="back">‹ ${t('wlBack')}</button><b>${t('wlDetail')}</b></div>
       <h3>${esc(n.title)}</h3>
-      <div class="cg-badges"><span class="cg-key cg-c-${n.lane}">${n.lane === 'RUNTIME' ? t('g_lane_RUNTIME') : n.lane}</span>${n.status ? `<span class="cg-key cg-s-${n.status}">${statusLabel(n.status)}</span>` : ''}</div>
-      <div class="cg-when">${esc(n.when)}</div>
+      <div class="cg-badges"><span class="cg-key cg-c-${n.lane}">${laneLabel(n.lane)}</span>${n.status && n.status !== 'runtime' ? `<span class="cg-key cg-s-${n.status}">${statusLabel(n.status)}</span>` : ''}</div>
+      <div class="cg-when">${esc(n.masked ? n.short : n.when)}</div>
       ${n.required ? `<div class="cg-req"><b>${t('g_required')}</b>${esc(n.required)}</div>` : ''}
-      <p style="white-space:pre-line">${esc(n.summary)}</p>
+      ${n.account && !n.masked ? `<section class="cg-account"><b>${t('wlActual')}</b><p>${esc(n.account)}</p></section>` : ''}
+      ${this.acts() && n.lane !== 'RUNTIME' && !n.masked ? `<section class="cg-original"><b>${t('wlOriginal')}</b><p>${esc(n.summary)}</p></section>` : `<p style="white-space:pre-line">${esc(n.summary)}</p>`}
       ${this.acts() && (n.lane === 'SOFT' || n.lane === 'FREE') && (n.status === 'future' || n.status === 'pending') ? `<button class="menu_button cg-focus${n.focused ? ' active' : ''}" data-act="focus" data-id="${esc(n.id)}" title="${esc(t('focusTip'))}">${n.focused ? t('unfocus') : t('focus')}</button>` : ''}
       ${this.acts() && n.lane !== 'RUNTIME' && n.status !== 'occurred' && n.status !== 'diverged' ? `<button class="menu_button cg-force" data-act="force" data-id="${esc(n.id)}">${t('force')}</button>` : ''}
       ${this.acts() && n.forced ? `<button class="menu_button cg-unforce" data-act="unforce" data-id="${esc(n.id)}">${n.concluded ? t('unconclude') : n.linked ? t('unlink') : t('unforce')}</button>` : ''}
       ${this.acts() && n.lane !== 'RUNTIME' && !n.forced && (n.inProgress || n.status === 'pending' || n.status === 'unresolved') ? `<button class="menu_button cg-conclude" data-act="conclude" data-id="${esc(n.id)}" title="${esc(t('concludeTip'))}">${t('conclude')}</button>` : ''}
       ${this.acts() && n.lane !== 'RUNTIME' && !n.forced ? `<button class="menu_button cg-linkopen" data-act="linkopen" data-id="${esc(n.id)}" title="${esc(t('linkTip'))}">${t('link')}</button><div class="cg-linkpick"></div>` : ''}
       ${this.mode === 'current' && n.reanalyzable && !n.forced ? `<button class="menu_button cg-reanalyze" data-act="reanalyze" data-id="${esc(n.id)}" title="${esc(t(n.members ? 'reanalyzeOccTip' : 'reanalyzeTip'))}">${t('reanalyze')}</button>` : ''}
-      ${(n.detail || []).map((x) => `<div class="cg-line">${esc(x)}</div>`).join('')}
-      ${ins.length || outs.length ? `<div class="cg-rel"><b>${t('g_relations')}</b><br>${[...ins, ...outs].join('<br>')}</div>` : ''}`;
+      ${(n.detail || []).filter(x=>!n.account || x !== t('g_account') + n.account).map((x) => `<div class="cg-line">${esc(x)}</div>`).join('')}
+      ${ins.length ? `<div class="cg-rel"><b>${t('wlEarlier')}</b>${ins.join('')}</div>` : ''}
+      ${outs.length ? `<div class="cg-rel"><b>${t('wlLater')}</b>${outs.join('')}</div>` : ''}`;
+    detail.scrollTop = 0;
+    if (interactive && this.narrow()) detail.querySelector('button')?.focus({preventScroll:true});
   }
 }

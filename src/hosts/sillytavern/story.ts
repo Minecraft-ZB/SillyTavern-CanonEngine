@@ -1,9 +1,11 @@
+import { panelTags } from './affinity';
+
 /** Some presets deliver a scene alongside instructions, UI fields and illustration prompts.
  *  Read only completed, known blocks. Keep unwrapped prose (including continuations), unknown
  *  markup and the locator's time/place. A partial or ambiguous reply gets the full review. */
-export function storyForReview(raw: string): string {
+export function storyForReview(raw: string, aliases = ''): string {
   if (!/<story_scene[\s>]/i.test(raw)) return raw;
-  const tags = /<(\/?)(story_scene|locator|bbi_image|combat_driver|story_driver|memory_log|wlog|status|affinity|selection|options)(?:\s[^<>]*)?>/gi;
+  const tags = new RegExp(String.raw`<(\/?)(story_scene|locator|bbi_image|combat_driver|story_driver|memory_log|wlog|status|${panelTags(aliases).join('|')}|selection|options)(?:\s[^<>]*)?>`,'gi');
   const parts: string[] = [];
   const stack: string[] = [];
   let cursor = 0;

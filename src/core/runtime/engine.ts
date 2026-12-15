@@ -2,6 +2,7 @@
 // commit), journal recovery, backup. Host-independent (see host.ts).
 import { loreFor, type LoreBackground, type LoreEntry } from './lore';
 import type { Persona } from './host';
+import { latestPanel, recordPanelRelations, relationshipMap, type RelationshipScope } from './relationship-map';
 import type { AddressForm, FactDelta, FactValue, Id, LedgerRecord, MindProfile, NameBinding, NatureVersion, StoryTime, Until } from '../domain/types';
 import { NAMED_KINDS, bindingFrom, describes } from '../domain/names';
 import { loadPinnedPack, validatePack, validatePackText, type LoadedPack, type LintIssue } from '../domain/pack';
@@ -2160,6 +2161,9 @@ export class CanonEngine {
         // what the events this reply settles do to the relations this game has to work out (carried with a continuation)
         for (const r of await this.relationRecords(index.state, interp.records, abort.signal, operationId)) { r.triggerCommitId = commitId; interp.records.push(r); }
         this.checkFences(fences, excludeLast);
+        if (prof && this.host.panelRelations) {
+          recordPanelRelations(rIndex,interp,prof.profile.playerId,this.host.panelRelations(candidate,true));
+        }
         this.stampBasis(interp, index, accepted.review.text);
         // Only the accepted candidate's coverage manifest is retained (rejected drafts stay out of storage).
         if (accepted.review.manifest) { c.manifests[accepted.review.manifest.manifestId] = accepted.review.manifest; trimManifests(c); }
@@ -3641,6 +3645,15 @@ export class CanonEngine {
   relationsView(spoilers: boolean): RelationsViewData | null {
     if (!this.campaign() || !this.current) return null;
     return relationsView(this.current.index, spoilers, this.playerProfile()?.profile.playerId, this.campaign()!.binding.originDate);
+  }
+
+  /** The map has separate sources. The engine's existing relationsView API remains unchanged. */
+  relationshipMap(scope:RelationshipScope, spoilers:boolean) {
+    const c=this.campaign(), cur=this.current;
+    if(!c || !cur || c.chatId!==this.host.chatId()) return null;
+    const player=this.playerProfile()?.profile.playerId;
+    const panel=scope==='story' && player ? latestPanel(this.host,cur.replay) : undefined;
+    return relationshipMap(cur.index,scope,spoilers,player,c.binding.originDate,panel);
   }
 
   inspector(spoilers: boolean) {

@@ -61,14 +61,19 @@ function mountTopButton() {
       else if (act === 'reanalyze') { const st = await E.reanalyzeEvent(id); toast('info', t('reanalyzeDone').replace('{s}', t('reanalyzeStatus_' + st))); }
       else await E.undoForce(id);
     } catch (e) { reportError('graph', e); }
-  }, (id) => { try { return E.linkCandidates(id); } catch { return []; } }, () => { try { return E.membershipView(!!E.campaign()?.uiPreferences.spoilers); } catch { return null; } }, () => { try { return E.natureView(!!E.campaign()?.uiPreferences.spoilers); } catch { return null; } }, () => { try { return E.relationsView(!!E.campaign()?.uiPreferences.spoilers); } catch { return null; } });
+  }, (id) => { try { return E.linkCandidates(id); } catch { return []; } }, () => { try { return E.membershipView(!!E.campaign()?.uiPreferences.spoilers); } catch { return null; } }, () => { try { return E.natureView(!!E.campaign()?.uiPreferences.spoilers); } catch { return null; } }, (spoilers,scope) => E.relationshipMap(scope,spoilers));
   graphPanel.onPreviewEnd = () => { packPreview = null; };
   const holder = document.getElementById('top-settings-holder');
   const btn = document.createElement('div');
   btn.id = 'canon-engine-top-button';
   btn.className = 'drawer';
   btn.innerHTML = `<div class="drawer-toggle drawer-header canon-top-toggle"><div class="drawer-icon fa-solid fa-diagram-project fa-fw closedIcon" title="${t('graphTitle')}"></div></div>`;
-  btn.querySelector('.canon-top-toggle')!.addEventListener('click', (ev) => { ev.stopPropagation(); graphPanel!.toggle(); btn.querySelector('.drawer-icon')!.classList.toggle('openIcon', graphPanel!.isOpen()); btn.querySelector('.drawer-icon')!.classList.toggle('closedIcon', !graphPanel!.isOpen()); });
+  graphPanel.onToggle = (open) => {
+    btn.querySelector('.drawer-icon')!.classList.toggle('openIcon', open);
+    btn.querySelector('.drawer-icon')!.classList.toggle('closedIcon', !open);
+    if (!open) renderInspector();
+  };
+  btn.querySelector('.canon-top-toggle')!.addEventListener('click', (ev) => { ev.stopPropagation(); graphPanel!.toggle(); });
   // Sit immediately left of the Persona and Character icons when they exist.
   const before = document.getElementById('persona-management-button') || document.getElementById('rightNavHolder');
   if (holder && before?.parentElement === holder) holder.insertBefore(btn, before);
@@ -91,6 +96,8 @@ function mountStatus() {
     const b = (ev.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
     if (!b) return;
     const act = b.dataset.act;
+    if (act === 'more') { b.setAttribute('aria-expanded', String(b.getAttribute('aria-expanded') !== 'true')); return; }
+    if (act === 'graph') openGraph();
     if (act === 'inspect') toggleInspector(true);
     if (act === 'cancel') E.cancel();
     if (act === 'retry') void E.retry().catch(e => reportError('retry', e)).finally(refreshUi);
@@ -219,17 +226,22 @@ function renderStatus() {
     : '';
   el.dataset.phase = conflict ? 'conflict' : phase;
   el.innerHTML = `<span class="canon-dot"></span><b>Canon</b> <span class="canon-phase">${esc(t('phase_' + (conflict ? 'conflict' : phase)))}</span>
-    <span class="canon-msg" title="${esc(msg)}">${esc(msg)}</span>${timing}
+    <span class="canon-msg" title="${esc(msg)}">${esc(msg)}</span>
+    ${timing && tm ? `<details class="canon-stats" ${el.querySelector('.canon-stats[open]') ? 'open' : ''}><summary title="${t('wlDuration')}">${t('lastTurn')} ${dur(tm.totalMs)}${rp?.finish === 'length' ? ' · ' + t('cutOff') : ''}</summary>${timing}</details>` : ''}
     <span class="canon-actions">
+      <button class="menu_button canon-btn" data-act="graph">${t('wlTitle')}</button>
       ${busy && st.canCancel !== false ? `<button class="menu_button canon-btn" data-act="cancel">${t('cancel')}</button>` : ''}
       ${!busy && (err || conflict) ? `<button class="menu_button canon-btn" data-act="retry">${t('retry')}</button>` : ''}
       ${!busy && (err || conflict) ? `<button class="menu_button canon-btn" data-act="diagnostic" title="${t('diagnostic')}">${t('reportOpen')}</button>` : ''}
+      <button class="menu_button canon-btn" data-act="inspect">${t('inspect')}</button>
+      <button class="menu_button canon-btn" data-act="more" aria-expanded="${!!el.querySelector('[data-act="more"][aria-expanded="true"]')}">${t('wlMore')}</button>
+      <span class="canon-secondary">
       ${!busy && ((err && camp.recoveryState.details) || (conflict && camp.recoveryState.reason) || (E.settings.debug && E.lastReport)) ? `<button class="menu_button canon-btn" data-act="details">${t('details')}</button>` : ''}
       ${!busy && !conflict && camp.enabled && lockOk && E.pendingLeap() ? `<button class="menu_button canon-btn" data-act="leap-next" title="${esc(t('leapNextTip'))}">${t('leapNext')}</button>` : ''}
       ${!busy && !conflict && camp.enabled && lockOk ? `<button class="menu_button canon-btn" data-act="leap" title="${esc(t('leapTip'))}">${t('leap')}</button>` : ''}
       ${conflict ? `<button class="menu_button canon-btn" data-act="goto">${t('editIt')}</button><button class="menu_button canon-btn" data-act="branch">${t('branchRegen')}</button>` : ''}
       ${E.copilot.phase !== 'idle' || (!busy && E.stuck()) ? `<button class="menu_button canon-btn${E.copilot.phase === 'pending' ? ' canon-cp-wait' : ''}" data-act="copilot" title="${esc(t('cpTip'))}">${t(E.copilot.phase === 'pending' ? 'cpPendingBtn' : 'cpBtn')}</button>` : ''}
-      <button class="menu_button canon-btn" data-act="inspect">${t('inspect')}</button>
+      </span>
     </span>`;
 }
 
@@ -293,25 +305,28 @@ function renderSettings() {
     else if (E.packOutdated()) chat.push(`<div class="canon-note err">${t('packOutdated')}</div><div class="canon-btns"><button class="menu_button" data-act="update">${t('updatePack')}</button></div>`);
     const btn = (act: string, label: string, tipKey: string, cls = '') => `<button class="menu_button ${cls}" data-act="${act}" title="${esc(t(tipKey))}">${label}</button>`;
     chat.push(`<div class="canon-btns">
-      ${btn('inspect', t('inspect'), 'inspectTip')}${btn('retry', t('retry'), 'retryTip')}${btn('rebuild', t('rebuild'), 'rebuildTip')}</div>
+      ${btn('graph', t('wlTitle'), 'graphCurrentNote')}${btn('inspect', t('inspect'), 'inspectTip')}</div>
+      <div class="canon-btns">${btn('retry', t('retry'), 'retryTip')}${btn('rebuild', t('rebuild'), 'rebuildTip')}</div>
       <div class="canon-btns">${btn('export', t('exportBackup'), 'exportTip')}${btn('import', t('importBackup'), 'importTip')}${btn('update', t('updatePack'), 'updateTip')}</div>
       <div class="canon-btns">${btn('toggle', camp.enabled ? t('disable') : t('reenable'), 'toggleTip')}${btn('unbind', t('unbindShort'), 'unbindTip', 'canon-danger')}</div>`);
     if (lib.length) chat.push(`<details class="canon-lib"><summary>${t('library')} (${lib.length}) ${tip('libraryTip')}</summary>${libRows('update')}</details>`);
   }
   out.push(card(t('secChat'), 'secChatTip', chat.join('')));
 
-  out.push(card(t('cpTitle'), 'cpCardTip', copilotFields()));
+  out.push(sectionCard('cpTitle', 'cpCardTip', copilotFields()));
 
   // ---- model and replies
-  out.push(card(t('secModel'), '', profileField(s.taskProfileId || '') +
+  out.push(sectionCard('secModel', '', profileField(s.taskProfileId || '') +
     check('mindPlans', (s as any).mindPlans !== false, t('mindPlans'), 'mindPlansTip') + ((s as any).mindPlans !== false ? mindField() : '') +
     field(t('replyLength'), 'replyLengthTip', `<input type="text" class="text_pole" data-set="replyLength" value="${esc(String(s.replyLength || ''))}" placeholder="${esc(t('replyLengthPlaceholder'))}">`, t('replyLengthShort')) +
     field(t('oocKeyword'), 'oocKeywordTip', `<input type="text" class="text_pole" data-set="oocKeyword" value="${esc(String(s.oocKeyword ?? 'OOC'))}" placeholder="OOC">`, t('oocKeywordShort')) +
+    check('recordPanelTies',s.recordPanelTies!==false,t('recordPanelTies'),'recordPanelTiesTip') +
+    field(t('affinityTags'), 'affinityTagsTip', `<input type="text" class="text_pole" data-set="affinityTags" maxlength="320" value="${esc(String(s.affinityTags ?? ''))}" placeholder="affinity">`, t('affinityTagsShort')) +
     check('notifyDone', s.notifyDone !== false, t('notifyDone'), 'notifyDoneTip') +
     (s.notifyDone !== false ? check('notifySound', s.notifySound !== false, t('notifySound'), 'notifySoundTip') + notifyNote() : '')));
 
   // ---- the Persona as Canon reads it
-  out.push(card(t('secPersona'), '', check('ignorePersonaSections', !!s.ignorePersonaSections, t('ignorePersonaSections'), 'ignorePersonaSectionsTip') + check('quietDayJobs', s.quietDayJobs !== false, t('quietDayJobs'), 'quietDayJobsTip') + check('dangers', (s as any).dangers !== false, t('hoDangers'), 'hoDangersTip')));
+  out.push(sectionCard('secPersona', '', check('ignorePersonaSections', !!s.ignorePersonaSections, t('ignorePersonaSections'), 'ignorePersonaSectionsTip') + check('quietDayJobs', s.quietDayJobs !== false, t('quietDayJobs'), 'quietDayJobsTip') + check('dangers', (s as any).dangers !== false, t('hoDangers'), 'hoDangersTip')));
 
   // ---- what the GM may write for the player character
   const pv = playerVoice((s as any).playerVoice);
@@ -320,7 +335,7 @@ function renderSettings() {
     + check('secretsReadable', (s as any).secretsReadable !== false, t('secretsReadable'), 'secretsReadableTip') + `</details>`);
 
   // ---- event log
-  out.push(card(t('secEvents'), '', check('ignoreFirstMessage', !!s.ignoreFirstMessage, t('ignoreFirstMessage'), 'ignoreFirstMessageTip') + check('sceneGrouping', !!s.sceneGrouping, t('sceneGrouping'), 'sceneGroupingTip') + check('followTrackerTime', s.followTrackerTime !== false, t('followHoraeTime'), 'followHoraeTimeTip')));
+  out.push(sectionCard('secEvents', '', check('ignoreFirstMessage', !!s.ignoreFirstMessage, t('ignoreFirstMessage'), 'ignoreFirstMessageTip') + check('sceneGrouping', !!s.sceneGrouping, t('sceneGrouping'), 'sceneGroupingTip') + check('followTrackerTime', s.followTrackerTime !== false, t('followHoraeTime'), 'followHoraeTimeTip')));
 
   // ---- advanced
   const adv = [num('maxRepairs', s.maxRepairs), num('maxOrdinaryPlanner', s.maxOrdinaryPlanner), check('forcedPlannerAttempt', !!s.forcedPlannerAttempt, t('adv_forcedPlannerAttempt'), 'adv_forcedPlannerAttemptTip'),
@@ -331,12 +346,24 @@ function renderSettings() {
     check('debug', !!s.debug, t('debug'), 'debugTip'),
     `<div class="canon-frow"><span class="canon-lbl">${t('uiLang')}</span><select class="text_pole canon-small" data-set="uiLang"><option value="zh" ${s.uiLang !== 'en' ? 'selected' : ''}>中文</option><option value="en" ${s.uiLang === 'en' ? 'selected' : ''}>English</option></select></div>`];
   out.push(`<details class="canon-card canon-adv"><summary class="canon-card-title">${t('advanced')} <span class="canon-sub">${t('advancedShort')}</span></summary>${adv.join('')}</details>`);
+  const expanded = [...body.querySelectorAll<HTMLDetailsElement>('details[data-section][open]')].map(x => x.dataset.section);
+  const advanced = !!body.querySelector('.canon-adv[open]');
+  const libOpen = !!body.querySelector('details.canon-lib[open]');
   body.innerHTML = out.join('');
+  for (const section of body.querySelectorAll<HTMLDetailsElement>('details[data-section]')) {
+    if (expanded.includes(section.dataset.section) || (section.dataset.section === 'secModel' && !profileOk)) section.open = true;
+  }
+  if (advanced) body.querySelector('.canon-adv')?.setAttribute('open','');
+  if (libOpen) body.querySelector('details.canon-lib')?.setAttribute('open','');
 }
 
 /** An (i) icon; its text shows on hover, focus or tap (see installTips). */
 function tip(key: string): string {
   return key ? `<span class="canon-info" tabindex="0" role="button" aria-label="${esc(t(key))}" data-tip="${esc(t(key))}"><i class="fa-solid fa-circle-info"></i></span>` : '';
+}
+
+function sectionCard(key: string, tipKey: string, inner: string): string {
+  return `<details class="canon-card" data-section="${key}"><summary class="canon-card-title">${t(key)} ${tip(tipKey)}</summary>${inner}</details>`;
 }
 
 function card(title: string, tipKey: string, inner: string): string {
@@ -481,7 +508,8 @@ async function onSettingsClick(ev: Event) {
       const e = libEntry(); if (!e) return;
       if (!confirm(`${t('libDelete')}: ${e.title} v${e.version}?${E.campaign()?.packHash === e.hash ? '\n\n' + t('libDeleteInUse') : '\n\n' + t('libDeleteOther')}`)) return;
       await removeFromLibrary(e);
-    } else if (act === 'inspect') toggleInspector(true);
+    } else if (act === 'graph') openGraph();
+    else if (act === 'inspect') toggleInspector(true);
     else if (act === 'rebuild') { await E.reconcile('manual_rebuild'); toast('info', 'OK'); }
     else if (act === 'retry') await E.retry();
     else if (act === 'export') {
@@ -937,7 +965,7 @@ export function refreshUi() {
   // a proposal that waits for the player is put in front of them
   if (E.copilot.phase === 'pending' && !copilotOpen() && copilotShown !== E.copilot.proposal?.id) { copilotShown = E.copilot.proposal?.id || ''; showCopilot(); }
   renderCopilot();
-  if (graphPanel) { const c = E.campaign(); const st = (() => { try { return E.graphSource()?.state; } catch { return null; } })(); graphPanel.refreshIfChanged(`${c?.packHash || ''}|${st?.lastSeq ?? ''}|${st?.clock.lo ?? ''}|${c?.uiPreferences.spoilers ? 1 : 0}`); }
+  if (graphPanel) { const c = E.campaign(); const st = (() => { try { return E.graphSource()?.state; } catch { return null; } })(); graphPanel.refreshIfChanged(`${c?.chatId || ''}|${c?.branchId || ''}|${c?.transcriptFingerprint || ''}|${getSettings().affinityTags || ''}|${c?.packHash || ''}|${st?.lastSeq ?? ''}|${st?.clock.lo ?? ''}|${c?.uiPreferences.spoilers ? 1 : 0}`); }
   if (E.noticeSeq > lastNoticeCount) {
     const fresh = Math.min(E.noticeSeq - lastNoticeCount, E.notices.length);
     for (const n of E.notices.slice(-fresh)) {

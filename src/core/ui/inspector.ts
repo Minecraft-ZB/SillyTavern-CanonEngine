@@ -367,7 +367,11 @@ export function createInspector(d: InspectorDeps) {
       { label: t('ciNavEngine'), items: [['plan', t('tabPlan'), ''], ...(E().settings.debug ? [['debug', t('tabDebug'), ''] as [string, string, string]] : [])] },
     ];
     const ids = groups.flatMap((g) => g.items.map((x) => x[0]));
-    return { ids, html: groups.map((g) => `<div class="ci-nav-g">${g.label ? `<div class="ci-nav-l">${esc(g.label)}</div>` : ''}${g.items.map(([id, label, b]) => `<button class="ci-nav-i${id === tab ? ' ci-on' : ''}" data-tab="${id}"><span>${esc(label)}</span>${b}</button>`).join('')}</div>`).join('') };
+    const chooser = `<select class="ci-chooser text_pole" aria-label="${esc(t('wlNav'))}">${groups.map(g => {
+      const options = g.items.map(([id,label,b]) => `<option value="${id}" ${id === tab ? 'selected' : ''}>${esc(label)}${b ? ' · ' + b.replace(/<[^>]+>/g, '') : ''}</option>`).join('');
+      return g.label ? `<optgroup label="${esc(g.label)}">${options}</optgroup>` : options;
+    }).join('')}</select>`;
+    return { ids, html: chooser + groups.map((g) => `<div class="ci-nav-g">${g.label ? `<div class="ci-nav-l">${esc(g.label)}</div>` : ''}${g.items.map(([id, label, b]) => `<button class="ci-nav-i${id === tab ? ' ci-on' : ''}" data-tab="${id}"><span>${esc(label)}</span>${b}</button>`).join('')}</div>`).join('') };
   }
 
   function page(v: NonNullable<View>, spoilers: boolean): Page {
@@ -435,8 +439,8 @@ export function createInspector(d: InspectorDeps) {
     const spoilers = !!c?.uiPreferences.spoilers;
     const v = E().inspector(spoilers);
     const ni = v?.integration || null;
-    const n = nav(v, ni);
-    if (!n.ids.includes(tab)) tab = 'overview';
+    let n = nav(v, ni);
+    if (!n.ids.includes(tab)) { tab = 'overview'; n = nav(v, ni); }
     const pg = v ? page(v, spoilers) : { html: `<div class="ci-empty">${esc(E().status.message || t('phase_reconciling'))}</div>`, secs: [] };
     const head = `<div class="ci-headbar"><div class="ci-heading"><b>${esc(t('inspect'))}</b>${v ? `<span class="ci-clock">⏱ ${esc(v.time)}</span>` : ''}</div>
       ${v ? `<button class="menu_button ci-btn ci-nsfw${E().nsfwMode() ? ' ci-nsfw-on' : ''}" data-act="nsfw" title="${esc(t('nsfwTip'))}">${esc(t(E().nsfwMode() ? 'nsfwOn' : 'nsfwOff'))}</button>` : ''}
@@ -646,6 +650,13 @@ export function createInspector(d: InspectorDeps) {
     el.addEventListener('change', (ev) => {
       const tg = ev.target as HTMLInputElement;
       const c = camp();
+      if (tg.classList.contains('ci-chooser')) {
+        const sc = el?.querySelector('.ci-scroll');
+        if (sc) scrolls.set(tab, sc.scrollTop);
+        tab = tg.value;
+        render(true);
+        return;
+      }
       if (tg.classList.contains('cb-pick') && tg.dataset.entity) { if (tg.checked) cbPicked.add(tg.dataset.entity); else cbPicked.delete(tg.dataset.entity); return; }
       if (tg.dataset.act === 'spoilers' && c) { c.uiPreferences.spoilers = tg.checked; render(true); }
       if (tg.dataset.act === 'ho-dangers' || tg.dataset.act === 'ho-level') {

@@ -5,7 +5,7 @@
 // the engine and what a host gives it
 export { CanonEngine, DEFAULT_SETTINGS, labelForError, formatUsd, type EngineSettings, type CopilotProposal, type CopilotView } from './runtime/engine';
 export { COPILOT_GUIDE_EN, COPILOT_GUIDE_ZH } from './copilot';
-export type { HostPort, Persona, PublishRequest, LorePort, SceneTrackerPort, SceneTrackerStatus } from './runtime/host';
+export type { HostPort, PanelRelation, Persona, PublishRequest, LorePort, SceneTrackerPort, SceneTrackerStatus } from './runtime/host';
 export { TASK_TAG, isTransient, type ChatMsg, type DraftRequest, type ModelPort, type TaskName, type TokenUsage, type DraftInfo } from './runtime/model';
 export { ENGINE_RELEASE, type CampaignData, type Interpretation, type OpType, type SourceEntry } from './runtime/types';
 export { diagnosticReport } from './ui/diagnostic-report';

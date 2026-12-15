@@ -10,9 +10,9 @@ const panel = (page) => page.evaluate(() => {
   return {
     open: !!el && el.style.display !== 'none',
     preview: el?.querySelector('.cg-preview')?.textContent || '',
-    nodes: el?.querySelectorAll('.cg-node').length || 0,
-    currentDisabled: !!el?.querySelector('[data-mode="current"]')?.disabled,
-    packActive: !!el?.querySelector('[data-mode="pack"].active'),
+    nodes: el?.querySelectorAll('.cg-event').length || 0,
+    currentDisabled: !el?.querySelector('[data-mode="current"]:enabled'),
+    packActive: !!el?.querySelector('.cg-preview') && !el?.querySelector('.cg-tools, .cg-force, .cg-reanalyze'),
     empty: !!el?.querySelector('.cg-canvas .cg-empty'),
   };
 });

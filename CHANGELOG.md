@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.57.2 — 2026-12-14 (local build)
+
+- Split the relationship network and table into story, shared events and canon. The story view reads the most recent complete affinity panel in the selected branch. Scores and shared events never establish a bond on their own.
+- Support alternate panel tags and optional recording of explicit ties in new accepted turns. Preserve manual edits, deletions, established ties and the original transcript.
+- Repair the phone detail layout, show relationship sources, distinguish strangers, and refresh the graph when the branch or selected reply changes.
+
+## 1.57.1 — 2026-12-14 (local build)
+
+- Both graph tabs fill the browser viewport. Focus mode hides the main toolbar and layers. Details open on demand.
+- Explore events, people, places, groups and arcs with typed links, draggable nodes and layer filters. Use the relationship tab for recorded personal bonds. The time-based chart and relationship table remain available.
+- Open the current part of a long story first, page through groups, search, or recenter on a node. No new saved data or model calls.
+
+## 1.57.0 — 2026-12-14 (local build)
+
+- Open **世界线 / Timeline** from chat. Browse by date, search as you type, filter changes or pending events, and follow links to related entries. Switch to the graph for touch panning, pinch zoom and a full overview.
+- On phones the detail page returns to the same list position. Relationships use 20 results per page. Narrow screens stack table fields and use a grouped inspector menu.
+- Turn timings and secondary actions expand on demand. Settings keep open sections while refreshing. Existing bindings, generation and report formats are unchanged.
+
 ## 1.56.3 — 2026-12-14 (local development build)
 
 - Open **诊断报告 / Report** after a failure to see the stopping step, the first problem, and each request, retry and validation result in order. Copy the preview or download it as a UTF-8 text file. Debug mode is optional.

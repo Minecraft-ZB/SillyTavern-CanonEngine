@@ -24,6 +24,8 @@ export interface StSettings extends EngineSettings {
   /** Canon never reads the chat's first message when it is the character's (a greeting): not when the pack is bound,
    *  not later. The story model still sees it. */
   ignoreFirstMessage: boolean;
+  affinityTags?: string;
+  recordPanelTies?: boolean;
   /** Connection profile for 角色盘算 ('' = the analysis connection). */
   mindProfileId: string;
   /** Connection profile for the copilot ('' = the analysis connection). */
@@ -31,7 +33,7 @@ export interface StSettings extends EngineSettings {
 }
 
 export const ST_DEFAULTS: StSettings = {
-  ...DEFAULT_SETTINGS, inspectorOpen: false, ignorePersonaSections: false, notifyDone: true, notifySound: true, taskTemperature: 0.2,
+  ...DEFAULT_SETTINGS, recordPanelTies:true, inspectorOpen: false, ignorePersonaSections: false, notifyDone: true, notifySound: true, taskTemperature: 0.2,
   taskProfileId: '', taskExtraBody: '', taskBackupProfileId: '', taskBackupExtraBody: '', ignoreFirstMessage: false, mindProfileId: '', copilotProfileId: '',
 };
 

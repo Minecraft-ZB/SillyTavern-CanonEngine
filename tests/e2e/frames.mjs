@@ -44,6 +44,8 @@ try {
 
   // timeline
   await page.evaluate(() => { const c = window.CanonEngine.engine.campaign(); c.uiPreferences.spoilers = true; document.querySelector('#canon-engine-top-button .canon-top-toggle')?.click(); });
+  await page.click('#canon-graph-panel [data-act="map"]');
+  await page.click('.cn-views [data-act="classic"]');
   await page.waitForSelector('#canon-graph-panel .cg-svg', { timeout: 15000 });
   const ui = await page.evaluate(() => {
     const el = document.querySelector('#canon-graph-panel');
@@ -67,6 +69,7 @@ try {
   if (shots) await page.screenshot({ path: join(shots, 'frames-timeline.png') });
 
   // manual switch back to the main frame
+  await page.click('#canon-graph-panel .cg-tools summary');
   await page.selectOption('#canon-graph-panel .cg-frame-sel', 'main');
   await page.waitForFunction(() => window.CanonEngine.engine.sceneFrameNow()?.id === 'main', null, { timeout: 15000 }).catch(() => {});
   const frame2 = await page.evaluate(() => window.CanonEngine.engine.sceneFrameNow());
