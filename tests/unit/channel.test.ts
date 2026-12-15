@@ -19,6 +19,11 @@ function tavern(version: { status?: number; body?: unknown }, type: 'global' | '
 afterEach(() => { delete (globalThis as any).SillyTavern; });
 
 describe('the warning for a copy installed from main', () => {
+  it('does not suggest switching away from the public distribution branch',async()=>{
+    const tv=tavern({body:{currentBranchName:'main',currentCommitHash:'abc',remoteUrl:'https://github.com/Minecraft-ZB/SillyTavern-CanonEngine.git'}});
+    expect(await warnIfMain(()=>({}),URL_GLOBAL)).toBe(false);
+    expect(tv.popups).toEqual([]);
+  });
   it('CH1 the folder comes from the address the bundle was loaded from', () => {
     expect(folderOf(URL_GLOBAL)).toBe('SillyTavern-CanonEngine');
     expect(folderOf('http://x/scripts/extensions/third-party/My%20Copy/dist/index.js')).toBe('My Copy');

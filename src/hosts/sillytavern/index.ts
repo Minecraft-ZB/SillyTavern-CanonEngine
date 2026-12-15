@@ -1,6 +1,8 @@
+import { forgetPrompts } from './prompt-samples';
+import { inheritCopy, rememberCopy, type NativeCopy, type PromptBook } from './prompt-book';
 // Canon Engine — SillyTavern extension entry point.
 import { CanonEngine, ENGINE_RELEASE, deepClone, storyOnly, type OpType } from '../../core';
-import { migrateSettings, ST_DEFAULTS, type StSettings } from './settings';
+import { accountSettings, type StSettings } from './settings';
 import { StHost, StModel, ctx, gen, promptReadyFirst, promptReadyLast, loadStModule, NS } from './st';
 import { publicClock, installClockEvents } from './api';
 import { HoraeAdapter } from './horae';
@@ -10,13 +12,12 @@ import { notifyDone, primeNotifications } from './notify';
 import { listLibrary, loadFromLibrary, libraryMemoStore, libraryPackStore } from './library';
 import { applyLoreScan } from './lorescan';
 import { warnIfMain } from './channel';
-import { installCheckpoint, leaveCheckpoint, matches, prepareCheckpoint, sourceMoved } from './checkpoint';
+import { installCheckpoint, leaveCheckpoint, matches, prepareCheckpoint, sourceMoved, liveBuild, checkpointScope, loadLocalBinding } from './checkpoint';
 import { leaveWorkshop } from './workshop';
 import { applyLocal } from './workshop-session';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-const SETTINGS_KEY = 'canonEngine';
 let engine: CanonEngine | null = null;
 let host: StHost | null = null;
 let lock: WriterLock | null = null;
@@ -25,10 +26,7 @@ let swipeHandoff: object | undefined;
 let lastGenStart: { type: string; params: any; prior: any } | null = null;
 
 export function globalSettings(): StSettings {
-  const es = ctx().extensionSettings;
-  if (es[SETTINGS_KEY]) migrateSettings(es[SETTINGS_KEY]);
-  es[SETTINGS_KEY] = { ...ST_DEFAULTS, ...(es[SETTINGS_KEY] || {}) };
-  return es[SETTINGS_KEY];
+  return accountSettings(ctx().extensionSettings);
 }
 
 export function getEngine(): CanonEngine | null { return engine; }
@@ -175,7 +173,7 @@ function installUiGuards() {
 
 async function init() {
   const c = ctx();
-  await loadStModule();
+  await Promise.all([loadStModule(),loadLocalBinding(import.meta.url)]);
   const model = new StModel();
   host = new StHost(model);
   host.packStore = libraryPackStore;
@@ -203,6 +201,27 @@ async function init() {
 
   const es = c.eventSource;
   const et = c.eventTypes || c.event_types;
+  const avatar=()=>{
+    const current=ctx();
+    return host!.isGroup()?'':String(current.characters?.[current.characterId]?.avatar||'');
+  };
+  function changePrompts(update:(book:PromptBook|undefined)=>PromptBook|undefined){
+    try{
+      const settings=globalSettings(),next=update(settings.promptBook);
+      if(next===settings.promptBook)return;
+      settings.promptBook=next;
+      ctx().saveSettingsDebounced();
+    }catch{
+      engine?.notice('warn','未能保存新副本的提示词，请在提示词管理中核对本局方案。');
+    }
+  }
+  if(et.CHAT_BRANCH_CREATED)es.on(et.CHAT_BRANCH_CREATED,(event:NativeCopy)=>{
+    const source=host!.getCampaign();
+    if(!source)return;
+    changePrompts(book=>rememberCopy(book,avatar(),source,!!liveBuild&&checkpointScope(host!)===liveBuild,event));
+  });
+  host.inheritPrompts=(source,target,id)=>changePrompts(book=>inheritCopy(book,avatar(),source,target,id,
+    !!liveBuild&&checkpointScope(host!,source.chatId)===liveBuild,!!et.CHAT_BRANCH_CREATED));
   const first = (ev: string, fn: (...a: any[]) => any) => (typeof es.makeFirst === 'function' ? es.makeFirst(ev, fn) : es.on(ev, fn));
   first(et.GENERATION_STARTED, captureGenerationStart);
   first(et.MESSAGE_RECEIVED, (id: number) => host?.stampReceived(id));
@@ -232,6 +251,9 @@ async function init() {
     lastGenStart=null;
     if(reconcileTimer)clearTimeout(reconcileTimer);
     reconcileTimer=null;
+    forgetPrompts();
+    gen.lastDraftPrompt=null;
+    document.getElementById('ce-prompts')?.remove();
     leaveWorkshop();
     leaveCheckpoint();
     if (!engine) return;

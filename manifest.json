@@ -5,8 +5,9 @@
     "optional": [],
     "js": "dist/index.js",
     "css": "style.css",
-    "author": "Canon Engine contributors",
-    "version": "1.63.0",
+    "author": "TaihouKai & Canon Engine contributors · Minecraft-ZB 维护版",
+    "homePage": "https://github.com/Minecraft-ZB/SillyTavern-CanonEngine",
+    "version": "1.64.1",
     "auto_update": false,
     "generate_interceptor": "canonEngineGenerateInterceptor"
 }

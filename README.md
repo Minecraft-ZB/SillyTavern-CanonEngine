@@ -1,18 +1,35 @@
 <p align="center"><img src="assets/logo.svg" width="136" alt="Canon Engine"></p>
 
-# Canon Engine 1.63.0 · 酒馆编年史
+# Canon Engine 1.64.1 · 酒馆编年史
 
-**在酒馆里继续一局长期故事，按当前选中的回复查事件、看人物关系、管背包和账户。** 本分支基于 [TaihouKai 的 Canon Engine](https://github.com/TaihouKai/SillyTavern-CanonEngine) 独立开发，包含 2.0 第一阶段的检查点试用功能。`main` 保留 1.57.2 与蓝图基线，本文对应 `codex/canon-2-phase1`。
+**在酒馆里继续一局长期故事，按当前选中的回复查事件、看人物关系、管背包和账户。** 本维护版包含提示词管理中心和 2.0 第一阶段的检查点试用功能。
+
+**转载出处**　原作者 [TaihouKai](https://github.com/TaihouKai)，原项目 [SillyTavern-CanonEngine](https://github.com/TaihouKai/SillyTavern-CanonEngine)。经原作者许可转载，保留原作者和贡献者的提交历史。从[原版 1.56.1](https://github.com/TaihouKai/SillyTavern-CanonEngine/commit/6c41a86ea7721073379a8236c247583848d7d6b5)起由 [Minecraft-ZB](https://github.com/Minecraft-ZB) 独立维护，改动见[更新记录](CHANGELOG.md)。本仓库的版本号与原项目分别管理。
+
+## 在酒馆里安装或更新
+
+在酒馆的「扩展 → 安装扩展」粘贴下面的链接，保留默认分支 `main`，安装后刷新。以后在扩展管理中检查更新即可。
+
+```text
+https://github.com/Minecraft-ZB/SillyTavern-CanonEngine
+```
+
+- **普通使用**　仓库包含编译好的前端。打开单人角色卡，按[中文手册](docs/USER_GUIDE_ZH.md)配置历史包。无需自行构建。可在扩展设置打开「提示词管理中心」。
+- **从原版或手工安装迁移**　先备份聊天、历史包和原插件目录。等待酒馆空闲，将同名旧目录移到扩展加载范围外，再用上面的链接安装一次。插件名与设置名称保留，避免同时加载两份。更高版本的原作存档请先用副本验证。
+- **数据库和多 AI**　订阅只安装前端。首次接入请按下方第 1–6 步单独配置服务端和 PostgreSQL。已经接入的用户请先看[升级与回退](#upgrade)。本机绑定文件需要单独备份，切勿上传。
 
 | 你想做什么 | 从哪里开始 |
 | --- | --- |
 | 第一次接入数据库 | 依次完成下面的 1–6 步。先用聊天副本，完成后可免费检查连接 |
-| 已经接好了，要升级到这版 | 直接看[升级与回退](#upgrade)。保留原存档、绑定和数据库卷 |
+| 已经接好了，要升级到这版 | 见[升级与回退](#upgrade)。从 1.63.0 升级无需迁移聊天或重建数据库 |
+| 调整文风、角色视角或预设标签 | [提示词管理中心](docs/v2/TRIAL.md#提示词管理中心)支持逐步预览、保存和恢复 |
 | 只想用普通编年史 | 装第 2 步的通用扩展，按[中文玩家手册](docs/USER_GUIDE_ZH.md)启用 |
 | 了解界面、资产、工作台、运行监控、模型费用 | [检查点使用说明](docs/v2/TRIAL.md) · [本局速览](docs/v2/TRIAL.md#本局速览) |
 | 不接真实聊天，先跑自动测试 | [隔离验证](#test) · [设计与蓝图](docs/v2/README.md) · [验证记录](NEXT.md) |
 
-这一版的「本局速览」能拖动展开窗与收起的小框，转屏后限制在可视区域内。用「更多 → 悬浮窗」控制显示。展开可看剧情时间、在场角色、请求进度、分币种的账户余额和随身物品说明。资产与 AI 工作台的修改先预演，再由你逐批确认。
+**新分支与检查点**　在支持创建通知的 Luker 中，新副本继承创建时来源对话正在使用的提示词。在副本里修改不会改变父聊天。最初绑定的检查点默认用「协作叙事」，没有个人设置的其他旧局沿用「原版」。改提示词不会给聊天增加数据库权限。
+
+「本局速览」能拖动展开窗与收起的小框，转屏后限制在可视区域内。用「更多 → 悬浮窗」控制显示。展开可看剧情时间、在场角色、请求进度、分币种的账户余额和随身物品说明。资产与 AI 工作台的修改先预演，再由你逐批确认。
 
 ## 先看数据放在哪里
 
@@ -39,7 +56,7 @@ PostgreSQL 15 · canon_memory 库 · ce 命名空间
 
 ```powershell
 # 已经有本分支工作目录时跳过 clone，在仓库根目录开始
-git clone --branch codex/canon-2-phase1 https://github.com/Minecraft-ZB/SillyTavern-CanonEngine.git
+git clone --branch main https://github.com/Minecraft-ZB/SillyTavern-CanonEngine.git
 Set-Location -LiteralPath .\SillyTavern-CanonEngine
 $Repo = (Get-Location).Path
 node --version
@@ -48,7 +65,7 @@ npm.cmd run build
 docker compose version
 ```
 
-此仓库需有读取权限。用 Git 凭据管理器登录，避免把令牌写进命令、项目或插件设置。构建会生成通用的 `dist/index.js`。
+公开读取无需令牌。构建会生成通用的 `dist/index.js`。
 
 **按实际目录改下面的示例值。** `$Luker` 放宿主的基础 Compose 文件，`$Account` 用数据文件夹名，`$Character` 用聊天所在文件夹名，`$ChatFile` 包含 `.jsonl`。名称可含空格、括号、方括号和 #。
 
@@ -86,16 +103,15 @@ services:
 
 ## 2. 准备一份已启用编年史的检查点
 
-**已启用并保存好目标检查点时，跳到第 3 步。** 已有定向构建的机器请保留它。普通前端没有绑定身份，覆盖后会看不到专用工具栏。
+**已启用并保存好目标检查点时，跳到第 3 步。** 旧版绑定副本请先留存，完成第 5 步的本机配置后再刷新。
 
 首次使用时，在酒馆账户扩展目录安装通用版。若之前在另一个路径装过同名插件，找到实际生效的目录，避免加载两份。
 
 ```powershell
 Set-Location -LiteralPath $Repo
 if (Test-Path -LiteralPath $Front) { throw '已存在扩展，请先核对安装目录和备份，已有绑定请跳过本段' }
-New-Item -ItemType Directory -Path (Join-Path $Front 'dist') -Force | Out-Null
-Copy-Item -LiteralPath 'manifest.json','style.css' -Destination $Front
-Copy-Item -LiteralPath 'dist/index.js' -Destination (Join-Path $Front 'dist\index.js')
+git clone --depth 1 --branch main https://github.com/Minecraft-ZB/SillyTavern-CanonEngine.git $Front
+if ($LASTEXITCODE -ne 0) { throw '安装失败，请检查 Git 和网络' }
 ```
 
 1. 刷新酒馆，打开目标对话。首次启用先到「扩展 → Canon Engine」选择分析用连接，在「历史包库」选「用此包启用」，或导入 `.canon.json` 历史包。可用[示例包](examples/demo/demo.canon.json)。核对开局时间和历史包，再确认绑定。分析已有剧情可能产生模型费用。
@@ -118,12 +134,12 @@ Get-ChildItem -LiteralPath $Output -Recurse -File | Select-Object Name,Length
 
 | 产物 | 安装位置 | 用途 |
 | --- | --- | --- |
-| `checkpoint.js` | `$Front\dist\index.js` | 识别目标检查点和可核对来源的分支，打开专用界面 |
+| `checkpoint.local.json` | `$Front\dist\checkpoint.local.json` | 仅存三个校验值和格式版本，独立于 Git 更新的脚本 |
 | `canon-memory/index.mjs` | `$Server\index.mjs` | 读取酒馆已保存的记录、核对并更新数据库 |
 | `canon-memory/scope.json` | `$Server\scope.json` | 绑定账号、角色目录、文件名及分支来源，仅放服务端 |
 | 仓库的 `manifest.json`、`style.css` | `$Front` 根目录 | 版本、加载入口与界面样式 |
 
-`scope.json` 含私人标识。整个输出目录都请留在本机。不要把服务端文件复制到前端目录。源码 [server/canon-memory/index.mjs](server/canon-memory/index.mjs) 引用了 TypeScript，需要安装上面生成的文件。
+兼容旧部署的 `checkpoint.js` 同时生成，订阅安装无需复制它。`checkpoint.local.json` 已列入 Git 忽略清单。`scope.json` 含私人标识。整个输出目录都请留在本机。不要把服务端文件复制到前端目录。源码 [server/canon-memory/index.mjs](server/canon-memory/index.mjs) 引用了 TypeScript，需要安装上面生成的文件。
 
 ## 4. 初始化 PostgreSQL
 
@@ -172,7 +188,9 @@ Set-Location -LiteralPath $Luker
 $SrvBuild = Join-Path $Output 'canon-memory'
 $SrvFiles = @((Join-Path $SrvBuild 'index.mjs'),(Join-Path $SrvBuild 'scope.json'))
 $FrontFiles = @((Join-Path $Repo 'manifest.json'),(Join-Path $Repo 'style.css'))
-foreach ($f in ($SrvFiles + $FrontFiles + @($Bound))) {
+$LocalBinding = Join-Path $Output 'checkpoint.local.json'
+$PublicScript = Join-Path $Repo 'dist\index.js'
+foreach ($f in ($SrvFiles + $FrontFiles + @($LocalBinding,$PublicScript))) {
     if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { throw "缺少 $f" }
 }
 docker compose @dc stop luker
@@ -180,7 +198,7 @@ if ($LASTEXITCODE -ne 0) { throw '酒馆未停止，请检查服务名' }
 New-Item -ItemType Directory -Path $Server,(Join-Path $Front 'dist') -Force -ErrorAction Stop | Out-Null
 Copy-Item -LiteralPath $SrvFiles -Destination $Server -Force -ErrorAction Stop
 Copy-Item -LiteralPath $FrontFiles -Destination $Front -Force -ErrorAction Stop
-Copy-Item -LiteralPath $Bound -Destination (Join-Path $Front 'dist\index.js') -Force -ErrorAction Stop
+Copy-Item -LiteralPath $PublicScript,$LocalBinding -Destination (Join-Path $Front 'dist') -Force -ErrorAction Stop
 docker compose @dc up -d --no-deps --force-recreate luker
 docker compose @dc ps
 ```
@@ -246,7 +264,7 @@ docker compose @dc exec -T --user postgres canon-memory-db psql -U postgres -d c
 | --- | --- |
 | `Open the checkpoint in the host once before binding` | 进入刚创建的副本并等待保存。核对文件名与存档内的聊天名，别手改绑定值 |
 | `No enabled checkpoint binding` 或找不到文件 | 确认编年史已启用，打开的是单人聊天实际文件。核对 `$Chat`、`chats` 层级以及输出绝对路径 |
-| 看不到资产、工作台或记忆协作 | 检查绑定脚本是否装成 `$Front\dist\index.js`。核对登录账户、选中聊天、插件是否重复安装，强制刷新 |
+| 看不到资产、工作台或记忆协作 | 检查 `$Front\dist\checkpoint.local.json` 是否存在并能随前端加载。核对登录账户、选中聊天、插件是否重复安装，强制刷新 |
 | `Cannot find package 'pg'` 或 HTTP 404 | 检查酒馆镜像内的依赖、启用服务端插件的设置、挂载路径和启动日志。确认服务端目录有编译后的 `index.mjs` 和 `scope.json` |
 | HTTP 400 / 403 | 400 先检查短词与补查编号。403 检查登录会话、请求头、账户、目录、文件和分支来源。确保服务端能直接读取该文件 |
 | HTTP 409 或资产规则不一致 | 重新生成配套的前后端，同步安装后重启酒馆并刷新浏览器。不能靠清空数据库解决 |
@@ -260,8 +278,13 @@ docker compose @dc exec -T --user postgres canon-memory-db psql -U postgres -d c
 <a id="upgrade"></a>
 ## 升级与回退
 
+- **已经订阅本仓库并使用独立绑定文件**　日常前端更新在酒馆内完成。正常的 Git 更新保留本机 `dist/checkpoint.local.json`。删除插件、重新安装或换机器时需要单独恢复该文件。服务器代码、资产规则或绑定目标有变更时，按下面的配套流程更新。
+- **从 1.63.0 或 1.64.0 的专用脚本升级**　先保留旧目录。按第 3 步用最初绑定的聊天生成配套文件，核对旧服务端的 `scope.json` 和 `index.mjs`。两者内容相同时，保留原服务端和数据库，将 `checkpoint.local.json` 放进新订阅插件的 `dist`，刷新后核对「记忆协作」即可。两端不一致时按下方步骤处理。
+
+只想退回旧提示词时，在「当前聊天」选「原版」，把单独指定过方案的步骤调为「跟随方案」，检查标签别名后确认保存。若要恢复某次修改前的设置，用该范围的「历史」载入并确认。两种操作都不回写已有剧情。
+
 1. 保留原来的项目目录、Compose 文件、数据卷、备份和**最初绑定的检查点**。按第 1 步设置变量。若数据库配置已合并进主文件，只用 `$dc = @('-f','docker-compose.yml')`。若采用上文的附加文件，仍用 `$dc = @('-f','docker-compose.yml','-f','compose.canon.yaml')`。
-2. 在开发仓库检查 `git status` 和 `git branch --show-current`。工作区干净且已在 `codex/canon-2-phase1` 时用 `git pull --ff-only origin codex/canon-2-phase1` 更新，再执行 `npm.cmd ci`、`npm.cmd run build`。酒馆内直接更新仓库会拿到通用前端，定向安装请走下列步骤。
+2. 在开发仓库检查 `git status` 和 `git branch --show-current`。工作区干净且已在 `main` 时用 `git pull --ff-only origin main` 更新，再执行 `npm.cmd ci`、`npm.cmd run build`。配套更新时请确保酒馆订阅的前端和本地构建的源码版本一致。
 3. 跳过第 2、4 步，用原绑定检查点执行第 3 步。确认新旧 `scope.json` 的账户、目标和分支来源一致。若意外不同，先查当初绑定的文件，暂停替换。按第 5 步安装并重启，按第 6 步验证。
 4. **回退**时等酒馆空闲，停用自动检索，停止酒馆，恢复成套的旧前端、服务端、绑定及原来的配置，用原项目和原文件组合启动。若原先没有服务端插件，把新增目录移到加载目录之外，保留数据库卷。恢复程序文件不会撤销已经写入的剧情或资产，如有需要另行恢复对应存档。
 
@@ -277,6 +300,9 @@ Set-Location -LiteralPath $Repo
 npm.cmd run build
 npm.cmd run typecheck
 npm.cmd test
+# 下列两项另需本地 Playwright 与 Chromium，可用 PLAYWRIGHT_PATH 指向其 package.json
+node tests/e2e/v2-prompts.mjs
+node tests/e2e/v2-subscription.mjs
 
 # 仅在本机缺少测试镜像时拉取。dev 标签会随上游更新
 docker pull ghcr.io/funnycups/luker:dev

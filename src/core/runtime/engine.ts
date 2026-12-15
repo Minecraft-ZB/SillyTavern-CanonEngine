@@ -1,3 +1,4 @@
+import { applyPrompt, analysisPrompt, narrativePrompt } from './prompt-policy';
 // Canon Engine controller: binding, reconciliation, one foreground operation (stage -> validate ->
 // commit), journal recovery, backup. Host-independent (see host.ts).
 import { assetContext } from './assets';
@@ -25,7 +26,7 @@ import { callStructured, taskDefaults, taskMessages, type ChatMsg, type TaskName
 import { TurnLog, turnLog, redactDiagnostic } from './diagnostics';
 import { askEnds, needsUntil, readUntil, withUntil, type EndAsk } from './ends';
 import { checkLeapPlan, leapBatches, leapChapters, mergeLeapPlans, leapEventInput, leapEvents, leapNotes, leapProblem, leapRecord, leapSection, leapText, parseLeap, LEAP_VOICE, type CheckedLeapPlan, type LeapPlanOut } from './leap';
-import { CONTINUE_INSTRUCTION, EVAL_FRAMES_NOTE, EVAL_GROUPS_NOTE, EVAL_CHANCE_NOTE, EVAL_LEAP_NOTE, EXTRACT_GROUPS_NOTE, gmRulesFor, HARD_LAST_RESORT_INSTRUCTION, PROMPTS, REPAIR_INSTRUCTION, replyLengthNote } from './prompts';
+import { CONTINUE_INSTRUCTION, EVAL_FRAMES_NOTE, EVAL_GROUPS_NOTE, EVAL_CHANCE_NOTE, EVAL_LEAP_NOTE, EXTRACT_GROUPS_NOTE, HARD_LAST_RESORT_INSTRUCTION, PROMPTS, REPAIR_INSTRUCTION, replyLengthNote } from './prompts';
 import { baseKey, earliestChange, fingerprintPrefix, interpretationsFor, replay, sameBasis, scopeOf, stateHash, type ReplayResult } from './replay';
 import { buildPacket, DELIBERATION_TEXT, MIND_FIELDS, MIND_PLAN_MAX, mindPeople, mindsSection, retrieve, sceneFrameOf, type ClaimInput, type MindOut, type RefInput, type Retrieval } from './context';
 import { MAIN_FRAME, conversionText, frameName, localTime } from '../domain/frames';
@@ -280,7 +281,7 @@ export class CanonEngine {
   private async flushMemo(): Promise<void> { await this.memoCache?.flush(); }
   /** Discovery result per (operation, text): re-reviewing the same draft against staged history reuses it. */
   private discCache = new Map<string, DiscoverOut>();
-  private gmRules(leap = false): string { return leap ? gmRulesFor(LEAP_VOICE, true) : gmRulesFor(playerVoice(this.settings.playerVoice)); }
+  private gmRules(leap = false): string { return narrativePrompt(this.host.promptPolicy?.(),leap ? LEAP_VOICE : playerVoice(this.settings.playerVoice),leap); }
   /** The player's message split into what the player character says and does, and its OOC directions. */
   private ooc(text: string | undefined) { return splitOoc(text || '', this.settings.oocKeyword); }
   /** GM context: the rules, the packet, and this turn's OOC directions as a hidden note. */
@@ -380,7 +381,7 @@ export class CanonEngine {
       getCampaign:()=>data,setCampaign:()=>{throw Error('预演禁止换局');},readTranscript:()=>entries,
       chatId:()=>data.chatId,integrity:()=>data.integrity,isGroup:()=>false,save:async()=>{},
       publish:refuse,restorePrior:refuse,hashAssistant:()=>'',now:()=>Date.now(),log:()=>{},
-      reviewText:s=>this.host.reviewText?.(s)??s,panelRelations:(s,r)=>this.host.panelRelations?.(s,r)??[],
+      promptPolicy:this.host.promptPolicy, reviewText:s=>this.host.reviewText?.(s)??s,panelRelations:(s,r)=>this.host.panelRelations?.(s,r)??[],
       sceneTracker:null,persona:()=>({name:'',description:''}),model:model??{runTask:refuse,generateDraft:refuse},
     };
     const sim=new CanonEngine(shadow,{...this.settings,...data.workshopSettings});
@@ -679,8 +680,10 @@ export class CanonEngine {
     if (c.chatId !== chatId) {
       if (c.checkpointRoot || (c.integrity && integ && c.integrity !== integ)) {
         // A branch of the conversation: metadata copied with a fresh integrity token -> new branch identity, shared prefix.
+        const newBranch = newId('br');
+        this.host.inheritPrompts?.(c, chatId, newBranch);
         c.parentBranch = c.branchId;
-        c.branchId = newId('br');
+        c.branchId = newBranch;
         if(c.checkpointRoot){
           // Native copies can keep the old integrity token, and may stop at an earlier message.
           const kept=new Set(this.host.readTranscript().map(e=>e.messageId));
@@ -981,7 +984,7 @@ export class CanonEngine {
     // the people with the player character where the last reply ended: the message's words are most likely about them
     // (live: the reply's 「寸头混混」 was nobody the next message's 「那个寸头」 could be read as)
     const present = this.presentBefore(entry, index);
-    const extractPrompt = groups.length ? `${PROMPTS.extract_user}\n${EXTRACT_GROUPS_NOTE}` : PROMPTS.extract_user;
+    const extractPrompt = groups.length ? `${analysisPrompt(this.host.promptPolicy?.(),'extract_user')}\n${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(),'extract_user');
     const extractInput = {
       message: entry.text,
       ...(oocParts.length ? { ooc_parts: oocParts } : {}),
@@ -1335,7 +1338,7 @@ export class CanonEngine {
       .slice(0, MIND_PLAN_MAX);
     if (!people.length) return '';
     try {
-      const out = await this.withTimeout(callStructured<MindOut>(this.host.model, 'mind', PROMPTS.mind, {
+      const out = await this.withTimeout(callStructured<MindOut>(this.host.model, 'mind', analysisPrompt(this.host.promptPolicy?.(),'mind'), {
         people: people.map(({ id, mind }) => {
           const n = READ_PEOPLE(index, id).nature?.version;
           return { id, name: index.entityName(id), description: index.pack.entities.get(id)?.static_description || '',
@@ -1539,10 +1542,11 @@ export class CanonEngine {
     const prof = this.campaign()?.integration ? this.profileFor(a.userEntry) : null;
     const eng = engagementView(index.state, pack);
     const decisions = eng.lines(tick);
-    const discKey = `${a.operationId}|${sha256(a.text + '\n' + (a.userEntry?.text || ''))}`;
+    const discoveryPrompt = analysisPrompt(this.host.promptPolicy?.(),'discover');
+    const discKey = `${sha256(discoveryPrompt)}|${a.operationId}|${sha256(a.text + '\n' + (a.userEntry?.text || ''))}`;
     // Discovery helps the review find what to look up. If its output is unusable, fall back to the
     // deterministic name matching below instead of failing the turn; the review itself stays strict.
-    const disc = this.discCache.get(discKey) || this.rememberDiscovery(discKey, await this.withTimeout(callStructured<DiscoverOut>(this.host.model, 'discover', PROMPTS.discover, {
+    const disc = this.discCache.get(discKey) || this.rememberDiscovery(discKey, await this.withTimeout(callStructured<DiscoverOut>(this.host.model, 'discover', discoveryPrompt, {
       text: a.text,
       scene_framing: a.userEntry ? `Player input: ${this.ooc(a.userEntry.text).story}` : '',
       registry: this.registry(index, a.text + ' ' + (a.userEntry?.text || ''), [...a.sceneSeeds, ...fightNow(index.state).participants]),
@@ -1597,7 +1601,7 @@ export class CanonEngine {
     });
     const due = pendingHard(pack, index.state).filter((h) => h.lo <= tick + this.settings.horizonMinutes);
     const groups = prof ? recognitionGroups(index, prof.profile) : [];
-    const evalPrompt = [PROMPTS.evaluate, pack.frames.frames.size ? EVAL_FRAMES_NOTE : '', groups.length ? EVAL_GROUPS_NOTE : '', EVAL_CHANCE_NOTE, a.leapTo ? EVAL_LEAP_NOTE : ''].filter(Boolean).join('\n');
+    const evalPrompt = [analysisPrompt(this.host.promptPolicy?.(),'evaluate'), pack.frames.frames.size ? EVAL_FRAMES_NOTE : '', groups.length ? EVAL_GROUPS_NOTE : '', EVAL_CHANCE_NOTE, a.leapTo ? EVAL_LEAP_NOTE : ''].filter(Boolean).join('\n');
     const jumpTo = a.jumpTo ?? this.jumpOf(a.userEntry, tick);
     const origin = this.campaign()?.binding.originDate || null;
     const evalInput = {
@@ -2113,7 +2117,7 @@ export class CanonEngine {
         log.stage = 'draft';
         this.setStatus('generating', 'Generating (private draft)…');
         trace.prompts.push({ kind: 'engine_context', text: engineContext });
-        const firstDraft = () => this.timeStep('draft', this.withTimeout(this.host.model.generateDraft({ engineContext, requiredEvidence:recallNote, loreNames, lengthNote: continuing ? '' : this.lengthNote(!!leapTo), instruction: continuing ? CONTINUE_INSTRUCTION : '', excludeLastAssistant: excludeLast, signal: abort.signal }), this.settings.draftTimeoutMs, abort.signal, this.draftTimeoutMessage()));
+        const firstDraft = () => this.timeStep('draft', this.withTimeout(this.host.model.generateDraft({ engineContext, requiredEvidence:recallNote, loreNames, lengthNote: continuing ? '' : this.lengthNote(!!leapTo), instruction: continuing ? applyPrompt(this.host.promptPolicy?.(),'repair',CONTINUE_INSTRUCTION) : '', excludeLastAssistant: excludeLast, signal: abort.signal }), this.settings.draftTimeoutMs, abort.signal, this.draftTimeoutMessage()));
         let draft = await firstDraft();
         this.checkFences(fences, excludeLast);
         // An empty draft is usually a one-off (live: DeepSeek returned ~3.9k output tokens and no text): ask once more.
@@ -2222,7 +2226,7 @@ export class CanonEngine {
               .map((s) => `${formatTick(s.earliest)}–${formatTick(s.latest)} ${s.actors.map((a) => index.entityName(a)).join(', ')}: ${s.action} (${s.means})`).slice(0, 6);
             packet = buildPacket(packetArgs);
           }
-          const repairInstruction = hardStuck ? HARD_LAST_RESORT_INSTRUCTION(violations.slice(0, 8), hardReqs, facts.slice(0, 6000), route) : REPAIR_INSTRUCTION(violations.slice(0, 8), facts.slice(0, 6000));
+          const repairInstruction = applyPrompt(this.host.promptPolicy?.(),'repair',hardStuck ? HARD_LAST_RESORT_INSTRUCTION(violations.slice(0, 8), hardReqs, facts.slice(0, 6000), route) : REPAIR_INSTRUCTION(violations.slice(0, 8), facts.slice(0, 6000)));
           draft = await this.timeStep('repair', this.withTimeout(this.host.model.generateDraft({ engineContext: repairCtx, requiredEvidence:recallNote, loreNames: uniq([...loreNames, ...this.loreNames(index, retrieval, plan)]).slice(0, 16), lengthNote: continuing ? '' : this.lengthNote(!!leapTo), instruction: (continuing ? CONTINUE_INSTRUCTION + '\n' : '') + repairInstruction + (continuing ? `\nExisting part of the reply (keep it unchanged; output only the continuation):\n${continuedEntry!.text}` : ''), excludeLastAssistant: excludeLast, signal: abort.signal }), this.settings.draftTimeoutMs, abort.signal, this.draftTimeoutMessage()));
           this.checkFences(fences, excludeLast);
           candidate = continuing ? joinContinuation(continuedEntry!.text, draft) : draft;

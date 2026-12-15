@@ -1,4 +1,5 @@
-import { assetState } from '../../core';
+import { observePrompt } from './prompt-samples';
+import { applyPrompt, assetState } from '../../core';
 import { deepClone, newId, sha256, type CanonEngine, type CampaignData, type EngineSettings, type SourceEntry, type ModelPort, type LoreEntry } from '../../core';
 import { ctx,type StHost } from './st';
 import { checkpointScope,matches,monitorCenter,syncSavedIndex } from './checkpoint';
@@ -134,13 +135,15 @@ export class Session{
   }
   async ask(wish:string,selected:string[],history:string[],signal:AbortSignal,progress:(s:string)=>void){
     return this.watch('work_query',signal,async rec=>{
-      const info=assetInquiry(this.draft,wish,selected);
+      const info=assetInquiry(this.draft,wish,selected,this.host.promptPolicy?.().status);
       if(info){progress(info.detail);rec?.add('work_evidence','ok',info.detail);}
       const init=info?.task==='init'&&this.choice.mode!=='native'&&this.choice.mode!=='read';
       const send=await openAI(signal,rec,this.choice,init);
       const answer=await consult(this.draft.sheets,wish,selected,history,async(system,user)=>{
         if(!this.same()||this.engine.isBusy())throw Error('对话状态已改变，查询中止');
-        return send('work_ai',[{role:'system',content:system},{role:'user',content:user}],4096);
+        const messages=[{role:'system' as const,content:applyPrompt(this.host.promptPolicy?.(),'workshop',system)},{role:'user' as const,content:user}];
+        observePrompt('workshop',messages);
+        return send('work_ai',messages,4096);
       },s=>{progress(s);rec?.add('work_read','ok',s);},info,init).catch(e=>{
         if(!signal.aborted&&!rec?.entry.steps.some(s=>s.state==='failed'))rec?.add('work_result','failed',String(e.message));
         throw e;

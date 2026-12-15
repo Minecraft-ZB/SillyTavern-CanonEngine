@@ -1,3 +1,4 @@
+import { openPrompts, activePrompts } from './prompt-ui';
 import {mountOverview} from './overview';
 // Small persistent UI: status pill near the composer, settings drawer, binding wizard,
 // on-demand inspector (spoilers behind a toggle), per-variant banners and conflict markers.
@@ -34,6 +35,7 @@ const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '
 
 export function mountUi(engine: CanonEngine, host: StHost, settings: typeof getSettings, lock: typeof getLock) {
   E = engine; H = host; getSettings = settings; getLock = lock;
+  host.promptPolicy=()=>activePrompts(host,settings());
   const s = getSettings();
   setLang(s.uiLang === 'en' ? 'en' : 'zh');
   mountSettings();
@@ -105,6 +107,7 @@ function mountStatus() {
     if (!b) return;
     const act = b.dataset.act;
     if (act === 'more') { b.setAttribute('aria-expanded', String(b.getAttribute('aria-expanded') !== 'true')); return; }
+    if (act === 'prompts') openPrompts(H,E,getSettings);
     if (act === 'graph') openGraph();
     if (act === 'recall') showRecall(H, E);
     if (act === 'workshop') openWorkshop(H,E,getSettings);
@@ -269,6 +272,7 @@ function renderStatus() {
       ${monitor ? act('assets','资产')+act('workshop','AI 工作台')+act('monitor','运行监控','title="'+esc(monitor.buttonLabel())+'" data-state="'+(monitor.latest&&!monitor.latest.ended?'running':monitor.needsAttention?'issue':'idle')+'"'):act('inspect',t('inspect'))}
       ${act('more',t('wlMore'),'aria-controls="canon-more-actions" aria-expanded="'+more+'"')}
       <div class="canon-secondary" id="canon-more-actions">
+      ${act('prompts','提示词管理')}
       ${monitor?act('overview','本局速览')+act('power',overview?.enabled?'悬浮窗 · 开':'悬浮窗 · 关','role="switch" aria-label="显示悬浮窗" aria-checked="'+!!overview?.enabled+'"','overview-switch')+act('recall',recallLabel())+act('inspect',t('inspect')):''}
       ${!busy && !conflict && camp.enabled && lockOk && E.pendingLeap() ? `<button class="menu_button canon-btn" data-act="leap-next" title="${esc(t('leapNextTip'))}">${t('leapNext')}</button>` : ''}
       ${!busy && !conflict && camp.enabled && lockOk ? `<button class="menu_button canon-btn" data-act="leap" title="${esc(t('leapTip'))}">${symbol('leap')}${t('leap')}</button>` : ''}
@@ -348,7 +352,7 @@ function renderSettings() {
   const category=(zh:string,en:string)=>out.push('<div class="canon-category">'+(getLang()==='en'?en:zh)+'</div>');
   category('连接与生成','Connection & generation');
   // ---- model and replies
-  out.push(sectionCard('secModel', '', profileField(s.taskProfileId || '') +
+  out.push(sectionCard('secModel', '', '<div class="canon-btns"><button class="menu_button canon-btn" type="button" data-act="prompts">提示词管理中心</button></div>'+profileField(s.taskProfileId || '') +
     check('mindPlans', (s as any).mindPlans !== false, t('mindPlans'), 'mindPlansTip') + ((s as any).mindPlans !== false ? mindField() : '') +
     field(t('replyLength'), 'replyLengthTip', `<input type="text" class="text_pole" data-set="replyLength" value="${esc(String(s.replyLength || ''))}" placeholder="${esc(t('replyLengthPlaceholder'))}">`, t('replyLengthShort')) +
     field(t('oocKeyword'), 'oocKeywordTip', `<input type="text" class="text_pole" data-set="oocKeyword" value="${esc(String(s.oocKeyword ?? 'OOC'))}" placeholder="OOC">`, t('oocKeywordShort')) +
@@ -519,6 +523,7 @@ async function onSettingsClick(ev: Event) {
   const file = document.getElementById('canon-engine-file') as HTMLInputElement;
   const libEntry = (): LibraryEntry | undefined => listLibrary()[Number(b.dataset.i)];
   try {
+    if (act === 'prompts') { openPrompts(H,E,getSettings); return; }
     if (act === 'copyValue') { if (await copyText(b.dataset.value || '')) b.textContent = t('copied'); return; }
     if (act === 'copilot-open') { showCopilot(); return; }
     if (act === 'enable' || act === 'import' || act === 'update') {

@@ -1,3 +1,4 @@
+import { observePrompt } from './prompt-samples';
 // SillyTavern adapter (verified against ST 1.19.0 @ 06bde939, see COMPATIBILITY.md).
 // - managed generation: native Generate is intercepted for bound chats and aborted; the engine
 //   then generates a PRIVATE draft with Generate('quiet') (full native prompt assembly, never
@@ -80,7 +81,7 @@ export const gen = {
   observeRetry: undefined as undefined | ((task:string,backup:boolean,detail:string)=>void),
   observeCall: undefined as undefined | ((key:string,model?:string)=>((usage:import('./monitor-model').Usage)=>void)|undefined),
   checkRecall: undefined as undefined | ((messages: {content: unknown}[]) => void),
-  draft: null as null | { token: string; excludeLastAssistant: boolean; captured: any[] | null; before: Set<any> | null; injectedRemoved: number },
+  draft: null as null | { preview?: (messages:any[])=>void; token: string; excludeLastAssistant: boolean; captured: any[] | null; before: Set<any> | null; injectedRemoved: number },
   raw: null as null | { token: string; messages: ChatMsg[] },
   lastDraftPrompt: null as null | any[],
   /** Reasoning of the most recent private draft. ST's quiet generation drops it, so it is captured here
@@ -117,11 +118,13 @@ export function contentHashOf(role: string, name: string, text: string, attach: 
 }
 
 export class StHost implements HostPort {
+  promptPolicy?: HostPort['promptPolicy'];
+  inheritPrompts?: HostPort['inheritPrompts'];
   recallForTurn?: HostPort['recallForTurn'];
   historyPlan?: HostPort['historyPlan'];
   monitor?: HostPort['monitor'];
   observeSave?: (attempt:number)=>ReturnType<import('../../core').MonitorSink['begin']>|undefined;
-  reviewText(text: string): string { return storyForReview(text,this.settings?.()?.affinityTags); }
+  reviewText(text: string): string { return storyForReview(text,this.settings?.()?.affinityTags,this.promptPolicy?.()); }
   panelRelations(text:string, forRecord=false) {
     const settings=this.settings?.();
     return forRecord && settings?.recordPanelTies===false ? [] : parseAffinity(text,settings?.affinityTags);
@@ -779,6 +782,7 @@ export class StModel implements ModelPort {
       if (opts.signal?.aborted) throw new Error('aborted');
       opts.onStart?.();
       const c = ctx();
+      observePrompt(task,messages);
       const msgs = messages.map((m) => ({ ...m }));
       // Horae fork convention: skip its context injection / vector recall for this internal request.
       if (this.horaePresent) msgs[0].content += `\n[HORAE_INTERNAL:NO_CONTEXT_INJECTION:canon]\n[HORAE_INTERNAL:NO_VECTOR_RECALL:canon]`;
@@ -839,7 +843,7 @@ export class StModel implements ModelPort {
       const c = ctx();
       const mod = await loadStModule();
       const token = newId('draft');
-      gen.draft = { token, excludeLastAssistant: req.excludeLastAssistant, captured: null, before: null, injectedRemoved: 0 };
+      gen.draft = { token, preview:messages=>{if(!req.signal?.aborted)observePrompt(req.instruction?'repair':'story',messages);}, excludeLastAssistant: req.excludeLastAssistant, captured: null, before: null, injectedRemoved: 0 };
       const rmod = await loadReasoningModule();
       gen.lastDraftReasoning = '';
       gen.lastDraftInfo = null;
@@ -948,6 +952,7 @@ export function promptReadyLast(eventData: any) {
       }
     }
     gen.draft.captured = eventData.chat.map((m: any) => ({ role: m.role, content: typeof m.content === 'string' ? m.content : JSON.stringify(m.content) }));
+    gen.draft.preview?.(gen.draft.captured!);
     gen.checkRecall?.(gen.draft.captured!);
   }
 }

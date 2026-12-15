@@ -1,3 +1,4 @@
+import { validAlias } from './story';
 import {assetState,type AssetActor,type SourceEntry} from '../../core';
 import {assetBatch,type Draft,type Edit} from './workshop-data';
 import {clean} from './monitor-model';
@@ -28,11 +29,12 @@ export function assetWish(actor:AssetActor,task:AssetTask){
 const inventory=/持有金|行囊|背包|当前服装|随身物品|物品栏|装备|库存|账户|现金|钱包|余额|存款|财产|资产|负债|借款|inventory|equipment|balance|wallet/i;
 const trade=/获得|收入|支付|花费|归还|赠送|交给|转账|购买|卖出|收下|借出|借入|丢失|消耗|买下|入账|结账|扣除|收款|拾取|交付|换上|穿上|取下|收起|买了|还给|交还/;
 const hidden=/<(think(?:ing)?|analysis|[a-z_]+_driver|[a-z_]+_protocol|bbi_image|selection|options|lore_search|memory_log|wlog|npc_log)\b[^>]*>[\s\S]*?<\/\1\s*>/gi;
-const status=/<(status|player_status|state|inventory|equipment|assets|背包|状态栏)(?=[\s>])[^>]*>[\s\S]*?<\/\1\s*>/gi;
+const statusPattern=/<(status|player_status|state|inventory|equipment|assets|背包|状态栏)(?=[\s>])[^>]*>[\s\S]*?<\/\1\s*>/gi;
 
 // Scan only selected messages, newest first. Keep original offsets so the model
 // can request the omitted parts without paging from the beginning of a turn.
-export function locateAssets(entries:SourceEntry[],actor:AssetActor,mode:AssetTask){
+export function locateAssets(entries:SourceEntry[],actor:AssetActor,mode:AssetTask,alias=''){
+  const status=validAlias(alias)?new RegExp(statusPattern.source.replace('(status|','('+alias+'|status|'),'gi'):statusPattern;
   const rows:{id:string;start:number;text:string;kind:string}[]=[];
   const seen=new Set<string>();
   let panels=0,left=5400,scanned=0,partial=false;
@@ -87,14 +89,14 @@ export function locateAssets(entries:SourceEntry[],actor:AssetActor,mode:AssetTa
   return {rows,scanned,partial};
 }
 
-export function assetInquiry(draft:Draft,wish:string,pins:string[]){
+export function assetInquiry(draft:Draft,wish:string,pins:string[],alias=''){
   const task=(Object.keys(tasks) as AssetTask[]).find(k=>wish.startsWith('【'+tasks[k]+'】'));
   if(!task&&!pins.includes('assets')&&!inventory.test(wish)&&!/物品|行李|收支|装备|资金|记账/.test(wish))return;
   const picked=draft.actors.find(a=>pins.includes('owner/'+a.id));
   const actor=picked||draft.actors.find(a=>a.local&&wish.includes(a.name))||draft.actors.find(a=>a.player);
   if(!actor)return;
   const mode=task||'audit';
-  const located=locateAssets(draft.entries,actor,mode);
+  const located=locateAssets(draft.entries,actor,mode,alias);
   const state=assetState(draft.data),id=actor.id;
   const items=state.items.filter(a=>a.owner===id||a.holder===id);
   const accounts=state.accounts.filter(a=>a.owner===id);

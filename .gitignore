@@ -9,6 +9,7 @@ dist/canon-core.mjs
 site/play/play.js
 **/canon-memory/scope.json
 checkpoint.js
+checkpoint.local.json
 .env
 .env.*
 !.env.example

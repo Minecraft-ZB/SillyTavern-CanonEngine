@@ -1,3 +1,4 @@
+import { observePrompt } from './prompt-samples';
 import { assetRows, sha256, type CanonEngine, type CampaignData } from '../../core';
 import { ctx, gen, costOf, deepseekCost, type StHost } from './st';
 import { abortable, binding, credentialLabel, parallel, planLanes, termsFor, verifyIndex, laneKey, laneName, shortlist, QUESTION_MS, type LiveInput, type Run, type Lane } from './live-recall';
@@ -11,9 +12,28 @@ declare const __CANON_FAMILY__: string;
 declare const __CANON_CHARACTER__: string;
 declare const __CANON_ASSET_RULES__: string;
 const assetRules=typeof __CANON_ASSET_RULES__==='string'?__CANON_ASSET_RULES__:'';
-export const liveBuild = typeof __CANON_CHECKPOINT__ === 'string' ? __CANON_CHECKPOINT__ : '';
-const family=typeof __CANON_FAMILY__==='string'?__CANON_FAMILY__:'';
-const character=typeof __CANON_CHARACTER__==='string'?__CANON_CHARACTER__:'';
+export let liveBuild = typeof __CANON_CHECKPOINT__ === 'string' ? __CANON_CHECKPOINT__ : '';
+let family=typeof __CANON_FAMILY__==='string'?__CANON_FAMILY__:'';
+let character=typeof __CANON_CHARACTER__==='string'?__CANON_CHARACTER__:'';
+// A locally installed sidecar survives a normal Git pull. Never accept user names,
+// raw paths, endpoints or credentials here. The server still enforces its own binding.
+export async function loadLocalBinding(url:string){
+  if(liveBuild||!url)return;
+  try{
+    const file=new URL('./checkpoint.local.json',url);
+    if(file.origin!==location.origin||!/^https?:$/.test(file.protocol))return;
+    const response=await fetch(file,{cache:'no-store',mode:'same-origin',redirect:'error',signal:AbortSignal.timeout(4000)});
+    if(response.status===404)return;
+    if(!response.ok)throw Error();
+    const data=await response.json();
+    if(data?.version!==1||![data.scope,data.family,data.character].every(v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v)))throw Error();
+    liveBuild=data.scope;
+    family=data.family;
+    character=data.character;
+  }catch{
+    console.warn('[CanonEngine] 本机绑定文件不可用，保留普通模式。请检查 dist/checkpoint.local.json。');
+  }
+}
 export function rootOf(c:CampaignData,expected=family){
   if(!expected)return;
   return [c.checkpointRoot,c.branchId,c.parentBranch].find(id=>id&&
@@ -24,8 +44,8 @@ function folder(){
   const context=ctx();
   return String(context.characters?.[context.characterId]?.avatar||'').replace(/\.[^.]+$/,'');
 }
-export function checkpointScope(host:StHost){
-  const c=host.getCampaign(),name=host.chatId();
+export function checkpointScope(host:StHost,name=host.chatId()){
+  const c=host.getCampaign();
   if(!liveBuild||host.isGroup()||!name||!c?.enabled||!c.sessionId||!c.branchId||!c.packHash)return '';
   const scope=binding(name,c.sessionId,c.branchId,c.packHash);
   if(scope!==liveBuild&&!rootOf(c))return '';
@@ -269,6 +289,7 @@ async function recall(host:StHost, engine:CanonEngine, input:LiveInput, mode:Run
     paint?.();
     await parallel(run,lanes,input.query,keys?.[0]?.id||'',ac.signal,
       async (body,signal)=>{
+        observePrompt('recall',body.messages);
         const started=new Date();
         const data=await post('backends/chat-completions/generate',signal,body);
         const quote=costOf(data).usd;
@@ -284,7 +305,7 @@ async function recall(host:StHost, engine:CanonEngine, input:LiveInput, mode:Run
           done?.(r.error?'fallback':'ok',r.error||('排队 '+r.wait+' ms · 选中 '+r.selected.length+' / '+r.candidates+
             ' 条 · 补查请求 '+(r.requested?.length||0)+' 条 · '+(r.selected.map(v=>'账本 '+v.seq+'（'+v.cue.split(' ')[0]+'）').join('、')||'未选中')));
         };
-      },{limit,valid,notify:()=>paint?.(),followStart:()=>{const finish=record?.begin('db_parents');
+      },{limit,valid,policy:host.promptPolicy?.(),notify:()=>paint?.(),followStart:()=>{const finish=record?.begin('db_parents');
         return (ok,msg)=>finish?.(ok?'ok':'fallback',msg);},
         lookup:db?{index:input.index,indexed:db.indexed,read:async(ids,signal)=>{
           if(!valid())throw Error('stale');

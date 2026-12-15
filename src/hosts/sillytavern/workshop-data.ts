@@ -1,4 +1,4 @@
-import { assetGuide, assetState, recheckBatch, type AssetActor, type AssetBatch } from '../../core';
+import { promptExample, promptStages, playerVoice, validNote, type PromptStage, assetGuide, assetState, recheckBatch, type AssetActor, type AssetBatch } from '../../core';
 import { DEFAULT_SETTINGS, deepClone, interpretationsFor, newId, textHash, type CampaignData, type CanonEngine,
   type EngineSettings, type LedgerRecord, type LoreEntry, type SourceEntry, type WorldOverride } from '../../core';
 
@@ -136,6 +136,17 @@ export function library(engine:CanonEngine,entries:SourceEntry[],lore:LoreEntry[
     v=>(c.workshopPanel??={}).recordPanelTies=choice(v,['true','false'])==='true');
   field(panel,'允许本局自动检索',c.workshopPanel?.autoRecall??true,
     v=>(c.workshopPanel??={}).autoRecall=choice(v,['true','false'])==='true');
+  const policy=engine.host.promptPolicy?.();
+  if(policy)for(const key of Object.keys(promptStages) as PromptStage[]){
+    const item=sheet(sheets,'prompt/'+key,'提示词',promptStages[key]+' · 本局提示词');
+    field(item,'说明','只能修改本局补充。原版模式不应用补充。预演确认后生效，撤销沿用本局编辑记录。');
+    text(item,'本局补充',c.workshopPanel?.promptNotes?.[key],v=>{
+      if(!validNote(v))invalid('提示词限 2000 字，不能包含宏或引擎标记');
+      const panel=c.workshopPanel??={};
+      (panel.promptNotes??={})[key]=v.trim();
+    });
+    field(item,'规则预览',promptExample({...policy,local:undefined},key,playerVoice(engine.settings.playerVoice))||'沿用内置协议');
+  }
   const scope=sheet(sheets,'focus','设置','关注、优先与回避');
   field(scope,'关注事件',c.focusEvents?.join(',')||'',v=>{
     const next=words(v);if(next.some(id=>!base.events.has(id)))invalid('含未知原作事件');c.focusEvents=next;

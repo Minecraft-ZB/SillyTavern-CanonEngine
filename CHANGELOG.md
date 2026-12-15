@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.64.1 — 2026-12-16
+
+- 新分支和检查点继承创建时的提示词、写作要求、逐项规则和标签别名。各自独立保存，旧对话不批量改写。
+- 修复保存提示词时嵌套读取设置导致修改丢失的问题。
+- 通过 [Minecraft-ZB 的维护仓库](https://github.com/Minecraft-ZB/SillyTavern-CanonEngine) 订阅前端，支持在 Git 更新之外保留本机检查点绑定。已有用户请先看[升级说明](README.md#upgrade)。
+- 经原作者许可转载自 [TaihouKai/SillyTavern-CanonEngine](https://github.com/TaihouKai/SillyTavern-CanonEngine)。维护版后续变更由 Minecraft-ZB 管理。
+
+## 1.64.0 — 2026-12-16 (prompt management)
+
+- Add [prompt management](docs/v2/TRIAL.md#提示词管理中心) for eight generation, retrieval and workbench steps. Preview changes and recent requests, confirm the affected scope and restore up to five earlier versions per scope.
+- Use the collaborative narrative preset by default only on the exact bound checkpoint. Keep the original prompts elsewhere unless the user chooses a different profile. Add character viewpoint and optional prose and status tag aliases.
+- Separate recalled leads from confirmed events, individual knowledge and opening balances. Preserve player permissions, structured output checks and manual approval for workbench changes.
+- Keep existing saves and PostgreSQL tables. Prompt profiles live in extension settings. Workbench notes enter the campaign only after confirmation.
+
 ## 1.63.0 — 2026-12-16 (checkpoint build)
 
 Changes since the 1.57.2 baseline on this branch

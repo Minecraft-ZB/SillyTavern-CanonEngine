@@ -108,6 +108,9 @@ export interface HostPort {
   /** Where each pack's memo is kept (runtime/memo.ts: model answers a later game may take again). Without it every
    *  game asks again. */
   memo?: import('./memo').MemoStore;
+  promptPolicy?: () => import('./prompt-policy').PromptPolicy;
+  /** Retain the account's prompt choices on a new branch, before its first replay. */
+  inheritPrompts?: (source: CampaignData, chatId: string, branchId: string) => void;
   model: ModelPort;
   /** Wall clock for diagnostics only. Never story time. */
   now(): number;

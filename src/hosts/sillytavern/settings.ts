@@ -2,6 +2,7 @@
 import { DEFAULT_SETTINGS, type EngineSettings } from '../../core';
 
 export interface StSettings extends EngineSettings {
+  promptBook?: import('./prompt-book').PromptBook;
   inspectorOpen: boolean;
   /** The main-branch commit the "not a release" warning was last shown for (channel.ts). */
   mainWarnedCommit?: string;
@@ -36,6 +37,16 @@ export const ST_DEFAULTS: StSettings = {
   ...DEFAULT_SETTINGS, recordPanelTies:true, inspectorOpen: false, ignorePersonaSections: false, notifyDone: true, notifySound: true, taskTemperature: 0.2,
   taskProfileId: '', taskExtraBody: '', taskBackupProfileId: '', taskBackupExtraBody: '', ignoreFirstMessage: false, mindProfileId: '', copilotProfileId: '',
 };
+
+/** Keep the host-owned object stable even when validation calls getSettings() during a save. */
+export function accountSettings(es:{canonEngine?:Partial<StSettings>}):StSettings {
+  const saved=es.canonEngine??={};
+  migrateSettings(saved);
+  for(const [key,value] of Object.entries(ST_DEFAULTS)){
+    if(!Object.hasOwn(saved,key))Object.assign(saved,{[key]:value});
+  }
+  return saved as StSettings;
+}
 
 /** Settings saved by earlier versions under other names. */
 export function migrateSettings(s: Record<string, unknown>): void {

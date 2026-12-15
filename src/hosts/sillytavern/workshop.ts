@@ -129,7 +129,7 @@ export function openWorkshop(host:StHost,engine:CanonEngine,global:()=>Partial<E
     ['人物与记忆','角色','人物记忆','关系'],
     ['财物与往来','资产','资产流水','资产主体'],
     ['设定与来源','设定','世界书','原作'],
-    ['管理','设置','运行监控'],
+    ['管理','设置','提示词','运行监控'],
   ];
   let browsing:Session['draft']['sheets']=new Map();
   let session:Session|undefined,tab=1,selected='',pins:string[]=[],limit=40;

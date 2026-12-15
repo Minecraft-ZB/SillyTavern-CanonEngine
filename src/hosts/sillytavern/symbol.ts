@@ -1,5 +1,6 @@
 // A single outline set for the composer and its panels. No icon font dependency.
 const lines={
+  prompts:'M14 3H5v18h14v-9M9 14l1-4 9-9 3 3-9 9-4 1M9 17h6',
   wallet:'M20 8H5a2 2 0 0 1 0-4h13v4M3 6v12a2 2 0 0 0 2 2h15V8m0 4h-5v4h5',
   minimize:'M5 12h14',
   grip:'M9 5h.1M15 5h.1M9 12h.1M15 12h.1M9 19h.1M15 19h.1',

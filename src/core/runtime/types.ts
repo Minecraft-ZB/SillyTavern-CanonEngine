@@ -4,7 +4,7 @@ import type { CanonPack, FactDelta, FactValue, Id, LedgerRecord, NatureVersion, 
 export const STORAGE_VERSION = 1;
 /** Release version: shown to users, and written into campaigns and backups as the version that made them (kept equal
  *  to package.json/manifest.json by a unit test). */
-export const ENGINE_RELEASE = '1.63.0';
+export const ENGINE_RELEASE = '1.64.1';
 
 export type RecordDraft = Omit<LedgerRecord, 'sequence' | 'branchId' | 'commitId'>;
 
@@ -233,7 +233,7 @@ export interface CampaignData {
   configRevisions: { at: number; summary: string }[];
   /** Only explicitly selected per-game gameplay options. Never connection settings. */
   workshopSettings?: Partial<import('./engine').EngineSettings>;
-  workshopPanel?: {affinityTags?:string;recordPanelTies?:boolean;autoRecall?:boolean};
+  workshopPanel?: {promptNotes?:import('./prompt-policy').PromptPolicy['local'];affinityTags?:string;recordPanelTies?:boolean;autoRecall?:boolean};
   /** Last durable-save verification token (adapter-owned). */
   saveToken?: string;
   /** Records the player added by hand ("强制完成"), replayed after the message that was last when they were made

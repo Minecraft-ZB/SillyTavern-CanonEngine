@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, relative, join, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 const [, , mode, file, output, extra] = process.argv;
@@ -21,6 +21,10 @@ if (mode === '--checkpoint') {
   const digest = createHash('sha256').update(JSON.stringify(fields)).digest('hex');
   const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
   const family=hash([c.sessionId,c.checkpointRoot||c.branchId,c.packHash]);
+  mkdirSync(dirname(output),{recursive:true});
+  writeFileSync(join(dirname(output),'checkpoint.local.json'),JSON.stringify({
+    version:1,scope:digest,family,character:hash(basename(dirname(file)))
+  }));
   define = {__CANON_CHECKPOINT__:JSON.stringify(digest),__CANON_FAMILY__:JSON.stringify(family),
     __CANON_CHARACTER__:JSON.stringify(hash(basename(dirname(file))))};
   outfile = output;

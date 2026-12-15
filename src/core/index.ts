@@ -34,3 +34,5 @@ export { GraphPanel, packGraph, currentGraph } from './ui/graph';
 export { timelineData } from './ui/timeline';
 export { createInspector } from './ui/inspector';
 export { t, setLang, getLang } from './ui/i18n';
+
+export * from './runtime/prompt-policy';
