@@ -1,0 +1,116 @@
+import { createHash } from 'node:crypto';
+import { readFile, realpath } from 'node:fs/promises';
+import { resolve, sep, basename } from 'node:path';
+import pg from 'pg';
+import { searchRows } from '../../src/v2/search-index.ts';
+import { assetRows } from '../../src/core/runtime/assets.ts';
+
+export const info={id:'canon-memory',name:'Canon local memory',description:'Private, rebuildable checkpoint retrieval index'};
+const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const assetRules=typeof __CANON_ASSET_RULES__==='string'?__CANON_ASSET_RULES__:'';
+let pool;
+const ddl=`CREATE TABLE IF NOT EXISTS ce.checkpoint_event(
+  scope text NOT NULL, id text NOT NULL, seq integer NOT NULL, source text NOT NULL, body text NOT NULL,
+  keys text[] NOT NULL, PRIMARY KEY(scope,id));
+CREATE INDEX IF NOT EXISTS ce_event_terms ON ce.checkpoint_event USING gin(keys);
+CREATE TABLE IF NOT EXISTS ce.checkpoint_asset(
+  scope text NOT NULL, id text NOT NULL, kind text NOT NULL, body text NOT NULL, PRIMARY KEY(scope,id));`;
+const component=s=>typeof s==='string'&&s!=='.'&&s!=='..'&&s.length>0&&s.length<=255&&!/[\\/:\x00-\x1f]/.test(s);
+export function target(config,request){
+  const {scope,file=config.file,character=config.character}=request;
+  if(!component(file)||!file.endsWith('.jsonl')||!component(character)||typeof scope!=='string'||!/^[0-9a-f]{64}$/.test(scope))throw Error('scope');
+  if(!config.family&&(scope!==config.scope||file!==config.file||character!==config.character))throw Error('scope');
+  return {scope,file,character};
+}
+export function verifyFamily(config,t,c){
+  const chat=basename(t.file,'.jsonl');
+  if(!c?.enabled||!c.sessionId||!c.branchId||!c.packHash||c.pendingTransaction||
+    c.chatId?.replace(/\.jsonl$/i,'')!==chat||!Array.isArray(c.ledgerRecords))throw Error('stale');
+  const digest=hash([chat,c.sessionId,c.branchId,c.packHash]);
+  const scope=t.character===config.character?digest:hash([t.character,digest]);
+  if(scope!==t.scope)throw Error('scope');
+  if(scope===config.scope&&t.character===config.character&&t.file===config.file)return;
+  // The file on disk, not a client-supplied record, must establish lineage.
+  if(!config.family||![c.checkpointRoot,c.branchId,c.parentBranch].some(id=>id&&hash([c.sessionId,id,c.packHash])===config.family))throw Error('scope');
+}
+// A single bounded read of public evidence. No SQL, predicates, pagination or cursors from the model.
+export function verifyRead(ids){
+  if(!Array.isArray(ids)||ids.length>6||new Set(ids).size!==ids.length||
+    ids.some(id=>typeof id!=='string'||id.length<1||id.length>200||/[\x00-\x1f]/.test(id)))throw Error('invalid read');
+}
+export async function search(pool, config, directory, terms,request=config,readIds=[]) {
+  verifyRead(readIds);
+  const t=target(config,request),scope=t.scope;
+  const root=await realpath(directory);
+  const file=resolve(root,t.character,t.file);
+  if(!file.startsWith(root+sep)||await realpath(file)!==file)throw Error('scope');
+  const client=await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[config.scope]);
+    const raw=await readFile(file,'utf8');
+    const c=JSON.parse(raw.slice(0,raw.indexOf('\n')).replace(/^\uFEFF/,'')).chat_metadata.canonEngine;
+    verifyFamily(config,t,c);
+    const rows=searchRows(c.ledgerRecords);
+    const proof=hash(rows);
+    const read=async()=>hash((await client.query('SELECT id,seq,source,body,keys FROM ce.checkpoint_event WHERE scope=$1 ORDER BY id COLLATE "C"',[scope])).rows);
+    if(await read()!==proof){
+      await client.query('DELETE FROM ce.checkpoint_event WHERE scope=$1',[scope]);
+      await client.query(`INSERT INTO ce.checkpoint_event(scope,id,seq,source,body,keys)
+        SELECT $1,id,seq,source,body,keys FROM jsonb_to_recordset($2::jsonb)
+        AS src(id text,seq integer,source text,body text,keys text[])`,[scope,JSON.stringify(rows)]);
+      if(await read()!==proof)throw Error('index verification');
+    }
+    const assets=assetRows(c),assetProof=hash(assets);
+    const readAssets=async()=>hash((await client.query('SELECT id,kind,body FROM ce.checkpoint_asset WHERE scope=$1 ORDER BY id COLLATE "C"',[scope])).rows);
+    if(await readAssets()!==assetProof){
+      await client.query('DELETE FROM ce.checkpoint_asset WHERE scope=$1',[scope]);
+      await client.query(`INSERT INTO ce.checkpoint_asset(scope,id,kind,body)
+        SELECT $1,id,kind,body FROM jsonb_to_recordset($2::jsonb)
+        AS src(id text,kind text,body text)`,[scope,JSON.stringify(assets)]);
+      if(await readAssets()!==assetProof)throw Error('asset verification');
+    }
+    const {rows:matches}=await client.query(`SELECT id FROM ce.checkpoint_event WHERE scope=$1 AND keys && $2::text[]
+      ORDER BY seq DESC, id`,[scope,terms]);
+    const evidence=readIds.length?(await client.query(`SELECT id FROM ce.checkpoint_event
+      WHERE scope=$1 AND id=ANY($2::text[]) AND body::jsonb->>8='public'
+      AND body::jsonb->>2 IN ('player','gm') LIMIT 6`,[scope,readIds])).rows.map(r=>r.id):[];
+    await client.query('COMMIT');
+    return {scope,proof,count:rows.length,assetRules,assetProof,assetCount:assets.length,revision:c.revision,hits:matches.map(r=>r.id),evidence};
+  } catch(e){
+    await client.query('ROLLBACK').catch(()=>{});
+    throw e;
+  } finally {client.release();}
+}
+export function makePool(){
+  const db=new pg.Pool({host:'/run/canon-memory',user:'ce_index',port:5432,database:'canon_memory',max:2,
+    connectionTimeoutMillis:1200,statement_timeout:2500, idle_in_transaction_session_timeout:5000});
+  db.on('error',()=>console.warn('[canon-memory] connection unavailable'));
+  return db;
+}
+export async function init(router) {
+  const config=JSON.parse(await readFile(new URL('./scope.json',import.meta.url),'utf8'));
+  pool=makePool();
+  let initialized=false;
+  router.post('/search',async(req,res)=>{
+    res.set('Cache-Control','no-store');
+    if(!req.user?.directories?.chats || req.user?.profile?.handle!==config.owner || !req.body)
+      return res.sendStatus(403);
+    let chat;
+    try{chat=target(config,req.body);}catch{return res.sendStatus(403);}
+    // Stop an incompatible bundle before it can replace a valid index.
+    if(req.body.assetRules && req.body.assetRules!==assetRules)return res.sendStatus(409);
+    const {terms,readIds=[]}=req.body;
+    try{verifyRead(readIds);}catch{return res.sendStatus(400);}
+    if(!Array.isArray(terms)||terms.length>160||terms.some(t=>typeof t!=='string'||t.length>6))return res.sendStatus(400);
+    try{
+      if(!initialized){await pool.query(ddl);initialized=true;}
+      const result=await search(pool,config,req.user.directories.chats,terms,chat,readIds);
+      return res.json(result);
+    }catch(e){
+      if(e.message==='scope'||e.code==='ENOENT'||e.code==='ENOTDIR')return res.sendStatus(403);
+      return res.status(503).json({error:'index_unavailable'});
+    }
+  });
+}
+export async function exit(){await pool?.end();}

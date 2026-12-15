@@ -39,6 +39,8 @@ export interface ChatMsg { role: 'system' | 'user' | 'assistant'; content: strin
 export interface DraftRequest {
   /** Engine context packet + integration rules (injected as an operation-scoped system prompt). */
   engineContext: string;
+  /** Non-optional evidence required in the final host prompt, if captured. */
+  requiredEvidence?: string;
   /** Extra instruction appended as the quiet prompt (continue / repair). Empty for ordinary replies. */
   instruction: string;
   /** Reply-length instruction, placed after the latest message (the last thing before the reply). */
@@ -350,7 +352,7 @@ function wrapBareItem(data: unknown, schema: Record<string, any>, notes: string[
 }
 
 /** Defaults applied to every structured call (set by the controller from its settings). */
-export const taskDefaults: { callTimeoutMs: number; observer: ((task: TaskName, attempt: number) => void) | null; onDone: ((task: TaskName, ms: number, attempt: number) => void) | null; onReject: ((task: TaskName, error: string) => void) | null } = { callTimeoutMs: 0, observer: null, onDone: null, onReject: null };
+export const taskDefaults: { callTimeoutMs: number; observer: ((task: TaskName, attempt: number) => void) | null; onDone: ((task: TaskName, ms: number, attempt: number, started: number) => void) | null; onReject: ((task: TaskName, error: string) => void) | null } = { callTimeoutMs: 0, observer: null, onDone: null, onReject: null };
 
 /** A reply that starts a JSON object but never closes it (length limit reached). */
 function looksTruncated(text: string): boolean {
@@ -482,7 +484,7 @@ async function runStructured<T>(port: ModelPort, task: TaskName, messages: ChatM
     } finally {
       if (timer) clearTimeout(timer);
       opts.signal?.removeEventListener('abort', onOuterAbort);
-      try { onDone?.(task, Date.now() - callStart, attempt); } catch { /* UI only */ }
+      try { onDone?.(task, Date.now() - callStart, attempt, callStart); } catch { /* UI only */ }
     }
     let allProblems: string | undefined;
     try {

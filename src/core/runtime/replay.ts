@@ -235,9 +235,9 @@ export function replay(input: ReplayInput): ReplayResult {
     if (chosen.role === 'gm' && !chosen.basisScope) chosen.basisScope = scopeOf(state, chosen);
     for (const x of interpretationEntities(chosen)) state.told.set(x, quickHash((state.told.get(x) || '') + '\n' + e.contentHash));
     applied.push({ index: i, key, interp: chosen });
-    applyManual((m) => m.afterMessageId === e.messageId);
+    applyManual((m) => m.afterMessageId === e.messageId && (!m.afterVariantId || m.afterVariantId === e.variantId));
   }
-  applyManual((m) => m.afterMessageId !== null && !present.has(m.afterMessageId));
+  applyManual((m) => !m.afterVariantId && m.afterMessageId !== null && !present.has(m.afterMessageId));
   return finish(null);
 
   function finish(issue: ReplayIssue | null): ReplayResult {

@@ -1,5 +1,6 @@
 // Canon Engine controller: binding, reconciliation, one foreground operation (stage -> validate ->
 // commit), journal recovery, backup. Host-independent (see host.ts).
+import { assetContext } from './assets';
 import { loreFor, type LoreBackground, type LoreEntry } from './lore';
 import type { Persona } from './host';
 import { latestPanel, recordPanelRelations, relationshipMap, type RelationshipScope } from './relationship-map';
@@ -39,6 +40,7 @@ import { assessImpact, diagnoseForced, impactCandidates, planScope, precondition
 import type { ManualRecord, PackRef } from './types';
 import type { Banner, Binding, CampaignData, CoverageManifest, Fences, IntegrationCache, Interpretation, Opportunity, OpType, PlanRevision, PlayerProfile, ProfileRevision, RecordDraft, SourceEntry } from './types';
 import { answeredBy, contactDecision, playLinks, playedProfile, playerOrgs, nameIn, isIn, companionEvents, companionDue, companionSection, dueRequired, liveSuggestions, requiredSection, withRequired, foreknowKey, groupNames, recognitionGroups, presentGroups, recognitionSection, aboutUnderWay, underWayEvents, quietDay, jobLapsed, opportunityBy, buildProfile, applyPersonaAbilities, personaSettingMenu, type PersonaAbilitiesOut, candidateInput, checkOpportunities, decisionsSection, engagementRecord, engagementView, integrationCandidates, isBinding, scopeKey, integrationKey, personaHash, memberships, playerContext, samePersona, playerContextHash, presenceSection, profileAt, seedRecord, selectOpportunity, unanswered, worldReactionSection, type IntegrateOut, type ProfileOut } from './integration';
+import { sharedDecisionRules } from './integration';
 import { DEFAULT_PLAYER_VOICE, playerVoice, voiceAllows, voiceInput, voiceTurnNote, type PlayerVoice } from './voice';
 import { ENGINE_RELEASE, STORAGE_VERSION } from './types';
 import { oocNote, splitOoc } from './ooc';
@@ -309,7 +311,7 @@ export class CanonEngine {
   /** True while the reconcile step is reading the player's current input (part of the turn, not catch-up). */
   private examiningInput = false;
   /** Per-step durations of the running operation, and the summary of the last finished one. */
-  private stepTimes: { step: string; ms: number; retry?: boolean }[] = [];
+  private stepTimes: { started: number; step: string; ms: number; retry?: boolean }[] = [];
   private rejects: string[] = [];
   lastTimings: { op: string; totalMs: number; steps: { step: string; ms: number; count: number; retries: number }[]; ok: boolean; reply?: ReplyStats | null; repairs?: string[][]; rejects?: string[]; fixes?: string[]; tokens?: import('./model').TokenUsage | null; memo?: number; memoStale?: string[] } | null = null;
   private lastReply: ReplyStats | null = null;
@@ -322,7 +324,7 @@ export class CanonEngine {
       else finish?.('ok');
       return value;
     } catch (e) { finish?.('failed', e as Error); throw e; }
-    finally { this.stepTimes.push({ step, ms: Date.now() - t0 }); }
+    finally { this.stepTimes.push({ started:t0, step, ms: Date.now() - t0 }); }
   }
   /** Lets the user cancel a reconcile that runs outside an operation (chat load, edits). */
   private reconcileAbort: AbortController | null = null;
@@ -368,7 +370,42 @@ export class CanonEngine {
     return !!c && c.enabled && !this.host.isGroup();
   }
 
-  isBusy(): boolean { return !!this.opActive; }
+  private editingWorkshop=false;
+  isBusy(): boolean { return !!this.opActive || this.editingWorkshop; }
+
+  /** Isolated replay. The shadow host cannot publish, access credentials or save a chat. */
+  async previewWorkshop(data:CampaignData,entries:SourceEntry[],model:HostPort['model']|undefined,signal:AbortSignal){
+    const refuse=async():Promise<never>=>{throw Error('工作台预演禁止发布消息');};
+    const shadow:HostPort={
+      getCampaign:()=>data,setCampaign:()=>{throw Error('预演禁止换局');},readTranscript:()=>entries,
+      chatId:()=>data.chatId,integrity:()=>data.integrity,isGroup:()=>false,save:async()=>{},
+      publish:refuse,restorePrior:refuse,hashAssistant:()=>'',now:()=>Date.now(),log:()=>{},
+      reviewText:s=>this.host.reviewText?.(s)??s,panelRelations:(s,r)=>this.host.panelRelations?.(s,r)??[],
+      sceneTracker:null,persona:()=>({name:'',description:''}),model:model??{runTask:refuse,generateDraft:refuse},
+    };
+    const sim=new CanonEngine(shadow,{...this.settings,...data.workshopSettings});
+    sim.packCache={hash:data.packHash,loaded:this.basePack()};
+    await sim.reconcile('workshop',{allowModel:!!model,signal});
+    signal.throwIfAborted();
+    if(!sim.current)throw Error('预演无法建立本局世界线');
+    return sim.current;
+  }
+
+  /** Serialize the final verified swap with normal game operations. */
+  async installWorkshop(data:CampaignData,projection:NonNullable<CanonEngine['current']>,write:()=>Promise<void>){
+    if(this.isBusy()||this.reconcileAbort)throw Error('正在处理消息，请稍后重试');
+    if(projection.replay.issue||projection.replay.fingerprint!==data.transcriptFingerprint)throw Error('预演仍有未解决的问题');
+    this.editingWorkshop=true;
+    try{
+      await this.exclusive(async()=>{
+        await write();
+        if(this.campaign()!==data)return;
+        this.current=projection;
+        this.overlayCache=null;
+        this.setStatus('idle','Ready');
+      });
+    }finally{this.editingWorkshop=false;this.emit();}
+  }
 
   /** The chat's pack as this game has it: the bound pack with this game's 本局设定 texts overlaid (same hash). */
   pack(): LoadedPack {
@@ -640,10 +677,20 @@ export class CanonEngine {
     const chatId = this.host.chatId() || '';
     const integ = this.host.integrity();
     if (c.chatId !== chatId) {
-      if (c.integrity && integ && c.integrity !== integ) {
+      if (c.checkpointRoot || (c.integrity && integ && c.integrity !== integ)) {
         // A branch of the conversation: metadata copied with a fresh integrity token -> new branch identity, shared prefix.
         c.parentBranch = c.branchId;
         c.branchId = newId('br');
+        if(c.checkpointRoot){
+          // Native copies can keep the old integrity token, and may stop at an earlier message.
+          const kept=new Set(this.host.readTranscript().map(e=>e.messageId));
+          if(c.assetJournal)c.assetJournal=c.assetJournal.filter(b=>kept.has(b.anchor.messageId));
+          if(c.manualRecords)c.manualRecords=c.manualRecords.filter(m=>!m.afterMessageId||kept.has(m.afterMessageId));
+          if(c.playerProfiles)c.playerProfiles=c.playerProfiles.filter(p=>!p.afterMessageId||kept.has(p.afterMessageId));
+          delete c.eventDigest;
+          delete c.integrationCache;
+          c.revision++;
+        }
         c.configRevisions.push({ at: this.host.now(), summary: `branch created from ${c.chatId}` });
       } else {
         c.configRevisions.push({ at: this.host.now(), summary: `chat renamed/moved from ${c.chatId}` });
@@ -683,9 +730,36 @@ export class CanonEngine {
     if (opts.signal) return this.reconcileBody(reason, opts);
     const ac = new AbortController();
     this.reconcileAbort = ac;
-    const log = !turnLog(this.host.model) && opts.allowModel !== false ? new TurnLog(this.host.model, Date.now()) : null;
-    try { return await this.reconcileBody(reason, { ...opts, signal: ac.signal }); }
+    const started=Date.now();
+    const log = !turnLog(this.host.model) && opts.allowModel !== false ? new TurnLog(this.host.model, started) : null;
+    // A passive reload must not displace the last real turn. Start on the first actual task or failure.
+    const c=this.campaign(),previous=c?.recoveryState.diagnostic;
+    let observed:import('./diagnostics').MonitorSink|undefined;
+    const attach=()=>{
+      if(!log||!c||observed||this.campaign()!==c||!this.host.monitor)return;
+      try { observed=this.host.monitor({id:newId('monitor'),op:'rebuild',started,messages:c.manifest.length,
+        revision:c.revision,pack:c.packVersion}); } catch { /* optional */ }
+    };
+    if(log&&this.host.monitor)log.monitor({
+      begin:(...args)=>{attach();return observed?.begin(...args)??(()=>{});},
+      finish:event=>observed?.finish(event),
+    });
+    let failure:Error|undefined;
+    try {
+      const result=await this.reconcileBody(reason, { ...opts, signal: ac.signal });
+      if(c?.recoveryState.status==='conflict'||c?.recoveryState.status==='unsaved'){
+        failure=new Error(c.recoveryState.reason||'无法保存或核对聊天');
+      }
+      return result;
+    }catch(err){failure=err as Error;throw err;}
     finally {
+      if(failure)attach();
+      if(c&&observed){
+        const kind=(failure as EngineError|undefined)?.kind;
+        log?.finish({outcome:kind==='cancelled'?'cancelled':kind==='stale_response'?'stale':failure?'failed':'committed',
+          reason:failure?.message,where:failure?c.recoveryState.status==='unsaved'?'save':'reconcile':undefined,notes:[],revision:c.revision,
+          diagnosis:previous!==c.recoveryState.diagnostic?c.recoveryState.diagnostic:undefined});
+      }
       log?.close();
       if (this.reconcileAbort === ac) this.reconcileAbort = null;
     }
@@ -827,6 +901,7 @@ export class CanonEngine {
     } catch (e) {
       c.recoveryState = { status: 'unsaved', reason: (e as Error).message, at: this.host.now() };
       recordFailure('persistence_failure', e as Error, 'save');
+      if(this.opActive)turnLog(this.host.model)?.watch('reconcile_save')('fallback',(e as Error).message);
       this.setStatus('error', 'Saving the rebuilt state failed: ' + (e as Error).message, { errorKind: 'persistence_failure', canRetry: true });
     }
     this.emit();
@@ -1435,6 +1510,7 @@ export class CanonEngine {
     text: string; index: WorldIndex; userEntry: SourceEntry | null; operationId: string; signal?: AbortSignal; mode: 'draft' | 'retained';
     plan: PlanRevision | null; forced: boolean; sceneSeeds: Id[]; reevalReasons: string[] | null; stagedNotes: string[]; stagedHard?: Map<Id, import('../domain/types').Occurrence>;
     fences?: Fences; attempt?: number; expectedEnd?: number;
+    verifiedAssets?: string;
     /** The story time the player's message jumps to (this turn), when known. */
     jumpTo?: number | null;
     /** The world reaction offered to the GM this turn (narrative integration). */
@@ -1507,7 +1583,9 @@ export class CanonEngine {
     const retrieval = retrieve(index, {
       refs, claims, sceneEntityIds: a.sceneSeeds, causalSeedEntityIds: [], freeText: [a.text], checkpointTick: cpTick,
     });
+    const historyPlan=this.host.historyPlan?.(a.operationId);
     const packet = buildPacket({
+      historyPlan, decisionLines:decisions, verifiedAssets:a.verifiedAssets,
       pack, index, retrieval, checkpointTick: cpTick, origin: this.campaign()?.binding.originDate || null, sceneLabel: '',
       playerScope: a.userEntry ? [this.ooc(a.userEntry.text).story] : [], plan: a.plan, forced: a.forced, stagedNotes: a.stagedNotes, opportunities: [], budgetChars: this.settings.budgetChars * 2, review: true,
       horizon: this.settings.horizonMinutes,
@@ -1540,7 +1618,7 @@ export class CanonEngine {
       reeval_reasons: a.reevalReasons || [],
       player_entity: prof ? { id: prof.profile.playerId, name: prof.profile.personaName } : null,
       grudges_now: grudgesForReview(index),
-      engagement: decisions,
+      engagement: historyPlan ? sharedDecisionRules(decisions) : decisions,
       ...(a.required?.length ? { required_contacts: a.required.map((o) => ({ opportunity_id: o.id, scope_kind: o.scopeKind, scope_ref: o.scopeRef, about: o.scopeLabel, actors: o.actors, kind: o.kind, contact: o.contact })) } : {}),
       offered_contact: a.offered ? { opportunity_id: a.offered.id, scope_kind: a.offered.scopeKind, scope_ref: a.offered.scopeRef, about: a.offered.scopeLabel, actors: a.offered.actors, kind: a.offered.kind, contact: a.offered.contact, direct_impact: a.offered.directImpact, cleared_by_engine: true } : null,
       recent_contacts: index.state.contacts.slice(-6).map((k) => ({ id: k.recordId, kind: k.contactKind, about: k.scopeLabel, scope: `${k.scopeKind}:${k.scopeRef}`, quote: k.quote, ...(jobLapsed(index.state, k, tick) ? { lapsed: true } : {}) })),
@@ -1617,7 +1695,7 @@ export class CanonEngine {
     if (tm.tokens?.calls) lines.push('', `Tokens (provider-reported): ${tm.tokens.input + tm.tokens.output} = ${tm.tokens.input} in + ${tm.tokens.output} out over ${tm.tokens.calls} calls${tm.tokens.storyInput !== undefined ? `; story model ${(tm.tokens.storyInput || 0) + (tm.tokens.storyOutput || 0)}, analysis ${tm.tokens.input + tm.tokens.output - (tm.tokens.storyInput || 0) - (tm.tokens.storyOutput || 0)}` : ''}${tm.tokens.unreported ? ` (${tm.tokens.unreported} without usage)` : ''}`);
     if (tm.tokens?.backup?.length) lines.push(`Backup analysis connection answered ${tm.tokens.backup.length} task(s):`, ...tm.tokens.backup.map((b) => `  - ${b}`));
     if (tm.tokens?.calls && (tm.tokens.costUsd || tm.tokens.diem)) lines.push(`Cost (provider-reported; DeepSeek official computed from published prices): ${formatUsd(tm.tokens.costUsd || 0)}${tm.tokens.storyCostUsd !== undefined ? `; story model ${formatUsd(tm.tokens.storyCostUsd || 0)}, analysis ${formatUsd((tm.tokens.costUsd || 0) - (tm.tokens.storyCostUsd || 0))}` : ''}${tm.tokens.diem ? `; ${tm.tokens.diem} DIEM` : ''}${tm.tokens.costUnreported ? ` (${tm.tokens.costUnreported} call(s) reported no cost)` : ''}`);
-    lines.push('', 'Steps: ' + tm.steps.slice().sort((a, b) => b.ms - a.ms).map((s) => `${s.step} ${dur(s.ms)}${s.count > 1 ? `×${s.count}` : ''}${s.retries ? ` (resent ${s.retries})` : ''}`).join(' · '));
+    lines.push('', 'Steps: ' + tm.steps.map((s) => `${s.step} ${dur(s.ms)}${s.count > 1 ? `×${s.count}` : ''}${s.retries ? ` (resent ${s.retries})` : ''}`).join(' · '));
     return drafts ? lines.join('\n').slice(0, 60000) : lines.join('\n').slice(0, 12000);
   }
 
@@ -1799,7 +1877,7 @@ export class CanonEngine {
     const c0 = this.campaign();
     if (!c0 || !c0.enabled) return false;
     if (this.host.isGroup()) { this.notice('error', 'Canon Engine does not support group chats; generation was blocked to avoid an unprotected turn.'); return false; }
-    if (this.opActive) { this.notice('warn', 'Canon Engine is already working on a reply. Wait or cancel it first.'); return false; }
+    if (this.isBusy()) { this.notice('warn', 'Canon Engine is already working on a reply. Wait or cancel it first.'); return false; }
     if (this.host.isWriter && !this.host.isWriter()) { this.notice('error', 'Another tab is the active writer for this campaign; generation is blocked here.'); return false; }
     const operationId = newId('op');
     const abort = new AbortController();
@@ -1812,7 +1890,12 @@ export class CanonEngine {
     const memoAt = this.memo()?.hits ?? 0;
     this.host.model.takeUsage?.(); // count this turn only
     const log = new TurnLog(this.host.model, opStart);
-    log.onDone = (task, ms, attempt) => { if (this.opActive?.operationId === operationId) this.stepTimes.push({ step: this.status.phase === 'reconciling' && !this.examiningInput ? 'reconcile' : task, ms, retry: attempt > 1 }); };
+    try {
+      const {maxRepairs,budgetChars,taskTimeoutMs,draftTimeoutMs}=this.settings;
+      log.monitor(this.host.monitor?.({id:operationId,op,started:opStart,messages:c0.manifest.length,
+        revision:c0.revision,pack:c0.packVersion,limits:{maxRepairs,budgetChars,taskTimeoutMs,draftTimeoutMs}}));
+    } catch { /* monitoring is optional */ }
+    log.onDone = (task, ms, attempt, started) => { if (this.opActive?.operationId === operationId) this.stepTimes.push({ started, step: this.status.phase === 'reconciling' && !this.examiningInput ? 'reconcile' : task, ms, retry: attempt > 1 }); };
     // Why a structured reply was rejected and sent again (shown in the timing tooltip).
     log.onReject = (task, error) => { if (this.opActive?.operationId === operationId) this.rejects.push(`${task}: ${error}`); };
     const trace: OperationTrace = { operationId, op, attempts: [], prompts: [], outcome: 'failed' };
@@ -1824,7 +1907,9 @@ export class CanonEngine {
     let committed = false;
     try {
       this.setStatus('reconciling', 'Reconciling the selected transcript…');
+      const settled=log.watch('settle');
       await this.host.settle?.();
+      settled('ok');
       // New chats: the player's profile is read from the Persona before the first turn (its seed enters history).
       log.stage = 'profile';
       await this.ensureProfile(abort.signal, operationId);
@@ -1923,6 +2008,7 @@ export class CanonEngine {
         const required: Opportunity[] = prof && !leapTo && !privateScene ? dueRequired(integ, index, clock, jumpTo, new Set(c.avoidedScopes || [])) : [];
 
         // Pre-generation retrieval: user references + scene + causal seeds + semantic expansion
+        const retrieved=log.watch('retrieve');
         const horaeScene = this.host.sceneTracker?.status().scene;
         const horaeSceneIds = horaeScene ? uniq([horaeScene.location || '', ...(horaeScene.characters || [])].flatMap((n) => (n ? index.whoIs(n) : []))) : [];
         const userRefs = ((userInterp as Interpretation & { refs?: RefInput[] })?.refs) || [];
@@ -1935,6 +2021,7 @@ export class CanonEngine {
           freeText: [userEntry?.text || '', prevGm ? prevGm.text.slice(-600) : ''],
           checkpointTick: cp,
         });
+        retrieved('ok','关联事件 '+retrieval.occurrences.size+' · 实体 '+retrieval.entities.size+' · 歧义 '+retrieval.ambiguous.length);
         // Legacy ways in (pack hooks, 关注) — with narrative integration they are inputs of the integrate task; when
         // that analysis failed, or without integration, they are shown as before but never for a declined event.
         const legacy = (!prof || integrationFailed) && !privateScene;
@@ -1945,6 +2032,7 @@ export class CanonEngine {
         const opps = legacy ? this.opportunities(index, clock).filter((o) => !eng.blockedBy({ eventId: o.id }, clock)) : [];
         const sceneLabel = [horaeScene?.location ? `Location (${this.host.sceneTracker!.name}, supporting): ${horaeScene.location}.` : '', horaeScene?.characters?.length ? `Present: ${horaeScene.characters.join(', ')}.` : '', horaeNote].filter(Boolean).join(' ');
         log.stage = 'context';
+        const decisionLines=eng.lines(clock);
         const packetArgs = {
           pack, index: rIndex, retrieval, checkpointTick: cp, origin: c.binding.originDate, sceneLabel,
           playerScope: fresh ? [this.ooc(userEntry!.text).story, ...(userInterp?.intents || []).map((i) => `intent: ${i.summary}`)] : [],
@@ -1959,7 +2047,7 @@ export class CanonEngine {
           recognition: prof ? recognitionSection(presentGroups(rIndex, prof.profile, cp,
             Array.isArray(userInterp?.sceneGroups) ? userInterp!.sceneEntities : uniq([...sceneSeeds, ...horaeSceneIds]),
             (userInterp?.sceneGroups ?? prevGmInterp?.sceneGroups) || [])) || undefined : undefined,
-          decisions: decisionsSection(eng.lines(clock)) || undefined,
+          decisions: decisionsSection(decisionLines) || undefined, decisionLines,
           companions: companionSection(index, companions, c.foreknowledge || {}, ctxClock, c.binding.originDate, causeOf) || undefined,
           reaction: offered ? worldReactionSection(index, offered, c.binding.originDate) : undefined,
           requiredContacts: requiredSection(index, required, c.binding.originDate) || undefined,
@@ -1988,7 +2076,27 @@ export class CanonEngine {
           dangers: { on: this.settings.dangers !== false, level: this.settings.dangerLevel || 'medium' }, seed: c.sessionId,
         }) : null;
         (packetArgs as { hostile?: string }).hostile = hostile ? hostileSection(rIndex, hostile, { name: prof!.profile.personaName || rIndex.entityName(prof!.profile.playerId), looks: [prof!.profile.publicIdentity, prof!.profile.summary].filter(Boolean).join('; ').slice(0, 400) }) : undefined;
+        const verifiedAssets=assetContext({manifest:entries,assetJournal:c.assetJournal},this.ooc(userEntry?.text||'').story,
+          prof?.profile.playerId||rIndex.playerId||undefined,uniq([...(userInterp?.sceneEntities||[]),...(prevGmInterp?.present||[]),...sceneSeeds]),id=>rIndex.entityName(id));
+        if(c.assetJournal?.length)log.watch('assets')('ok',verifiedAssets?'按当前回复核对并合并资产 · '+verifiedAssets.length+' 字':'本轮没有相关资产');
+        if(verifiedAssets.length>=packetArgs.budgetChars)throw new EngineError('capacity','本轮资产明细超过记忆包预算。请缩小盘点范围或调大上下文预算。未截断或发送正文。');
+        let recallNote = '';
+        if (this.host.recallForTurn && (op === 'normal' || op === 'swipe' || op === 'regenerate') && fresh && lastIsUser && userEntry && !jumpTo && !leapTo && !continuing) {
+          recallNote = await this.host.recallForTurn({
+            index: rIndex, query: this.ooc(userEntry.text).story,
+            scene: uniq([...(userInterp?.sceneEntities || []), ...(prevGmInterp?.present || []), ...sceneSeeds]),
+            player: prof?.profile.playerId, signal: abort.signal, operationId,
+          });
+          this.checkFences(fences, excludeLast);
+          Object.assign(packetArgs,{historyPlan:this.host.historyPlan?.(operationId)});
+        } else if(this.host.recallForTurn)log.watch('skip')('skipped','当前操作没有新的玩家剧情输入，未启动专项检索。');
+        // Reserve room before building optional context. Keep narrator data out of character planning.
+        recallNote+=verifiedAssets;
+        packetArgs.budgetChars-=recallNote.length;
+        if(packetArgs.budgetChars<=0)throw new EngineError('capacity','专项证据和资产已占满记忆包，未截断。请缩小本轮范围或提高预算。');
+        const packed=log.watch('assemble');
         let packet = buildPacket(packetArgs);
+        packed('ok','记忆包 '+packet.text.length+' 字符');
         // 角色盘算: the people here who think before they act get this reply's moves worked out first (in a judged
         // fight the ruling has the fighters' moves)
         if (fresh && !leapTo && !continuing && !ruling && this.settings.mindPlans !== false) {
@@ -1998,14 +2106,14 @@ export class CanonEngine {
           this.checkFences(fences, excludeLast);
           if (minds) { packetArgs.minds = minds; packet = buildPacket(packetArgs); }
         }
-        const engineContext = this.gmContext(packet.text, userEntry?.text, !!leapTo);
+        const engineContext = this.gmContext(packet.text, userEntry?.text, !!leapTo) + recallNote;
         const loreNames = uniq([...[...(offered?.actors || []), ...required.flatMap((o) => o.actors)].map((a) => index.entityName(a)), ...this.loreNames(index, retrieval, plan)]).slice(0, 16);
 
         // Draft (private)
         log.stage = 'draft';
         this.setStatus('generating', 'Generating (private draft)…');
         trace.prompts.push({ kind: 'engine_context', text: engineContext });
-        const firstDraft = () => this.timeStep('draft', this.withTimeout(this.host.model.generateDraft({ engineContext, loreNames, lengthNote: continuing ? '' : this.lengthNote(!!leapTo), instruction: continuing ? CONTINUE_INSTRUCTION : '', excludeLastAssistant: excludeLast, signal: abort.signal }), this.settings.draftTimeoutMs, abort.signal, this.draftTimeoutMessage()));
+        const firstDraft = () => this.timeStep('draft', this.withTimeout(this.host.model.generateDraft({ engineContext, requiredEvidence:recallNote, loreNames, lengthNote: continuing ? '' : this.lengthNote(!!leapTo), instruction: continuing ? CONTINUE_INSTRUCTION : '', excludeLastAssistant: excludeLast, signal: abort.signal }), this.settings.draftTimeoutMs, abort.signal, this.draftTimeoutMessage()));
         let draft = await firstDraft();
         this.checkFences(fences, excludeLast);
         // An empty draft is usually a one-off (live: DeepSeek returned ~3.9k output tokens and no text): ask once more.
@@ -2032,7 +2140,7 @@ export class CanonEngine {
         for (let attempt = 0; attempt <= this.settings.maxRepairs + (lastResort ? 1 : 0); attempt++) {
           log.stage = 'evaluate';
           this.setStatus('validating', attempt > this.settings.maxRepairs ? 'Re-checking final HARD repair…' : attempt ? `Re-checking repaired draft (${attempt}/${this.settings.maxRepairs})…` : 'Validating…');
-          let review = await this.reviewCandidate({ text: candidate, index: rIndex, userEntry: lastIsUser || op !== 'continue' ? userEntry : null, operationId, signal: abort.signal, mode: 'draft', plan, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: lp?.notes || [], stagedHard: lp?.stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept });
+          let review = await this.reviewCandidate({ text: candidate, verifiedAssets, index: rIndex, userEntry: lastIsUser || op !== 'continue' ? userEntry : null, operationId, signal: abort.signal, mode: 'draft', plan, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: lp?.notes || [], stagedHard: lp?.stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept });
           this.checkFences(fences, excludeLast);
           // Interval adjudication for the proposed advance. The review that sees the staged results may place the
           // reply's end later: then the events whose windows close in the extra time are settled too (live finding:
@@ -2058,7 +2166,7 @@ export class CanonEngine {
             log.stage = 'evaluate';
             const stagedIndex = new WorldIndex(pack, this.overlay(rIndex.state, adj.records.filter((r) => r.storyTime.lo <= end.lo)));
             const stagedHard = new Map([...(lp?.stagedHard || []), ...adj.stagedHard]);
-            review = await this.reviewCandidate({ text: candidate, index: stagedIndex, userEntry: lastIsUser || op !== 'continue' ? userEntry : null, operationId, signal: abort.signal, mode: 'draft', plan, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: [...(lp?.notes || []), ...adj.notes], stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept });
+            review = await this.reviewCandidate({ text: candidate, verifiedAssets, index: stagedIndex, userEntry: lastIsUser || op !== 'continue' ? userEntry : null, operationId, signal: abort.signal, mode: 'draft', plan, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: [...(lp?.notes || []), ...adj.notes], stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept });
             // Gate HARD crossing with staged offscreen occurrences against the committed clock
             review.gate = runGate({
               pack, index: stagedIndex, text: review.text, userText: userEntry?.text || '', userSource: userEntry ? { messageId: userEntry.messageId, contentHash: userEntry.contentHash } : null,
@@ -2093,7 +2201,7 @@ export class CanonEngine {
             packet = buildPacket(packetArgs);
             this.rejects.push(`repair: kept after a fix: the records the rejected draft added did not fit the context budget; repaired with the draft's context`);
           }
-          const repairCtx = this.gmContext(packet.text, userEntry?.text, !!leapTo);
+          const repairCtx = this.gmContext(packet.text, userEntry?.text, !!leapTo) + recallNote;
           trace.prompts.push({ kind: hardStuck ? 'repair_hard_last_resort' : `repair_${attempt + 1}`, text: repairCtx });
           const replyEnd = Math.max(review.gate.sceneEnd?.hi ?? clock, clock);
           const hardReqs = hardStuck ? pendingHard(pack, rIndex.state)
@@ -2115,7 +2223,7 @@ export class CanonEngine {
             packet = buildPacket(packetArgs);
           }
           const repairInstruction = hardStuck ? HARD_LAST_RESORT_INSTRUCTION(violations.slice(0, 8), hardReqs, facts.slice(0, 6000), route) : REPAIR_INSTRUCTION(violations.slice(0, 8), facts.slice(0, 6000));
-          draft = await this.timeStep('repair', this.withTimeout(this.host.model.generateDraft({ engineContext: repairCtx, loreNames: uniq([...loreNames, ...this.loreNames(index, retrieval, plan)]).slice(0, 16), lengthNote: continuing ? '' : this.lengthNote(!!leapTo), instruction: (continuing ? CONTINUE_INSTRUCTION + '\n' : '') + repairInstruction + (continuing ? `\nExisting part of the reply (keep it unchanged; output only the continuation):\n${continuedEntry!.text}` : ''), excludeLastAssistant: excludeLast, signal: abort.signal }), this.settings.draftTimeoutMs, abort.signal, this.draftTimeoutMessage()));
+          draft = await this.timeStep('repair', this.withTimeout(this.host.model.generateDraft({ engineContext: repairCtx, requiredEvidence:recallNote, loreNames: uniq([...loreNames, ...this.loreNames(index, retrieval, plan)]).slice(0, 16), lengthNote: continuing ? '' : this.lengthNote(!!leapTo), instruction: (continuing ? CONTINUE_INSTRUCTION + '\n' : '') + repairInstruction + (continuing ? `\nExisting part of the reply (keep it unchanged; output only the continuation):\n${continuedEntry!.text}` : ''), excludeLastAssistant: excludeLast, signal: abort.signal }), this.settings.draftTimeoutMs, abort.signal, this.draftTimeoutMessage()));
           this.checkFences(fences, excludeLast);
           candidate = continuing ? joinContinuation(continuedEntry!.text, draft) : draft;
         }
@@ -2200,7 +2308,8 @@ export class CanonEngine {
         trace.outcome = 'committed';
         { const cc = this.campaign(); if (cc && cc.recoveryState.status === 'error') { cc.recoveryState = { status: 'ok' }; } }
         // Post-commit impact (best effort; never blocks the accepted reply)
-        try { await this.postCommitImpact(interp, abort.signal, operationId); } catch (e) { this.host.log('warn', 'impact assessment failed: ' + (e as Error).message); }
+        const impactDone=log.watch('post_commit');
+        try { await this.postCommitImpact(interp, abort.signal, operationId); impactDone('ok'); } catch (e) { impactDone('fallback',(e as Error).message); this.host.log('warn', 'impact assessment failed: ' + (e as Error).message); }
         this.setStatus('idle', 'Ready');
         return true;
       });
@@ -2237,7 +2346,8 @@ export class CanonEngine {
     } finally {
       log.close();
       const agg = new Map<string, { ms: number; count: number; retries: number }>();
-      for (const s of this.stepTimes) { const a = agg.get(s.step) || { ms: 0, count: 0, retries: 0 }; a.ms += s.ms; a.count++; if (s.retry) a.retries++; agg.set(s.step, a); }
+      // Aggregate retries under the first start, independent of completion order.
+      for (const s of this.stepTimes.slice().sort((a,b)=>a.started-b.started)) { const a = agg.get(s.step) || { ms: 0, count: 0, retries: 0 }; a.ms += s.ms; a.count++; if (s.retry) a.retries++; agg.set(s.step, a); }
       const ok = trace.outcome === 'committed';
       this.lastTimings = { op, totalMs: Date.now() - opStart, ok, steps: [...agg].map(([step, a]) => ({ step, ...a })), reply: ok ? this.lastReply : null, repairs: trace.attempts.filter((a) => a.violations.length).map((a) => a.violations), ...splitRejects(this.rejects), tokens: this.host.model.takeUsage?.() || null, memo: (this.memo()?.hits ?? memoAt) - memoAt, memoStale: this.memo()?.takeStale() };
       if (trace.outcome === 'failed' && this.campaign() === c0 && (this.host.chatId() || '') === opChat) {
@@ -2252,6 +2362,8 @@ export class CanonEngine {
         }
       }
       this.lastReport = this.settings.debug && trace.outcome !== 'cancelled' && trace.outcome !== 'stale' ? this.failureReport(trace, this.lastTimings, true) : null;
+      log.finish({outcome:trace.outcome,reason:trace.error,revision:c0.revision,notes:this.rejects.slice(),
+        usage:this.lastTimings.tokens,diagnosis:c0.recoveryState.diagnostic?.operationId===operationId?c0.recoveryState.diagnostic:undefined});
       if (this.settings.debug) this.debugLog('timing', this.lastTimings);
       this.opActive = null;
       this.emit();
@@ -2274,6 +2386,8 @@ export class CanonEngine {
     };
     let failure: Error | null = null;
     this.publishing = true;
+    const monitor=turnLog(this.host.model);
+    const published=monitor?.watch('publish');
     try {
       // Native publication (saveReply + lifecycle events) and a durable save of chat + journal.
       await this.host.publish({ op: a.op, text: a.candidate, commitId: a.commitId, messageId: a.messageId, variantId: a.variantId, contentHash: a.contentHash }, a.interp);
@@ -2284,8 +2398,11 @@ export class CanonEngine {
     }
     c.pendingTransaction = null;
     if (!this.applyLanded(c, a.interp, a.commitId)) {
+      published?.('failed',failure?.message||'未能在聊天记录里找到刚才的回复');
       throw new EngineError('persistence_failure', failure ? 'Publishing the accepted reply failed: ' + failure.message : 'the accepted reply did not land in the transcript');
     }
+    published?.(failure?'fallback':'ok',failure?.message);
+    const updated=monitor?.watch('world_update');
     // Deterministic rebuild with the new interpretation (no model calls).
     const entries = this.host.readTranscript();
     const pack = this.pack();
@@ -2303,9 +2420,13 @@ export class CanonEngine {
       const { plan: p2 } = refreshPlan(plan, r.state, r.state.clock.lo, this.settings.readyWindowMinutes);
       c.planRevisions = c.planRevisions.map((x) => (x.planId === p2.planId ? p2 : x));
     }
+    updated?.(r.issue?'fallback':'ok',r.issue?r.issue.reasons.join(' / '):'版本 '+c.revision+' · 账本 '+r.ledger.length+' 条');
+    const saved=monitor?.watch('save');
     try {
       await this.host.save();
+      saved?.('ok','聊天与账本已保存并读回确认');
     } catch (e) {
+      saved?.('failed',(e as Error).message);
       c.recoveryState = { status: 'unsaved', reason: (e as Error).message, at: this.host.now() };
       return { saved: false };
     }
@@ -2347,12 +2468,25 @@ export class CanonEngine {
     const failed = c.recoveryState.op;
     if (c.recoveryState.status === 'unsaved') {
       const before = c.recoveryState;
+      let monitor:import('./diagnostics').MonitorSink|undefined,done:ReturnType<import('./diagnostics').MonitorSink['begin']>|undefined;
+      try{
+        monitor=this.host.monitor?.({id:newId('op'),op:'save',started:Date.now(),revision:c.revision,messages:c.manifest.length,pack:c.packVersion});
+        done=monitor?.begin('save');
+      }catch{ /* optional */ }
+      const recorded=(reason?:string)=>{
+        try{
+          done?.(reason?'failed':'ok',reason);
+          monitor?.finish({outcome:reason?'failed':'committed',where:reason?'save':undefined,reason,notes:[],revision:c.revision});
+        }catch{ /* optional */ }
+      };
       // saved as settled: a reload after this save must not ask for it again
       c.recoveryState = { status: 'ok' };
       try {
         await this.host.save();
+        recorded();
         this.setStatus('idle', 'Saved');
       } catch (e) {
+        recorded((e as Error).message||'保存失败');
         c.recoveryState = { ...before, diagnostic: undefined, reason: redactDiagnostic((e as Error).message), at: this.host.now() };
         this.setStatus('error', 'Save failed again: ' + (e as Error).message, { errorKind: 'persistence_failure', canRetry: true });
         return;

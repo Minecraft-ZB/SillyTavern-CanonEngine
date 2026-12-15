@@ -10,6 +10,9 @@ import { notifyDone, primeNotifications } from './notify';
 import { listLibrary, loadFromLibrary, libraryMemoStore, libraryPackStore } from './library';
 import { applyLoreScan } from './lorescan';
 import { warnIfMain } from './channel';
+import { installCheckpoint, leaveCheckpoint, matches, prepareCheckpoint, sourceMoved } from './checkpoint';
+import { leaveWorkshop } from './workshop';
+import { applyLocal } from './workshop-session';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -18,6 +21,7 @@ let engine: CanonEngine | null = null;
 let host: StHost | null = null;
 let lock: WriterLock | null = null;
 let reconcileTimer: ReturnType<typeof setTimeout> | null = null;
+let swipeHandoff: object | undefined;
 let lastGenStart: { type: string; params: any; prior: any } | null = null;
 
 export function globalSettings(): StSettings {
@@ -32,6 +36,7 @@ export function getLock(): WriterLock | null { return lock; }
 
 function scheduleReconcile(reason: string) {
   if (!engine) return;
+  if(host&&matches(host)&&!engine.isBusy())sourceMoved();
   engine.sourceChanged(reason);
   if (reconcileTimer) clearTimeout(reconcileTimer);
   reconcileTimer = setTimeout(() => {
@@ -73,13 +78,29 @@ async function interceptor(chat: any[], _contextSize: number, abort: (immediate:
       if (prior) setTimeout(() => host?.restorePrior(op, prior), 0);
       return;
     }
-    if (engine.isBusy()) {
+    if (engine.isBusy()||swipeHandoff) {
       engine.notice('warn', t('busy'));
       if (prior) setTimeout(() => host?.restorePrior(op, prior), 0);
       return;
     }
-    // Start only after the native call unwinds.
-    setTimeout(() => {
+    // Luker first selects an empty slot, then clamps it back after the intercepted Generate
+    // returns. Wait for that final MESSAGE_UPDATED before capturing the prefix and its fences.
+    const campaign=engine.campaign(),chatId=host?.chatId();
+    const handoff=op==='swipe'?(swipeHandoff={}):undefined;
+    if(reconcileTimer)clearTimeout(reconcileTimer);
+    setTimeout(async () => {
+      if(handoff){
+        await host?.settleSwipe();
+        if(swipeHandoff!==handoff)return;
+        swipeHandoff=undefined;
+        if(reconcileTimer)clearTimeout(reconcileTimer);
+      }
+      if(host?.chatId()!==chatId||engine?.campaign()!==campaign)return;
+      if(handoff&&ctx().swipe?.state?.()==='swiping'){
+        engine!.notice('warn','酒馆尚未完成切换，未生成新回复。请待切换结束后重试。');
+        scheduleReconcile('swipe_timeout');
+        return;
+      }
       ctx().deactivateSendButtons?.();
       if (globalSettings().notifyDone) primeNotifications();
       engine!.runOperation(op, prior).then((ok) => announceDone(ok)).catch(e => reportError('interceptor', e)).finally(() => {
@@ -128,7 +149,7 @@ function captureGenerationStart(type: string, params: any, dryRun: boolean) {
 
 /** Block generation triggers in the UI while an operation runs (interceptor is the fallback). */
 function installUiGuards() {
-  const busy = () => !!engine?.isBusy();
+  const busy = () => !!engine?.isBusy()||!!swipeHandoff;
   document.addEventListener('click', (ev) => {
     if (!busy()) return;
     const tgt = ev.target as HTMLElement | null;
@@ -159,7 +180,11 @@ async function init() {
   host = new StHost(model);
   host.packStore = libraryPackStore;
   host.memo = libraryMemoStore;
-  host.settings = () => globalSettings();
+  host.settings = () => {
+    const defaults=globalSettings();
+    const local=host&&matches(host)?host.getCampaign()?.workshopPanel:undefined;
+    return local?{...defaults,affinityTags:local.affinityTags??defaults.affinityTags,recordPanelTies:local.recordPanelTies??defaults.recordPanelTies}:defaults;
+  };
   model.horaePresent = !!HoraeAdapter.detect();
   model.taskProfileId = () => { const id = String(globalSettings().taskProfileId || ''); return id === CHAT_PROFILE ? '' : id; };
   model.taskExtraBody = () => String(globalSettings().taskExtraBody || '');
@@ -169,6 +194,7 @@ async function init() {
   model.taskBackupExtraBody = () => String(globalSettings().taskBackupExtraBody || '');
   model.taskTemperature = () => { const t = Number(globalSettings().taskTemperature); return Number.isFinite(t) ? t : 0.2; };
   engine = new CanonEngine(host, globalSettings());
+  installCheckpoint(host, engine);
   lock = new WriterLock(engine.instanceId);
   host.writerCheck = () => lock!.isOwner();
   (globalThis as any).canonEngineGenerateInterceptor = interceptor;
@@ -199,19 +225,40 @@ async function init() {
       engine.loreApplied = { ...applyLoreScan(lists, scan, template), at: Date.now() };
     });
   }
-  es.on(et.CHAT_CHANGED, async () => {
+  let loading=0;
+  const loadChat=async () => {
+    const ticket=++loading;
+    swipeHandoff=undefined;
+    lastGenStart=null;
+    if(reconcileTimer)clearTimeout(reconcileTimer);
+    reconcileTimer=null;
+    leaveWorkshop();
+    leaveCheckpoint();
     if (!engine) return;
     document.getElementById('canon-report')?.remove();
     engine.sourceChanged('chat_changed');
     host!.sceneTracker = HoraeAdapter.detect();
     model.horaePresent = !!host!.sceneTracker;
-    const camp = engine.campaign();
-    lock?.setCampaign(camp?.enabled ? camp.sessionId : null);
+    const key=prepareCheckpoint(host!);
+    applyLocal(engine,host!,globalSettings());
+    if(key)await lock?.acquire(key);
+    else lock?.setCampaign(null);
+    if(ticket!==loading)return;
     try { await engine.onChatLoaded(); } catch (e) { console.warn('[CanonEngine] chat load reconcile failed', e); }
     refreshUi();
+  };
+  es.on(et.CHAT_CHANGED,loadChat);
+  if(et.CHAT_RENAMED)es.on(et.CHAT_RENAMED,async({newFileName}: {newFileName?:string}={})=>{
+    const name=host?.chatId();
+    if(name&&host&&matches(host)&&host.getCampaign()?.chatId!==name&&
+      name.replace(/\.jsonl$/i,'')===newFileName?.replace(/\.jsonl$/i,''))await loadChat();
   });
   for (const ev of [et.MESSAGE_EDITED, et.MESSAGE_DELETED, et.MESSAGE_SWIPED, et.MESSAGE_SWIPE_DELETED, et.MESSAGE_UPDATED]) {
-    if (ev) es.on(ev, () => scheduleReconcile(String(ev)));
+    if (ev) es.on(ev, (_id:unknown,detail?:{pendingGeneration?:boolean}) => {
+      if(ev===et.MESSAGE_SWIPED&&detail?.pendingGeneration)return;
+      if(swipeHandoff&&ev===et.MESSAGE_UPDATED)return;
+      scheduleReconcile(String(ev));
+    });
   }
   for (const ev of [et.CHARACTER_MESSAGE_RENDERED, et.USER_MESSAGE_RENDERED, et.MORE_MESSAGES_LOADED, et.MESSAGE_SWIPED]) {
     if (ev) es.on(ev, () => setTimeout(renderMessageDecorations, 50));
@@ -219,11 +266,7 @@ async function init() {
   engine.onChange(() => refreshUi());
   installUiGuards();
   mountUi(engine, host, () => globalSettings(), () => lock);
-  if (c.getCurrentChatId?.()) {
-    const camp = engine.campaign();
-    lock.setCampaign(camp?.enabled ? camp.sessionId : null);
-    engine.onChatLoaded().catch(() => undefined).finally(() => refreshUi());
-  }
+  if (c.getCurrentChatId?.()) void loadChat();
   console.log(`[CanonEngine] ${ENGINE_RELEASE} loaded`);
   // installed from main, not a release: say so once per commit (after the page has settled)
   setTimeout(() => { warnIfMain(() => globalSettings()).catch((e) => console.warn('[CanonEngine] install check failed', e)); }, 6000);

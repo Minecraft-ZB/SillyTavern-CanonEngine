@@ -16,6 +16,13 @@ export interface Event {
   source: string;
   due?: number;
   resolvedBy?: string;
+  // An imported interval is not an exact timestamp. The original low endpoint
+  // remains in at. Only an already replayed occurrence may carry these fields.
+  evidence?: {
+    recordId:string; title:string; origin:string; hi:number; precision:string;
+    actors:string[]; affected:string[]; places:string[]; visibility:string; knowers:string[];
+    bootstrapPackId?:string; missingCauses:string[]; outcome:unknown[];
+  };
 }
 export interface Change {
   source: string;
@@ -29,7 +36,7 @@ export interface Fragment {
   source: string; // acquisition event, not necessarily the underlying event
   learned: StoryMinute;
   category: Category;
-  origin: 'observed' | 'heard' | 'inferred';
+  origin: 'observed' | 'heard' | 'inferred' | 'recorded';
   detail: string;
   gist?: string;
   protected?: boolean;
@@ -41,6 +48,17 @@ export interface Message {
   variant: string;
   text: string;
   role: 'user' | 'gm';
+  originalHash?: string;
+}
+export interface ImportedHistory {
+  mode:'review-only';
+  version:string; branch:string; fingerprint:string; revision:number;
+  player?:string;
+  originDate:{y:number;m:number;d:number}|null;
+  entities:{id:string;name:string;aliases:string[];kind:string}[];
+  records:{id:string;kind:string;seq:number;refs:string[];bootstrap:boolean;packEvent?:string;changes:unknown[];disposition?:string}[];
+  facts:[string,unknown][];
+  panels:{floor:number;rows:{name:string;affinity:number;trust:number;bond:string}[]}[];
 }
 export interface World {
   schemaVersion: 1;
@@ -50,6 +68,7 @@ export interface World {
   events: Event[];
   profiles: Record<string, Profile[]>;
   memories: Fragment[];
+  imported?: ImportedHistory;
 }
 export interface Snapshot {
   world: string;
@@ -70,4 +89,10 @@ export class PhaseError extends Error {
 }
 export function ensure(value: unknown, code: string): asserts value {
   if (!value) throw new PhaseError(code);
+}
+
+export function canonical(value:unknown) {
+  return JSON.stringify(value, (_key, v) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.keys(v).sort().map(k => [k,v[k]])) : v);
 }

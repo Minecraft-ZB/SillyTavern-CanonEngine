@@ -19,7 +19,7 @@ export function applyLoreScan(lists: Record<string, any[]> | null | undefined, s
     }
   }
   if (scan.additions.length && Array.isArray(lists?.chatLore)) {
-    scan.additions.forEach((a, i) => lists!.chatLore.push({ ...template, uid: 990000 + i, world: 'Canon Engine 本局设定', key: [...a.keys], keysecondary: [], comment: a.title, content: a.content, disable: false, constant: false, selective: false }));
+    scan.additions.forEach((a, i) => lists!.chatLore.push({ ...template, uid: 990000 + i, world: 'Canon Engine 本局设定', key: [...a.keys], keysecondary: [], comment: a.title, content: a.content, disable: false, constant: !a.keys.length && !!a.edited && a.reason==='工作台确认', selective: false }));
   }
   return { applied, stale: [...new Set(stale)] };
 }

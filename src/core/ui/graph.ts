@@ -924,7 +924,7 @@ export class GraphPanel {
       `<button data-act="prev-page" ${page ? '' : 'disabled'}>${t('wlPrevious')}</button>
       <span>${page+1} / ${pages}</span><button data-act="next-page" ${page+1 < pages ? '' : 'disabled'}>${t('wlNext')}</button>` : ''}</div>`;
     const body = rows.slice(page*size, (page+1)*size).map((r) => `<tr class="cg-mstate-${r.state}"><td>${esc(r.a)}${r.player ? ` <span class="cg-hint">${t('naturePlayer')}</span>` : ''}</td><td>${esc(r.b)}</td><td>${when(r)}</td><td>${esc(r.bond)}${relationEvidence(r)}</td><td>${side(r.ab)}</td><td>${side(r.ba)}</td><td>${esc(r.together || '')}</td></tr>`).join('');
-    return `<div class="cg-memberswrap">${nav}<table class="canon-table cg-members cg-relations"><tr><th>${t('relationsA')}</th><th>${t('relationsB')}</th><th>${t('relationsWhen')}</th><th>${t('relationsBond')}</th><th>${t('relationsAB')}</th><th>${t('relationsBA')}</th><th>${t('relationsTogether')}</th></tr>${body}</table>${v.hidden ? `<div class="cg-hint">${t('relationsHidden').replace('{n}', String(v.hidden))}</div>` : ''}</div>`;
+    return `${nav}<div class="cg-memberswrap"><table class="canon-table cg-members cg-relations"><tr><th>${t('relationsA')}</th><th>${t('relationsB')}</th><th>${t('relationsWhen')}</th><th>${t('relationsBond')}</th><th>${t('relationsAB')}</th><th>${t('relationsBA')}</th><th>${t('relationsTogether')}</th></tr>${body}</table>${v.hidden ? `<div class="cg-hint">${t('relationsHidden').replace('{n}', String(v.hidden))}</div>` : ''}</div>`;
   }
 
   /** 当前时空: the scene's time frame, changeable by hand when the reviewer missed a move between frames. */

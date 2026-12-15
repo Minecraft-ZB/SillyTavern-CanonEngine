@@ -14,6 +14,19 @@ export function redactDiagnostic(text: string): string {
 }
 
 type Result = 'ok' | 'retry' | 'failed' | 'fixed' | 'blocked' | 'pending';
+export type MonitorResult = Exclude<Result,'pending'> | 'skipped' | 'fallback' | 'cancelled';
+export interface MonitorStart {
+  id:string; op:string; started:number; messages:number; revision:number; pack:string;
+  limits?: FailureDiagnostic['limits'];
+}
+export interface MonitorFinish {
+  outcome:string; reason?:string; where?:string; revision:number;
+  notes:string[]; usage?:TokenUsage|null; diagnosis?:FailureDiagnostic;
+}
+export interface MonitorSink {
+  begin(step:string,attempt?:number,budget?:number): (result:MonitorResult,reason?:string)=>void;
+  finish(event:MonitorFinish):void;
+}
 interface Step {
   step: string;
   startMs: number;
@@ -52,12 +65,37 @@ const active = new WeakMap<ModelPort, TurnLog>();
 export function turnLog(port: ModelPort) { return active.get(port); }
 
 export class TurnLog {
-  onDone?: (task: TaskName, ms: number, attempt: number) => void;
+  onDone?: (task: TaskName, ms: number, attempt: number, started: number) => void;
   onReject?: (task: TaskName, error: string) => void;
   private steps: Step[] = [];
   private failures = new WeakMap<Error, string>();
   private stop?: { phase: OpPhase; step: string; kind: string; reason: string; stack?: string[] };
-  stage = 'reconcile';
+  private currentStage='reconcile';
+  private stageDone?: ReturnType<MonitorSink['begin']>;
+  private sink?: MonitorSink;
+  get stage(){return this.currentStage;}
+  set stage(next:string){
+    this.stageDone?.('ok');
+    this.currentStage=next;
+    // Stages with their own timed model step are already recorded by begin().
+    this.stageDone=['profile','reconcile','plan','context','commit','adjudicate','leap'].includes(next)
+      ? this.watch('phase_'+next) : undefined;
+  }
+  monitor(sink?:MonitorSink){this.sink=sink;}
+  watch(name:string,attempt?:number,budget?:number) {
+    let end:ReturnType<MonitorSink['begin']>|undefined;
+    try{end=this.sink?.begin(name,attempt,budget);}catch{ /* never affect an operation */ }
+    return (result:MonitorResult,detail?:string)=>{
+      try{end?.(result,detail?redactDiagnostic(detail):undefined);}catch{ /* optional */ }
+    };
+  }
+  finish(event:MonitorFinish){
+    const direct=event.outcome==='failed'&&this.stop?.step===this.stage;
+    this.stageDone?.(event.outcome==='committed'?'ok':direct?'failed':'cancelled',direct?event.reason:undefined);
+    this.stageDone=undefined;
+    try{this.sink?.finish({...event,where:this.stop?.step||event.where,reason:this.stop?.reason||event.reason});}catch{ /* optional */ }
+    this.sink=undefined;
+  }
 
   constructor(private port: ModelPort, private started: number) {
     active.set(port, this);
@@ -67,6 +105,8 @@ export class TurnLog {
 
   reviewed(attempt: number, rawChars: number, reviewedChars: number, codes: string[], violations: string[], warnings: string[]) {
     this.stage = 'gate';
+    this.watch('gate',attempt)(violations.length?'blocked':warnings.length?'fixed':'ok',
+      ['原文 '+rawChars+' 字符 · 实际送审 '+reviewedChars+' 字符',...codes,...violations,...warnings].join('\n'));
     this.steps.push({
       step: 'gate', startMs: Date.now() - this.started, attempt,
       result: violations.length ? 'blocked' : 'ok', reason: violations.map(redactDiagnostic).join('\n'),
@@ -76,6 +116,7 @@ export class TurnLog {
 
   begin(step: string, attempt?: number, budget?: number) {
     const start = Date.now();
+    const observed=this.watch(step,attempt,budget);
     const item: Step = { step, startMs: start - this.started, result: 'pending', attempt, budget };
     this.steps.push(item);
     return (result: Result, error?: string | Error, detail?: string) => {
@@ -83,6 +124,7 @@ export class TurnLog {
       item.result = result;
       if (error instanceof Error) this.failures.set(error, step);
       if (error) item.reason = redactDiagnostic(detail ?? (typeof error === 'string' ? error : error.message));
+      observed(result==='pending'?'cancelled':result,item.reason);
     };
   }
 

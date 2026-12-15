@@ -1,11 +1,9 @@
 import { createHash } from 'node:crypto';
-import { ensure } from './contracts.ts';
+import { canonical, ensure } from './contracts.ts';
 import type { World, Message } from './contracts.ts';
 
 export function digest(value: unknown) {
-  return createHash('sha256').update(JSON.stringify(value, (_key, v) =>
-    v && typeof v === 'object' && !Array.isArray(v)
-      ? Object.fromEntries(Object.keys(v).sort().map(k => [k,v[k]])) : v)).digest('hex');
+  return createHash('sha256').update(canonical(value)).digest('hex');
 }
 
 export function commonPrefix(a: Message[], b: Message[]) {
@@ -40,13 +38,25 @@ export function validate(w: World) {
   }
   const events = new Map(w.events.map(e => [e.id,e]));
   ensure(events.size === w.events.length, 'DUPLICATE_EVENT');
+  const records=new Map(w.imported?.records.map(r=>[r.id,r]));
+  if(w.imported) {
+    ensure(w.imported.mode==='review-only' && records.size===w.imported.records.length,'BAD_IMPORT');
+    for(const r of records.values()) ensure(r.refs.every(id=>messages.has(id)), 'NEEDS_EVIDENCE');
+  }
   for (const e of w.events) {
-    ensure(e.id && e.account && messages.has(e.source) && Number.isSafeInteger(e.at) && e.at <= w.now &&
-      e.causes.every(c => c !== e.id && events.has(c) && events.get(c)!.at <= e.at) &&
+    const p=e.evidence, record=p && records.get(p.recordId);
+    const bootstrap=!!(p?.bootstrapPackId && record?.bootstrap && p.origin==='bootstrap' &&
+      record.packEvent===p.bootstrapPackId && e.source===record.id && !record.refs.length);
+    if(w.imported || p) ensure(p && record && (bootstrap || record.refs.includes(e.source)) &&
+      Number.isSafeInteger(p.hi) && p.hi>=e.at,'BAD_PROVENANCE');
+    ensure(e.id && e.account && (bootstrap || messages.has(e.source)) && Number.isSafeInteger(e.at) && e.at <= w.now &&
+      e.causes.every(c => c !== e.id && events.has(c) && events.get(c)!.at <= (p?.hi??e.at)) &&
       (!e.resolvedBy || events.has(e.resolvedBy)), 'NEEDS_EVIDENCE');
   }
   ensure(new Set(w.memories.map(m => m.id)).size === w.memories.length, 'DUPLICATE_MEMORY');
   for (const m of w.memories) {
+    if(w.imported) ensure(m.private && m.origin==='recorded' && m.owner!==w.imported.player &&
+      events.get(m.source)?.evidence?.knowers.includes(m.owner),'SCOPE_DENIED');
     ensure(m.id && m.detail && Object.hasOwn(w.profiles,m.owner) && events.has(m.source) &&
       Number.isSafeInteger(m.learned) && events.get(m.source)!.at <= m.learned && m.learned <= w.now, 'NEEDS_EVIDENCE');
     for (const c of m.changes) {

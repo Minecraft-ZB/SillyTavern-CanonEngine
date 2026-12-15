@@ -17,7 +17,8 @@ export interface Query {
 }
 
 // For the world reviewer only. Never pass these results or query traces to actors.
-export function retrieve(w: World,q: Query) {
+export function inspectRetrieval(w: World,q: Query) {
+  const missing:string[]=[];
   const at=q.at??w.now;
   ensure(at<=w.now,'BAD_TIME');
   const allowed=new Map(w.events.filter(e=>e.at<=at).map(e=>[e.id,e]));
@@ -40,11 +41,17 @@ export function retrieve(w: World,q: Query) {
   }
   for(let i=0;i<queue.length;i++) {
     const e=allowed.get(queue[i])!;
+    if(e.evidence?.missingCauses.length) missing.push(e.id);
     for(const id of e.causes) need(id,'cause');
     if(e.resolvedBy && allowed.has(e.resolvedBy)) need(e.resolvedBy,'outcome');
   }
   const facts=queue.map(id=>({id, at:allowed.get(id)!.at, account:allowed.get(id)!.account, reasons:[...required.get(id)!]}));
   const optional=scores.filter(x=>!required.has(x.event.id)).sort((a,b)=>b.score-a.score || b.event.at-a.event.at)
     .slice(0,q.optionalLimit??6).map(x=>({id:x.event.id,account:x.event.account}));
+  return {facts,optional,missing};
+}
+export function retrieve(w: World,q: Query) {
+  const {facts,optional,missing}=inspectRetrieval(w,q);
+  ensure(missing.length===0,'NEEDS_EVIDENCE');
   return {facts,optional};
 }

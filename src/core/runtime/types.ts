@@ -4,7 +4,7 @@ import type { CanonPack, FactDelta, FactValue, Id, LedgerRecord, NatureVersion, 
 export const STORAGE_VERSION = 1;
 /** Release version: shown to users, and written into campaigns and backups as the version that made them (kept equal
  *  to package.json/manifest.json by a unit test). */
-export const ENGINE_RELEASE = '1.57.2';
+export const ENGINE_RELEASE = '1.63.0';
 
 export type RecordDraft = Omit<LedgerRecord, 'sequence' | 'branchId' | 'commitId'>;
 
@@ -203,6 +203,9 @@ export interface CampaignData {
   sessionId: string;
   branchId: string;
   parentBranch: string | null;
+  /** The original opted-in checkpoint branch. Inherited when a native copy is first loaded. */
+  checkpointRoot?: string;
+  assetJournal?: import('./assets').AssetBatch[];
   chatId: string;
   integrity: string | null;
   /** The pinned pack inside the chat (chats bound before 1.16.0, and hosts without a pack store). */
@@ -228,6 +231,9 @@ export interface CampaignData {
   recoveryState: RecoveryState;
   uiPreferences: { inspectorOpen: boolean; spoilers: boolean };
   configRevisions: { at: number; summary: string }[];
+  /** Only explicitly selected per-game gameplay options. Never connection settings. */
+  workshopSettings?: Partial<import('./engine').EngineSettings>;
+  workshopPanel?: {affinityTags?:string;recordPanelTies?:boolean;autoRecall?:boolean};
   /** Last durable-save verification token (adapter-owned). */
   saveToken?: string;
   /** Records the player added by hand ("强制完成"), replayed after the message that was last when they were made
@@ -368,7 +374,7 @@ export interface DigestGroup { id: string; title: string; summary: string; membe
 export interface PackRef { packId: string; version: string; title: string; file: string }
 
 /** provisional: a copilot proposal being tried in a turn (its id); never kept unless the player approves it. */
-export interface ManualRecord { afterMessageId: string | null; record: RecordDraft; at: number; provisional?: string }
+export interface ManualRecord { afterMessageId: string | null; afterVariantId?: string; record: RecordDraft; at: number; provisional?: string }
 
 export interface Fences {
   sessionId: string;

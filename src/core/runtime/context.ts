@@ -11,6 +11,7 @@ import { causeOf, pendingHard, upcomingRoute } from '../domain/schedule';
 import { summaryLines } from '../domain/summary';
 import { evalCondition, triLabel } from '../domain/reducer';
 import { EngineError, sceneRoot, sha256 } from '../domain/util';
+import { decisionsSection, sharedDecisionRules } from './integration';
 import type { CoverageEntry, PlanRevision } from './types';
 import { MAIN_FRAME, conversionText, frameName, localTime } from '../domain/frames';
 import type { WorldState } from '../domain/reducer';
@@ -164,7 +165,17 @@ export function retrieve(index: WorldIndex, spec: RetrievalSpec): Retrieval {
   return { entries, occurrences, entities, canonEvents, claims: spec.claims, ambiguous };
 }
 
+/** A verified, operation-scoped set of records available for re-lookup. */
+export interface HistoryPlan {
+  indexed: ReadonlySet<string>;
+  keep: ReadonlySet<string>;
+  report: (sample:{review:boolean; before:number; after:number; folded:number; total:number; dedup:number})=>void;
+}
+
 export interface PacketInput {
+  historyPlan?: HistoryPlan;
+  /** The unmodified source of both the rendered section and evaluate's engagement field. */
+  decisionLines?: string[];
   pack: LoadedPack;
   index: WorldIndex;
   retrieval: Retrieval;
@@ -175,6 +186,7 @@ export interface PacketInput {
   plan: PlanRevision | null;
   forced: boolean;
   stagedNotes: string[];
+  verifiedAssets?: string;
   opportunities: string[];
   /** Player-focused (关注) events that can still start soon. */
   focus?: string[];
@@ -499,6 +511,52 @@ export function framesSection(pack: LoadedPack, state: WorldState, tick: number,
   return `TIME FRAMES: every story time in this context is on the main clock (${frameName(fx, MAIN_FRAME, MAIN_LABEL)}), which only moves forward. Some places keep their own local time${lines.length ? ':\n' + lines.join('\n') : ' (none in play right now).'}\nThe scene is ${here}. In a frame, clocks, calendars and dates the characters see show its local time. Going to or leaving a frame (time travel, crossing to another world) takes the main-clock time the story shows; the main clock never jumps to the local date.`;
 }
 
+// Project only the model's copy. The rule engine, gates, repair facts and ledger
+// continue to see the full record. Never shorten an unverified or grouped scene.
+const protectedEvent = /承诺|答应|约定|发誓|誓言|保证|禁止|绝不|务必|必须|拒绝|不能|不可|底线|永远|救命|救了|救出|营救|死亡|牺牲|受伤|失忆|遗忘|秘密|身份|泄露|真相|隐瞒|暴露|债|欠|期限|限时|截止|明天|将要|任务|委托|契约|关系改变|告白|交往|分手|背叛|线索|证据|密码|暗号|promise|vow|rescue|secret|deadline|never|forbid|death|must|betray/i;
+function projectHistory(inp:PacketInput, text:string, groups:Map<string,string[]>, hist:string[], section:string) {
+  const plan=inp.historyPlan!;
+  const pinned=new Set([...plan.keep,...inp.retrieval.entries.flatMap(e=>e.resolved.occurrenceIds)]);
+  for (const [id,tags] of inp.retrieval.occurrences) if(tags.has('mentioned')) pinned.add(id);
+  for (const id of [...pinned]) {
+    for (const cause of inp.index.state.occurrences.get(id)?.causes||[]) pinned.add(cause);
+  }
+  let folded=0, dedup=0;
+  const lines=[...groups.values()].map((ids,i)=>{
+    if(ids.length!==1) return hist[i];
+    const id=ids[0], e=inp.index.state.occurrences.get(id)!;
+    if(!plan.indexed.has(id)||pinned.has(id)||e.visibility.mode!=='public'||!['player','gm'].includes(e.origin)||
+      e.packEventId||e.linkedFrom?.length||e.inProgressOf||e.afterOf||inp.checkpointTick-e.time.hi<120) return hist[i];
+    const h=inp.index.historyView(id,inp.origin)!;
+    if(protectedEvent.test([h.title,h.account,...h.evidence.map(x=>x.quote),...e.refPhrases].join(' ')))return hist[i];
+    // A title alone never overrides an established outcome, change or causal link.
+    const fields=[`- [${id}] ${h.time} — ${h.title} [索引摘要]`,
+      h.actors.length?'人物 '+h.actors.join('、'):'',
+      h.outcome.length?'结果 '+h.outcome.join('；'):'',
+      h.causes.length?'前因 '+h.causes.map(c=>c.title+' ['+c.occurrenceId+']').join('；'):'',
+      h.laterChanges.length?'后续 '+h.laterChanges.join('；'):'',
+      h.origin+' / '+h.visibility].filter(Boolean).join(' · ');
+    if(fields.length>=hist[i].length)return hist[i];
+    folded++;
+    return fields;
+  });
+  const before=text.length;
+  const swap=(source:string,replacement:string)=>{
+    const i=text.indexOf(source);
+    if(i<0||i!==text.lastIndexOf(source))return false;
+    text=text.slice(0,i)+replacement+text.slice(i+source.length);
+    return true;
+  };
+  if(folded && !swap(section,section.slice(0,section.length-hist.join('\n').length)+lines.join('\n'))) return text;
+  if(inp.decisions && inp.decisionLines && decisionsSection(inp.decisionLines)===inp.decisions){
+    const ref=inp.review?"PLAYER'S DECISIONS (binding): see the engagement array in this input."
+      :decisionsSection(sharedDecisionRules(inp.decisionLines));
+    if(ref.length<inp.decisions.length && swap(inp.decisions,ref)) dedup=inp.decisions.length-ref.length;
+  }
+  plan.report({review:!!inp.review,before,after:text.length,folded,total:hist.length,dedup});
+  return text;
+}
+
 export function buildPacket(inp: PacketInput, compact = false): Packet {
   const { pack, index, retrieval, checkpointTick } = inp;
   const cpLabel = formatTick(checkpointTick, inp.origin);
@@ -516,7 +574,8 @@ export function buildPacket(inp: PacketInput, compact = false): Packet {
   const hist = [...groups.values()].map((ids) => ids.length === 1
     ? histLine(index.historyView(ids[0], inp.origin)!, retrieval.occurrences.get(ids[0]), compact)
     : sceneHistLine(ids.map((id) => index.historyView(id, inp.origin)!), ids.map((id) => retrieval.occurrences.get(id)), compact));
-  required.push('ACTUAL HISTORY (retrieved because causally relevant OR mentioned; actually happened in this branch):\n' + (hist.length ? hist.join('\n') : '- (no matching actual occurrences)'));
+  const historySection='ACTUAL HISTORY (retrieved because causally relevant OR mentioned; actually happened in this branch):\n' + (hist.length ? hist.join('\n') : '- (no matching actual occurrences)');
+  required.push(historySection);
   // Entity state
   const ents = [...retrieval.entities.keys()].filter((id) => index.entityExists(id));
   const views = ents.map((id) => index.entityState(id, { tick: checkpointTick }));
@@ -622,6 +681,7 @@ export function buildPacket(inp: PacketInput, compact = false): Packet {
   // Time frames: right after the clock line, with the frames of the events shown above.
   const frames = framesSection(pack, index.state, checkpointTick, inp.origin, [...starting.map((u) => u.event.id), ...underWay.map((u) => u.id), ...dueSoon.map((h) => h.event.id), ...openEvents.map((t) => t.id), ...canon.map((c) => c.packEventId)]);
   if (frames) required.splice(2, 0, frames);
+  if (inp.review && inp.verifiedAssets) required.push(inp.verifiedAssets);
   if (inp.review) optional.length = 0;
   const reqText = required.join('\n\n');
   let text = reqText;
@@ -636,5 +696,7 @@ export function buildPacket(inp: PacketInput, compact = false): Packet {
     throw new EngineError('capacity', `Required Canon Engine context (${reqText.length} chars: ${hist.length} history records, ${states.length} entity states) exceeds the configured budget (${inp.budgetChars}). Matched history and scene constraints are never silently dropped; raise budgetChars in Canon Engine advanced settings (高级设置) to at least ${need}.`);
   }
   const facts = [hist.join('\n'), states.join('\n')].filter(Boolean).join('\n');
-  return { text, facts, hash: sha256(text), required: reqText.length, optional: text.length - reqText.length, truncatedOptional: truncated };
+  const optionalSize=text.length-reqText.length;
+  if(inp.historyPlan && !compact) text=projectHistory(inp,text,groups,hist,historySection);
+  return { text, facts, hash: sha256(text), required: text.length-optionalSize, optional: optionalSize, truncatedOptional: truncated };
 }

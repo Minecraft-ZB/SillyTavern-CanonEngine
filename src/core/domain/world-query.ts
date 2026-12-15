@@ -439,16 +439,21 @@ export class WorldIndex {
   causalClosure(ids: string[], { consequences = false, maxNodes = 200, maxDepth = Infinity } = {}): string[] {
     // breadth-first, so a depth limit keeps the nearest causes
     const seen = new Set<string>();
-    let level = [...ids];
+    let level = [...new Set(ids)].slice(0,maxNodes);
+    const queued=new Set(level);
     for (let depth = 0; level.length && seen.size < maxNodes && depth <= maxDepth; depth++) {
       const next: string[] = [];
+      const enqueue=(c:string)=>{
+        if(queued.has(c)||queued.size>=maxNodes)return;
+        queued.add(c);next.push(c);
+      };
       for (const id of level) {
         if (seen.has(id) || seen.size >= maxNodes) continue;
         seen.add(id);
         const o = this.state.occurrences.get(id);
-        if (!o) continue;
-        for (const c of o.causes) if (!seen.has(c)) next.push(c);
-        if (consequences) for (const c of this.reverseCauses.get(id) || []) if (!seen.has(c)) next.push(c);
+        if (!o||depth>=maxDepth||queued.size>=maxNodes) continue;
+        for (const c of o.causes){enqueue(c);if(queued.size>=maxNodes)break;}
+        if (consequences) for (const c of this.reverseCauses.get(id) || []){enqueue(c);if(queued.size>=maxNodes)break;}
       }
       level = next;
     }

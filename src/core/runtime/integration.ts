@@ -1070,6 +1070,17 @@ export function decisionsSection(lines: string[]): string {
   return lines.length ? `PLAYER'S DECISIONS (binding; from the player's own words or actions — they decide what they get drawn into):\n${lines.map((l) => '- ' + l).join('\n')}` : '';
 }
 
+/** Factor only engine-authored, repeated endings. Leave all labels, player
+ *  quotations, deadlines, ordering and exceptional instructions intact. */
+export function sharedDecisionRules(lines:string[]):string[] {
+  const suffix=' That request has its answer: do not ask it again. '+RENEW_NOT;
+  const tag=' [answered once]';
+  if(lines.some(s=>s.includes(tag)||s.includes('\n'))||lines.filter(s=>s.endsWith(suffix)).length<2)return lines;
+  const shortened=lines.map(s=>s.endsWith(suffix)?s.slice(0,-suffix.length)+tag:s);
+  if(shortened.some((s,i)=>(s.endsWith(tag)?s.slice(0,-tag.length)+suffix:s)!==lines[i]))return lines;
+  return ['Rule for every entry marked'+tag+':'+suffix,...shortened];
+}
+
 /** Who brings a suggestion: its actors, and for a small matter the minor people it introduces. */
 export function opportunityBy(index: WorldIndex, o: Opportunity): string[] {
   return [...o.actors.map((a) => index.entityName(a)), ...(o.newcomers || [])];

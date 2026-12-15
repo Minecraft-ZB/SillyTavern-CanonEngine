@@ -1,273 +1,289 @@
-<p align="center"><img src="assets/logo.svg" width="200" alt="Canon Engine logo"></p>
+<p align="center"><img src="assets/logo.svg" width="136" alt="Canon Engine"></p>
 
-# Canon Engine
+# Canon Engine 1.63.0 · 酒馆编年史
 
-> 本分支基于 [TaihouKai/SillyTavern-CanonEngine](https://github.com/TaihouKai/SillyTavern-CanonEngine) 独立开发。2.0 的[码头试验](docs/v2/TRIAL.md)可以单独运行，使用临时 PostgreSQL 和模拟模型。[开发进度](NEXT.md)记录已验证的范围。下方原有使用说明适用于 1.x。
+**在酒馆里继续一局长期故事，按当前选中的回复查事件、看人物关系、管背包和账户。** 本分支基于 [TaihouKai 的 Canon Engine](https://github.com/TaihouKai/SillyTavern-CanonEngine) 独立开发，包含 2.0 第一阶段的检查点试用功能。`main` 保留 1.57.2 与蓝图基线，本文对应 `codex/canon-2-phase1`。
 
-Canon Engine keeps the **actual history** of an interactive story and steers its future toward immutable, author-selected **HARD anchors**. The player changes the route; the defined anchors stay mandatory. Everything else in the original story (SOFT and FREE events) is default history that the player may change. The world reacts to the player as a person in it: their identity, organizations, relationships and decisions shape who reaches out to them and how. It is a standalone browser extension: no database server, daemon or companion service.
-
-- Input: a history pack `*.canon.json` (pack schema `1.0.0`, see `docs/HISTORY_PACK_AUTHORING_GUIDE.md`). SillyTavern World Info / lorebooks are **not** accepted and are never converted.
-- Play happens in the normal ST input box. Every GM reply is generated privately, checked, and only then published.
-- Editing or deleting **any** user or GM message, swipes, regenerate, continue, branches and reload rebuild the world from the selected transcript.
-
-Chinese player guide: [`docs/USER_GUIDE_ZH.md`](docs/USER_GUIDE_ZH.md). Website, with the engine running live on a real chronicle: <https://taihoukai.github.io/SillyTavern-CanonEngine/>.
-
-Canon Engine runs in two places today (the engine itself, `src/core`, knows neither):
-
-- **SillyTavern**, as an extension — everything below is about it.
-- **Canon Engine Play**, a page of its own: <https://taihoukai.github.io/SillyTavern-CanonEngine/play/>. Pick a history pack (the A Certain Magical Index chronicle, a small demo, or your own `.canon.json`), a start point and your character, connect any OpenAI-compatible API (Venice, DeepSeek, OpenRouter, a local server) with your own key, and play: the same turn pipeline, timeline window and inspector, edits and alternative replies, games saved in the browser. Your key and games never leave the browser; requests go straight to the provider. Analysis runs with thinking off on Venice and DeepSeek (as a good SillyTavern setup does). Measured with DeepSeek 4.1 flash on Venice: about 45–60 s and $0.06 a turn. The GM's standing instructions are a general game-master text (editable in the settings); a work's own rules go in the game's world notes.
-
-## What it does
-
-Canon Engine is three things working together: a **turn pipeline** that runs around every GM reply, a **chronicle** of the world (the history pack and what this playthrough made of it, with a timeline window to see it), and the **player in the world** (who the player is, who knows it, and how the world reaches them). Tools around them build and check history packs.
-
-### 1. The turn pipeline
-
-Each player message goes through these steps before a reply is published. The status bar shows the current step; its tooltip lists how long each took.
-
-| Step | What happens |
+| 你想做什么 | 从哪里开始 |
 | --- | --- |
-| **Reconcile** | The world is rebuilt from the chat as it stands: edits, deletions, swipes and branches at any position are replayed deterministically, and only changed or dependent messages are examined again. |
-| **Read the Persona** (first turn, and on request) | The player's identity is read from the standard Persona: summary, public identity, organizations (each one checked separately: member, about to join, former, or only connected), places, abilities and resources, roles in life, voice, nature (how their power or condition shows, what it lets them perceive), defenses, relationships, who knows what about them, and who recognizes them on sight. Lorebook entries for what the Persona names are read with it. |
-| **This game's world** | Where the Persona changes the setting (lines marked `(world change)` or `(本局设定)`, and changes the analysis finds), the matching lorebook entries and pack texts are rewritten for this game only, with code checking that only the contradicted sentences change. A name that states what a change makes untrue is renamed (the "Seven" of something with an eighth). |
-| **Read the player's message** | Actions, dialogue, claims, engagement statements (accept, decline, defer, answer, refuse), out-of-character parts (an `OOC` keyword), and requested time leaps. |
-| **Retrieve** | The history that matters now: everything causally linked to or mentioned in the scene, entity and scene state with provenance, canon events under way, starting soon, or within their window, and where other characters stand in the next 24 hours of the original story. |
-| **World reaction** | Whether and how the world reaches the player now: an invitation, a request, information, a probe, a consequence, an encounter; a required contact when the player's own organization takes part in an event; a small matter from the player's own life on a quiet day; companions who know about their next event. |
-| **Plan** | A planner prepares the next two pending HARD events from the actual situation: steps that are intentions, never the player's actions. When ordinary plans fail, forced convergence may be authorized. |
-| **Character plans** | People in the scene who think before they act get a call of their own: what they read from the moment, what they want, their move, and for each read whether they say it, show it or keep it. People who rarely think first act on instinct. |
-| **Draft** | The GM writes the reply with scoped rules: what the GM may write for the player character (dialogue, reactions, small actions, …) and what stays the player's. |
-| **Review** | The draft is checked against the world: contradictions, HARD outcomes, actions taken for the player, characters acting as caricatures, refusals renewed in another form, the reply's own clock. A failed draft is repaired (twice, plus one final HARD repair). |
-| **Settle** | Events whose window closed are settled offscreen (as written, judged from actual play, or not happening), the impact on plans is assessed, and the reply is saved with its facts, story time and causes. |
+| 第一次接入数据库 | 依次完成下面的 1–6 步。先用聊天副本，完成后可免费检查连接 |
+| 已经接好了，要升级到这版 | 直接看[升级与回退](#upgrade)。保留原存档、绑定和数据库卷 |
+| 只想用普通编年史 | 装第 2 步的通用扩展，按[中文玩家手册](docs/USER_GUIDE_ZH.md)启用 |
+| 了解界面、资产、工作台、运行监控、模型费用 | [检查点使用说明](docs/v2/TRIAL.md) · [本局速览](docs/v2/TRIAL.md#本局速览) |
+| 不接真实聊天，先跑自动测试 | [隔离验证](#test) · [设计与蓝图](docs/v2/README.md) · [验证记录](NEXT.md) |
 
-### 2. The chronicle and the timeline window
+这一版的「本局速览」能拖动展开窗与收起的小框，转屏后限制在可视区域内。用「更多 → 悬浮窗」控制显示。展开可看剧情时间、在场角色、请求进度、分币种的账户余额和随身物品说明。资产与 AI 工作台的修改先预演，再由你逐批确认。
 
-- **History packs**: events classified HARD (must happen with their exact outcome), SOFT (the default course) and FREE (background), each with a time window, a structured summary, preconditions, effects on facts (who is alive, where, injured, who belongs to which organization, who leads it), cast, and relations. Packs may declare **time frames** (another era or realm with its own local time), people's **natures** (how a power or condition shows in everyday life, with what it lets them perceive) and **ways of thinking** (how much effort they put into thinking before acting).
-- **Timeline window** (the diagram icon in SillyTavern's top bar): boxes on a real time axis, lanes for HARD / SOFT / FREE and story events, relations and the actual causes recorded in play, and the current story time. Two views: **This playthrough** (every canon event's actual status and the events play created) and **Pack (canon)**. Future events stay hidden until *Show spoilers* is ticked.
-- **Actions on events**: ☆ Focus (bring the player character near an event when it starts), Force complete, Conclude event, Link story events, Re-analyse, Tidy my events (group story events into episodes), Scene frame.
-- **Members** and **Natures** views: every organization's leader, members and status now (with since when), with the membership changes of the pack; every person's nature, way of thinking and relations in force, the player's own first.
-- **Time leap**: skip ahead to a given time; the canon events crossed are settled, and a long leap is split into chapters.
+## 先看数据放在哪里
 
-### 3. The player in the world (Inspector)
-
-- **Identity**: what the Persona was read as, the organizations with the player's standing in each (member, joined or left in play, not joined yet, former), places, roles, nature and perceptions, defenses, and what the engine adjusted.
-- **Relationships**: the player character's relations are relations of the world like anyone's — the pack gives the original characters' relations in stages that begin at events, the Persona gives the player's start, and play changes any pair (the GM sees the pairs of the people in the scene: what they are to each other and how each sees the other, and in a list of their own the forms of address that are not simply the name — 姐姐大人 (always), 哔哩哔哩 (sometimes, when teasing) — which the review holds the reply to). The panel lists connections and who knows what about the player (that their organization exists, who they are, specific secrets), each with its source (Persona, implied, play, manual) and how play changed it; every part of a relation with a person is editable: what they are to each other, each side's regard and forms of address, how they are together.
-- **Contacts**: what the world brought to the player, one entry per matter, waiting ones first; accept, decline, done, accept again; possible contacts still to come (spoilers).
-- **Decisions**: every engagement decision in effect; a decline is a wish, *Make binding* makes it enforced; an OOC "stop this line" is binding at once.
-- **This game's world**: the changes in effect, the rewritten or disabled lorebook entries and pack texts (editable), what was not checked and why.
-- **World and Engine pages**: facts with provenance, actual history, deviations, anchors, the plan, and in debug mode the final GM prompt, traces and raw JSON.
-
-### 4. Reliability
-
-- Replies are buffered and published only after validation; no JSON or planner text reaches the story.
-- Edits, deletions, swipes, regenerate, continue and branches rebuild the world; a retained message that no longer fits is kept and marked, with *Go to message* and *Branch here and regenerate*.
-- Operational errors are shown out of story with *Retry* and *Details*; input and the last valid state are always kept.
-- Backups, pack updates with a preview of what changed, a backup analysis connection, per-turn tokens and cost, and an alert when a reply is ready.
-
-### 5. Tools
-
-- **canon-lint** (`dist/canon-lint.mjs`): validates a pack's structure and semantics.
-- **canon-pack-builder** (`tools/pack-builder/`): builds a pack from a work's story sources (game scripts or wiki arc pages) with a cheap model; code does dates, timeline, starting state, membership changes and assembly, and every build runs quality checks over the whole pack.
-- **Horae**: story time can follow Horae; Canon Engine publishes its clock for other extensions.
-
-## Requirements
-
-| Item | Supported / tested |
-| --- | --- |
-| SillyTavern | 1.19.0 (release ref `06bde939`, 2026-09-14). Other versions: see `COMPATIBILITY.md` |
-| API | Chat Completion through your existing ST connection (any provider; no JSON-schema or function-calling support required) |
-| Chat type | A single controlling GM character chat. Group chats are refused (explicit guard) |
-| Horae | Optional. Tested with the Horae 1.15.1 fork `TaihouKai/SillyTavern-Horae-Metadata` in metadata mode (read-only public API) |
-
-## Install
-
-The repository folder **is** the extension (it contains `manifest.json`, the built bundle `dist/index.js` and `style.css`; no compilation needed).
-
-1. *Extensions → Install extension* with the repository URL and **`release`** as the branch (the latest verified version; *update* keeps you on it), or copy (`git clone -b release`) this folder into **one** of
-   - `SillyTavern/data/<your-user>/extensions/SillyTavern-CanonEngine`, or
-   - `SillyTavern/public/scripts/extensions/third-party/SillyTavern-CanonEngine`.
-2. Reload SillyTavern. *Extensions* now shows a **Canon Engine** drawer.
-
-Branches and versions: `release` is the latest version that was tested end to end (each one is also a tag, `v<engine version>`, e.g. `v1.54.2`; tags before 1.54.2 also carry the Toaru pack version, `v1.54.1-pack7.1.1`); `main` is development and may hold changes not yet verified — a copy installed from `main` says so in a popup, once per commit. A tag can be installed too (the branch field takes it), but SillyTavern cannot update a tag: reinstall to upgrade.
-
-**Update:** *Extensions → Manage extensions → update*, or replace the folder (`git pull`) and reload. Campaign data lives in your chat files, not in the extension folder, so updating never touches it.
-
-**Uninstall:** delete the folder. Chats keep an inert `canonEngine` metadata block; **Unbind** in the drawer removes it from a chat.
-
-The interface is in Chinese or English (*Advanced settings → Language*). Labels below are the English ones.
-
-## The settings drawer
-
-The drawer is split into cards; every option has an (i) icon with a short explanation.
-
-- **This chat:** the pack library, enabling, and once bound: Inspector, Retry, Re-check chat, Export backup / Import backup, Change pack…, Pause engine / Resume engine, Unbind.
-- **Model and replies:** the analysis connection (and a backup), reply length, OOC keyword, character plans and their model, alert when a reply is ready.
-- **The GM may, for the player character…:** dialogue, reactions and inner thoughts, small actions, trivial everyday matters, movement, items that matter, abilities, combat, decisions, revealing secrets; and whether other people's powers may reach the player character's secrets.
-- **Event log:** grouping events of the same scene, and following Horae's story time.
-- **Persona:** whether Canon ignores Persona Library sections.
-- **Advanced settings:** limits, timeouts, budgets, debug mode, language.
-
-## First-time setup for a chat
-
-1. **Choose an analysis connection first** (see below). A chat can only be enabled once one is chosen.
-2. Open the GM chat. Pick a saved pack from the **Pack library** (**Enable with this pack**) or click **Enable for this chat (import .canon.json)** and choose a file. Every valid imported pack is saved to the library automatically (`data/<user>/user/files/canon-pack-*.json`), so it survives restarts and Docker container updates whenever `data/` is a volume. **View** opens a pack in the timeline window (its canon view) without enabling it for the chat. **✕** removes a pack from the library; chats that use it will ask for its file again.
-3. The wizard shows title/version/hash, validation result, coverage and the HARD count (or precise errors — a World Info file gets a specific "not a history pack" error).
-4. Set the **starting time** on the pack clock (`D<day> HH:MM`), as a calendar date (`2020-07-20 08:00`, using the pack's day-0 date), or pick "start just before event …". No real-world clock is ever used. Horae's current story date/time is shown when available.
-5. Confirm. For an existing chat every persisted message is examined once (not just the model's context window). Persona, inventory, skills and Horae state are **not** reset. A summary shows the mapped start, examined messages, deviations and unresolved issues; **Undo binding** undoes it.
-6. Follow the setup notices: disable the old *history/timeline* lorebook (ordinary setting lore may stay), and remove the old GM-card sentence "history comes from World Info" if present — the engine injects scoped replacement rules (`src/runtime/prompts.ts`, from `docs/GM_INTEGRATION_RULES.md`) while enabled; your card file is never modified.
-
-## Analysis connection (required choice)
-
-Each turn the engine makes several internal analysis calls (read the player's message, find references, review the reply, plan, settle offscreen events) that need careful JSON, not literary quality. Choose either a saved Connection Profile or, explicitly, **Same as the chat** (costly with big models). Chats enabled before this was required keep working and show a reminder.
-
-1. In SillyTavern, connect to the analysis model once and save it as a **Connection Profile** (plug icon → Connection Profiles → save). A fast, cheap, non-reasoning model works best.
-2. Switch back to your story connection.
-3. In *Extensions → Canon Engine*, choose that profile under **Analysis connection**.
-4. If the analysis model is a reasoning model, put its "thinking off" parameter in **Extra request parameters** (Venice: `venice_parameters: {disable_thinking: true}`). SillyTavern takes Include Body Parameters from the active chat preset, not from the profile, so set them here.
-
-The GM's story replies always use the chat's own connection; only internal analysis uses the profile (at `taskTemperature`, default 0.2). A backup analysis connection takes over when the main one fails. If the chosen profile is deleted, turns stop with an actionable error instead of silently using the story model. **Character plans** can use a connection of their own (**Model for character plans**; default: the analysis connection).
-
-## Playing
-
-- Type and press Send as usual. A status bar above the composer shows *Reconciling / Planning / Generating / Validating / Saving*, with **Cancel** (the ST stop button also cancels). After a turn it shows how long each step took and the tokens and cost the provider reported; hover for details (steps, resent model outputs, small automatic fixes).
-- The reply appears only after validation (buffered, not streamed). No JSON, labels or planner text is shown in the story.
-- Swipe, regenerate and continue work through ST's normal buttons; each candidate is validated the same way.
-- A spoiler-free red banner may appear beside a reply after a major deviation. It belongs to that reply variant and disappears if the reply is deleted or swiped away.
-- Mark out-of-character parts of a message with the **OOC keyword** (default `OOC`): they direct the GM or the engine and are never story.
-- **Inspector**: a drawer at the right with grouped pages — Player (Identity, Relationships, Contacts, Decisions), World (This game's world, Facts, History, Deviations, Anchors), Engine (Plan, Debug) — an overview with what needs you, a filter per page and cards with their actions; recovery status. Future anchors and plans stay hidden until you tick *Show spoilers*. *Debug mode* (advanced settings) adds the final outgoing GM prompt, operation traces, coverage manifests and raw JSON.
-
-### How the original story is handled
-
-- **HARD** events always happen with their exact content, outcome and time bounds; only the route changes. A planner prepares the next two pending HARD events from the actual situation.
-- **SOFT / FREE** events are default history: they happen as written unless the story changes them. When their time window opens, the GM is told they are under way (if still possible). The GM also gets, as background only, what other characters currently know, want and are doing according to the next 24 hours of the original story, so nobody notices or chases something earlier than they would — this is explicitly not a list of things that must happen.
-- When a SOFT/FREE event's window closes without the story reaching it, it is settled offscreen: as written when its preconditions hold and the story has not touched its people; judged by the model from actual play when it has (or when a prerequisite happened differently); recorded as not happening when a precondition was broken.
-
-### The player in the world
-
-On the first turn of a new chat the engine reads the Persona into the player's identity (see *Read the Persona* above). From then on:
-
-- **Who knows the player** is kept in three levels: that their organization exists, who they are, specific secrets. Anything the Persona does not mark secret is public; what is secret by nature (membership of a hidden organization) is secret even when unmarked. **Who recognizes the player** on sight (their school, regulars, a whole street, everyone when famous) shows in scenes where those people are.
-- **Organizations** the Persona puts the player in include them in the organization's members (and as its leader when the Persona says so); joining or leaving in play is recorded. An event the player's own organization takes part in reaches them as a required contact.
-- **Relationships and knowers follow play**: a meeting that matters, friendship, a falling-out, a death; someone learning a secret, also through their own power.
-- **The world reaches out** at most once per reply, as an option the GM may use: never history, never consent on the player's behalf. Quiet days bring a small matter from the player's own life.
-- **Decisions** are binding and replayable: a decline is respected as a wish; *Make binding* enforces it; deferring holds until the time named; going to an event in person after declining it joins it.
-- **The player character has what anyone has**: their nature and what their power perceives are read like any person's; a power that reads minds reaches others' secrets, and others' powers reach theirs unless the Persona shields them or the player turns it off. Only working out the player character's next move is never done for them.
-- Changing the Persona later is noticed once: **Update this game's identity** (from here on) or **Keep this game's identity**. **Read the Persona again** is always on the Identity page.
-
-### Timeline window
-
-The **diagram icon in SillyTavern's top bar** opens the timeline window. Boxes sit on a real time axis (each spans its event's window; long gaps are compressed); lanes separate HARD / SOFT / FREE events and events created in this playthrough; arrows are the pack's relations (enables / motivates / precedes / related) and, in the playthrough view, the actual causes recorded during play. A dashed red line marks the current story time.
-
-- **This playthrough:** every canon event's actual status (occurred / changed / did not happen / under way / future) plus new events from play. Future events stay hidden until *Show spoilers* is ticked.
-- **Pack (canon):** the canonical graph as authored (contains spoilers).
-- Search, arc filter, lane toggles, drag to pan, wheel to zoom, *Fit* to see everything; click an event for its summary, required outcome, actual account and relations.
-- **Force complete** (red, under a canon event's description in *This playthrough*, click twice to confirm): records the event as happened along its original route, with its effects and HARD outcomes; later events that depend on it see it as happened, and the plan is rechecked on the next turn. **Undo force complete** undoes it.
-- **Conclude event**: an event under way, or past its window and unsettled, is judged now from what actually happened. **Link story events**: an event that already happened in the story under another name is linked to it. **Re-analyse**: an event's result is judged again, with what the story showed after it.
-- **Tidy my events** (top of the timeline): the analysis model groups your story events into episodes (consecutive beats of one storyline), one box each with a title and a short summary. Display only: history, causes and what the GM sees are unchanged; later events show as usual until you press it again; **Undo tidy** removes the grouping.
-- **Time frames** (packs that declare them: another era reached by time travel, a realm where time runs differently): the axis stays the main clock; events in another frame get a colored stripe and show their local time; *Now* names the scene's frame; **Scene frame** sets it by hand when the engine missed a move. See the authoring guide §3.4.
-- **☆ Focus** (future or ongoing SOFT/FREE events): from 24 hours before the event's window until it ends, the GM gives your character natural in-world chances to be there when it starts (an invitation, news, an errand) without forcing its course or result; the planner may add up to two such steps. Focus is cancelled automatically once the event is settled or its window passes.
-- **Members** and **Natures** (buttons at the top): the organizations as they stand now, and every person's nature and way of thinking.
-- **Time leap**: jump to a later time in one go; the canon events crossed are settled, HARD events still happen, and a long leap is split into chapters by the pack's arcs.
-
-### Edits, deletions and conflicts
-
-Edit or delete any message with ST's normal tools. The engine finds the earliest changed position, replays the unchanged prefix deterministically (no model calls), re-examines changed and dependent messages, and rebuilds facts, plans, banners and Horae context. If a retained later message can no longer follow your edit (example: you change "I save Mira" to "I leave", but a later GM reply still narrates the rescue), its text is **kept**, the message is marked, and generation pauses with two actions: **Go to message** (edit that message) or **Branch here and regenerate** (native branch + regenerate). Nothing is auto-deleted or retconned.
-
-### Copilot: when the game is stuck over the records
-
-Sometimes the records are wrong and the story is right: a misread record files an object with the wrong person, and from then on every reply that mentions it is sent back. When every draft of a turn was sent back, or the engine is stopped at a message, the status bar shows **Copilot (许愿)**. Say what you want in your own words; the copilot proposes a correction of the records (which recorded facts change, and one sentence of what is true in this game).
-
-- The engine tries every proposal before you see it: on a copy of the game for a stopped message, by running the turn itself for a failed turn (the reply that passes waits with the proposal). A proposal the engine refuses is not shown; it goes back to the copilot with the engine's reasons.
-- What you are shown passed as one whole, and you approve or refuse it whole. Nothing changes until you approve; refused, nothing of it stays.
-- **Take it as it stands** (also what the copilot falls back to when no change of facts gets through): the message or this turn's reply is accepted as written, and where it disagrees with the records its version is recorded.
-- Corrections are listed in the dialog and can be undone. They change this game's records only, never the pack.
-- You can also correct a record yourself, without a model: on the inspector's 当前事实 (Facts) page every fact has a ✎ (new value, or remove it), and every entity an "add a fact" fold. Not stuck, the change is recorded at once; stuck, the engine tries it first like a copilot proposal and it waits for your approval. It is listed with the other corrections and undone the same way.
-- In the settings (Copilot card): the connection profile the copilot uses (default: the analysis connection) and your own instructions for it (default text shown in grey).
-
-### Errors and recovery
-
-**诊断报告 / Report** opens a local preview from the status bar above the input box. You can also click an error notification. Choose **复制报告 / Copy report** or **下载 TXT / Save TXT** to share the same text. Export before retrying or reloading, especially if saving itself failed. A successful retry clears the active failure. No debug setting or extra model request is needed.
-
-The top section names the step that stopped the operation. The timeline separates a format retry inside one model request from the rejection of a whole story draft. A report can contain short quotes from errors, character names or other story details. Review the preview before sharing. Older chats cannot reconstruct steps that were never recorded.
-
-Operational problems are shown out of story: invalid pack, unresolved starting time, conflicting retained transcript, provider failure, invalid model JSON, narrative validation failure (after at most 2 repairs, plus one final repair when a HARD event is still broken: the planner first works out a concrete in-world route from the actual situation, and the repair realizes the HARD outcome along it — never an unexplained vanishing), stale response, incompatible adapter, stale memory, persistence failure, context capacity. **Retry** reruns the failed turn or re-saves after a failed save; **Details** shows a copyable report of every attempt. Your input and the last valid state are always kept; no empty or error message is ever added to the chat.
-
-## Reply length, scene grouping, story time
-
-- **Reply length** (optional): a length target such as `about 800–1200 words`, added after the latest message to every draft and revision. It asks for both ends of the range: no wrapping up before the lower bound, closing the scene near the upper bound. No extra request is made.
-- **Group events of the same scene** (off by default): consecutive beats of one ongoing scene go into one story-event box. A box holds at most 4 beats within 90 minutes in one place; leaving a building, a vehicle ride, arriving elsewhere or a gap of about 30 minutes starts a new box, and canon events always get their own box. Every beat keeps its own record; only the grouping changes.
-- **Follow Horae story time** (on by default): with Horae installed and up to date, each new turn starts no earlier than Horae's story time at the end of the previous reply; the reviewer estimates how long the reply itself takes, and a time the reply reads off a clock bounds it. Not used for swipes/regenerations/continuations, while Horae is busy or stale, or when Horae is behind or more than 3 days ahead.
-
-## Backup, restore, pack updates
-
-- Campaign data is stored inside the chat file (`chat_metadata.canonEngine`), so ordinary ST chat backups include it. A chat keeps only a reference to its pack; the pack itself is in the library.
-- **Export backup** downloads a JSON backup (contains the full pack and hidden/spoiler data). **Import backup** restores it into the open chat and revalidates it against the transcript.
-- A chat stays pinned to the pack it was bound with. To change versions use **Change pack…** (or **Update** next to a library pack): it previews changed/added/deleted event ids and changed HARD contracts, requires a backup export first, then revalidates every stored message against the new pack deterministically; only messages whose basis really changed are examined again.
-
-## Making a history pack
-
-`tools/pack-builder/` (canon-pack-builder) builds a pack from a work's story source: game scripts (FGO via Atlas Academy) or wiki arc pages (MediaWiki). Code does the mechanical parts (download, parsing, who is present, dates and the timeline, starting state, membership changes, assembly, `canon-lint`, quality checks); a cheap model (DeepSeek Flash by default, any OpenAI-compatible API) writes the summaries, classifications, entity descriptions, natures and ways of thinking, and judges what code cannot (whether a death holds, whether a state lasts). Python 3.10+, standard library only. A new work needs a project file in `tools/pack-builder/projects/`, and an adapter when its source has a new format. Setup, commands and costs: [tools/pack-builder/README.md](tools/pack-builder/README.md) (Chinese). Downloaded source text, model caches and your API key (`config.json`) stay local; they are git-ignored.
-
-`examples/` holds the history packs of real works: `toaru-index.canon.json`, the *A Certain Magical Index* chronicle built with canon-pack-builder, which the website's demo runs on (sources and license: [examples/README.md](examples/README.md)). `fgo-chronicle.canon.json` is the *Fate/Grand Order* main-story chronicle built the same way from the game's scripts (sources and rights in the same file). The small synthetic packs the tests and docs use are in `examples/demo/`.
-
-## Context size
-
-The engine context (rules + retrieved history + state) adds roughly 3–20k tokens to the story prompt, growing with the size of the pack and how much has happened (a large pack after a few days of story time: about 15k). Each turn also makes several analysis calls (extraction, discovery, review; world reaction, character plans, planning and offscreen adjudication when needed) on the analysis connection; the review is the largest, about 1–2× the engine context. Use a model context of at least 64k tokens for a large pack. After each turn the status line shows the tokens your provider actually reported for all of the engine's requests in that turn (hover for input/output and the number of calls). SillyTavern's own token counter may overstate the total: it double-counts in-chat injections across its categories and, for model names it does not recognise, counts with an OpenAI tokenizer (for Chinese text with a Qwen model about 1.6× too high). If SillyTavern trims the engine context because the prompt does not fit, the turn stops with a *Context capacity* error instead of generating an unchecked reply.
-
-## Advanced settings
-
-`maxRepairs` (2), `maxOrdinaryPlanner` (2), `forcedPlannerAttempt` (on), `budgetChars` (context packet budget, 60000; when the full packet does not fit, a compact form that keeps every fact is tried first), `horizonMinutes`, `taskTimeoutMs`, `draftTimeoutMs`, `taskTemperature` (0.2), debug mode, language. Required matched history and scene constraints are never silently truncated; if they cannot fit, the turn stops with a capacity error.
-
-## Cost and latency
-
-Each managed turn uses your connections several times: reading the player's message, the draft, whole-draft discovery and review; plus world reaction, character plans, planning, offscreen adjudication and impact assessment when needed, and up to two repairs (each repeats discovery + review; a third, final one with a fresh plan only when a HARD event is still broken). Expect roughly 4–8 model calls for an ordinary turn. Every structured reply is first normalized against its JSON schema; fields that decide a check (a player action's quote, a verdict, a HARD status, a violation, the review decision) are never invented, so a reply missing them is sent back. Malformed helper output keeps its complete items or falls back to built-in name matching; every such fix is listed in the timing tooltip and in *Details*.
-
-## Known limitations
-
-- **Live-model testing is limited.** Besides the deterministic mocked suites, live sessions were run through Venice (`qwen-3-8-flash`, `qwen3-235b-a22b-instruct-2507`, `z-ai-glm-5-3-flash`, DeepSeek 4.1 Flash) and DeepSeek's official API with Chinese packs of 200 to 1,900 events. Expect up to a few minutes and a few US cents per turn on such models. Small models produce imperfect JSON; the engine repairs unambiguous slips and retries, but other providers/models are untested. The deterministic gates bound but cannot eliminate semantic model errors.
-- Group chats are unsupported (activation is refused). Simultaneous writes to the same chat from different browsers/devices are unsupported; within one browser profile a second tab is blocked from writing. ST's server-side chat integrity check is the only cross-device protection.
-- Engine-managed replies are buffered (no token streaming). *Continue* is implemented as a private continuation instruction (not ST's assistant prefill) and the whole revised message is validated.
-- When Horae memory is stale after edits and its supported re-analysis cannot refresh it in time, Horae's whole injected snapshot is excluded from that reply (not partially repaired).
-- Semantic candidate search is lexical (word/CJK-bigram IDF) plus model-side mapping over an occurrence catalogue; no embeddings.
-- Background generations that would post directly to chat (`quietToLoud`) are blocked while the engine is enabled.
-
-## For other extensions: clock API
-
-Canon Engine publishes its committed story clock (read-only):
-
-```js
-const clk = window.CanonEngine?.api?.getClock?.();
-// { active: true, packId, tick, tickHi, precision, day, minute, date: "2020/09/18" | null, time: "20:00", weekday: 5, label: "2020-09-18 20:00 (D61)" }
-document.addEventListener('canon-engine:clock', (e) => console.log(e.detail)); // fires when it changes
+```text
+浏览器里的酒馆扩展
+    │  同一站点、登录会话、POST /api/plugins/canon-memory/search
+    ▼
+Luker 服务端插件 canon-memory ─── 读取该账户已保存的检查点 .jsonl
+    │  共享本地套接字 /run/canon-memory
+    ▼
+PostgreSQL 15 · canon_memory 库 · ce 命名空间
+    ├── checkpoint_event   事件、检索词、来源
+    └── checkpoint_asset   物品、账户、借贷、流水
 ```
 
-`active` is false when the current chat is not bound or the engine is disabled. A pack with time frames adds `frame: { id, name, main, local }` (the scene's frame; the other fields stay the main clock). `date` is null when the chat has no day-0 calendar date. The Horae fork above reads this clock to catch up after canon time skips.
+- **存档是恢复依据。** 聊天文件第一行的 `chat_metadata.canonEngine` 保存账本、选中回复和资产批次等。历史包另存于账户文件目录。改剧情或资产请用酒馆与工作台，直接改数据库会被下次核对覆盖。
+- **数据库是可重建的检索索引。** 服务端核对本局和分支，按存档更新这两张表，返回命中编号和校验值。前端核对版本、事件、资产和命中结果后使用。无须手工导入 SQL、复制全部聊天或配置向量模型。
+- **隐私边界。** 事件表排除标为 `secret` 的事件，仍含部分限知事件的内容。资产表含名称、金额与备注等。数据库、存档、工作台历史和备份都按私人资料保护。浏览器的工作台问询历史、窗口位置等不会靠数据库在设备间同步。
+- **手机与电脑共用酒馆服务。** 手机打开同一个酒馆站点并登录绑定账户即可。浏览器不连接数据库，手机也不用填数据库地址、端口或密码。
 
-## For developers
+## 1. 获取代码，检查已有的酒馆
 
-| Path | Content |
+以下命令用 **Windows PowerShell 7 + Docker Desktop 的 Linux 容器**。请在同一个 PowerShell 窗口逐段执行，遇到错误先停下排查。已验证的组合为 Node.js 24.16、npm 11、Docker Compose 5.4、Luker 2.11.0-beta.1。其他 SillyTavern 发行版需先核对服务端插件加载、登录账户、聊天目录和 `pg` 依赖。
+
+```powershell
+# 已经有本分支工作目录时跳过 clone，在仓库根目录开始
+git clone --branch codex/canon-2-phase1 https://github.com/Minecraft-ZB/SillyTavern-CanonEngine.git
+Set-Location -LiteralPath .\SillyTavern-CanonEngine
+$Repo = (Get-Location).Path
+node --version
+npm.cmd ci
+npm.cmd run build
+docker compose version
+```
+
+此仓库需有读取权限。用 Git 凭据管理器登录，避免把令牌写进命令、项目或插件设置。构建会生成通用的 `dist/index.js`。
+
+**按实际目录改下面的示例值。** `$Luker` 放宿主的基础 Compose 文件，`$Account` 用数据文件夹名，`$Character` 用聊天所在文件夹名，`$ChatFile` 包含 `.jsonl`。名称可含空格、括号、方括号和 #。
+
+```powershell
+$Luker = 'D:\Luker'
+$Account = 'default-user'
+$Character = 'Harbor'
+$ChatFile = 'Harbor - Checkpoint #1.jsonl'
+$Data = Join-Path $Luker "data\$Account"
+$Chat = Join-Path $Data "chats\$Character\$ChatFile"
+$Front = Join-Path $Data 'extensions\SillyTavern-CanonEngine'
+$Server = Join-Path $Luker 'plugins\canon-memory'
+Set-Location -LiteralPath $Luker
+docker compose -f docker-compose.yml config --services
+docker compose -f docker-compose.yml exec -T luker id -u
+docker compose -f docker-compose.yml exec -T luker node -p "require('pg/package.json').version"
+```
+
+继续前检查以下条件。
+
+- 酒馆已在运行，基础文件名为 `docker-compose.yml`，服务名为 `luker`。若不同，后面所有命令、`$dc` 和附加文件里的服务名须一起调整。沿用原来的 Compose 项目名、环境文件和已有的所有 `-f` 参数。发现已有 `canon-memory-db` 时，先看[升级说明](#upgrade)。
+- 基础服务应已持久化以下目录。缺少挂载时先备份并迁出现有容器内的文件，空目录直接覆盖挂载会让旧内容暂时不可见。
+- 当前模板对应的酒馆用户编号为 `0`，镜像内有 Node.js 的 PostgreSQL 客户端 `pg`（实测 8.21.0）。`pg` 由酒馆进程加载。若找不到，请在自己的酒馆镜像项目里添加该运行依赖、重新构建镜像并复查。开发仓库的 `npm ci` 只负责构建。
+- **先备份**聊天、账户的 `user/files/canon-pack-*.json`、已有扩展、服务端插件、`config/config.yaml` 和 Compose 文件。将备份放在仓库及酒馆公开目录以外。操作前等待生成、存档和其他写入结束。
+
+```yaml
+# 这是已有 docker-compose.yml 的路径示意，只核对这些挂载
+services:
+  luker:
+    volumes:
+      - ./data:/home/node/app/data
+      - ./plugins:/home/node/app/plugins
+      - ./config:/home/node/app/config
+```
+
+## 2. 准备一份已启用编年史的检查点
+
+**已启用并保存好目标检查点时，跳到第 3 步。** 已有定向构建的机器请保留它。普通前端没有绑定身份，覆盖后会看不到专用工具栏。
+
+首次使用时，在酒馆账户扩展目录安装通用版。若之前在另一个路径装过同名插件，找到实际生效的目录，避免加载两份。
+
+```powershell
+Set-Location -LiteralPath $Repo
+if (Test-Path -LiteralPath $Front) { throw '已存在扩展，请先核对安装目录和备份，已有绑定请跳过本段' }
+New-Item -ItemType Directory -Path (Join-Path $Front 'dist') -Force | Out-Null
+Copy-Item -LiteralPath 'manifest.json','style.css' -Destination $Front
+Copy-Item -LiteralPath 'dist/index.js' -Destination (Join-Path $Front 'dist\index.js')
+```
+
+1. 刷新酒馆，打开目标对话。首次启用先到「扩展 → Canon Engine」选择分析用连接，在「历史包库」选「用此包启用」，或导入 `.canon.json` 历史包。可用[示例包](examples/demo/demo.canon.json)。核对开局时间和历史包，再确认绑定。分析已有剧情可能产生模型费用。
+2. 在酒馆里保存检查点，**进入新生成的那份聊天**，等插件就绪、存档完成。重新核对 `$ChatFile` 和 `$Chat` 指向这份副本。已在副本上操作的用户无须再次复制。
+3. 使用服务端实际保存的 `data/<账户>/chats/<角色目录>/<聊天>.jsonl`。群聊、导出的对话、离线查看页和世界书文件不适用。首次绑定前若已有很多剧情，务必留好原文件。
+
+## 3. 一次构建配套的前端和服务端
+
+输出路径必须是仓库外的绝对路径，当前构建脚本在 Windows 上需要与仓库同盘。下面用仓库旁边的新目录。若上级目录也受 Git 管理或会被网站公开，请改到同盘的私人目录。
+
+```powershell
+Set-Location -LiteralPath $Repo
+if (-not (Test-Path -LiteralPath $Chat -PathType Leaf)) { throw '请核对检查点文件路径' }
+$Output = Join-Path (Split-Path -Parent $Repo) ('canon-private-' + [guid]::NewGuid().ToString('N'))
+$Bound = Join-Path $Output 'checkpoint.js'
+node scripts/build.mjs --checkpoint $Chat $Bound --with-memory
+if ($LASTEXITCODE -ne 0) { throw '构建未完成，先不要复制文件' }
+Get-ChildItem -LiteralPath $Output -Recurse -File | Select-Object Name,Length
+```
+
+| 产物 | 安装位置 | 用途 |
+| --- | --- | --- |
+| `checkpoint.js` | `$Front\dist\index.js` | 识别目标检查点和可核对来源的分支，打开专用界面 |
+| `canon-memory/index.mjs` | `$Server\index.mjs` | 读取酒馆已保存的记录、核对并更新数据库 |
+| `canon-memory/scope.json` | `$Server\scope.json` | 绑定账号、角色目录、文件名及分支来源，仅放服务端 |
+| 仓库的 `manifest.json`、`style.css` | `$Front` 根目录 | 版本、加载入口与界面样式 |
+
+`scope.json` 含私人标识。整个输出目录都请留在本机。不要把服务端文件复制到前端目录。源码 [server/canon-memory/index.mjs](server/canon-memory/index.mjs) 引用了 TypeScript，需要安装上面生成的文件。
+
+## 4. 初始化 PostgreSQL
+
+[compose.yaml](server/canon-memory/compose.yaml) 是附加配置，需要和原酒馆的 Compose 文件一起使用。[init.sh](server/canon-memory/init.sh) 用于初始化全新数据卷。**已经合并过这些配置的机器跳过本步**，沿用原先的项目名及卷。
+
+先检查数据库的本地身份认证。模板通过共享的 Unix 套接字（两个容器间的本地通信文件）识别进程用户。默认把酒馆容器的 `root` 映射为受限角色 `ce_index`。若第 1 步的用户编号不是 0，需按数据库容器能识别的实际系统用户名，调整初始化脚本中 `ce_local root ce_index` 的中间一项，确认双方用户编号对应后再初始化。不要为此把现有酒馆提升到 root 或关闭认证。
+
+```powershell
+Set-Location -LiteralPath $Luker
+$Overlay = Join-Path $Luker 'compose.canon.yaml'
+$Init = Join-Path $Luker 'config\canon-memory-init.sh'
+if ((Test-Path -LiteralPath $Overlay) -or (Test-Path -LiteralPath $Init)) { throw '已有配置，先核对现有部署' }
+Copy-Item -LiteralPath (Join-Path $Repo 'server\canon-memory\compose.yaml') -Destination $Overlay
+$ScriptText = [IO.File]::ReadAllText((Join-Path $Repo 'server\canon-memory\init.sh'))
+[IO.File]::WriteAllText($Init, $ScriptText.Replace("`r`n","`n"), [Text.UTF8Encoding]::new($false))
+$dc = @('-f','docker-compose.yml','-f','compose.canon.yaml')
+docker compose @dc config --quiet
+if ($LASTEXITCODE -ne 0) { throw '请检查合并后的 Compose 配置' }
+docker compose @dc up -d --wait canon-memory-db
+docker compose @dc ps
+```
+
+预期数据库服务变为 `healthy`。这里用 LF 换行、无 BOM 的 UTF-8 保存脚本，避免 Windows 换行导致初始化中断。以后从这个目录管理服务都要带上 `@dc` 所列的两个文件。在新的 PowerShell 窗口要重新定义变量。
+
+| 配置 | 实际作用 |
 | --- | --- |
-| `src/core/` | The engine, with no host: `domain/` (pack validation/lint, time, reducer, scheduler, world query), `runtime/` (replay/reconcile, operation pipeline, planner, adjudicator, context/retrieval, narrative integration, gate, prompts, model task runner; `host.ts` is what a host provides), `ui/` (timeline window, inspector, texts). Its public API is `src/core/index.ts`; built alone as `dist/canon-core.mjs` |
-| `src/hosts/web/` | Canon Engine Play, the web host: saved games in IndexedDB, any OpenAI-compatible API, the GM's instructions, the page (built into `site/play/`) |
-| `src/hosts/sillytavern/` | The SillyTavern host: adapter (managed generation, prompt hooks, persistence), Horae as the scene tracker, World Info as lore entries, settings drawer, wizard, library, notifications, clock API, writer lock |
-| `schemas/` | Pack schema (1.0.0) and runtime task schemas |
-| `docs/` | Architecture, runtime schemas, GM integration rules, world-state contract, acceptance tests, test report, user guide, authoring guide |
-| `tests/unit` | Domain/runtime acceptance tests (vitest) |
-| `tests/e2e` | Real ST/Horae integration proof (Playwright + mock OpenAI-compatible server) |
-| `tools/pack-builder` | canon-pack-builder: builds history packs from story sources (Python; `python -m unittest discover -s tests` in that folder) |
-| `site/` | The website (GitHub Pages). Its live demo (`site/src/demo.ts`) is the engine's own code — pack loading, the canon replayed to a chosen day, the timeline window — bundled by `scripts/build-site.mjs`; `.github/workflows/pages.yml` builds and deploys it on every push that changes it, the engine or the examples |
+| `pgvector/pgvector:0.8.0-pg15-trixie` | 提供 PostgreSQL 15。当前检索使用相邻双字词和 GIN 倒排索引，按词查事件，无须启用向量扩展 |
+| `canon_store` | 持久保存数据库文件。初始化脚本只在首次创建空库时运行 |
+| `canon_socket` | 数据库写入 `/var/run/postgresql`，酒馆只读挂载到 `/run/canon-memory`。关闭 TCP 监听，数据库容器无网络，不发布 5432 |
+| `canon_memory`、`ce_index`、`ce` | 依次是数据库、插件登录角色、放表的命名空间。首次初始化后用本地身份验证，无须手填密码 |
+| `ce.checkpoint_event`、`ce.checkpoint_asset` | 首次有效查库时由插件建表。新库只看见 `ce`，暂时没有表是正常的 |
 
-```
-npm install
-npm run build        # boundary check + validators + dist/index.js + dist/canon-core.mjs + dist/canon-lint.mjs
-npm test             # boundary check + unit/acceptance tests
-PROMPT_LOG=out/a npm test; …; PROMPT_LOG=out/b npm test; node scripts/prompt-log-compare.mjs out/a out/b
-                     # a refactor that must not change what the models are sent: every request compared
-node scripts/build-site.mjs                   # the website into site/; preview with any static server, e.g. python -m http.server -d site
-node tests/e2e/mockServer.mjs 5555 &          # then, with ST running on :8000 and this extension installed:
-node tests/e2e/integration.mjs                # or a section: node tests/e2e/integration.mjs S5
-node scripts/build-site.mjs && node tests/e2e/play.mjs   # Canon Engine Play with the mock server (no SillyTavern)
-node tests/e2e/story-session.mjs
-node dist/canon-lint.mjs path/to/pack.canon.json   # validate a pack (structure + semantics)
+## 5. 安装两端，启动酒馆
+
+确认 `$Luker\plugins` 中的服务端插件都可信。编辑 `$Luker\config\config.yaml`，找到以下两个**顶层**设置并修改已有值。服务端插件会在酒馆进程里运行，启用前请检查目录，避免重复键。
+
+```yaml
+enableServerPlugins: true
+serverPluginsPath: ./plugins
 ```
 
-Stop the ST test server, the mock server and any browser after a run. See `docs/ARCHITECTURE.md`, `docs/RUNTIME_SCHEMAS.md`, `COMPATIBILITY.md` and `docs/TEST_REPORT.md`.
+确认备份可用，等待酒馆空闲。下面会短暂停止酒馆并替换插件文件。数据库卷和聊天文件继续沿用。首次加入挂载需要重建酒馆容器，单纯 restart 不会增加挂载。
+
+```powershell
+Set-Location -LiteralPath $Luker
+$SrvBuild = Join-Path $Output 'canon-memory'
+$SrvFiles = @((Join-Path $SrvBuild 'index.mjs'),(Join-Path $SrvBuild 'scope.json'))
+$FrontFiles = @((Join-Path $Repo 'manifest.json'),(Join-Path $Repo 'style.css'))
+foreach ($f in ($SrvFiles + $FrontFiles + @($Bound))) {
+    if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { throw "缺少 $f" }
+}
+docker compose @dc stop luker
+if ($LASTEXITCODE -ne 0) { throw '酒馆未停止，请检查服务名' }
+New-Item -ItemType Directory -Path $Server,(Join-Path $Front 'dist') -Force -ErrorAction Stop | Out-Null
+Copy-Item -LiteralPath $SrvFiles -Destination $Server -Force -ErrorAction Stop
+Copy-Item -LiteralPath $FrontFiles -Destination $Front -Force -ErrorAction Stop
+Copy-Item -LiteralPath $Bound -Destination (Join-Path $Front 'dist\index.js') -Force -ErrorAction Stop
+docker compose @dc up -d --no-deps --force-recreate luker
+docker compose @dc ps
+```
+
+如果部署过程中断，先补齐同一次构建的全部文件或还原整套备份，再启动酒馆。不要把旧插件副本留在插件加载目录下。
+
+## 6. 验证前端、后端与存档一致
+
+**第一关，酒馆进程能连库。** 在 `$Luker` 下执行这段只读查询，应看到 `ce_index` 和 `canon_memory`。社区版镜像的工作目录若不同，请从能加载 `pg` 的酒馆目录执行。
+
+```powershell
+@'
+const {Client} = require('pg');
+const db = new Client({host:'/run/canon-memory',user:'ce_index',database:'canon_memory'});
+(async()=>{
+  await db.connect();
+  try { console.log((await db.query('SELECT current_user, current_database()')).rows); }
+  finally { await db.end(); }
+})().catch(e=>{ console.error(e.message); process.exitCode=1; });
+'@ | docker compose @dc exec -T luker node -
+```
+
+**第二关，前端实际拿到了当前分支的数据。**
+
+1. 用同一账户强制刷新酒馆页面，打开第 2 步的检查点，等编年史就绪。确认输入框上方可见「资产」「AI 工作台」「运行监控」「更多」。
+2. 点「更多 → 记忆协作」，输入存档中已出现过的人名或事件，点 **「仅查数据库」**。这一步不发剧情、不调用模型。打开存档时可能自动触发一次核对。
+3. 应看到「PostgreSQL 已核对」、非保密事件数、含流水的资产条数和存档版本，以及「本地筛选 · … 条候选 · 未调用模型」。零候选可能只是没有命中。若提示「数据库未对齐」，本次连接尚未通过验收。
+4. 在「运行监控」看数据库核对和记忆检索。遇到错误，打开失败步骤复制诊断报告，分享前检查是否含剧情或个人信息。浏览器开发者工具的网络面板中，`POST /api/plugins/canon-memory/search` 应返回 200，仍要看前端校验结果。
+
+**第三关，可选的数据库复核。** 只看汇总，不打印事件和资产正文。多个分支可能共用一个库，下列数字会合并所有已索引分支，不能直接与单局相等比较。
+
+```powershell
+docker compose @dc exec -T --user postgres canon-memory-db psql -U postgres -d canon_memory -c "SELECT count(DISTINCT scope) AS scopes, count(*) AS events FROM ce.checkpoint_event;"
+docker compose @dc exec -T --user postgres canon-memory-db psql -U postgres -d canon_memory -c "SELECT kind, count(*) FROM ce.checkpoint_asset GROUP BY kind ORDER BY kind;"
+```
+
+### 可选 · 接入 AI 专项召回
+
+数据库验证可独立完成。需要模型筛选记忆时，在酒馆服务端的密钥管理器里添加 **DeepSeek** 凭据，将其标签精确设为 `Canon Engine - Checkpoint 1 - Flash 1214`，同名只留一条。这里给出的是**标签**。具体密钥只交给酒馆的密钥管理器。
+
+- 「试跑专项召回」使用 `deepseek-flash`，发送问题和相关资料片段，可能按实际用量收费。默认上限 2 次，可调到 4 次，同时最多 2 路，专项总限时 35 秒。最多合并补查 6 条公开的直接前因，不循环向上查询。
+- 「发言、右滑和重新生成时检索记忆」控制自动召回。第一次发剧情前检查这个选项和工作台里的本局设置。数据库掉线或校验不通过时，自动流程保留原上下文，监控会标明原因。
+- AI 工作台默认跟随正文模型，可另选已保存的连接。工具查询和修改提案遵循[工作台说明](docs/v2/TRIAL.md#ai-工作台)。本地查库通过只证明数据连接可用，模型费用、凭据及生成质量需分别核对。
+
+## 前后端对接细节
+
+前端入口在 [checkpoint.ts](src/hosts/sillytavern/checkpoint.ts)，请求使用酒馆的 `getRequestHeaders()`、当前登录会话和防跨站请求校验。服务端在 [index.mjs](server/canon-memory/index.mjs) 注册 `/search`，酒馆挂载到 `/api/plugins/canon-memory/search`。没有额外的 HTTP 服务、跨域配置或前端数据库连接串。
+
+| 字段 | 谁产生，怎样使用 |
+| --- | --- |
+| 请求 `scope`、`file`、`character` | 前端按当前聊天、会话、分支、历史包和目录确定范围。服务端从登录账户的聊天根目录读取文件，核对绑定与分支来源，不接受完整路径 |
+| 请求 `terms` | [检索逻辑](src/v2/search-index.ts)从问题和本局线索提取短词。服务端最多接受 160 项，每项长度最多 6。空数组可用于只核对索引 |
+| 请求 `readIds` | 可选，一次最多 6 个不重复的事件编号。补查只接受本局公开的玩家或 GM 事件 |
+| 请求和响应 `assetRules` | 构建时计算[资产规则](src/core/runtime/assets.ts)的 SHA-256 校验值。两端版本不一致时停止使用该结果 |
+| 响应 `scope`、`revision`、`proof`、`count`、`assetProof`、`assetCount` | 核对聊天范围、存档版本、事件及资产的内容和条数，防止串局或读到旧版本 |
+| 响应 `hits`、`evidence` | 命中和补查的编号。前端用[本局已有记录](src/hosts/sillytavern/live-recall.ts)还原内容并筛选。该接口不让模型提交 SQL 或直接写聊天 |
+
+服务端在事务中核对已保存的账本，并按当前选中的回复重放资产批次。只重建有差异的表中属于当前分支的行。新分支和检查点要先等酒馆保存独立身份，再查询。切换候选回复时，旧回复的资产会暂时退出当前结果，切回后按保存记录恢复。手动修改原文可能让相关批次暂停，需在资产页核对。换账户、换历史包或迁移到无法核对来源的聊天时，按第 3 步重新绑定。当前安装适用于一个绑定账户及其指定检查点和可核对的分支。
+
+## 常见问题
+
+| 现象 | 先查什么 |
+| --- | --- |
+| `Open the checkpoint in the host once before binding` | 进入刚创建的副本并等待保存。核对文件名与存档内的聊天名，别手改绑定值 |
+| `No enabled checkpoint binding` 或找不到文件 | 确认编年史已启用，打开的是单人聊天实际文件。核对 `$Chat`、`chats` 层级以及输出绝对路径 |
+| 看不到资产、工作台或记忆协作 | 检查绑定脚本是否装成 `$Front\dist\index.js`。核对登录账户、选中聊天、插件是否重复安装，强制刷新 |
+| `Cannot find package 'pg'` 或 HTTP 404 | 检查酒馆镜像内的依赖、启用服务端插件的设置、挂载路径和启动日志。确认服务端目录有编译后的 `index.mjs` 和 `scope.json` |
+| HTTP 400 / 403 | 400 先检查短词与补查编号。403 检查登录会话、请求头、账户、目录、文件和分支来源。确保服务端能直接读取该文件 |
+| HTTP 409 或资产规则不一致 | 重新生成配套的前后端，同步安装后重启酒馆并刷新浏览器。不能靠清空数据库解决 |
+| HTTP 503、超过 4 秒或 `index_unavailable` | 先等本局保存完成，查 `docker compose @dc ps`、共享挂载和第 6 步的只读查询。检查是否有未完成的存档操作 |
+| `Peer authentication failed`、`ce_index` 不存在 | 核对进程用户编号、初始化日志、脚本换行和数据卷是否曾初始化过。改脚本后重启不会更新已有卷的认证规则 |
+| 已记账，但「索引待同步」 | 保存成功后只点「仅重试同步」。不要重复确认同一批操作 |
+| 查库通过但召回没发请求 | 看监控中的候选、调用上限、自动检索开关、DeepSeek 标签是否缺失或重名。零候选时可跳过模型 |
+
+本机查看日志可用 `docker compose @dc logs --tail 80 luker canon-memory-db`。日志可能含路径、请求内容或敏感信息，分享前先脱敏。
+
+<a id="upgrade"></a>
+## 升级与回退
+
+1. 保留原来的项目目录、Compose 文件、数据卷、备份和**最初绑定的检查点**。按第 1 步设置变量。若数据库配置已合并进主文件，只用 `$dc = @('-f','docker-compose.yml')`。若采用上文的附加文件，仍用 `$dc = @('-f','docker-compose.yml','-f','compose.canon.yaml')`。
+2. 在开发仓库检查 `git status` 和 `git branch --show-current`。工作区干净且已在 `codex/canon-2-phase1` 时用 `git pull --ff-only origin codex/canon-2-phase1` 更新，再执行 `npm.cmd ci`、`npm.cmd run build`。酒馆内直接更新仓库会拿到通用前端，定向安装请走下列步骤。
+3. 跳过第 2、4 步，用原绑定检查点执行第 3 步。确认新旧 `scope.json` 的账户、目标和分支来源一致。若意外不同，先查当初绑定的文件，暂停替换。按第 5 步安装并重启，按第 6 步验证。
+4. **回退**时等酒馆空闲，停用自动检索，停止酒馆，恢复成套的旧前端、服务端、绑定及原来的配置，用原项目和原文件组合启动。若原先没有服务端插件，把新增目录移到加载目录之外，保留数据库卷。恢复程序文件不会撤销已经写入的剧情或资产，如有需要另行恢复对应存档。
+
+不要在真实项目运行 `docker compose down -v`。索引可从存档重建，其他服务的数据卷也可能被这条命令删除。数据库备份不能替代聊天和历史包备份。
+
+<a id="test"></a>
+## 隔离验证与开发
+
+在仓库根目录执行。先按第 1 步安装依赖。下面的数据库测试使用自动生成的虚构存档、独立 Compose 项目和临时卷，需要仓库上级目录可写、Docker 允许挂载临时目录。测试不会读取真实酒馆账户或调用模型。
+
+```powershell
+Set-Location -LiteralPath $Repo
+npm.cmd run build
+npm.cmd run typecheck
+npm.cmd test
+
+# 仅在本机缺少测试镜像时拉取。dev 标签会随上游更新
+docker pull ghcr.io/funnycups/luker:dev
+docker pull pgvector/pgvector:0.8.0-pg15-trixie
+node tests/e2e/v2-memory-stack.mjs
+```
+
+[数据库测试](tests/e2e/v2-memory-stack.mjs)会编译两端，在 Luker 镜像里用模拟的路由和账户请求调用真实服务端处理函数，连到新建的 PostgreSQL。应看到 `Verified event and asset indexes at synthetic revision 1` 和 `2`。覆盖首次建表、读取、重复查询、切换回复、拒绝错误账户和不匹配的资产规则，结束时清理本次测试创建的容器与卷。真实网页登录、请求头和宿主插件加载仍按第 6 步验收。
+
+独立的 `npm.cmd run v2:lab` 和 `npm.cmd run v2:postgres` 用于[码头试验](docs/v2/TRIAL.md)，与酒馆实际使用的数据库分开。[原版英文说明](UPSTREAM.md)保留基础引擎的架构、历史包编写与调试资料。本分支的安装、定向绑定和服务端配置以本文为准。

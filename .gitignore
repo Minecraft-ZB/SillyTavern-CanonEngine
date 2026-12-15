@@ -7,3 +7,12 @@ site/js/engine-demo.js
 site/css/engine.css
 dist/canon-core.mjs
 site/play/play.js
+**/canon-memory/scope.json
+checkpoint.js
+.env
+.env.*
+!.env.example
+*.jsonl
+*.dump
+*.sql.gz
+/private/

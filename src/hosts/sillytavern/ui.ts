@@ -1,3 +1,4 @@
+import {mountOverview} from './overview';
 // Small persistent UI: status pill near the composer, settings drawer, binding wizard,
 // on-demand inspector (spoilers behind a toggle), per-variant banners and conflict markers.
 import { VOICE_KINDS, playerVoice, labelForError, formatUsd, interpretationsFor, baseKey, parseTickLabel, parseDateLabel, parseOriginLabel, formatTick, parseLeapTime, t, setLang, getLang, COPILOT_GUIDE_EN, COPILOT_GUIDE_ZH, GraphPanel, packGraph, currentGraph, createInspector, validatePackText, type CanonEngine, type EngineSettings, type LoadedPack, timelineData } from '../../core';
@@ -10,6 +11,10 @@ import type { WriterLock } from '../browser/lock';
 import { primeNotifications, systemNotificationsAvailable } from './notify';
 import { listLibrary, saveToLibrary, loadFromLibrary, removeFromLibrary, type LibraryEntry } from './library';
 
+import { liveBuild, recallLabel, showRecall, monitorCenter } from './checkpoint';
+import {symbol} from './symbol';
+import {openWorkshop} from './workshop';
+import {applyLocal} from './workshop-session';
 export { t };
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -19,6 +24,7 @@ let H: StHost;
 export const CHAT_PROFILE = '__chat__';
 let getSettings: () => StSettings;
 let getLock: () => WriterLock | null;
+let overview:ReturnType<typeof mountOverview>|undefined;
 let inspector: ReturnType<typeof createInspector> | null = null;
 let graphPanel: GraphPanel | null = null;
 /** A library pack opened for viewing (历史包库 → 查看): shown in the graph without binding it to a chat. */
@@ -33,6 +39,8 @@ export function mountUi(engine: CanonEngine, host: StHost, settings: typeof getS
   mountSettings();
   mountStatus();
   mountTopButton();
+  overview?.destroy();
+  overview=liveBuild?mountOverview(E,(target)=>openWorkshop(H,E,getSettings,true,target)):undefined;
   inspector = createInspector({
     engine: () => E, settings: () => getSettings(), saveSettings: () => ctx().saveSettingsDebounced?.(), refreshUi, toast, tip,
     lastDraftPrompt: () => gen.lastDraftPrompt,
@@ -98,6 +106,13 @@ function mountStatus() {
     const act = b.dataset.act;
     if (act === 'more') { b.setAttribute('aria-expanded', String(b.getAttribute('aria-expanded') !== 'true')); return; }
     if (act === 'graph') openGraph();
+    if (act === 'recall') showRecall(H, E);
+    if (act === 'workshop') openWorkshop(H,E,getSettings);
+    if (act === 'overview') overview?.open();
+    if (act === 'overview-switch') overview?.toggle();
+    if (act === 'assets') openWorkshop(H,E,getSettings,true);
+    if (act === 'monitor') monitorCenter(H)?.show();
+    if (act === 'monitor-copy') void monitorCenter(H)?.quickCopy();
     if (act === 'inspect') toggleInspector(true);
     if (act === 'cancel') E.cancel();
     if (act === 'retry') void E.retry().catch(e => reportError('retry', e)).finally(refreshUi);
@@ -193,7 +208,7 @@ function renderStatus() {
   const el = document.getElementById('canon-engine-status');
   if (!el) return;
   const camp = E.campaign();
-  if (!camp) { el.style.display = 'none'; return; }
+  if (!camp) { overview?.update(undefined); el.style.display = 'none'; return; }
   el.style.display = '';
   const st = E.status;
   const phase = camp.enabled ? (H.isGroup() ? 'disabled' : st.phase) : 'disabled';
@@ -209,7 +224,11 @@ function renderStatus() {
   else if (err) msg = `${labelForError(camp.recoveryState.errorKind || st.errorKind || '')}: ${(camp.recoveryState.reason || st.message || '').slice(0, 220)}`;
   else if (busy) msg = st.message;
   const tm = E.lastTimings;
-  const dur = (ms: number) => (ms >= 60000 ? `${Math.floor(ms / 60000)}m${Math.round((ms % 60000) / 1000)}s` : `${Math.max(1, Math.round(ms / 1000))}s`);
+  const dur = (ms:number) => {
+    if(ms<1000)return Math.max(0,ms)+' ms';
+    const seconds=Math.round(ms/1000);
+    return seconds>=60?Math.floor(seconds/60)+'m'+seconds%60+'s':seconds+'s';
+  };
   const rp = tm?.reply;
   const replyBits = rp ? [
     rp.outputTokens ? `${t('outTokens')} ${rp.outputTokens}${rp.reasoningTokens ? ` (${t('thinking')} ${rp.reasoningTokens})` : ''}${rp.maxTokens ? ` / ${t('limit')} ${rp.maxTokens}` : ''}` : '',
@@ -222,27 +241,40 @@ function renderStatus() {
   const memoPart = (tm?.memo ? ` · <span class="canon-memo" title="${esc(t('memoNote'))}">${t('memoUsed').replace('{n}', String(tm.memo))}</span>` : '')
     + (tm?.memoStale?.length ? ` · <span class="canon-memo" title="${esc(t('memoStaleNote'))}">${t('memoStale').replace('{steps}', tm.memoStale.map((s) => t('step_' + s)).join('、'))}</span>` : '');
   const timing = !busy && !conflict && tm && tm.steps.length
-    ? `<span class="canon-timing" title="${esc([...tm.steps.map((s) => `${t('step_' + s.step)}: ${dur(s.ms)}${s.count > 1 ? ` ×${s.count}` : ''}${s.retries ? ` (${t('resent')} ${s.retries})` : ''}`), ...(E.settings.debug && tm.repairs?.length ? tm.repairs.flatMap((v, i) => ['', `${t('repairWhy').replace('{n}', String(i + 1))}:`, ...v.map((x) => `- ${x}`)]) : []), ...(tm.rejects?.length ? ['', `${t('resentWhy')}:`, ...tm.rejects] : []), ...(tm.fixes?.length ? ['', `${t('fixedWhy')}:`, ...tm.fixes] : [])].join('\n'))}">${t('lastTurn')} ${dur(tm.totalMs)}：${tm.steps.slice().sort((a, b) => b.ms - a.ms).map((s) => `${esc(t('step_' + s.step))} ${dur(s.ms)}${s.count > 1 ? `×${s.count}` : ''}${s.retries ? `（${esc(t('resent'))}${s.retries}）` : ''}`).join(' · ')}${replyPart}${tokenPart}${memoPart}</span>`
+    ? `<span class="canon-timing" title="${esc([...tm.steps.map((s) => `${t('step_' + s.step)}: ${dur(s.ms)}${s.count > 1 ? ` ×${s.count}` : ''}${s.retries ? ` (${t('resent')} ${s.retries})` : ''}`), ...(E.settings.debug && tm.repairs?.length ? tm.repairs.flatMap((v, i) => ['', `${t('repairWhy').replace('{n}', String(i + 1))}:`, ...v.map((x) => `- ${x}`)]) : []), ...(tm.rejects?.length ? ['', `${t('resentWhy')}:`, ...tm.rejects] : []), ...(tm.fixes?.length ? ['', `${t('fixedWhy')}:`, ...tm.fixes] : [])].join('\n'))}"><span class="canon-timing-title">${getLang()==='en'?'By first start · repeated steps combined':'按首次开始排序 · 同一步骤合并显示'}</span>${tm.steps.map((s,i)=>`<span class="canon-time-row"><small>${String(i+1).padStart(2,'0')}</small><span>${esc(t('step_'+s.step))}${s.count>1?' ×'+s.count:''}${s.retries?' · '+esc(t('resent'))+' '+s.retries:''}</span><b>${dur(s.ms)}</b></span>`).join('')}${replyPart}${tokenPart}${memoPart}</span>`
     : '';
   el.dataset.phase = conflict ? 'conflict' : phase;
-  el.innerHTML = `<span class="canon-dot"></span><b>Canon</b> <span class="canon-phase">${esc(t('phase_' + (conflict ? 'conflict' : phase)))}</span>
-    <span class="canon-msg" title="${esc(msg)}">${esc(msg)}</span>
+  const monitor=monitorCenter(H);
+  overview?.update(monitor);
+  const act=(key:Parameters<typeof symbol>[0],label:string,extra='',action:string=key)=>
+    `<button type="button" class="canon-btn" data-act="${action}" ${extra}>${symbol(key)}<span>${esc(label)}</span></button>`;
+  const more=!!el.querySelector('[data-act="more"][aria-expanded="true"]');
+  const actions=`${busy && st.canCancel!==false?act('close',t('cancel'),'','cancel'):''}
+    ${!busy&&(err||conflict)?`<button class="canon-btn" data-act="retry">${t('retry')}</button>
+      <button class="canon-btn" data-act="diagnostic" title="${esc(t('diagnostic'))}">${t('reportOpen')}</button>`:''}
+    ${monitor?`<button class="canon-btn" data-act="monitor-copy" style="display:${monitor.needsAttention?'inline-flex':'none'}">复制诊断</button>`:''}`;
+  const focus=el.contains(document.activeElement)?(document.activeElement as HTMLElement).dataset.act:undefined;
+  el.innerHTML = `<div class="canon-line">
+    <span class="canon-flag"><span class="canon-dot"></span><b>Canon</b><span class="canon-phase">${esc(t('phase_' + (conflict ? 'conflict' : phase)))}</span></span>
+    <span class="canon-msg" role="status" title="${esc(msg)}"><span data-stage>${esc(monitor?.liveLabel()||'')}</span><span>${esc(msg)}</span></span>
     ${timing && tm ? `<details class="canon-stats" ${el.querySelector('.canon-stats[open]') ? 'open' : ''}><summary title="${t('wlDuration')}">${t('lastTurn')} ${dur(tm.totalMs)}${rp?.finish === 'length' ? ' · ' + t('cutOff') : ''}</summary>${timing}</details>` : ''}
-    <span class="canon-actions">
-      <button class="menu_button canon-btn" data-act="graph">${t('wlTitle')}</button>
-      ${busy && st.canCancel !== false ? `<button class="menu_button canon-btn" data-act="cancel">${t('cancel')}</button>` : ''}
-      ${!busy && (err || conflict) ? `<button class="menu_button canon-btn" data-act="retry">${t('retry')}</button>` : ''}
-      ${!busy && (err || conflict) ? `<button class="menu_button canon-btn" data-act="diagnostic" title="${t('diagnostic')}">${t('reportOpen')}</button>` : ''}
-      <button class="menu_button canon-btn" data-act="inspect">${t('inspect')}</button>
-      <button class="menu_button canon-btn" data-act="more" aria-expanded="${!!el.querySelector('[data-act="more"][aria-expanded="true"]')}">${t('wlMore')}</button>
-      <span class="canon-secondary">
+    ${actions}
       ${!busy && ((err && camp.recoveryState.details) || (conflict && camp.recoveryState.reason) || (E.settings.debug && E.lastReport)) ? `<button class="menu_button canon-btn" data-act="details">${t('details')}</button>` : ''}
-      ${!busy && !conflict && camp.enabled && lockOk && E.pendingLeap() ? `<button class="menu_button canon-btn" data-act="leap-next" title="${esc(t('leapNextTip'))}">${t('leapNext')}</button>` : ''}
-      ${!busy && !conflict && camp.enabled && lockOk ? `<button class="menu_button canon-btn" data-act="leap" title="${esc(t('leapTip'))}">${t('leap')}</button>` : ''}
       ${conflict ? `<button class="menu_button canon-btn" data-act="goto">${t('editIt')}</button><button class="menu_button canon-btn" data-act="branch">${t('branchRegen')}</button>` : ''}
       ${E.copilot.phase !== 'idle' || (!busy && E.stuck()) ? `<button class="menu_button canon-btn${E.copilot.phase === 'pending' ? ' canon-cp-wait' : ''}" data-act="copilot" title="${esc(t('cpTip'))}">${t(E.copilot.phase === 'pending' ? 'cpPendingBtn' : 'cpBtn')}</button>` : ''}
-      </span>
-    </span>`;
+    </div>
+    ${monitor?'<div class="canon-track" aria-label="本轮生成阶段">'+monitor.stages()+'</div>':''}
+    <div class="canon-actions">
+      ${act('graph',t('wlTitle'))}
+      ${monitor ? act('assets','资产')+act('workshop','AI 工作台')+act('monitor','运行监控','title="'+esc(monitor.buttonLabel())+'" data-state="'+(monitor.latest&&!monitor.latest.ended?'running':monitor.needsAttention?'issue':'idle')+'"'):act('inspect',t('inspect'))}
+      ${act('more',t('wlMore'),'aria-controls="canon-more-actions" aria-expanded="'+more+'"')}
+      <div class="canon-secondary" id="canon-more-actions">
+      ${monitor?act('overview','本局速览')+act('power',overview?.enabled?'悬浮窗 · 开':'悬浮窗 · 关','role="switch" aria-label="显示悬浮窗" aria-checked="'+!!overview?.enabled+'"','overview-switch')+act('recall',recallLabel())+act('inspect',t('inspect')):''}
+      ${!busy && !conflict && camp.enabled && lockOk && E.pendingLeap() ? `<button class="menu_button canon-btn" data-act="leap-next" title="${esc(t('leapNextTip'))}">${t('leapNext')}</button>` : ''}
+      ${!busy && !conflict && camp.enabled && lockOk ? `<button class="menu_button canon-btn" data-act="leap" title="${esc(t('leapTip'))}">${symbol('leap')}${t('leap')}</button>` : ''}
+      </div>
+    </div>`;
+  if(focus)el.querySelector<HTMLElement>('[data-act="'+focus+'"]')?.focus({preventScroll:true});
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -313,8 +345,8 @@ function renderSettings() {
   }
   out.push(card(t('secChat'), 'secChatTip', chat.join('')));
 
-  out.push(sectionCard('cpTitle', 'cpCardTip', copilotFields()));
-
+  const category=(zh:string,en:string)=>out.push('<div class="canon-category">'+(getLang()==='en'?en:zh)+'</div>');
+  category('连接与生成','Connection & generation');
   // ---- model and replies
   out.push(sectionCard('secModel', '', profileField(s.taskProfileId || '') +
     check('mindPlans', (s as any).mindPlans !== false, t('mindPlans'), 'mindPlansTip') + ((s as any).mindPlans !== false ? mindField() : '') +
@@ -325,6 +357,8 @@ function renderSettings() {
     check('notifyDone', s.notifyDone !== false, t('notifyDone'), 'notifyDoneTip') +
     (s.notifyDone !== false ? check('notifySound', s.notifySound !== false, t('notifySound'), 'notifySoundTip') + notifyNote() : '')));
 
+  out.push(sectionCard('cpTitle', 'cpCardTip', copilotFields()));
+  category('人物与剧情','Characters & story');
   // ---- the Persona as Canon reads it
   out.push(sectionCard('secPersona', '', check('ignorePersonaSections', !!s.ignorePersonaSections, t('ignorePersonaSections'), 'ignorePersonaSectionsTip') + check('quietDayJobs', s.quietDayJobs !== false, t('quietDayJobs'), 'quietDayJobsTip') + check('dangers', (s as any).dangers !== false, t('hoDangers'), 'hoDangersTip')));
 
@@ -345,12 +379,13 @@ function renderSettings() {
     `<div class="canon-frow"><span class="canon-lbl">${t('hoLevel')} ${tip('hoLevelTip')}</span><select class="text_pole canon-small" data-set="dangerLevel">${['low', 'medium', 'high'].map((l) => `<option value="${l}" ${((s as any).dangerLevel || 'medium') === l ? 'selected' : ''}>${t('hoLevel_' + l)}</option>`).join('')}</select></div>`,
     check('debug', !!s.debug, t('debug'), 'debugTip'),
     `<div class="canon-frow"><span class="canon-lbl">${t('uiLang')}</span><select class="text_pole canon-small" data-set="uiLang"><option value="zh" ${s.uiLang !== 'en' ? 'selected' : ''}>中文</option><option value="en" ${s.uiLang === 'en' ? 'selected' : ''}>English</option></select></div>`];
+  category('高级设置','Advanced');
   out.push(`<details class="canon-card canon-adv"><summary class="canon-card-title">${t('advanced')} <span class="canon-sub">${t('advancedShort')}</span></summary>${adv.join('')}</details>`);
   const expanded = [...body.querySelectorAll<HTMLDetailsElement>('details[data-section][open]')].map(x => x.dataset.section);
   const advanced = !!body.querySelector('.canon-adv[open]');
   const libOpen = !!body.querySelector('details.canon-lib[open]');
   // The development lab never receives the current chat, settings or credentials.
-  if (['localhost', '127.0.0.1'].includes(location.hostname)) {
+  if (!liveBuild && ['localhost', '127.0.0.1'].includes(location.hostname)) {
     out.push('<details class="canon-note"><summary>Canon Engine 2.0 · 隔离试验</summary>' +
       '<p>仅供本机开发测试。先运行 npm run v2:lab，再打开码头样例。使用模拟请求，不读取当前聊天。</p>' +
       '<a href="http://127.0.0.1:18762/" target="_blank" rel="noopener noreferrer">打开记忆试验</a></details>');
@@ -541,7 +576,7 @@ async function onSettingsChange(ev: Event) {
   if (key.startsWith('voice:')) {
     s.playerVoice = { ...playerVoice(s.playerVoice), [key.slice(6)]: tgt.checked };
     s.voiceOpen = true;
-    Object.assign(E.settings, s);
+    applyLocal(E,H,s);
     ctx().saveSettingsDebounced?.();
     refreshUi();
     return;
@@ -549,7 +584,7 @@ async function onSettingsChange(ev: Event) {
   s[key] = tgt.type === 'checkbox' ? tgt.checked : tgt.tagName === 'SELECT' || tgt.tagName === 'TEXTAREA' || tgt.type === 'text' ? tgt.value : Number(tgt.value);
   if (key === 'uiLang') setLang(tgt.value === 'en' ? 'en' : 'zh');
   if (key === 'notifyDone' && tgt.checked) primeNotifications(); // the click is the user gesture permission prompts want
-  Object.assign(E.settings, s);
+  applyLocal(E,H,s);
   ctx().saveSettingsDebounced?.();
   // the first message counts as story again, or no longer: the bound chat is read again
   if (key === 'ignoreFirstMessage' && E.campaign()) { E.sourceChanged('settings'); void E.reconcile('ignore_first_message').catch(() => {}).finally(() => refreshUi()); }
@@ -775,6 +810,15 @@ export function reportError(action: string, error: unknown) {
   const reason = error instanceof Error ? error.message : String(error);
   const kind = (error as { kind?: string } | null)?.kind;
   const at = Date.now();
+  try {
+    const monitor=H&&monitorCenter(H), c=monitor&&H.getCampaign();
+    if(monitor&&c) {
+      const running=monitor.current&&!monitor.current.entry.ended;
+      const rec=running?monitor.current!:monitor.begin({id:'ui-'+at,op:'ui',started:at,revision:c.revision,messages:c.manifest.length,pack:c.packVersion});
+      rec.add(action,'failed',reason);
+      if(!running)rec.finish({outcome:'failed',reason,where:action,revision:c.revision,notes:[kind||'界面操作异常']});
+    }
+  }catch{ /* keep original error handling available even during initialization */ }
   toast('error', reason, () => diagnosticReport({ status: 'error', errorKind: kind, reason, at }, action));
 }
 

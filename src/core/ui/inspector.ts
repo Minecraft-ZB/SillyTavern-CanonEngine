@@ -354,15 +354,17 @@ export function createInspector(d: InspectorDeps) {
         ['contacts', t('ciTabContacts'), badge(ni.unanswered.length, 'accent')],
         ['decisions', t('ciTabDecisions'), ''],
       ] as [string, string, string][] }] : []),
+      { label: t('ciNavStory'), items: [
+        ['facts', t('tabFacts'), badge(v?.facts.length || 0, 'muted')],
+        ['history', t('tabHistory'), badge(v?.occurrences.length || 0, 'muted')],
+        ['deviations', t('tabDeviations'), badge(v?.deviations.length || 0, 'muted')],
+        ['anchors', t('tabAnchors'), ''],
+      ] },
       { label: t('ciNavWorld'), items: [
         ...(ni ? [['world', t('wsTitle'), w?.unchecked.length ? badge(w.unchecked.length, 'warn') : badge(w?.overrides.length || 0, 'muted')] as [string, string, string]] : []),
         ['setting', t('cbSetting'), ''],
         ['combat', t('combat'), badge(E().fighting(), 'bad')],
         ['names', t('nmTitle'), badge(E().namesView()?.now.length || 0, 'muted')],
-        ['facts', t('tabFacts'), badge(v?.facts.length || 0, 'muted')],
-        ['history', t('tabHistory'), badge(v?.occurrences.length || 0, 'muted')],
-        ['deviations', t('tabDeviations'), badge(v?.deviations.length || 0, 'muted')],
-        ['anchors', t('tabAnchors'), ''],
       ] },
       { label: t('ciNavEngine'), items: [['plan', t('tabPlan'), ''], ...(E().settings.debug ? [['debug', t('tabDebug'), ''] as [string, string, string]] : [])] },
     ];

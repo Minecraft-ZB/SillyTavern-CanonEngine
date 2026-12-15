@@ -93,6 +93,8 @@ export async function turn(state:World, question:string, model:Model, opts:Optio
   }
   try {
     guard();
+    // Import previews are private. No provider receives even a title or a question.
+    ensure(!state.imported,'REVIEW_ONLY');
     const actors=[...new Set(opts.actors)];
     ensure(actors.length>0 && actors.length<=8 && question.trim(),'BAD_REQUEST');
     ensure(actors.length+3 <= (opts.maxCalls??12),'BUDGET_EXCEEDED');

@@ -11,6 +11,7 @@ import { PgWorldStore } from '../src/v2/postgres.ts';
 import { trial } from '../src/v2/trial.ts';
 import { localAnalysis, newTrace, simulate } from '../src/v2/turn.ts';
 import { ensure, PhaseError } from '../src/v2/contracts.ts';
+import { viewer } from './v2-import.mjs';
 
 async function listen(server,port=0) {
   server.listen(port,'127.0.0.1');
@@ -56,12 +57,18 @@ export async function lab(sql,visit,port=0) {
   try {
     const model=localAnalysis(await listen(mock));
     const nonce=randomUUID();
+    const replayPage=await viewer();
     const html=(await readFile(new URL('../src/v2/lab.html',import.meta.url),'utf8')).replaceAll('NONCE_VALUE',nonce);
     let busy=false;
     app=createServer(async(req,res)=>{
       const origin='http://127.0.0.1:'+app.address().port;
       if(req.headers.host!==new URL(origin).host) return res.writeHead(403).end();
       res.setHeader('Cache-Control','no-store');
+      if(req.method==='GET' && req.url==='/replay') {
+        // The viewer's own CSP allows only its hashed script and forbids network IO.
+        res.setHeader('Content-Security-Policy',"frame-ancestors 'none'");
+        return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(replayPage);
+      }
       res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'");
       if(req.method==='GET' && req.url==='/') return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(html);
       if(req.method!=='POST' || req.headers.origin!==origin || req.headers['x-trial']!==nonce || req.url!=='/trial') {

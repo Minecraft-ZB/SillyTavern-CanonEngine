@@ -57,6 +57,18 @@ try {
     const layout='.cg-pages button,.cg-head > button,.cg-source,.cg-bar > *, .cg-body';
     assert.ok(await bounds(layout), 'layout '+width);
     assert.equal(await $('.cg-stream').getByText('隐藏的船队').count(),0);
+    const stickyCheck=async (selector,header)=>assert.ok(await $(selector).evaluate((port,sel)=>{
+      const h=port.querySelector(sel),prev=port.scrollTop;
+      port.style.overflowAnchor='none';port.scrollTop=0;
+      const spacer=document.createElement('div');
+      spacer.style.height='1600px';h.after(spacer);
+      port.scrollTop+=h.getBoundingClientRect().top-port.getBoundingClientRect().top+250;
+      const r=h.getBoundingClientRect(),y=port.getBoundingClientRect().top;
+      const ok=port.scrollTop>0&&Math.abs(r.top-y)<=1&&h.contains(document.elementFromPoint(r.left+8,y+3));
+      spacer.remove();port.scrollTop=prev;port.style.removeProperty('overflow-anchor');
+      return ok;
+    },header),header+' covers scrolled content '+width);
+    await stickyCheck('.cg-stream','.cg-day');
     const pos=()=>$('.cg-stream').evaluate(el=>el.scrollTop);
     const row=$('.cg-event[data-index="3"]');
     await row.scrollIntoViewIfNeeded();
@@ -64,6 +76,7 @@ try {
     await row.tap();
     await shot('detail');
     assert.match(await $('.cg-detail h3').innerText(),/旧航道/);
+    await stickyCheck('.cg-detail','.cg-detailbar');
     assert.match(await $('.cg-account').innerText(),/提前/);
     assert.match(await $('.cg-original').innerText(),/天亮/);
     await click('back');
@@ -106,6 +119,12 @@ try {
     assert.match(await $('.cg-relations').innerText(),/好感\s*52/);
     assert.doesNotMatch(await $('.cg-relations').innerText(),/原作邻居/);
     await shot('relations');
+    assert.ok(await $('.cg-memberswrap').evaluate(e=>{
+      const bar=document.querySelector('.cg-pager'),row=e.querySelector('tr:last-child');
+      for(let i=0;i<22;i++)row.after(row.cloneNode(true));
+      e.scrollTop=240;
+      return e.scrollTop>0&&bar.getBoundingClientRect().bottom<=e.getBoundingClientRect().top+1;
+    }),'pagination must stay outside the scrolling list '+width);
     assert.ok(await $('.cg-memberswrap').evaluate(e=>e.scrollWidth<=e.clientWidth+1),'no horizontal table '+width);
     await click('nature');await click('members');
     await $('.cg-q').fill('商船');

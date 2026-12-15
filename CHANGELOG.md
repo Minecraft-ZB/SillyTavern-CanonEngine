@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.63.0 — 2026-12-16 (checkpoint build)
+
+Changes since the 1.57.2 baseline on this branch
+
+- Bind the extension and the Luker server plugin to a checkpoint and its verified descendants. Rebuild the PostgreSQL event and asset indexes from the saved conversation. Keep full context when index checks fail.
+- Add bounded parallel recall, per-step diagnostics, a model-selectable AI workbench with previews and undo, and an asset journal tied to the selected replies.
+- Add a draggable overview for time, participants, requests, balances and carried items. Remember expanded and collapsed positions separately and keep both within the visible screen.
+- Document installation, frontend and backend pairing, verification and recovery in the [deployment guide](README.md). Run `node tests/e2e/v2-memory-stack.mjs` with the two documented Docker images to verify a fresh database using synthetic data.
+
 ## 1.57.2 — 2026-12-14 (local build)
 
 - Split the relationship network and table into story, shared events and canon. The story view reads the most recent complete affinity panel in the selected branch. Scores and shared events never establish a bond on their own.

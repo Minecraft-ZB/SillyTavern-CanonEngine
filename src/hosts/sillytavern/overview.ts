@@ -1,0 +1,231 @@
+import { amountText, assetState, baseKey, formatTick, type CanonEngine, type Holding } from '../../core';
+import type { MonitorCenter } from './monitor-ui';
+import { label, opName, outcome, stopped } from './monitor-model';
+import { symbol } from './symbol';
+import { choice, remember, floatingPosition } from './overview-position';
+
+const esc=(s:unknown)=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
+
+// Ownership alone is insufficient. A container's location applies to all its contents.
+export function carried(items:Holding[],player:string){
+  const byId=new Map(items.map(x=>[x.id,x]));
+  return items.filter(x=>{
+    if(x.holder!==player||x.kind==='property')return false;
+    let root=x;
+    for(let depth=0;root.inside;depth++){
+      const box=byId.get(root.inside);
+      if(!box||box.holder!==player||depth>=items.length)return false;
+      root=box;
+    }
+    return root.location==='随身';
+  }).sort((a,b)=>Number(!!b.slot)-Number(!!a.slot));
+}
+
+function snapshot(engine:CanonEngine){
+  const c=engine.campaign(),current=engine.current;
+  if(!c||!current||current.replay.issue||current.replay.fingerprint!==c.transcriptFingerprint)return;
+  const {index,replay}=current,clock=replay.state.clock;
+  const profile=c.playerProfiles?.slice().sort((a,b)=>b.rev-a.rev)[0]?.profile;
+  const player=profile?.playerId||index.playerId;
+  // Only use the chosen interpretation of the latest reply, never people merely mentioned.
+  const gm=c.manifest.slice().reverse().find(m=>m.role==='gm');
+  const key=gm&&baseKey(gm);
+  const present=key?replay.applied.find(a=>a.key===key)?.interp.present:undefined;
+  const names=present&&[...new Set(present)].filter(id=>id!==player&&index.entityKind(id)==='person').map(id=>index.entityName(id));
+  const now=engine.storyNow()??clock.lo;
+  const [date,time]=formatTick(now,c.binding.originDate).split(' ');
+  const assets=assetState(c);
+  const receipts=new Map<string,typeof assets.history>();
+  const items=new Map(assets.items.map(x=>[x.id,x]));
+  for(const r of assets.history)for(const id of r.refs){
+    const rows=receipts.get(id)??[];
+    rows.push(r);receipts.set(id,rows);
+  }
+  const bag=player?carried(assets.items,player).map(x=>{
+    const history=receipts.get(x.id)??[],first=history[0],last=history.at(-1);
+    const where=x.inside?'放在 '+items.get(x.inside)?.name:x.slot?'已装备 · '+x.slot:'随身携带';
+    const description=[x.kind==='container'?'容器':'',where,x.owner===player?'本人所有':'借自 '+index.entityName(x.owner),
+      x.unique?'编号 '+x.unique:''].filter(Boolean).join(' · ');
+    return {...x,description,first,last};
+  }):[];
+  return {date,time:(now===clock.lo&&clock.hi!==clock.lo?'约 ':'')+time,names,
+    player:player&&(profile?.personaName||index.entityName(player)),
+    bag,wallets:assets.accounts.filter(a=>a.owner===player),issues:assets.issues.length};
+}
+
+function balance(cents:number){
+  const [units,fraction]=amountText(cents).split('.');
+  return units.replace(/\B(?=(\d{3})+(?!\d))/g,',')+(fraction==='00'?'':'.'+fraction);
+}
+
+export function mountOverview(engine:CanonEngine,assets:(target?:{account?:boolean;item?:string})=>void){
+  const root=document.createElement('aside');
+  root.id='ce-overview';
+  root.hidden=true;
+  root.setAttribute('aria-label','本局速览');
+  root.innerHTML=`
+    <button type="button" class="co-tab" data-open aria-label="展开本局速览" title="点击展开，拖动可移动">${symbol('overview')}速览</button>
+    <div class="co-head"><b title="拖动标题栏移动">${symbol('grip')}本局速览</b>
+      <button type="button" data-reset aria-label="复位悬浮窗" title="恢复默认位置">${symbol('refresh')}</button>
+      <button type="button" data-hide aria-label="收起本局速览" title="收成小窗">${symbol('minimize')}</button>
+      <button type="button" data-off aria-label="关闭悬浮窗" title="完全隐藏，可从更多重新开启">${symbol('close')}</button></div>
+    <div class="co-scroll">
+      <section class="co-clock"><div><span>${symbol('clock')}剧情时间</span><strong data-time></strong></div>
+        <div><b data-date></b><small data-local></small></div></section>
+      <section><button type="button" class="co-link" data-monitor>${symbol('monitor')}模型请求<small>运行监控</small>${symbol('arrow')}</button>
+        <div class="co-run"><div class="co-status"><b role="status"></b><time></time></div>
+          <div class="co-phases"></div><div class="co-calls"></div></div></section>
+      <section><div class="co-label">${symbol('people')}在场角色<small data-count></small></div><div class="co-cast"></div></section>
+      <section><button type="button" class="co-link" data-money>${symbol('wallet')}持有货币<small>账户</small>${symbol('arrow')}</button>
+        <div class="co-money"></div></section>
+      <section><button type="button" class="co-link" data-assets>${symbol('assets')}玩家背包<small>本局资产</small>${symbol('arrow')}</button>
+        <div class="co-owner"></div><div class="co-bag"></div></section>
+    </div>`;
+  const el=(sel:string)=>root.querySelector<HTMLElement>(sel)!;
+  document.body.append(root);
+  const position=floatingPosition(root);
+  let center:MonitorCenter|undefined,off:(()=>void)|undefined;
+  let enabled=choice('visible',true),wide=false,frame=0,timer:number|undefined;
+  let previous:typeof engine.current,revision:number|undefined,dirty=true;
+  const folded={dock:choice('collapsed',false),float:choice('compact',true)};
+  function fold(value:boolean){
+    folded[wide?'dock':'float']=value;
+    remember(wide?'collapsed':'compact',value);
+  }
+  function tick(){
+    const e=center?.latest;
+    if(e){
+      const sec=Math.max(0,Math.floor(((e.ended??Date.now())-e.started)/1000));
+      el('time').textContent=Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');
+    }else el('time').textContent='';
+    const local='本地 '+new Date().toTimeString().slice(0,5);
+    if(el('[data-local]').textContent!==local)el('[data-local]').textContent=local;
+  }
+  function progress(m:MonitorCenter){
+    const e=m.latest,run=el('.co-run'),live=e&&!e.ended;
+    run.dataset.state=!e?'idle':live?'busy':stopped(e)?'failed':m.needsAttention?'issue':'done';
+    const title=!e?'等待本局请求':live?m.liveLabel()||opName(e.op):opName(e.op)+' · '+outcome(e);
+    if(el('[role=status]').textContent!==title)el('[role=status]').textContent=title;
+    const stages=m.stages();
+    if(el('.co-phases').innerHTML!==stages)el('.co-phases').innerHTML=stages;
+    const calls=e?.calls??[],pending=live?calls.filter(c=>c.ms==null):[];
+    const rows=[...new Set(pending.map(c=>label(c.key)))];
+    const info=calls.length?(pending.length?pending.length+' 路进行中 · ':'')+'已发出 '+calls.length+' 次请求':
+      live?'暂未发出请求':'本次未记录模型请求';
+    el('.co-calls').textContent=!e?'':info+(rows.length?'\n'+rows.join('、'):'');
+    tick();
+  }
+  function scene(){
+    const current=engine.current,rev=engine.campaign()?.revision;
+    if(!dirty&&current===previous&&rev===revision)return;
+    const data=snapshot(engine);
+    previous=current;revision=rev;dirty=false;
+    el('[data-date]').textContent=data?.date||'核对中';
+    el('[data-time]').textContent=data?.time||'--:--';
+    el('[data-count]').textContent=data?.names?'同行 '+data.names.length+' 人':'';
+    el('.co-cast').innerHTML=data?.names?.length?data.names.map(n=>'<span>'+esc(n)+'</span>').join(''):
+      data?.names?'当前只有玩家':'本轮尚未确认';
+    el('.co-owner').textContent=!data?'正在核对本局记录':!data.player?'尚未绑定玩家':data.player+' · 随身 '+data.bag.length+' 项'+(data.issues?' · 有记录待核对':'');
+    el('.co-money').innerHTML=data?.wallets.length?data.wallets.map(a=>
+      '<div><span>'+esc(a.name)+'</span><strong>'+balance(a.cents)+' <small>'+esc(a.currency)+'</small></strong></div>').join(''):
+      data?.player?'未登记账户，余额未知':'等待本局账户';
+    const expanded=new Set([...root.querySelectorAll<HTMLDetailsElement>('.co-bag details[open]')].map(d=>d.dataset.item));
+    el('.co-bag').innerHTML=data?.bag.length?data.bag.map(x=>{
+      const note=x.first?.note;
+      const evidence=x.first?'登记于 #'+x.first.floor+(note?' · '+note:''):'';
+      const latest=x.last&&x.last!==x.first?'最近变动 #'+x.last.floor+' · '+x.last.text+(x.last.note?' · '+x.last.note:''):'';
+      return `<details data-item="${esc(x.id)}" ${expanded.has(x.id)?'open':''}>
+        <summary>${symbol('arrow')}<span>${esc(x.name)}</span>${x.slot?'<em>'+esc(x.slot)+'</em>':''}<b>× ${x.count}</b></summary>
+        <div><b>${esc(x.condition||x.description)}</b>
+        ${x.condition?'<p>'+esc(x.description)+'</p>':''}
+        ${evidence?'<p>'+esc(evidence)+'</p>':''}${latest?'<p>'+esc(latest)+'</p>':''}
+        <button type="button" data-describe="${esc(x.id)}">${x.condition?'编辑说明与状态':'补充物品说明'}</button></div></details>`;
+    }).join(''):data?.player?'暂无随身物品':'';
+  }
+  function paint(){
+    frame=0;
+    if(!center||root.hidden||root.dataset.mode==='tab'||document.hidden)return;
+    progress(center);
+    scene();
+    timer??=window.setInterval(tick,1000);
+  }
+  function schedule(){if(!frame)frame=requestAnimationFrame(paint);}
+  function stop(){
+    if(frame)cancelAnimationFrame(frame);
+    frame=0;clearInterval(timer);timer=undefined;
+  }
+  const anchor=document.getElementById('sheld')||document.getElementById('canon-engine-status');
+  function layout(){
+    const right=Math.max(anchor?.getBoundingClientRect().right??innerWidth,document.getElementById('send_form')?.getBoundingClientRect().right??0);
+    const room=Math.floor(document.documentElement.clientWidth-right-32);
+    wide=innerWidth>=1024&&innerHeight>=540&&room>=258;
+    const size=wide?'dock':'float';
+    root.dataset.mode=folded[size]?'tab':size;
+    root.dataset.room=String(room);
+    root.hidden=!center||!enabled;
+    position.fit();
+    if(!root.hidden&&!folded[size]&&!document.hidden)schedule();else stop();
+  }
+  function visible(value:boolean){
+    enabled=value;remember('visible',value);
+    const button=document.querySelector('#canon-engine-status [data-act="overview-switch"]');
+    if(button){
+      button.setAttribute('aria-checked',String(value));
+      button.querySelector('span')!.textContent=value?'悬浮窗 · 开':'悬浮窗 · 关';
+    }
+    layout();
+  }
+  function open(){
+    if(!center)return;
+    fold(false);visible(true);
+    el('[data-hide]').focus({preventScroll:true});
+  }
+  function minimize(){
+    fold(true);layout();
+    el('[data-open]').focus({preventScroll:true});
+  }
+  el('[data-hide]').onclick=minimize;
+  el('[data-reset]').onclick=()=>position.reset();
+  el('[data-open]').onclick=open;
+  el('[data-off]').onclick=()=>visible(false);
+  root.onkeydown=e=>{
+    if(e.key==='Escape'&&root.dataset.mode!=='tab'){e.stopPropagation();minimize();}
+  };
+  el('[data-assets]').onclick=()=>{if(center)assets();};
+  el('[data-money]').onclick=()=>{if(center)assets({account:true});};
+  el('.co-bag').onclick=e=>{
+    const target=e.target as Element;
+    const item=target.closest<HTMLElement>('[data-describe]')?.dataset.describe;
+    if(item&&center)assets({item});
+    const entry=target.closest('summary')?.closest('details');
+    if(entry&&!entry.open)requestAnimationFrame(()=>{
+      if(!entry.isConnected||!entry.open||root.hidden)return;
+      const port=el('.co-scroll'),view=port.getBoundingClientRect(),box=entry.getBoundingClientRect();
+      // Only move this list, never scroll the host's chat behind the floating panel.
+      port.scrollTop+=Math.max(0,Math.min(box.top-view.top,box.bottom-view.bottom+8));
+    });
+  };
+  el('[data-monitor]').onclick=()=>center?.show();
+  function update(next?:MonitorCenter){
+    if(center===next){if(center)schedule();return;}
+    off?.();stop();
+    center=next;dirty=true;previous=null;
+    root.hidden=true;
+    el('.co-scroll').scrollTop=0;
+    for(const s of ['[data-count]','.co-cast','.co-owner','.co-money','.co-bag','[data-time]','[data-date]','.co-calls','.co-phases','[role=status]','time'])el(s).replaceChildren();
+    off=center?.observe(disconnected=>disconnected?update(undefined):schedule());
+    layout();
+  }
+  const resize=new ResizeObserver(layout);
+  // Moving a floating chat changes its position without changing its width.
+  const moved=new MutationObserver(layout);
+  if(anchor?.id==='sheld')moved.observe(anchor,{attributes:true,attributeFilter:['style','class']});
+  if(anchor)resize.observe(anchor);
+  window.addEventListener('resize',layout);
+  document.addEventListener('visibilitychange',layout);
+  return {open,update,get enabled(){return enabled;},toggle:()=>enabled?visible(false):open(),destroy(){
+    update(undefined);resize.disconnect();moved.disconnect();position.destroy();root.remove();
+    window.removeEventListener('resize',layout);
+    document.removeEventListener('visibilitychange',layout);
+  }};
+}

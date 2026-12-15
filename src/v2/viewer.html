@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-VIEWER_HASH'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>本局回放 · Canon Engine 2.0</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--ink:#183438;--hint:#516766;--green:#006b5e;--edge:#d7e1dc;--pale:#e4f3ec}
+body{margin:0;color:var(--ink);background:#f2f5f1;font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif}
+main,header div{width:min(1080px,94%);margin:auto}
+header{background:#123737;color:#fff}
+header div,.bar,.line,nav{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+header div{padding:16px 0}
+header span{color:#aeecdc;font-size:13px}
+h1{font-size:clamp(24px,4vw,34px);margin:24px 0 0;line-height:1.35}
+h2{margin:0;font-size:18px;line-height:1.45}
+p{margin:6px 0 10px;white-space:pre-wrap}
+.hint,small,label{font-size:13px;color:var(--hint)}
+#stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:18px 0}
+#stats div,section,article,details{background:white;border:1px solid var(--edge);border-radius:14px;padding:16px 20px}
+#stats strong{font-size:24px;display:block;line-height:1.25}
+nav{justify-content:flex-start;gap:5px;margin:20px 0 10px}
+button,input,select{color:inherit;border:1px solid var(--edge);border-radius:9px;background:#fff;font:inherit;min-height:42px;padding:7px 12px;max-width:100%}
+button{cursor:pointer;font-weight:550}
+button:hover{border-color:var(--green)}
+button:disabled{opacity:.45;cursor:default}
+button.active,#load{color:#fff;background:var(--green);border-color:var(--green)}
+section{margin-bottom:12px}
+.bar{align-items:end;justify-content:flex-start}
+.bar label{flex:1;min-width:140px}
+label select,input{display:block;width:100%;font-size:15px;margin-top:3px;color:var(--ink)}
+#query{flex:2}
+#tools{display:flex;gap:9px;flex-wrap:wrap;flex:2}
+#tools:empty{display:none}
+#help{margin:10px 0 0}
+#count{font-size:14px;font-weight:600;color:var(--green);margin:16px 0 8px}
+article{margin-bottom:10px;overflow-wrap:anywhere}
+.chip{display:inline-block;background:var(--pale);border-radius:6px;color:#086357;padding:2px 8px;font-size:13px}
+.warn{background:#fff0de;color:#854307}
+.line{margin:5px 0 9px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}
+.actions button{font-size:13px;min-height:36px;color:#09665e}
+summary{cursor:pointer}
+details{margin:16px 0 36px;background:#f9fbf8}
+#load{display:block;margin:12px auto 25px}
+[hidden]{display:none!important}
+meter{accent-color:var(--green);width:160px;height:18px}
+@media(max-width:660px){header div{font-size:13px}nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}nav button{padding:5px}#stats{grid-template-columns:repeat(2,1fr);gap:7px}#stats div,section,article,details{padding:12px 14px}#stats strong{font-size:21px}.bar label,#tools{min-width:100%}#tools label{min-width:46%;flex:1}.line{gap:4px}#query{min-width:100%}body{font-size:14px}}
+</style>
+</head>
+<body>
+<header><div><strong>Canon Engine　2.0</strong><span>本地只读副本 · 含本局私密记录</span></div></header>
+<main id="picker" hidden>
+<h1>打开本局副本</h1>
+<p>选择转换后的 world.ce2.json。本页只在浏览器内读取文件，不发送到服务器或模型。</p>
+<input id="choose" type="file" accept=".json" aria-label="选择世界副本">
+<p id="problem" role="alert"></p>
+</main>
+<main id="content" hidden>
+<h1 id="title">正在读取副本</h1>
+<p id="time" class="hint"></p>
+<div id="stats"></div>
+<nav id="tabs" aria-label="资料类型"></nav>
+<section>
+<div class="bar"><label id="query">在当前页查找<input id="search" type="search" autocomplete="off" maxlength="100"></label><div id="tools"></div><button id="reset">重置</button></div>
+<p class="hint" id="help"></p>
+</section>
+<div id="count" aria-live="polite"></div>
+<div id="list"></div><button id="load" hidden>再看 20 条</button>
+<details id="quality"><summary>导入检查与使用边界</summary><div id="audit"></div></details>
+</main>
+<script type="application/octet-stream" id="snapshot">SNAPSHOT_DATA</script>
+<script>VIEWER_CODE</script>
+</body>
+</html>

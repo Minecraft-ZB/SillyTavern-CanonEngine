@@ -77,6 +77,9 @@ export function ctx(): any {
 
 /** Operation-scoped flags read by the interceptor and the prompt hooks. */
 export const gen = {
+  observeRetry: undefined as undefined | ((task:string,backup:boolean,detail:string)=>void),
+  observeCall: undefined as undefined | ((key:string,model?:string)=>((usage:import('./monitor-model').Usage)=>void)|undefined),
+  checkRecall: undefined as undefined | ((messages: {content: unknown}[]) => void),
   draft: null as null | { token: string; excludeLastAssistant: boolean; captured: any[] | null; before: Set<any> | null; injectedRemoved: number },
   raw: null as null | { token: string; messages: ChatMsg[] },
   lastDraftPrompt: null as null | any[],
@@ -114,6 +117,10 @@ export function contentHashOf(role: string, name: string, text: string, attach: 
 }
 
 export class StHost implements HostPort {
+  recallForTurn?: HostPort['recallForTurn'];
+  historyPlan?: HostPort['historyPlan'];
+  monitor?: HostPort['monitor'];
+  observeSave?: (attempt:number)=>ReturnType<import('../../core').MonitorSink['begin']>|undefined;
   reviewText(text: string): string { return storyForReview(text,this.settings?.()?.affinityTags); }
   panelRelations(text:string, forRecord=false) {
     const settings=this.settings?.();
@@ -226,10 +233,13 @@ export class StHost implements HostPort {
       // silently skips our save. Retry with growing back-off (~10 s total) before reporting.
       const delays = [500, 1000, 2000, 3000, 4000];
       for (let attempt = 1; attempt <= delays.length + 1; attempt++) {
+        if(camp&&this.getCampaign()!==camp)throw Error('保存时已切换对话，停止重试');
+        const observed=this.observeSave?.(attempt);
         const req = await this.watchSaveRequest(() => c.saveChat());
-        if (!camp) return;
+        if (!camp) {observed?.('skipped');return;}
         const v = await this.verifySaved(token);
-        if (v.ok) return;
+        if (v.ok) {observed?.('ok','读回结果与当前存档一致');return;}
+        observed?.(attempt>delays.length?'failed':'retry',req+' · '+v.detail+(attempt<=delays.length?' · '+delays[attempt]+' ms 后再试':''));
         seen.push(`attempt ${attempt}: ${req}; read-back: ${v.detail}`);
         console.warn('[CanonEngine] save not verified', seen[seen.length - 1]);
         if (attempt > delays.length) break;
@@ -268,7 +278,7 @@ export class StHost implements HostPort {
     return info;
   }
 
-  private async verifySaved(token: string): Promise<{ ok: boolean; detail: string }> {
+  async verifySaved(token: string, expected?:SourceEntry[]): Promise<{ ok: boolean; detail: string }> {
     const c = ctx();
     const ch = c.characters?.[c.characterId];
     if (!ch) return { ok: false, detail: 'no current character' };
@@ -279,10 +289,18 @@ export class StHost implements HostPort {
       if (!Array.isArray(data) || !data.length) return { ok: false, detail: `chat "${ch.chat}" not found on the server` };
       const saved = data[0]?.chat_metadata?.[NS];
       if (!saved) return { ok: false, detail: `chat "${ch.chat}" has no engine data` };
+      if(expected&&(data.length!==expected.length+1||expected.some(m=>{
+        const row=data[m.index+1],id=row?.extra?.[NS];
+        return row?.mes!==m.text||id?.mid!==m.messageId||(id?.vid||'v0')!==m.variantId;
+      })))return {ok:false,detail:'聊天楼层、正文或版本与预期不一致'};
       return saved.saveToken === token ? { ok: true, detail: 'ok' } : { ok: false, detail: 'older engine data on the server' };
     } catch (e) {
       return { ok: false, detail: `read-back failed: ${(e as Error).message}` };
     }
+  }
+
+  workshopHash(e:SourceEntry,text:string){
+    return contentHashOf(e.role,e.name,text,attachmentIdentity(ctx().chat[e.index]));
   }
 
   async publish(req: PublishRequest, _interp: Interpretation): Promise<void> {
@@ -597,6 +615,16 @@ function tapUsage() {
     let res: Response | null = null;
     const url0 = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const body0 = typeof init?.body === 'string' ? init.body : '';
+    const tracked = /\/api\/backends\/(chat|text)-completions\/generate/.test(url0) && (body0.includes('[CANON ENGINE CONTEXT') || body0.includes('[CANON_ENGINE_TASK:'));
+    const observe = () => {
+      if (!tracked || !gen.observeCall) return;
+      try {
+        const task = /\[CANON_ENGINE_TASK:([A-Za-z_]+)\]/.exec(body0)?.[1] || 'draft';
+        const model = JSON.parse(body0)?.model;
+        return gen.observeCall(task,typeof model==='string'?model:undefined);
+      } catch { return; }
+    };
+    let complete = observe();
     // Canon's requests are not streamed to ST (drafts are private), but a long non-streamed request
     // sits silent until the whole reply exists, and provider gateways close it (live finding: a
     // reasoning model behind a custom endpoint answered "504 Gateway Timeout" after ~90s). Stream it
@@ -617,16 +645,22 @@ function tapUsage() {
           const done = sseToCompletion(text);
           res = done ? new Response(JSON.stringify(done), { status: 200, headers: { 'Content-Type': 'application/json' } }) : new Response(text, { status: r.status, statusText: r.statusText, headers: r.headers });
         } else if (r.status < 400 || r.status >= 500) res = r; // 4xx: the provider may refuse streaming options; retry as sent
+        else complete?.({error:'HTTP '+r.status+' · 转普通请求'});
       } catch (e) {
+        complete?.({error:e instanceof StreamStall?'流式响应超时':ctrl.signal.aborted?'请求中止':'流式请求失败，转普通请求'});
         if (e instanceof StreamStall) { if (body0.includes('[CANON ENGINE CONTEXT')) lastDraftStall = e.message; throw e; }
         if ((e as Error)?.name === 'AbortError' || init?.signal?.aborted) throw e;
       }
+      if (!res) complete = observe();
     }
     const startedAt = new Date();
-    if (!res) res = await orig(input, init);
+    if (!res) {
+      try { res = await orig(input, init); }
+      catch (err) { complete?.({error:init?.signal?.aborted?'请求中止':'网络请求失败'}); throw err; }
+    }
     try {
       const body = body0;
-      if (/\/api\/backends\/(chat|text)-completions\/generate/.test(url0) && (body.includes('[CANON ENGINE CONTEXT') || body.includes('[CANON_ENGINE_TASK:'))) {
+      if (tracked) {
         usage.calls++;
         res.clone().json().then((d) => {
           const u = d?.usage;
@@ -635,6 +669,7 @@ function tapUsage() {
           const i = Number.isFinite(inp) ? inp : 0, o = Number.isFinite(out) ? out : 0;
           if (Number.isFinite(inp) || Number.isFinite(out)) { usage.input += i; usage.output += o; if (story) { usage.storyInput! += i; usage.storyOutput! += o; } } else usage.unreported++;
           const c = costOf(d);
+          const estimated=c.usd===null;
           if (c.usd === null) {
             let b: any = null;
             try { b = JSON.parse(body); } catch { /* not JSON */ }
@@ -646,10 +681,13 @@ function tapUsage() {
           const task = story ? 'draft' : (/\[CANON_ENGINE_TASK:([A-Za-z_]+)\]/.exec(body)?.[1] || 'task');
           const tu = (usage.byTask![task] ||= { calls: 0, input: 0, cached: 0, output: 0, usd: 0 });
           tu.calls++; tu.input += i; tu.output += o; tu.usd += c.usd ?? 0;
-          tu.cached += Number(u?.prompt_cache_hit_tokens ?? u?.prompt_tokens_details?.cached_tokens ?? 0) || 0;
-        }).catch(() => { usage.unreported++; usage.costUnreported!++; });
+          const cached = Number(u?.prompt_cache_hit_tokens ?? u?.prompt_tokens_details?.cached_tokens);
+          tu.cached += cached || 0;
+          complete?.({model:typeof d?.model==='string'?d.model:undefined,input:inp,output:out,cached,usd:c.usd??undefined,estimated,
+            error:!res?.ok?'HTTP '+res?.status:d?.error?'服务商返回错误':undefined});
+        }).catch(() => { usage.unreported++; usage.costUnreported!++; complete?.({error:res?.ok?'响应无法解析':'HTTP '+res?.status}); });
       }
-    } catch { /* counting is optional */ }
+    } catch { complete?.({error:'无法读取响应统计'}); }
     return res;
   }) as typeof fetch;
 }
@@ -776,10 +814,12 @@ export class StModel implements ModelPort {
             if (hasBackup && attempt >= 2) { why = `empty reply ${attempt} times`; break; }
             if (attempt >= 3) throw new Error(`the model returned an empty reply ${attempt} times (last budget ${budget} tokens). Usual causes: a reasoning/thinking model spending the whole budget on reasoning (lower its reasoning effort, or choose a fast non-reasoning model as the analysis connection in the Canon Engine settings), a provider content filter blocking the request, or a very small max response length.`);
             budget = Math.min(budget * 2, 16384);
+            gen.observeRetry?.(task,false,'服务商返回空内容，调整输出上限为 '+budget+' Token');
           }
         }
         if (opts.signal?.aborted) throw new Error('aborted');
         try {
+          gen.observeRetry?.(task,true,why);
           const out = await this.complete(msgs, opts.maxTokens || 4096, opts.signal, backupId, this.taskBackupExtraBody());
           this.backupUses.push(`${task}: ${why}`);
           return out;
@@ -848,6 +888,9 @@ export class StModel implements ModelPort {
         // ST trims in-chat injections that do not fit the model's context size. Never accept a
         // draft whose final prompt lost the engine context.
         const captured = gen.draft?.token === token ? gen.draft.captured : null;
+        if(captured&&req.requiredEvidence&&!captured.some((m:any)=>typeof m.content==='string'&&m.content.replace(/\r\n/g,'\n').includes(req.requiredEvidence!.trim().replace(/\r\n/g,'\n')))){
+          throw new EngineError('capacity','酒馆最终请求缺少本轮专项证据或资产，已停止采纳这份草稿。请检查上下文长度和预设。');
+        }
         if (captured && !captured.some((m: any) => typeof m.content === 'string' && m.content.includes('[CANON ENGINE CONTEXT'))) {
           throw new EngineError('capacity', 'SillyTavern dropped the Canon Engine context from the prompt because it did not fit the configured context size. Increase “Context Size (tokens)” in the API settings, or lower budgetChars in Canon Engine advanced settings.');
         }
@@ -905,6 +948,7 @@ export function promptReadyLast(eventData: any) {
       }
     }
     gen.draft.captured = eventData.chat.map((m: any) => ({ role: m.role, content: typeof m.content === 'string' ? m.content : JSON.stringify(m.content) }));
+    gen.checkRecall?.(gen.draft.captured!);
   }
 }
 

@@ -1,0 +1,366 @@
+import { assetGuide, assetState, recheckBatch, type AssetActor, type AssetBatch } from '../../core';
+import { DEFAULT_SETTINGS, deepClone, interpretationsFor, newId, textHash, type CampaignData, type CanonEngine,
+  type EngineSettings, type LedgerRecord, type LoreEntry, type SourceEntry, type WorldOverride } from '../../core';
+
+export type Sheet={id:string;group:string;title:string;values:Record<string,string>;edit:Map<string,(next:string)=>void>;record?:string};
+export type Library=Map<string,Sheet>;
+export type Edit={id:string;field:string;before:string;after:string;why?:string};
+export type Draft={data:CampaignData;entries:SourceEntry[];sheets:Library;changed:Set<string>;originals:SourceEntry[];actors:AssetActor[]};
+export function assetBatch(entries:SourceEntry[],value:string):AssetBatch{
+  const last=entries.slice().reverse().find(e=>e.role!=='system')??entries[0];
+  if(!last)throw Error('请先完成一轮对话');
+  const {messageId,variantId,contentHash,role}=last;
+  return {id:newId('as'),at:Date.now(),anchor:{messageId,variantId,contentHash,role},ops:JSON.parse(value)};
+}
+type Source=CampaignData['bootstrapRecords'][number];
+export const ranges:Record<string,[number,number]>={
+  maxOrdinaryPlanner:[1,6],maxRepairs:[0,8],taskTimeoutMs:[5000,3600000],draftTimeoutMs:[5000,3600000],
+  budgetChars:[4000,600000],horizonMinutes:[1,525600],readyWindowMinutes:[1,525600],opportunityWindowMinutes:[1,525600],
+  trackerWaitMs:[0,300000],combatMaxDepth:[1,10],combatFullDepth:[0,10],combatBudgetChars:[1000,120000],
+};
+const invalid=(msg:string):never=>{throw Error(msg);};
+const words=(text:string)=>[...new Set(text.split(/[,，、\n]/).map(v=>v.trim()).filter(Boolean))];
+const show=(value:unknown)=>typeof value==='string'?value:JSON.stringify(value)??'';
+const choice=(s:string,options:string[])=>options.includes(s)?s:invalid('可选值为 '+options.join('、'));
+function option(k:string,text:string):unknown{
+  if(!Object.hasOwn(DEFAULT_SETTINGS,k)||k==='debug')return invalid('该设置不允许在本局更改');
+  const d=DEFAULT_SETTINGS[k as keyof EngineSettings];
+  if(typeof d==='boolean')return choice(text,['true','false'])==='true';
+  if(typeof d==='number'){
+    const [lo,hi]=ranges[k]||[0,0],n=Number(text);
+    if(!text.trim()||!Number.isSafeInteger(n)||n<lo||n>hi)return invalid(k+' 应为 '+lo+' 到 '+hi+' 的整数');
+    return n;
+  }
+  if(k==='dangerLevel')return choice(text,['low','medium','high']);
+  if(k==='playerVoice'){
+    const v=JSON.parse(text);
+    if(!v||Object.keys(v).length!==Object.keys(d).length||!Object.keys(d).every(key=>typeof v[key]==='boolean'))return invalid('请保留全部代写开关');
+    return v;
+  }
+  if(text.length>4000)return invalid('本局设置过长');
+  return text;
+}
+export function localOptions(c:CampaignData|null){
+  const result:Partial<EngineSettings>={};
+  for(const [key,value] of Object.entries(c?.workshopSettings||{})){
+    try{Object.assign(result,{[key]:option(key,show(value))});}catch{/* invalid saved override */}
+  }
+  return result;
+}
+function sheet(lib:Library,id:string,group:string,title:string,record?:string):Sheet{
+  if(lib.has(id))throw Error('资料编号重复 '+id);
+  const s:Sheet={id,group,title,values:{},edit:new Map(),record};
+  lib.set(id,s);
+  return s;
+}
+function field(s:Sheet,key:string,value:unknown,write?:(next:string)=>void){
+  s.values[key]=show(value);
+  if(write)s.edit.set(key,write);
+}
+const text=(s:Sheet,k:string,v:string|undefined,fn:(x:string)=>void,required=false)=>field(s,k,v||'',v=>{
+  if(required&&!v.trim())invalid(k+' 不能为空');
+  fn(v);
+});
+
+export function library(engine:CanonEngine,entries:SourceEntry[],lore:LoreEntry[]=[]):Draft{
+  const c=deepClone(engine.campaign()!),base=engine.basePack(),projection=engine.current!;
+  const sheets:Library=new Map(),changed=new Set<string>(),originals=deepClone(entries);
+  const clone=deepClone(entries);
+  const name=(id:string)=>projection.index.entityName(id)||id;
+  const ids=(v:string,person=false)=>{
+    const arr=words(v);
+    for(const id of arr)if(!projection.index.entityExists(id)||(person&&projection.index.entityKind(id)!=='person'))
+      invalid('找不到'+(person?'人物':'实体')+'编号 '+id);
+    return arr;
+  };
+  const visibility=(s:Sheet,v:LedgerRecord['visibility'])=>{
+    field(s,'可见范围',v.mode,value=>v.mode=choice(value,['public','restricted','secret']) as typeof v.mode);
+    field(s,'知情者编号',v.knower_ids.join(','),value=>v.knower_ids=ids(value,true));
+    field(s,'知情者',v.knower_ids.map(name).join('、'));
+  };
+  const profile=c.playerProfiles?.slice().sort((a,b)=>b.rev-a.rev)[0]?.profile;
+  const overview=sheet(sheets,'here','概况','当前检查点');
+  field(overview,'本局',{version:c.revision,clock:projection.replay.state.clock,origin:c.binding.originDate,messages:clone.length,ledger:c.ledgerRecords.length,pack:c.packVersion});
+  field(overview,'存档状态',c.recoveryState.status);
+  field(overview,'玩家',profile?.personaName||'');
+  const player=profile?.playerId||projection.index.playerId;
+  const actors:AssetActor[]=[];
+  const balances=assetState(c);
+  const local=new Set([...(player?[player]:[]),...balances.history.flatMap(h=>h.people),...projection.replay.state.runtimeEntities.keys()]);
+  for(const row of c.ledgerRecords.slice().reverse()){
+    for(const ev of row.occurrences||[])if(ev.origin==='player'||ev.origin==='gm')
+      for(const id of [...ev.actors,...ev.affected,...ev.locations])local.add(id);
+    for(const rel of row.relations||[])for(const id of rel.people)local.add(id);
+  }
+  for(const id of new Set([...local,...base.entities.keys()])){
+    const kind=projection.index.entityKind(id);
+    if(player===id||['person','organization','place'].includes(kind))
+      actors.push({id,name:id===player&&profile?.personaName||name(id),kind,player:id===player,local:local.has(id)});
+  }
+  const book=sheet(sheets,'assets','资产','本局资产 · 登记与结算');
+  field(book,'操作','',v=>{
+    const batch=assetBatch(clone,v);
+    if(Array.isArray(batch.ops)&&batch.ops.length===1&&batch.ops[0]?.op==='recheck'){
+      recheckBatch(c,String(batch.ops[0].id));return;
+    }
+    assetState(c,batch,new Set(actors.map(a=>a.id)));
+    (c.assetJournal??=[]).push(batch);
+  });
+  field(book,'玩家编号',player||'未绑定');
+  field(book,'使用说明','仅提交一项编辑，操作填 JSON 数组，每项用 op 指定操作，最多24项。owner 和 target 用资产主体编号，item、inside、account、dest、debt 用资产记录的 id。kind 可选 item、container、property。count 数量默认1，转交和消耗默认整组。move 填 inside 或 location，随身表示取回。amount 为本次总额，最多两位小数，open 必须有余额证据。known 为其他知情者编号数组。每项可用 note 标注楼层依据。先查资产和资产流水，禁止重复入账、凭空补钱或把计划当成成交。');
+  field(book,'操作及参数',assetGuide);
+  field(book,'交易补充','buy 是向外部购买，sell 的 account 是卖家收款账户、dest 是买家付款账户。特殊物品可填 unique 唯一编号，普通物品不用填。');
+  field(book,'最近流水',balances.history.slice(-5).reverse().map(h=>'#'+h.floor+' · '+h.people.map(name).join(' → ')+' · '+h.text));
+  field(book,'已登记',{物品:balances.items.length,账户:balances.accounts.length,借款:balances.debts.length,流水:balances.history.length,暂停:balances.issues});
+  for(const actor of actors)field(sheet(sheets,'owner/'+actor.id,'资产主体',actor.name),'主体',actor);
+  for(const x of [...balances.items,...balances.accounts,...balances.debts]){
+    const title='owner' in x?name(x.owner)+' · '+x.name+('holder' in x&&x.owner!==x.holder?' · '+name(x.holder)+'持有':''):
+      '借款 · '+[x.from,x.to].map(id=>name(balances.accounts.find(a=>a.id===id)!.owner)).join(' → ');
+    field(sheet(sheets,'asset/'+x.id,'资产',title),'记录（cents 和 remaining 单位为百分之一）',x);
+  }
+  for(const x of balances.history.slice().reverse())
+    field(sheet(sheets,'asset/'+x.id,'资产流水','#'+x.floor+' · '+x.people.map(name).join(' → ')+' · '+x.text),'流水',x);
+  const settings=sheet(sheets,'settings','设置','仅本局生效的插件设置');
+  for(const k of Object.keys(DEFAULT_SETTINGS)){
+    if(k==='debug')continue;
+    field(settings,k,engine.settings[k as keyof EngineSettings],v=>Object.assign(c.workshopSettings??={},{[k]:option(k,v)}));
+  }
+  field(settings,'设置说明','true / false 表示开关。时间单位按字段名，Ms 为毫秒，Minutes 为分钟。budgetChars 是字符。');
+  const panel=sheet(sheets,'panel','设置','状态栏、关系记录和记忆检索');
+  const hostSettings=engine.settings as EngineSettings & {affinityTags?:string;recordPanelTies?:boolean};
+  text(panel,'状态栏关系标签',c.workshopPanel?.affinityTags??hostSettings.affinityTags,v=>{
+    if(v.length>400||/[<>]/.test(v))invalid('只填写标签名称，不要带尖括号');
+    (c.workshopPanel??={}).affinityTags=v;
+  });
+  field(panel,'记录状态栏关系',c.workshopPanel?.recordPanelTies??hostSettings.recordPanelTies??true,
+    v=>(c.workshopPanel??={}).recordPanelTies=choice(v,['true','false'])==='true');
+  field(panel,'允许本局自动检索',c.workshopPanel?.autoRecall??true,
+    v=>(c.workshopPanel??={}).autoRecall=choice(v,['true','false'])==='true');
+  const scope=sheet(sheets,'focus','设置','关注、优先与回避');
+  field(scope,'关注事件',c.focusEvents?.join(',')||'',v=>{
+    const next=words(v);if(next.some(id=>!base.events.has(id)))invalid('含未知原作事件');c.focusEvents=next;
+  });
+  for(const key of ['preferredScopes','avoidedScopes'] as const)field(scope,key,c[key]?.join(',')||'',v=>{
+    const next=words(v);
+    if(next.some(id=>!(/^(event|arc|faction|storyline|contact):[^:]+$/.test(id))))invalid('范围必须带有 event: 或 faction: 等类型');
+    c[key]=next;
+  });
+  for(const e of clone.slice().reverse()){
+    const s=sheet(sheets,'m'+e.index,'聊天','#'+e.index+' · '+e.name+' · '+(e.role==='user'?'玩家':e.role==='gm'?'回复':'系统'));
+    text(s,'原文',e.text,v=>{e.text=v;},true);
+    const active=projection.replay.applied.find(a=>a.index===e.index)?.interp;
+    if(active){
+      field(s,'相关记录',active.records.map(r=>r.recordId));
+      field(s,'本层解读',{intents:active.intents,claims:active.stateClaims,actions:active.playerActions,sceneEnd:active.sceneEnd,
+        present:active.present,locations:active.places,scene:active.sceneEntities,warnings:active.warnings});
+    }
+  }
+  if(profile){
+    const s=sheet(sheets,'player','角色','本局玩家 · '+profile.personaName);
+    field(s,'玩家编号',profile.playerId);
+    field(s,'人设来源',profile.personaText);
+    for(const key of ['summary','publicIdentity','voice','defenses'] as const)text(s,key,profile[key],v=>profile[key]=v);
+    for(const key of ['resources','goals','notSuited'] as const)text(s,key,profile[key]?.join('\n'),v=>profile[key]=v.split('\n').filter(Boolean));
+    field(s,'归属和地点',{affiliations:profile.affiliations,places:profile.places,roles:profile.roles});
+    profile.knowers.forEach((p,i)=>{
+      const item=sheet(sheets,'k'+i,'人物记忆',p.who+' 对玩家的了解');
+      field(item,'编号',p.entityId);text(item,'内容',p.about,v=>p.about=v);
+      field(item,'知情程度',p.level,v=>p.level=choice(v,['exists','identity','secrets']) as typeof p.level);
+    });
+    profile.relationships.forEach((r,i)=>{
+      const item=sheet(sheets,'pt'+i,'关系',profile.personaName+' 与 '+r.name+' · 人设');
+      text(item,'关系',r.relation,v=>r.relation=v);text(item,'相处',r.together,v=>r.together=v);
+      field(item,'编号',r.entityId);
+    });
+  }
+  function manual(record:Source){
+    const anchor=clone.filter(e=>e.role!=='system').at(-1);
+    (c.manualRecords??=[]).push({at:Date.now(),afterMessageId:anchor?.messageId??null,afterVariantId:anchor?.variantId,record});
+  }
+  function relation(pair:string[],bond:string){
+    const [a,b]=pair;
+    if(pair.length!==2||a===b||!bond.trim())invalid('需要两位不同的人物和关系说明');
+    ids(pair.join(','),true);
+    manual({kind:'relation',recordId:newId('rec'),summary:name(a)+' 与 '+name(b)+' · '+bond,storyTime:deepClone(projection.replay.state.clock),
+      sourceRefs:[],factsSetOrUnset:[],eventOccurrenceIds:[],visibility:{mode:'restricted',knower_ids:[a,b]},evidenceKind:'direct',
+      relations:[{people:[a,b],bond,views:[],quote:bond,source:'ui'}]});
+  }
+  for(const [i,row] of (engine.relationshipMap('story',true)?.rows||[]).entries()){
+    const item=sheet(sheets,'tie'+i,'关系',row.a+' 与 '+row.b);
+    field(item,'编号',row.ids);field(item,'关系依据',row.source);
+    if(row.panel)field(item,'状态栏',{...row.panel,对应原文:'m'+(row.panel.floor-1)});
+    if(row.shared)field(item,'共同经历',row.shared);
+    const pair=row.ids;
+    field(item,'本局关系',row.bond,pair?.every(id=>projection.index.entityExists(id))?v=>relation(pair,v):undefined);
+  }
+  const sources=new Map<string,{row:Source;floor?:number}>();
+  for(const row of c.bootstrapRecords)sources.set(row.recordId,{row});
+  for(const m of c.manualRecords||[])sources.set(m.record.recordId,{row:m.record});
+  for(const applied of projection.replay.applied){
+    const interp=interpretationsFor(c.interpretations,applied.key).find(i=>i.commitId===applied.interp.commitId);
+    for(const row of interp?.records||[])sources.set(row.recordId,{row,floor:applied.index});
+  }
+  for(const r of c.ledgerRecords.slice().reverse()){
+    const ref=sources.get(r.recordId);
+    if(!ref)continue;
+    const a=ref.row;
+    const title='账本 '+r.sequence+(ref.floor!=null?' · #'+ref.floor:'');
+    const key='r'+r.sequence;
+    const s=sheet(sheets,key,'世界线',title+' · '+a.kind,r.recordId);
+    field(s,'编号',a.recordId);field(s,'剧情时间',a.storyTime);
+    field(s,'来源与关联',{floor:ref.floor,entry:ref.floor!=null?'m'+ref.floor:undefined,events:a.eventOccurrenceIds,source:a.evidenceKind});
+    text(s,'摘要',a.summary,v=>a.summary=v);
+    visibility(s,a.visibility);
+    if(a.disposition)field(s,'事件处置',{event:a.packEventId,status:a.disposition,reason:a.dispositionReason});
+    if(a.engagement){
+      const f=a.engagement;field(s,'决定依据',f.quote);field(s,'对象',f.scopeLabel);
+      field(s,'态度',f.stance,v=>{f.stance=choice(v,['declined','deferred','accepted','joined','limited','ooc_suppress','reopened','answered','refused','done']) as typeof f.stance;f.source='ui';});
+    }
+    if(a.contact)field(s,'接触',a.contact);
+    field(s,'记录原貌',a);
+    if(a.tie){
+      const t=a.tie;field(s,'对象',t.name);
+      text(s,'知情内容',t.about,v=>t.about=v);
+      field(s,'知情程度',t.level,v=>t.level=choice(v,['exists','identity','secrets']) as typeof t.level);
+    }
+    a.occurrences?.forEach((o,i)=>{
+      const ev=sheet(sheets,key+'e'+i,'人物记忆',title+' · '+o.title,r.recordId);
+      field(ev,'事件编号',o.occurrenceId);field(ev,'剧情时间',o.time);field(ev,'参与者',o.actors.map(name));
+      field(ev,'发生分钟范围',o.time.lo+','+o.time.hi,v=>{
+        const t=v.split(',');
+        const lo=Number(t[0]),hi=Number(t[1]);
+        if(t.length!==2||t.some(x=>!x.trim())||!Number.isSafeInteger(lo)||!Number.isSafeInteger(hi)||hi<lo||hi>projection.replay.state.clock.hi)invalid('请填起止分钟，已发生的事件不可移至未来');
+        o.time={lo,hi,precision:lo===hi?'minute':'range'};
+      });
+      text(ev,'标题',o.title,v=>o.title=v,true);text(ev,'经过',o.account,v=>o.account=v,true);
+      visibility(ev,o.visibility);
+      for(const k of ['actors','affected','locations'] as const)field(ev,k,o[k].join(','),v=>o[k]=ids(v));
+      field(ev,'检索短语',o.refPhrases.join(','),v=>o.refPhrases=words(v));
+      field(ev,'前因编号',o.causes.join(','),v=>{
+        const next=words(v);
+        if(next.some(id=>(projection.replay.state.occurrences.get(id)?.seq??Infinity)>=r.sequence))invalid('只能引用更早的本局事件');
+        o.causes=next;
+      });
+      field(ev,'结果',o.outcome);
+    });
+    a.relations?.forEach((rel,i)=>{
+      const item=sheet(sheets,key+'t'+i,'关系',title+' · '+rel.people.map(name).join(' 与 '),r.recordId);
+      field(item,'人物编号',rel.people);text(item,'关系',rel.bond,v=>rel.bond=v);text(item,'相处',rel.together,v=>rel.together=v);
+      field(item,'已结束',!!rel.ended,v=>rel.ended=choice(v,['true','false'])==='true');
+      for(const view of rel.views)text(item,name(view.who)+'的看法',view.sees,v=>view.sees=v);
+    });
+    a.runtimeEntities?.forEach((x,i)=>{
+      const item=sheet(sheets,key+'p'+i,'角色',title+' · '+x.name,r.recordId);
+      field(item,'编号',x.id);field(item,'类型',x.kind);
+      text(item,'名称',x.name,v=>x.name=v,true);text(item,'描述',x.description,v=>x.description=v);
+      field(item,'别名',x.aliases.join(','),v=>x.aliases=words(v));
+    });
+    a.factsSetOrUnset.forEach((f,i)=>{
+      const item=sheet(sheets,key+'f'+i,'事实',title+' · '+name(f.entity_id)+' · '+f.predicate,r.recordId);
+      field(item,'主体',f.entity_id);field(item,'操作',f.op);
+      if(f.op==='unset')return;
+      const p=base.predicates.get(f.predicate);
+      field(item,'值',f.value,v=>{
+        const val=typeof f.value==='string'?v:JSON.parse(v);
+        if(val===null||typeof val!==typeof f.value||Array.isArray(val)!==Array.isArray(f.value)||
+          (typeof val==='object'&&!Array.isArray(val))||(typeof val==='number'&&!Number.isFinite(val)))invalid('事实类型不一致');
+        if(Array.isArray(val)&&val.some(x=>typeof x!=='string'||!projection.index.entityExists(x)))invalid('无效实体列表');
+        if((p?.value_type==='entity_ref'||p?.value_type==='entity_set')&&typeof val==='string'&&!projection.index.entityExists(val))invalid('无效实体编号');
+        if(p?.allowed_values?.length&&!p.allowed_values.some(x=>show(x)===show(val)))invalid('不属于该事实的允许值');
+        for(const o of a.occurrences||[])for(const x of o.outcome)if(show(x)===show(f))Object.assign(x,{value:val});
+        f.value=val;
+      });
+    });
+  }
+  const ws=()=>c.worldSettings??={basis:'',at:Date.now(),changes:[],overrides:[],additions:[],checked:{lore:0,entities:0,events:0,generic:[]}};
+  const overlay=(kind:WorldOverride['kind'],id:string,title:string,original:string,info:object,entry?:LoreEntry)=>{
+    const prev=c.worldSettings?.overrides.find(o=>o.kind===kind&&(entry?o.book===entry.book&&String(o.uid)===String(entry.uid):o.target===id));
+    const s=sheet(sheets,(entry?'book:':kind+':')+id,entry?'世界书':'原作',title);
+    text(s,'本局内容',prev?.action==='disable'?'':prev?.content??original,v=>{
+      const row:WorldOverride={id:prev?.id||newId('wo'),kind,title,original,originalHash:textHash(original),
+        ...(entry?{book:entry.book,uid:entry.uid}:{target:id}),action:'replace',content:v,reason:'本局工作台确认',edited:true};
+      if(prev)Object.assign(prev,row);else ws().overrides.push(row);
+    },true);
+    field(s,'资料',info);if(prev)field(s,'共享原文',original);
+  };
+  for(const [id,x] of base.entities){
+    const {static_description,...info}=x;
+    overlay('entity',id,x.name,static_description,info);
+  }
+  for(const [id,x] of base.events){
+    const {summary,...info}=x;
+    overlay('event',id,x.title,summary,info);
+  }
+  lore.forEach((x,i)=>overlay('lore',String(i),x.title,x.content,{book:x.book,uid:x.uid,keys:x.keys},x));
+  c.worldManual?.forEach((w,i)=>text(sheet(sheets,'w'+i,'设定','本局设定 '+(i+1)),'内容',w.text,v=>{
+    w.text=v;
+    const prev=ws().additions.find(a=>a.id===w.id);
+    if(prev)prev.content=v;
+    else ws().additions.push({id:w.id,title:'本局设定',content:v,keys:[],reason:'工作台确认',edited:true});
+  },true));
+  c.worldSettings?.additions.forEach((a,i)=>{
+    if(c.worldManual?.some(w=>w.id===a.id))return;
+    const s=sheet(sheets,'add'+i,'设定',a.title);
+    text(s,'内容',a.content,v=>{a.content=v;a.edited=true;},true);
+    field(s,'关键词',a.keys.join(','),v=>{a.keys=words(v);a.edited=true;});
+  });
+  const add=sheet(sheets,'new','设定','新增本局设定或人物记忆');
+  field(add,'关系','',v=>{
+    const {people,bond}=JSON.parse(v);
+    if(typeof people!=='string'||typeof bond!=='string')throw Error('请填写关系和两个人物编号');
+    relation(ids(people,true),bond);
+  });
+  field(add,'关系填写格式','{"people":"人物编号,人物编号","bond":"当前关系"}');
+  field(add,'设定','',v=>{
+    if(!v.trim())invalid('缺少内容');
+    const id=newId('wc');(c.worldManual??=[]).push({id,text:v,terms:[],source:'manual'});
+    ws().additions.push({id,title:'本局设定',content:v,keys:[],reason:'工作台确认',edited:true});
+  });
+  field(add,'记忆','',v=>{
+    const item=JSON.parse(v);
+    if(typeof item.title!=='string'||typeof item.account!=='string'||!item.title.trim()||!item.account.trim()||typeof item.know!=='string')invalid('记忆需要标题、经过及知情者编号');
+    const people=ids(item.know,true);if(!people.length)invalid('请指定知情人');
+    const time=deepClone(projection.replay.state.clock),occurrenceId=newId('occ');
+    const vis={mode:'restricted' as const,knower_ids:people};
+    const row:Source={kind:'authored_intervention',recordId:newId('record'),summary:item.title,storyTime:time,sourceRefs:[],
+      visibility:vis,factsSetOrUnset:[],evidenceKind:'direct',eventOccurrenceIds:[occurrenceId],
+      occurrences:[{title:item.title,account:item.account,actors:[],affected:[],locations:[],time,origin:'intervention',
+        occurrenceId,visibility:deepClone(vis),outcome:[],refPhrases:[item.title],causes:[]}]};
+    manual(row);
+  });
+  field(add,'记忆填写格式','{"title":"标题","account":"经过","know":"人物编号,人物编号"}');
+  c.planRevisions.forEach((p,i)=>{
+    const s=sheet(sheets,'plan'+i,'计划',p.status+' · '+p.planId);
+    field(s,'状态',p.status);text(s,'依据',p.rationale,v=>p.rationale=v);
+    p.steps.forEach((step,j)=>text(s,'行动'+(j+1),step.action,v=>step.action=v,true));
+  });
+  return {data:c,entries:clone,sheets,changed,originals,actors};
+}
+
+export function replacement(s:Sheet,e:Edit):string{
+  if(!s.edit.has(e.field)||typeof e.before!=='string'||typeof e.after!=='string'||e.after.length>32000||e.before===e.after)
+    return invalid('无法修改字段 '+s.id+' / '+e.field);
+  const src=s.values[e.field];
+  if(src===e.before)return e.after;
+  const start=src.indexOf(e.before);
+  if(!e.before||start<0||src.indexOf(e.before,start+1)!==-1)return invalid(s.id+' 的原文不匹配或不唯一，请补充上下文');
+  return src.slice(0,start)+e.after+src.slice(start+e.before.length);
+}
+export function applyDraft(d:Draft,edits:Edit[],hash:(e:SourceEntry,text:string)=>string){
+  if(edits.some(e=>e.id==='assets')&&edits.length!==1)invalid('资产操作请合成一组，和其他改动分批确认');
+  if(!edits.length||edits.length>40)invalid('每批可确认 1 至 40 处改动');
+  const seen=new Set<string>();
+  for(const edit of edits){
+    const s=d.sheets.get(edit.id);
+    if(!s)throw Error('未知资料编号');
+    const k=JSON.stringify([s.id,edit.field]);
+    if(seen.has(k))invalid('同一批请将同一字段的改动合成一次');
+    seen.add(k);
+    const next=replacement(s,edit);
+    s.edit.get(edit.field)!(next);
+    if(s.record)d.changed.add(s.record);
+  }
+  for(const e of d.entries)if(e.text!==d.originals[e.index].text)e.contentHash=hash(e,e.text);
+  delete d.data.integrationCache;
+  if(d.changed.size||d.entries.some((e,i)=>e.contentHash!==d.originals[i].contentHash))delete d.data.eventDigest;
+}

@@ -53,6 +53,13 @@ export interface LorePort {
 export interface PanelRelation { name:string; affinity:number; trust:number; bond:string; quote:string }
 
 export interface HostPort {
+  monitor?(event:import('./diagnostics').MonitorStart):import('./diagnostics').MonitorSink|undefined;
+  historyPlan?(operationId:string):import('./context').HistoryPlan | undefined;
+  /** Optional branch-scoped rankers. They may select evidence, never publish or commit it. */
+  recallForTurn?(input: {
+    index: import('../domain/world-query').WorldIndex; query: string; scene: string[];
+    player?: string; signal: AbortSignal; operationId: string;
+  }): Promise<string>;
   /** The conversation's id; null when none is open. */
   chatId(): string | null;
   /** A conversation with several characters at once (not supported: the engine stays off there). */
