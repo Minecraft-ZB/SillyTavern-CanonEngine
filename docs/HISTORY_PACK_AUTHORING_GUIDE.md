@@ -10,6 +10,8 @@ This guide is current for Canon Engine 1.47.0. The file format is `schema_versio
 
 The plugin accepts UTF-8 JSON with the `.canon.json` extension and the schema defined here. It does not accept SillyTavern World Info files, character cards, YAML, CSV, database files, or the user's old history lorebook. The separate studio conversion flow reads books linked to the selected character.
 
+Version 1.67.0 can retain approved out-of-range excerpts as editorial sources. IDs beginning with `brief_` reference the original fragment by a truncated content digest. Their notes are author navigation aids. Do not treat them as evidence of an occurrence. The studio can expand these entries using the original linked book.
+
 The maintained 1.66.0 build supports an optional `sandbox.hints` array. Each hint contains `kind` (quest, rule or secret), `title`, `text`, `condition`, `keys`, `knowers` (names) and `source_refs`. Quests require a condition and trigger terms. Empty event lists are valid for a sandbox containing hints or non-world entities. Older loaders may reject this additional field. Keep review notes and time provenance outside the pack.
 
 The user has arranged to correct the original chronology independently. Treat their corrected reference material as input to a **separate authoring assignment**: read it, select appropriate facts and anchor classifications, then write a new pack from scratch in this format. Do not “repair” chronology again unless separately asked. Do not claim that renaming a lorebook or moving its prose into an `events` array produces a valid pack.

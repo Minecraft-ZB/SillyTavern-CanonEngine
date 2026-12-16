@@ -1149,7 +1149,14 @@ details.canon-card[open] > summary.canon-card-title { margin-bottom:4px; }
 #ce-atlas .at-tick small{display:block}
 #ce-studio #ws-sandbox{color:var(--ce-accent);border-left:3px solid;padding-left:10px}
 #ce-atlas #at-stats{white-space:pre-line;color:var(--ce-muted);font-size:13px}
-#ce-atlas #at-filter{width:auto;max-width:44%}
+#ce-atlas #at-range{display:grid;gap:10px;min-width:0;grid-template-columns:minmax(0,1fr)}
+#ce-atlas #at-ranges{display:flex;gap:6px;flex-wrap:wrap}
+#ce-atlas #at-ranges button{background:var(--ce-selected);color:var(--ce-accent);font-size:13px;text-align:left}
+#ce-atlas #at-map,#ce-atlas #at-cost{white-space:pre-line;font-size:13px}
+#ce-atlas #at-cost{color:var(--ce-accent);font-variant-numeric:tabular-nums}
+#ce-atlas [data-do=rough][aria-pressed=true],#ce-atlas [data-do=full][aria-pressed=true]{color:var(--ce-accent);background:var(--ce-selected)}
+#ce-atlas #at-range .ws-pair button{padding-inline:4px}
+#ce-atlas #at-filter{width:9em;flex:none;max-width:48%;padding-inline:6px}
 #ce-atlas #at-list{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
 #ce-atlas #at-list button{display:grid;gap:4px;text-align:left;margin-bottom:8px;padding:12px;background:var(--ce-card)}
 #ce-atlas #at-list button[aria-pressed=true]{background:var(--ce-selected);border-color:var(--ce-accent)}

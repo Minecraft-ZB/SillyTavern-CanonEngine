@@ -1,4 +1,5 @@
 import {lanes,type Unit,type Lane} from './atlas-source';
+import {marks} from './atlas-outline';
 
 export const kinds={person:'人物',relation:'关系',place:'地点',org:'组织',history:'历史',quest:'条件事件',rule:'规则',item:'物品',secret:'秘密'};
 export interface Item {
@@ -81,18 +82,27 @@ function extract(raw:string,units:Unit[],model:string):Block[]{
   });
 }
 // A failed audit reuses its extraction. Packing and merge order never depend on network timing.
-export function plan(units:Unit[],cache:Cache){
+export const sizes={small:{count:5,chars:3000},balanced:{count:14,chars:7600},wide:{count:20,chars:10500}};
+export type Size=keyof typeof sizes;
+export const requestCount=(batches:Batch[])=>batches.reduce((n,b)=>n+(b.reviewOnly?1:2),0);
+export function plan(units:Unit[],cache:Cache,sizeMode:Size='balanced',retry?:Map<string,string>){
   const result:Batch[]=[];
+  const limit=sizes[sizeMode];
   for(const reviewOnly of [true,false])for(const lane of lanes){
-    let batch:Batch|undefined,size=0;
+    let batch:Batch|undefined,size=0,weight=0,reviewSize=0,small=false;
     for(const u of units){
       const b=cache[u.hash];
       if(u.lane!==lane||b?.reviewed||!!b!==reviewOnly)continue;
       const cost=u.body.length+u.refs[0].title.length+u.keys.join(',').length+60;
-      if(!batch||batch.units.length>=5||size+cost>3000){
-        batch={lane,units:[],reviewOnly};result.push(batch);size=0;
+      const compact=!!retry?.has(u.hash);
+      const cap=compact?sizes.small:limit;
+      // Dense chronologies need more output room than a short glossary entry.
+      const density=cap===sizes.small?1:Math.max(1,Math.ceil(u.body.length/580),Math.ceil(marks(u.body).length/2));
+      const candidate=b?JSON.stringify(b.items).length:0;
+      if(!batch||small!==compact||weight+density>cap.count||size+cost>cap.chars||reviewSize+candidate>12000){
+        batch={lane,units:[],reviewOnly};result.push(batch);size=weight=reviewSize=0;small=compact;
       }
-      batch.units.push(u);size+=cost;
+      batch.units.push(u);size+=cost;weight+=density;reviewSize+=candidate;
     }
   }
   return result;
@@ -146,7 +156,7 @@ export async function execute(opts:{
     for(const x of settled)if(x.status==='rejected')throw x.reason;
   }
   await pool(batches.filter(b=>!b.reviewOnly),'extract',async b=>{
-    const raw=await send('atlas_extract',b.lane,messages(focus[b.lane]+instructions,payload(b.units)));
+    const raw=await send('atlas_extract',b.lane,messages(focus[b.lane]+instructions+'逐段覆盖不同日期、人物和因果。保持每条事件的原文日期在 quote 内，不得为压缩篇幅合并不同日期的事件。',payload(b.units)));
     signal.throwIfAborted();
     const rows=extract(raw,b.units,opts.model(b.lane));
     b.units.forEach((u,i)=>cache[u.hash]=rows[i]);ready.add(b);
@@ -163,7 +173,14 @@ export async function execute(opts:{
       if(!Array.isArray(x.issues))throw Error('审查缺少问题清单');
       return strings(x.issues,500);
     });
-    b.units.forEach((u,i)=>Object.assign(cache[u.hash],{reviewed:true,issues:rows[i],reviewer:opts.reviewer}));
+    b.units.forEach((u,i)=>{
+      const block=cache[u.hash],evidence=block.items.map(r=>r.quote).join('\n');
+      const cited=marks(evidence);
+      const missing=[...new Set(marks(u.body).filter(m=>!cited.some(c=>c.axis===m.axis&&c.lo===m.lo&&c.hi===m.hi)).map(m=>m.label))];
+      if(missing.length)rows[i].push('引文未覆盖的时间线索，请检查是否漏项 · '+missing.slice(0,8).join('、')+(missing.length>8?' 等共 '+missing.length+' 处':''));
+      if(block.items.length===12)rows[i].push('本段已达到 12 项上限，请检查是否需要手动补充。');
+      Object.assign(block,{reviewed:true,issues:rows[i],reviewer:opts.reviewer});
+    });
   });
   return failed;
 }

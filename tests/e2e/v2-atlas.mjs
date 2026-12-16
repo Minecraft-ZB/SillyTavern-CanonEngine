@@ -103,6 +103,62 @@ try{
   assert.match(await s.locator('#ws-sandbox').textContent(),/1 条条件/);
   assert.equal(await count(),7);assert.deepEqual(errors,[]);
   console.log('atlas ok · selected books, separate review, resume, corrections, database roundtrip, native export, 4 viewports');
+  await page.setViewportSize({width:1440,height:920});
+  await s.locator('[data-do=reset]').click();
+  await s.locator('.ws-layer').getByText('放弃并继续').click();
+  await page.evaluate(()=>{
+    context.characters[0]={name:'潮汐港',avatar:'Tides.png',data:{extensions:{world:'港口纪事'}}};
+    context.loadWorldInfo=async()=>({entries:[
+      {uid:1,comment:'初次出航',content:'2020年7月30日，渡船离港。'},
+      {uid:2,comment:'白帆入港',content:'2020年8月2日，白帆回到港口。'},
+      {uid:3,comment:'秋季修缮',content:'2020年9月1日，码头开始翻修。'},
+      {uid:4,comment:'灯塔结构',content:'灯塔有三层。'}
+    ]});
+    context.generateTaskSenders.sendOpenAIRequest=async(kind,prompt)=>{
+      const data=JSON.parse(prompt[1].content);
+      calls.push(data);
+      return JSON.stringify(prompt[0].content.includes('独立终审')?
+        {reviews:data.map(({id})=>({id,issues:[]}))}:
+        {entries:data.map(({id,title,body})=>({id,items:[{kind:'history',name:title,quote:body,text:body,result:'船队完成航行。'}]}))});
+    };
+  });
+  await open();await click('rough');
+  assert.equal(await count(),7);assert.equal(await a.locator('[data-do=run]').isDisabled(),true);
+  assert.equal(await a.locator('#at-list button').count(),3);
+  await a.locator('#at-period').selectOption({label:'2020 年 8 月 · 1 段'});
+  await click('period');await click('outside');
+  assert.equal(await a.locator('#at-list button').count(),2);
+  await a.locator('#at-list button').filter({hasText:'初次出航'}).click();
+  await a.locator('#at-range').evaluate(el=>el.scrollIntoView({block:'start'}));
+  await check();await shot('periods-desktop');
+  for(const [width,height] of [[320,640],[844,390],[390,844]]){
+    await page.setViewportSize({width,height});
+    for(const i of [0,1,2]){
+      await a.locator('nav button').nth(i).click();await check();
+      if(width===390&&i===1)await shot('periods-mobile');
+    }
+  }
+  await page.setViewportSize({width:1440,height:920});
+  await click('close');await open();
+  assert.match(await a.locator('#at-cost').innerText(),/剩余约 2 次/);
+  await click('run');await click('yes');await a.locator('footer').getByText(/本轮终审完成/).waitFor();
+  assert.equal(await count(),9);
+  assert.equal(await page.evaluate(()=>calls.slice(7).some(x=>JSON.stringify(x).includes('渡船离港'))),false);
+  await click('bulk');await click('yes');await click('save');await click('yes');
+  await a.locator('footer').getByText(/资料已保存/).waitFor();
+  assert.equal(JSON.parse(saved).events.length,1);
+  assert.equal(JSON.parse(saved).sources.filter(x=>x.id.startsWith('brief_')).length,2);
+  await click('read');await click('yes');
+  await s.locator('[data-do=brief]').click();await s.locator('[data-expand]').filter({hasText:'初次出航'}).click();
+  await a.getByText(/已定位并加入精读/).waitFor();await click('single');await click('yes');
+  await a.locator('footer').getByText(/本轮终审完成/).waitFor();
+  await click('bulk');await click('yes');await click('draft');await click('yes');
+  await s.getByText(/补全已加入草稿/).waitFor();
+  assert.match(await s.locator('#ws-stats').innerText(),/2 个事件/);
+  assert.match(await s.locator('[data-do=brief]').innerText(),/1 条可补全/);
+  assert.equal(await count(),11);
+  assert.deepEqual(errors,[]);
+  console.log('periods ok · zero-call overview, focus, remembered range, portable brief, add one missing scene');
 }catch(e){
   console.log(errors,await page.locator('dialog footer').allTextContents());
   await shot('atlas-failed');throw e;

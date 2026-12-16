@@ -14,7 +14,7 @@ function response(stage:string,data:any[]){
   if(stage==='atlas_review')return JSON.stringify({reviews:data.map(({id})=>({id,issues:[]}))});
   return JSON.stringify({entries:data.map(({id,body})=>({id,items:[{name:body.slice(0,50),text:body.slice(0,80),quote:body.slice(0,80),kind:'place'}]}))});
 }
-const options=(cache:Cache,send:Send,all=many)=>({cache,all,batches:plan(all,cache),parallel:3,signal,send,progress:async()=>{},model:()=> 'writer',reviewer:'independent'});
+const options=(cache:Cache,send:Send,all=many)=>({cache,all,batches:plan(all,cache,'small'),parallel:3,signal,send,progress:async()=>{},model:()=> 'writer',reviewer:'independent'});
 const u=unit(1);
 function confirmed(){
   const rows=[
@@ -52,7 +52,7 @@ describe('world book atlas',()=>{
     expect(opts.batches.length).toBe(2000);
     expect(await execute({...opts,batches:opts.batches.slice(0,12)})).toBe(0);
     expect(send).toHaveBeenCalledTimes(24);
-    expect(plan(all,cache)).toHaveLength(1988);
+    expect(plan(all,cache,'small')).toHaveLength(1988);
   });
   it('bounds concurrency, audits after the last extraction, retries only a failed review',async()=>{
     let running=0,peak=0,finished=0,fail=true,calls=0;

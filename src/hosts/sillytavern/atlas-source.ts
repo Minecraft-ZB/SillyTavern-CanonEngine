@@ -44,7 +44,7 @@ export async function booksForCard():Promise<BookSet>{
 export type Lane='人物关系'|'地理组织'|'历史任务'|'规则物品'|'综合';
 export const lanes:Lane[]=['人物关系','地理组织','历史任务','规则物品','综合'];
 export type Ref={book:string;uid:string;title:string;part:number};
-export type Unit={hash:string;refs:Ref[];lane:Lane;keys:string[];body:string};
+export type Unit={hash:string;refs:Ref[];lane:Lane;keys:string[];body:string;important?:boolean};
 export interface Scan {
   units:Unit[]; total:number; skipped:number; disabled:number; duplicates:number; errors:string[];
 }
@@ -104,8 +104,8 @@ export async function scanBooks(set:BookSet,signal:AbortSignal):Promise<Scan>{
         // Titles can disambiguate e.g. two different people with the same short bio.
         const hash=sha256(JSON.stringify([title,keys,chunk]));
         const existing=map.get(hash);
-        if(existing){existing.refs.push(ref);scan.duplicates++;continue;}
-        map.set(hash,{hash,body:chunk,keys,refs:[ref],lane:lane(title+' '+keys.join(' '))});
+        if(existing){existing.refs.push(ref);existing.important||=e.constant===true;scan.duplicates++;continue;}
+        map.set(hash,{hash,body:chunk,keys,refs:[ref],lane:lane(title+' '+keys.join(' ')),important:e.constant===true});
       }
     }
   }

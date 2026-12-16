@@ -37023,7 +37023,7 @@ var WorldIndex = class _WorldIndex {
 
 // src/core/runtime/types.ts
 var STORAGE_VERSION = 1;
-var ENGINE_RELEASE = "1.66.0";
+var ENGINE_RELEASE = "1.67.0";
 
 // src/core/runtime/worldset.ts
 var WORLD_MARK_RE = /[(（]\s*(?:本局设定|world change)\s*[)）]/i;
@@ -42769,7 +42769,7 @@ var HALF_DAY = 720;
 function dialClocks(text2) {
   const t2 = String(text2).normalize("NFKC");
   const out = [];
-  const num2 = (s) => {
+  const num3 = (s) => {
     if (/^\d{1,2}$/.test(s)) return Number(s);
     const d = { \u96F6: 0, "\u3007": 0, \u4E00: 1, \u4E8C: 2, \u4E24: 2, \u4E09: 3, \u56DB: 4, \u4E94: 5, \u516D: 6, \u4E03: 7, \u516B: 8, \u4E5D: 9 };
     const m = s.match(/^([零〇一二两三四五六七八九])?(十)?([零〇一二两三四五六七八九])?$/);
@@ -42782,7 +42782,7 @@ function dialClocks(text2) {
   };
   for (const m of t2.matchAll(/(\d{1,2})\s*[:：]\s*(\d{2})/g)) push(Number(m[1]), Number(m[2]));
   const N = "[\u96F6\u3007\u4E00\u4E8C\u4E24\u4E09\u56DB\u4E94\u516D\u4E03\u516B\u4E5D\u53410-9]{1,3}";
-  for (const m of t2.matchAll(new RegExp(`(${N})\u70B9(?:(\u534A)|(\u4E00\u523B)|(\u4E09\u523B)|\u96F6?(${N})\u5206?)?`, "g"))) push(num2(m[1]), m[2] ? 30 : m[3] ? 15 : m[4] ? 45 : m[5] ? num2(m[5]) : 0);
+  for (const m of t2.matchAll(new RegExp(`(${N})\u70B9(?:(\u534A)|(\u4E00\u523B)|(\u4E09\u523B)|\u96F6?(${N})\u5206?)?`, "g"))) push(num3(m[1]), m[2] ? 30 : m[3] ? 15 : m[4] ? 45 : m[5] ? num3(m[5]) : 0);
   for (const m of t2.matchAll(/\b(\d{1,2})\s*(?:o'?clock|a\.?m\.?|p\.?m\.?)/gi)) push(Number(m[1]), 0);
   return out;
 }
@@ -43399,8 +43399,8 @@ function validatePlan(out, pack2, index, scope, clockTick, allowForced) {
       for (const hid of scope.detailed.concat(scope.register)) {
         const pe = pack2.events.get(hid);
         const hhi = pe.when.latest ? toTick(pe.when.latest) : Infinity;
-        const overlaps = lo <= hhi && hi >= hhi;
-        if (!overlaps) continue;
+        const overlaps2 = lo <= hhi && hi >= hhi;
+        if (!overlaps2) continue;
         for (const o of pe.outcomes) if (o.entity_id === e.entity_id && o.predicate === e.predicate && !valuesEqual(o.value, e.value)) {
           errs.push(`step ${s.step_id}: intends ${e.entity_id}.${e.predicate}=${JSON.stringify(e.value)}, contradicting HARD ${hid}'s required outcome ${JSON.stringify(o.value)}`);
         }
@@ -49520,9 +49520,9 @@ function orderedEvents(g) {
 function eventTime2(n, origin) {
   if (!Number.isFinite(n.tick)) return t("g_timeUnknown");
   if (n.lane === "RUNTIME" && n.when !== n.short && /之前某时|some time before/i.test(n.when)) return n.when;
-  const date = dayLabel(n.tick, origin);
+  const date2 = dayLabel(n.tick, origin);
   const short = n.short || formatTick(n.tick, origin).split(" ").slice(0, 2).join(" ");
-  return short.startsWith(date + " ") && !short.includes("~") ? short.slice(date.length + 1) : short;
+  return short.startsWith(date2 + " ") && !short.includes("~") ? short.slice(date2.length + 1) : short;
 }
 
 // src/core/ui/network.ts
@@ -50502,9 +50502,9 @@ var GraphPanel = class {
     if (nowIndex < 0 && !this.start) html += marker;
     for (let i = this.start; i < Math.min(this.end, nodes.length); i++) {
       const n = nodes[i];
-      const date = dayLabel(n.tick, g.origin);
-      if (day !== date) {
-        day = date;
+      const date2 = dayLabel(n.tick, g.origin);
+      if (day !== date2) {
+        day = date2;
         html += `<div class="cg-day">${esc2(day)}</div>`;
       }
       const status = n.inProgress ? t("wlInProgress") : n.status === "unresolved" ? t("wlSettling") : n.status ? statusLabel(n.status) : laneLabel(n.lane);
@@ -52919,9 +52919,9 @@ var HoraeAdapter = class _HoraeAdapter {
   static latestTime(chat) {
     for (let i = chat.length - 1; i >= 0; i--) {
       const ts = chat[i]?.horae_meta && !chat[i].horae_meta._skipHorae ? chat[i].horae_meta.timestamp : null;
-      const date = ts?.story_date || "", time = ts?.story_time || "";
-      if (!date && !time) continue;
-      if (date) return { date, time: time || void 0 };
+      const date2 = ts?.story_date || "", time = ts?.story_time || "";
+      if (!date2 && !time) continue;
+      if (date2) return { date: date2, time: time || void 0 };
       for (let j = i - 1; j >= 0; j--) {
         const d = chat[j]?.horae_meta && !chat[j].horae_meta._skipHorae ? chat[j].horae_meta.timestamp?.story_date : "";
         if (d) return { date: d, time };
@@ -53467,9 +53467,9 @@ ${s}
   return { text: text2.length === 1 ? text2[0][1] : text2.map(([k, s]) => tagged(k, s)).join("\n\n"), reasoning: think.join("\n\n") };
 }
 function costOf(d) {
-  const num2 = (x) => typeof x === "number" && Number.isFinite(x) ? x : typeof x === "string" && x.trim() !== "" && Number.isFinite(Number(x)) ? Number(x) : null;
-  const diem = num2(d?.cost?.diem) || 0;
-  const usd = num2(d?.cost?.usd) ?? num2(d?.cost) ?? num2(d?.unlid?.cost_usd) ?? num2(d?.usage?.cost) ?? num2(d?.usage?.cost_usd) ?? num2(d?.usage?.total_cost);
+  const num3 = (x) => typeof x === "number" && Number.isFinite(x) ? x : typeof x === "string" && x.trim() !== "" && Number.isFinite(Number(x)) ? Number(x) : null;
+  const diem = num3(d?.cost?.diem) || 0;
+  const usd = num3(d?.cost?.usd) ?? num3(d?.cost) ?? num3(d?.unlid?.cost_usd) ?? num3(d?.usage?.cost) ?? num3(d?.usage?.cost_usd) ?? num3(d?.usage?.total_cost);
   return { usd, diem };
 }
 var DEEPSEEK_PRICES = [
@@ -53947,11 +53947,11 @@ function publicClock(engine2) {
   const origin = c.binding.originDate || null;
   const lo = st.clock.lo;
   const t2 = fromTick(lo);
-  let date = null;
+  let date2 = null;
   let weekday = null;
   if (origin) {
     const d = new Date(Date.UTC(origin.y, origin.m - 1, origin.d) + t2.day * 864e5);
-    date = `${d.getUTCFullYear()}/${pad(d.getUTCMonth() + 1)}/${pad(d.getUTCDate())}`;
+    date2 = `${d.getUTCFullYear()}/${pad(d.getUTCMonth() + 1)}/${pad(d.getUTCDate())}`;
     weekday = d.getUTCDay();
   }
   return {
@@ -53962,7 +53962,7 @@ function publicClock(engine2) {
     precision: st.clock.precision,
     day: t2.day,
     minute: t2.minute,
-    date,
+    date: date2,
     time: `${pad(Math.floor(t2.minute / 60))}:${pad(t2.minute % 60)}`,
     weekday,
     label: formatTick(lo, origin),
@@ -54019,10 +54019,10 @@ var WriterLock = class {
     const locks = lockManager();
     if (!locks || !this.sessionId || this.held) return Promise.resolve();
     if (this.asking) return this.asking;
-    const epoch = this.epoch;
+    const epoch2 = this.epoch;
     const asking = new Promise((answered) => {
       locks.request(PREFIX + this.sessionId, { ifAvailable: true }, (lock2) => {
-        if (epoch !== this.epoch) {
+        if (epoch2 !== this.epoch) {
           answered();
           return void 0;
         }
@@ -54032,7 +54032,7 @@ var WriterLock = class {
           this.letGo = release;
         }) : void 0;
       }).catch(() => {
-        if (epoch === this.epoch) this.held = null;
+        if (epoch2 === this.epoch) this.held = null;
         answered();
       });
     }).then(() => {
@@ -54597,11 +54597,11 @@ async function parallel(run2, lanes3, query, secretId, signal, send, observe, op
       }
     }
     check2();
-    const lines2 = [], included = /* @__PURE__ */ new Set();
+    const lines2 = [], included2 = /* @__PURE__ */ new Set();
     for (const r of run2.lanes) for (const row2 of r.selected) {
       const key2 = JSON.stringify([r.actor, row2.id ?? row2.title]);
-      if (included.has(key2)) continue;
-      included.add(key2);
+      if (included2.has(key2)) continue;
+      included2.add(key2);
       lines2.push(r.actor ? "\u4EC5\u9650" + r.actor + "\u7684\u5DF2\u77E5\u5F80\u4E8B\uFF08\u4E0D\u81EA\u52A8\u8BF4\u51FA\u53E3\uFF09\xB7 " + row2.title : laneName(r) + "\uFF08\u672C\u5C40\u5386\u53F2\uFF0C\u4E0D\u80FD\u636E\u6B64\u63A8\u65AD\u4EBA\u7269\u77E5\u60C5\uFF09\xB7 " + (row2.original || row2.title + " \u2014 " + row2.detail));
     }
     for (const r of run2.parents || []) lines2.push("\u76F4\u63A5\u524D\u56E0\uFF08\u4E0D\u63A8\u65AD\u89D2\u8272\u77E5\u60C5\uFF09\xB7 " + r.original);
@@ -55273,7 +55273,7 @@ async function lookup(host2, terms2, parent, readIds = []) {
 }
 async function syncSavedIndex(host2, c, work) {
   if (host2.getCampaign() !== c || !matches(host2) || c.pendingTransaction) return "\u672C\u5C40\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u6838\u5BF9\u7D22\u5F15";
-  const epoch = generation, revision = c.revision, started = Date.now(), id2 = "sync-" + started;
+  const epoch2 = generation, revision = c.revision, started = Date.now(), id2 = "sync-" + started;
   const own = work ? void 0 : monitorCenter(host2)?.begin({ id: id2, op: "db_sync", started, revision, messages: c.manifest.length, pack: c.packVersion });
   const done = (work ?? own)?.begin("db_sync");
   clearTimeout(syncTimer);
@@ -55285,7 +55285,7 @@ async function syncSavedIndex(host2, c, work) {
     own?.finish({ outcome: "committed", revision, notes: [] });
     return "";
   } catch (e) {
-    const moved = epoch !== generation || host2.getCampaign() !== c || c.revision !== revision;
+    const moved = epoch2 !== generation || host2.getCampaign() !== c || c.revision !== revision;
     const reason = moved ? "\u5BF9\u8BDD\u6216\u7248\u672C\u5DF2\u53D8\u5316\uFF0C\u65E7\u6838\u5BF9\u7ED3\u679C\u5DF2\u4E22\u5F03" : dbError(e);
     if (!moved) {
       syncedRevision = void 0;
@@ -55304,9 +55304,9 @@ async function syncSavedIndex(host2, c, work) {
 function scheduleSync(host2, engine2) {
   if (syncing || !matches(host2) || engine2.isBusy() || !engine2.current || host2.getCampaign()?.revision === syncedRevision) return;
   clearTimeout(syncTimer);
-  const epoch = generation;
+  const epoch2 = generation;
   syncTimer = setTimeout(async () => {
-    if (epoch !== generation || !matches(host2) || engine2.isBusy()) return;
+    if (epoch2 !== generation || !matches(host2) || engine2.isBusy()) return;
     const c = host2.getCampaign();
     if (c && !syncing && c.revision !== syncedRevision) await syncSavedIndex(host2, c);
   }, 500);
@@ -55342,7 +55342,7 @@ async function recall2(host2, engine2, input, mode) {
   const ac = inflight = new AbortController();
   const cancel = () => ac.abort();
   const timer = setTimeout(cancel, QUESTION_MS);
-  const epoch = generation, limit2 = maxCalls, scope = checkpointScope(host2);
+  const epoch2 = generation, limit2 = maxCalls, scope = checkpointScope(host2);
   input.signal.addEventListener("abort", cancel, { once: true });
   const c = host2.getCampaign();
   const record = mode === "probe" ? manual(host2, "probe") : center?.current?.entry.id === input.operationId ? center.current : void 0;
@@ -55351,7 +55351,7 @@ async function recall2(host2, engine2, input, mode) {
   try {
     paint?.();
     const snapshot3 = fingerprint();
-    const valid = () => !ac.signal.aborted && epoch === generation && scope === checkpointScope(host2) && matches(host2) && host2.getCampaign() === c && c.revision === run2.revision && fingerprint() === snapshot3 && (mode === "live" || engine2.current?.index === input.index);
+    const valid = () => !ac.signal.aborted && epoch2 === generation && scope === checkpointScope(host2) && matches(host2) && host2.getCampaign() === c && c.revision === run2.revision && fingerprint() === snapshot3 && (mode === "live" || engine2.current?.index === input.index);
     run2.phase = "\u6838\u5BF9\u6570\u636E\u5E93";
     pending2 = record?.begin("terms");
     const terms2 = termsFor2(input.index, input.query);
@@ -55473,9 +55473,9 @@ function installCheckpoint(host2, engine2) {
   host2.monitor = (start2) => {
     const rec = monitorCenter(host2)?.begin(start2);
     if (!rec) return;
-    const epoch = generation;
+    const epoch2 = generation;
     return { begin: rec.begin.bind(rec), finish: (event) => {
-      if (event.outcome !== "committed" || !matches(host2) || epoch !== generation) {
+      if (event.outcome !== "committed" || !matches(host2) || epoch2 !== generation) {
         rec.finish(event);
         return;
       }
@@ -55483,7 +55483,7 @@ function installCheckpoint(host2, engine2) {
       syncing = start2.id;
       clearTimeout(syncTimer);
       void lookup(host2, []).then(() => done("ok", dbStatus)).catch((e) => {
-        if (epoch === generation) dbStatus = "\u6570\u636E\u5E93\u6682\u672A\u5BF9\u9F50 \xB7 \u81EA\u52A8\u4FDD\u7559\u539F\u4E0A\u4E0B\u6587";
+        if (epoch2 === generation) dbStatus = "\u6570\u636E\u5E93\u6682\u672A\u5BF9\u9F50 \xB7 \u81EA\u52A8\u4FDD\u7559\u539F\u4E0A\u4E0B\u6587";
         done("fallback", dbError(e) + "\uFF0C\u804A\u5929\u5DF2\u4FDD\u5B58\u3002\u4E0B\u6B21\u68C0\u7D22\u5C06\u91CD\u65B0\u6838\u5BF9\u3002");
       }).finally(() => {
         if (syncing === start2.id) syncing = void 0;
@@ -56832,7 +56832,7 @@ function snapshot2(engine2) {
   const present = key2 ? replay2.applied.find((a) => a.key === key2)?.interp.present : void 0;
   const names3 = present && [...new Set(present)].filter((id2) => id2 !== player && index.entityKind(id2) === "person").map((id2) => index.entityName(id2));
   const now = engine2.storyNow() ?? clock.lo;
-  const [date, time] = formatTick(now, c.binding.originDate).split(" ");
+  const [date2, time] = formatTick(now, c.binding.originDate).split(" ");
   const assets = assetState(c);
   const receipts = /* @__PURE__ */ new Map();
   const items2 = new Map(assets.items.map((x) => [x.id, x]));
@@ -56853,7 +56853,7 @@ function snapshot2(engine2) {
     return { ...x, description, first, last: last2 };
   }) : [];
   return {
-    date,
+    date: date2,
     time: (now === clock.lo && clock.hi !== clock.lo ? "\u7EA6 " : "") + time,
     names: names3,
     player: player && (profile2?.personaName || index.entityName(player)),
@@ -57473,20 +57473,20 @@ function locateAssets(entries, actor, mode, alias = "") {
     });
     if (!actor.player && !narrative.includes(actor.name)) continue;
     const parts2 = narrative.matchAll(/[^。！？\r\n]+[。！？]?/g);
-    const matches2 = [];
+    const matches3 = [];
     for (const p of parts2) {
       const line2 = p[0];
       const at = line2.search(inventory);
       if (at < 0 && !trade.test(line2)) continue;
       const offset = Math.max(0, (at < 0 ? line2.search(trade) : at) - 80);
-      matches2.push({ start: p.index + offset, text: line2.slice(offset).trim(), panel: at >= 0 });
+      matches3.push({ start: p.index + offset, text: line2.slice(offset).trim(), panel: at >= 0 });
     }
     if (left > 500 && rows.length < 16) {
       const limit2 = scanned <= 3 ? 5 : 2;
-      if (matches2.length > limit2) partial = true;
-      for (const m of matches2.reverse().sort((a, b) => Number(b.panel) - Number(a.panel)).slice(0, limit2))
+      if (matches3.length > limit2) partial = true;
+      for (const m of matches3.reverse().sort((a, b) => Number(b.panel) - Number(a.panel)).slice(0, limit2))
         add2(id2, m.start, m.text, e.role === "user" ? "\u73A9\u5BB6\u8F93\u5165\uFF0C\u9700\u6838\u5BF9\u7ED3\u679C" : "\u539F\u6587\u8282\u9009", 230);
-    } else if (matches2.length) partial = true;
+    } else if (matches3.length) partial = true;
   }
   return { rows, scanned, partial };
 }
@@ -58452,9 +58452,9 @@ function openWorkshop(host2, engine2, global, startAssets = false, target) {
   function drawHistory() {
     historyMenu.replaceChildren(...notebookState.threads.map((t2) => {
       const name3 = t2.lines.find((l) => l.who === "\u4F60")?.body || "\u65B0\u4F1A\u8BDD";
-      const date = new Date(t2.updated).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+      const date2 = new Date(t2.updated).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
       const state2 = t2.pending && session ? restorable(t2, session.id, session.draft.sheets) ? "\u5F85\u786E\u8BA4 \xB7 " : "\u5DF2\u5931\u6548 \xB7 " : "";
-      return new Option(state2 + name3.slice(0, 32) + " \xB7 " + date, t2.id);
+      return new Option(state2 + name3.slice(0, 32) + " \xB7 " + date2, t2.id);
     }));
     historyMenu.value = notebookState.active;
     el("[data-act=deleteThread]").dataset.danger = deleteId ? "yes" : "no";
@@ -59124,9 +59124,9 @@ function names(s) {
 }
 function resolveNames(world, titles3, kind, source) {
   return [...new Set(titles3.map((name3) => {
-    const matches2 = world.entities.filter((e) => e.kind === kind && (e.name === name3 || e.aliases.includes(name3)));
-    if (matches2.length > 1) throw Error("\u540D\u79F0\u6709\u6B67\u4E49\uFF0C\u8BF7\u4F7F\u7528\u552F\u4E00\u540D\u79F0 \xB7 " + name3);
-    if (matches2.length === 1) return matches2[0].id;
+    const matches3 = world.entities.filter((e) => e.kind === kind && (e.name === name3 || e.aliases.includes(name3)));
+    if (matches3.length > 1) throw Error("\u540D\u79F0\u6709\u6B67\u4E49\uFF0C\u8BF7\u4F7F\u7528\u552F\u4E00\u540D\u79F0 \xB7 " + name3);
+    if (matches3.length === 1) return matches3[0].id;
     const id2 = newId(kind);
     world.entities.push({ id: id2, name: name3, kind, aliases: [], source_refs: [source], static_description: name3 });
     return id2;
@@ -59154,10 +59154,10 @@ function splitBook(raw2, source, creative = false) {
   const hash = sha256(text2), out = [];
   const heads = [...text2.matchAll(/^(?:[ \t]*#{1,5}[ \t]+|[ \t]*第[零一二三四五六七八九十百千万两〇0-9０-９]+[卷章回节部]|[ \t]*(?:chapter|part)\s+[\divxlc]+).*$/gim)];
   if (heads.length > 15e3) throw Error("\u7AE0\u8282\u8FC7\u591A\uFF0C\u8BF7\u6309\u5377\u62C6\u5206\u3002");
-  const marks = [{ pos: 0, name: creative ? "\u6545\u4E8B\u8BBE\u60F3" : "\u6B63\u6587" }, ...heads.map((m) => ({ pos: m.index, name: m[0].trim().slice(0, 72) }))];
-  for (let i = 0; i < marks.length; i++) {
-    const end = marks[i + 1]?.pos ?? text2.length;
-    let start2 = marks[i].pos, part = 0;
+  const marks2 = [{ pos: 0, name: creative ? "\u6545\u4E8B\u8BBE\u60F3" : "\u6B63\u6587" }, ...heads.map((m) => ({ pos: m.index, name: m[0].trim().slice(0, 72) }))];
+  for (let i = 0; i < marks2.length; i++) {
+    const end = marks2[i + 1]?.pos ?? text2.length;
+    let start2 = marks2[i].pos, part = 0;
     while (start2 < end) {
       let stop = Math.min(start2 + 3e3, end);
       if (stop < end) {
@@ -59167,7 +59167,7 @@ function splitBook(raw2, source, creative = false) {
         if (/[\uD800-\uDBFF]/.test(text2[stop - 1])) stop--;
       }
       const body = text2.slice(start2, stop);
-      if (body.trim()) out.push({ id: sha256([hash, start2, creative].join("/")), source, hash, chapter: marks[i].name + (part ? " \xB7 " + (part + 1) : ""), offset: start2, body, creative, status: "ready" });
+      if (body.trim()) out.push({ id: sha256([hash, start2, creative].join("/")), source, hash, chapter: marks2[i].name + (part ? " \xB7 " + (part + 1) : ""), offset: start2, body, creative, status: "ready" });
       start2 = stop;
       part++;
     }
@@ -59359,16 +59359,212 @@ async function scanBooks(set, signal) {
         const existing = map.get(hash);
         if (existing) {
           existing.refs.push(ref);
+          existing.important ||= e.constant === true;
           scan.duplicates++;
           continue;
         }
-        map.set(hash, { hash, body: chunk, keys: keys2, refs: [ref], lane: lane(title2 + " " + keys2.join(" ")) });
+        map.set(hash, { hash, body: chunk, keys: keys2, refs: [ref], lane: lane(title2 + " " + keys2.join(" ")), important: e.constant === true });
       }
     }
   }
   signal.throwIfAborted();
   scan.units = [...map.values()];
   return scan;
+}
+
+// src/hosts/sillytavern/atlas-outline.ts
+var axes = { date: "\u516C\u5386", day: "\u76F8\u5BF9\u65E5", month: "\u6708\u65E5 \xB7 \u5E74\u4EFD\u672A\u660E", chapter: "\u7AE0\u8282", volume: "\u5377", unknown: "\u65F6\u95F4\u672A\u660E" };
+var emptyFocus = () => ({ enabled: false, ranges: [], pins: [], linked: true, important: true, uncertain: true });
+var pad3 = (n) => String(n).padStart(2, "0");
+var epoch = (y, m, d) => Date.UTC(y, m - 1, d) / 864e5;
+function dateText(day) {
+  const d = new Date(day * 864e5);
+  return [String(d.getUTCFullYear()).padStart(4, "0"), pad3(d.getUTCMonth() + 1), pad3(d.getUTCDate())].join("-");
+}
+function date(y, m, d) {
+  if (y < 100 || y > 9999 || m < 1 || m > 12 || d < 1 || d > 31) return;
+  const t2 = epoch(y, m, d);
+  if (dateText(t2) === String(y).padStart(4, "0") + "-" + pad3(m) + "-" + pad3(d)) return t2;
+}
+var num = "[\u96F6\u3007\u4E00\u4E8C\u4E09\u56DB\u4E94\u516D\u4E03\u516B\u4E5D\u5341\u767E\u5343\u4E07\u4E240-9]";
+function number(s) {
+  if (/^-?\d+$/.test(s)) return Number(s);
+  const digits = "\u96F6\u4E00\u4E8C\u4E09\u56DB\u4E94\u516D\u4E03\u516B\u4E5D";
+  s = s.replaceAll("\u4E24", "\u4E8C").replaceAll("\u3007", "\u96F6");
+  if (!/[十百千万]/.test(s)) return Number([...s].map((c) => digits.indexOf(c)).join(""));
+  let total = 0, cur = 0;
+  for (const c of s) {
+    const at = digits.indexOf(c);
+    if (at !== -1) cur = at;
+    else {
+      total += (cur || 1) * 10 ** " \u5341\u767E\u5343\u4E07".indexOf(c);
+      cur = 0;
+    }
+  }
+  return total + cur;
+}
+var dates = new RegExp([
+  "(?<![0-9])([0-9]{3,4})\\s*(?:\u5E74\\s*(" + num + "{1,3})\\s*\u6708(?:\\s*(" + num + "{1,3})\\s*[\u65E5\u53F7])?|[-/](\\d{1,2})[-/](\\d{1,2})(?!\\d)|\u5E74(?!\u524D|\u540E|\u95F4|\u6765|\u4EE3))",
+  "(?<![0-9])(" + num + "{1,3})\\s*\u6708\\s*(" + num + "{1,3})\\s*[\u65E5\u53F7]",
+  "\u7B2C\\s*(-?" + num + "{1,7})\\s*([\u5929\u65E5\u7AE0\u56DE\u5377])",
+  "(?:\\bD\\s*([+-]?\\d{1,6})\\b|\\b(chapter|day|volume)\\s+(\\d{1,6})\\b)"
+].join("|"), "gi");
+function clip3(s, at) {
+  const start2 = Math.max(s.lastIndexOf("\u3002", at), s.lastIndexOf("\n", at), s.lastIndexOf("\uFF01", at), s.lastIndexOf("\uFF1F", at), at - 15) + 1;
+  const body = s.slice(start2).split(/[。！？\n]/, 1)[0].trim();
+  return body.length > 68 ? body.slice(0, 67).replace(/[\uD800-\uDBFF]$/, "") + "\u2026" : body;
+}
+function marks(input) {
+  const s = input.normalize("NFKC"), items2 = [];
+  let end = -1;
+  for (const hit of s.matchAll(dates)) {
+    const [raw2, y, m, d, mo, dd, month, day, n, kind, relative, eng, en] = hit;
+    let axis, lo, hi;
+    if (y) {
+      axis = "date";
+      const a = number(m || mo || "1"), b = number(d || dd || "1");
+      lo = date(+y, a, b);
+      if (!d && !dd) hi = epoch(+y, m ? a + 1 : 13, 1) - 1;
+    } else if (month) {
+      axis = "month";
+      lo = date(2e3, number(month), number(day));
+    } else {
+      axis = kind === "\u5377" || eng?.toLowerCase() === "volume" ? "volume" : kind === "\u7AE0" || kind === "\u56DE" || eng?.toLowerCase() === "chapter" ? "chapter" : "day";
+      lo = n ? number(n) : Number(relative ?? en);
+    }
+    if (lo === void 0 || !Number.isFinite(lo) || Math.abs(lo) > 3e6) continue;
+    const pos = hit.index, last2 = items2.at(-1), between = s.slice(end, pos);
+    const line2 = clip3(s, pos);
+    if (last2 && /^\s*(?:到|至|[-–—~]{1,2})\s*$/.test(between)) {
+      if (axis === "month" && last2.axis === "date") {
+        const yr = new Date(last2.lo * 864e5).getUTCFullYear();
+        const x = date(yr, number(month), number(day));
+        if (x !== void 0) {
+          axis = "date";
+          lo = x < last2.lo ? date(yr + 1, number(month), number(day)) ?? x : x;
+        }
+      }
+      if (last2.axis === axis && last2.lo <= lo) {
+        last2.hi = hi ?? lo;
+        last2.label += " \u81F3 " + raw2;
+        last2.line = line2;
+        end = pos + raw2.length;
+        continue;
+      }
+    }
+    items2.push({ axis, lo, hi: hi ?? lo, label: raw2, line: line2 });
+    end = pos + raw2.length;
+  }
+  return items2;
+}
+function readOutline(units) {
+  const map = /* @__PURE__ */ new Map();
+  for (const u of units) {
+    const title2 = u.refs[0].title;
+    const body = marks(u.body);
+    const extra = marks(title2).filter((x) => !body.some((y) => y.axis === x.axis && y.lo === x.lo && y.hi === x.hi));
+    map.set(u.hash, [...body, ...extra.map((x) => ({ ...x, line: clip3(u.body, 0) }))]);
+  }
+  return map;
+}
+function formatRange(r) {
+  if (r.axis === "unknown") return axes.unknown;
+  const text2 = (n) => r.axis === "date" ? dateText(n) : r.axis === "month" ? dateText(n).slice(5) : String(n);
+  return axes[r.axis] + " " + text2(r.lo) + (r.hi === r.lo ? "" : " \u81F3 " + text2(r.hi));
+}
+function customRange(axis, start2, stop) {
+  if (axis === "unknown") return { axis, lo: 0, hi: 0 };
+  function parse(s) {
+    if (axis === "date" || axis === "month") {
+      const m = (axis === "month" ? "2000-" + s : s).match(/^(\d{3,4})[-/](\d{1,2})[-/](\d{1,2})$/);
+      if (m) return date(+m[1], +m[2], +m[3]);
+    } else if (/^-?\d{1,6}$/.test(s)) return Number(s);
+  }
+  const lo = parse(start2.trim()), hi = parse(stop.trim() || start2.trim());
+  if (lo === void 0 || hi === void 0 || lo > hi) throw Error("\u8BF7\u6309\u793A\u4F8B\u586B\u5199\u6709\u6548\u8303\u56F4\uFF0C\u7ED3\u675F\u4E0D\u80FD\u65E9\u4E8E\u5F00\u59CB\u3002");
+  return { axis, lo, hi };
+}
+function periods(map) {
+  const groups = /* @__PURE__ */ new Map();
+  for (const list2 of map.values()) {
+    const counted = /* @__PURE__ */ new Set();
+    for (const mark of list2.length ? list2 : [{ axis: "unknown", lo: 0, hi: 0 }]) {
+      let { axis, lo, hi } = mark;
+      let label3 = formatRange(mark);
+      if ((axis === "date" || axis === "month") && hi - lo < 31 && dateText(lo).slice(0, 7) === dateText(hi).slice(0, 7)) {
+        const [y, m] = dateText(lo).split("-").map(Number);
+        lo = epoch(y, m, 1);
+        hi = epoch(y, m + 1, 1) - 1;
+        label3 = axis === "date" ? y + " \u5E74 " + m + " \u6708" : m + " \u6708 \xB7 \u5E74\u4EFD\u672A\u660E";
+      }
+      const k = axis + "/" + lo + "/" + hi;
+      if (counted.has(k)) continue;
+      counted.add(k);
+      if (!groups.has(k)) groups.set(k, { axis, lo, hi, label: label3, count: 0 });
+      groups.get(k).count++;
+    }
+  }
+  const sort = Object.keys(axes);
+  return [...groups.values()].sort((a, b) => sort.indexOf(a.axis) - sort.indexOf(b.axis) || a.lo - b.lo || a.hi - b.hi);
+}
+function overlaps(a, b) {
+  return a.axis === b.axis && a.lo <= b.hi && a.hi >= b.lo;
+}
+function matches2(list2, r) {
+  return r.axis === "unknown" ? !list2.length : list2.some((m) => overlaps(m, r));
+}
+function possible(list2, r) {
+  if (r.axis !== "date") return false;
+  const first = new Date(r.lo * 864e5).getUTCFullYear(), last2 = new Date(r.hi * 864e5).getUTCFullYear();
+  const fold3 = (t2) => {
+    const d = new Date(t2 * 864e5);
+    return epoch(2e3, d.getUTCMonth() + 1, d.getUTCDate());
+  };
+  return list2.some((m) => m.axis === "month" && (last2 - first > 1 || (first === last2 ? m.hi >= fold3(r.lo) && m.lo <= fold3(r.hi) : m.hi >= fold3(r.lo) || m.lo <= fold3(r.hi))));
+}
+function chooseDetail(all, outline, focus2, cache) {
+  const reasons = /* @__PURE__ */ new Map(), pins = new Set(focus2.pins);
+  if (!focus2.enabled) return { units: all, reasons };
+  const picked = [];
+  for (const u of all) {
+    const ms = outline.get(u.hash) || [];
+    const why = pins.has(u.hash) ? "\u6307\u5B9A\u7CBE\u8BFB" : focus2.ranges.some((r) => matches2(ms, r)) ? "\u65F6\u6BB5\u547D\u4E2D" : focus2.uncertain && focus2.ranges.some((r) => possible(ms, r)) ? "\u540C\u6708\u65E5 \xB7 \u5E74\u4EFD\u672A\u660E" : "";
+    if (why) {
+      reasons.set(u.hash, why);
+      picked.push(u);
+    } else if (cache[u.hash]?.approved && !cache[u.hash]?.omitted) reasons.set(u.hash, "\u4FDD\u7559\u5DF2\u786E\u8BA4");
+  }
+  if (picked.length) {
+    const text2 = focus2.linked ? picked.map((u) => u.refs[0].title + "\n" + u.body).join("\n") : "";
+    const tokens3 = /* @__PURE__ */ new Set();
+    if (text2) {
+      const needles = /* @__PURE__ */ new Set();
+      for (const u of all) if (!reasons.has(u.hash) && !outline.get(u.hash)?.length) {
+        for (const k of [u.refs[0].title, ...u.keys]) if (k.length >= 2 && k.length <= 36) needles.add(k);
+      }
+      const starts = /* @__PURE__ */ new Map();
+      for (const word of needles) {
+        const k = word.slice(0, 2), a = starts.get(k) || [];
+        a.push(word);
+        starts.set(k, a);
+      }
+      for (let i = 0; i < text2.length - 1; i++) {
+        const words2 = starts.get(text2.slice(i, i + 2));
+        if (words2) {
+          for (const word of words2) if (text2.startsWith(word, i)) tokens3.add(word);
+        }
+      }
+    }
+    for (const u of all) if (!reasons.has(u.hash) && !outline.get(u.hash)?.length) {
+      if (focus2.important && (u.important || /主线|关键|核心规则|世界法则|不可逆|必读|重要|前置条件|永久/.test(u.refs[0].title + " " + u.keys.join(" ")))) reasons.set(u.hash, "\u5173\u952E\u8BBE\u5B9A");
+      else if ([u.refs[0].title, ...u.keys].some((k) => tokens3.has(k))) reasons.set(u.hash, "\u76F4\u63A5\u5173\u8054");
+    }
+  }
+  return { units: all.filter((u) => reasons.has(u.hash)), reasons };
+}
+function overviewRows(all, map, reasons, cache) {
+  const axesOrder = Object.keys(axes);
+  return all.flatMap((u) => reasons.has(u.hash) || cache[u.hash]?.omitted ? [] : (map.get(u.hash) || []).map((m) => ({ u, m }))).sort((a, b) => axesOrder.indexOf(a.m.axis) - axesOrder.indexOf(b.m.axis) || a.m.lo - b.m.lo);
 }
 
 // src/hosts/sillytavern/atlas-pipeline.ts
@@ -59454,21 +59650,31 @@ function extract(raw2, units, model) {
     return { items: items2, skip, reviewed: false, issues: [], approved: false, model };
   });
 }
-function plan2(units, cache) {
+var sizes = { small: { count: 5, chars: 3e3 }, balanced: { count: 14, chars: 7600 }, wide: { count: 20, chars: 10500 } };
+var requestCount = (batches) => batches.reduce((n, b) => n + (b.reviewOnly ? 1 : 2), 0);
+function plan2(units, cache, sizeMode = "balanced", retry) {
   const result = [];
+  const limit2 = sizes[sizeMode];
   for (const reviewOnly of [true, false]) for (const lane2 of lanes2) {
-    let batch, size = 0;
+    let batch, size = 0, weight = 0, reviewSize = 0, small = false;
     for (const u of units) {
       const b = cache[u.hash];
       if (u.lane !== lane2 || b?.reviewed || !!b !== reviewOnly) continue;
       const cost = u.body.length + u.refs[0].title.length + u.keys.join(",").length + 60;
-      if (!batch || batch.units.length >= 5 || size + cost > 3e3) {
+      const compact = !!retry?.has(u.hash);
+      const cap2 = compact ? sizes.small : limit2;
+      const density = cap2 === sizes.small ? 1 : Math.max(1, Math.ceil(u.body.length / 580), Math.ceil(marks(u.body).length / 2));
+      const candidate = b ? JSON.stringify(b.items).length : 0;
+      if (!batch || small !== compact || weight + density > cap2.count || size + cost > cap2.chars || reviewSize + candidate > 12e3) {
         batch = { lane: lane2, units: [], reviewOnly };
         result.push(batch);
-        size = 0;
+        size = weight = reviewSize = 0;
+        small = compact;
       }
       batch.units.push(u);
       size += cost;
+      weight += density;
+      reviewSize += candidate;
     }
   }
   return result;
@@ -59529,7 +59735,7 @@ async function execute(opts) {
     for (const x of settled) if (x.status === "rejected") throw x.reason;
   }
   await pool(batches.filter((b) => !b.reviewOnly), "extract", async (b) => {
-    const raw2 = await send("atlas_extract", b.lane, messages(focus[b.lane] + instructions2, payload(b.units)));
+    const raw2 = await send("atlas_extract", b.lane, messages(focus[b.lane] + instructions2 + "\u9010\u6BB5\u8986\u76D6\u4E0D\u540C\u65E5\u671F\u3001\u4EBA\u7269\u548C\u56E0\u679C\u3002\u4FDD\u6301\u6BCF\u6761\u4E8B\u4EF6\u7684\u539F\u6587\u65E5\u671F\u5728 quote \u5185\uFF0C\u4E0D\u5F97\u4E3A\u538B\u7F29\u7BC7\u5E45\u5408\u5E76\u4E0D\u540C\u65E5\u671F\u7684\u4E8B\u4EF6\u3002", payload(b.units)));
     signal.throwIfAborted();
     const rows = extract(raw2, b.units, opts.model(b.lane));
     b.units.forEach((u, i) => cache[u.hash] = rows[i]);
@@ -59547,7 +59753,14 @@ async function execute(opts) {
       if (!Array.isArray(x.issues)) throw Error("\u5BA1\u67E5\u7F3A\u5C11\u95EE\u9898\u6E05\u5355");
       return strings(x.issues, 500);
     });
-    b.units.forEach((u, i) => Object.assign(cache[u.hash], { reviewed: true, issues: rows[i], reviewer: opts.reviewer }));
+    b.units.forEach((u, i) => {
+      const block = cache[u.hash], evidence = block.items.map((r) => r.quote).join("\n");
+      const cited = marks(evidence);
+      const missing = [...new Set(marks(u.body).filter((m) => !cited.some((c) => c.axis === m.axis && c.lo === m.lo && c.hi === m.hi)).map((m) => m.label))];
+      if (missing.length) rows[i].push("\u5F15\u6587\u672A\u8986\u76D6\u7684\u65F6\u95F4\u7EBF\u7D22\uFF0C\u8BF7\u68C0\u67E5\u662F\u5426\u6F0F\u9879 \xB7 " + missing.slice(0, 8).join("\u3001") + (missing.length > 8 ? " \u7B49\u5171 " + missing.length + " \u5904" : ""));
+      if (block.items.length === 12) rows[i].push("\u672C\u6BB5\u5DF2\u8FBE\u5230 12 \u9879\u4E0A\u9650\uFF0C\u8BF7\u68C0\u67E5\u662F\u5426\u9700\u8981\u624B\u52A8\u8865\u5145\u3002");
+      Object.assign(block, { reviewed: true, issues: rows[i], reviewer: opts.reviewer });
+    });
   });
   return failed;
 }
@@ -59583,9 +59796,9 @@ function dated(words2, origin) {
   words2 = words2.normalize("NFKC");
   const rel = words2.match(/(?:第\s*(-?\d+)\s*[天日]|(?:^|\s)D([+-]?\d+)\b)/i);
   if (rel) return Number(rel[1] ?? rel[2]);
-  const date = parseOriginLabel(words2);
-  if (!date) return;
-  const t2 = parseDateLabel([date.y, date.m, date.d].join("-"), parseOriginLabel(origin));
+  const date2 = parseOriginLabel(words2);
+  if (!date2) return;
+  const t2 = parseDateLabel([date2.y, date2.m, date2.d].join("-"), parseOriginLabel(origin));
   if (t2 != null) return t2 / 1440;
 }
 function statedMinute(words2) {
@@ -59714,14 +59927,33 @@ function readTimeReview(raw2, e, c) {
 var id = (prefix2, ...values) => prefix2 + "_" + sha256(JSON.stringify(values)).slice(0, 24);
 var union = (a, b) => [.../* @__PURE__ */ new Set([...a, ...b])];
 var join = (a, b) => a.split("\n").includes(b) ? a : a + "\n" + b;
-function atlasDraft(title2, units, cache) {
-  const d = emptyWorld(), w = d.world;
-  w.sandbox = { hints: [] };
-  w.relations = [];
-  d.checks = {};
-  w.title = title2 + " \xB7 \u6C99\u76D2\u4E16\u754C";
-  w.description = "\u4F9D\u636E\u89D2\u8272\u5361\u8D44\u6599\u6574\u7406\u7684\u72EC\u7ACB\u4E16\u754C\u7EBF\u3002\u6761\u4EF6\u4E8B\u4EF6\u4EC5\u4F5C\u5019\u9009\uFF0C\u5B9E\u9645\u7ECF\u5386\u4EE5\u672C\u5C40\u4E3A\u51C6\u3002";
+function included(d) {
+  if (!d) return () => false;
+  const ids = new Set(d.world.sources.map((s) => s.id));
+  return (u) => u.refs.some((r) => ids.has(id("src", r, u.hash)));
+}
+var briefId = (s) => s.kind === "editorial" ? s.id.match(/^brief_([a-f0-9]{24})_\d+$/)?.[1] : void 0;
+function atlasDraft(title2, units, cache, brief = [], origin, base) {
+  const d = base ? structuredClone(base) : emptyWorld(), w = d.world;
+  if (base) {
+    if (!w.sandbox) throw Error("\u53EA\u652F\u6301\u8865\u5168\u4E16\u754C\u89E3\u6790\u4E2D\u5FC3\u7684\u8349\u7A3F\u3002");
+    d.expand = true;
+    const fixed = marks(w.calendar.origin_label).find((m) => m.axis === "date" && m.lo === m.hi);
+    origin = fixed?.lo;
+    const replaced = new Set(units.filter((u) => !cache[u.hash]?.omitted && cache[u.hash]?.items.some((i) => !i.exclude)).map((u) => u.hash.slice(0, 24)));
+    w.sources = w.sources.filter((s) => !replaced.has(briefId(s) || ""));
+  } else {
+    if (origin !== void 0) w.calendar.origin_label = dateText(origin);
+    w.title = title2 + " \xB7 \u6C99\u76D2\u4E16\u754C";
+    w.description = "\u4F9D\u636E\u89D2\u8272\u5361\u8D44\u6599\u6574\u7406\u7684\u72EC\u7ACB\u4E16\u754C\u7EBF\u3002\u6761\u4EF6\u4E8B\u4EF6\u4EC5\u4F5C\u5019\u9009\uFF0C\u5B9E\u9645\u7ECF\u5386\u4EE5\u672C\u5C40\u4E3A\u51C6\u3002";
+  }
+  w.sandbox ??= { hints: [] };
+  w.relations ??= [];
+  d.checks ??= {};
+  const existing = included(base);
   const entities = /* @__PURE__ */ new Map(), pairs = /* @__PURE__ */ new Map();
+  for (const ent of w.entities) entities.set(ent.id, ent);
+  for (const pair of w.relations) pairs.set([...pair.people].sort().join("/"), pair);
   function entity(kind, name3, refs, text2 = "") {
     const key2 = id(kind, name3);
     let ent = entities.get(key2);
@@ -59736,7 +59968,9 @@ function atlasDraft(title2, units, cache) {
     return key2;
   }
   const seen = /* @__PURE__ */ new Map();
+  for (const e of w.events) seen.set(e.id, e);
   for (const u of units) {
+    if (existing(u)) continue;
     const b = cache[u.hash];
     if (!b?.reviewed || !b.approved) throw Error("\u8BF7\u5148\u5B8C\u6210\u6240\u6709\u7247\u6BB5\u7684\u7EC8\u5BA1\u4E0E\u786E\u8BA4\u3002");
     if (b.omitted) continue;
@@ -59784,7 +60018,9 @@ function atlasDraft(title2, units, cache) {
         e.entity_ids = r.people.map((n) => entity("person", n, refs));
         e.location_ids = r.place ? [entity("place", r.place, refs)] : [];
         const p = { id: u.hash, hash: u.hash, source: refs[0], chapter: u.refs[0].title, offset: 0, body: u.body, creative: false, status: "done" };
-        const { when: when2, check: check2 } = fillTime({ ...r }, p, w.calendar.origin_label, w.events.at(-1)?.when);
+        const stamp3 = marks(r.quote).find((m) => m.axis === "date" && m.lo === m.hi);
+        const day = r.day ?? (origin !== void 0 && stamp3 ? stamp3.lo - origin : null);
+        const { when: when2, check: check2 } = fillTime({ ...r, day }, p, w.calendar.origin_label, w.events.at(-1)?.when);
         e.when = when2;
         d.checks[e.id] = check2;
         w.events.push(e);
@@ -59796,7 +60032,17 @@ function atlasDraft(title2, units, cache) {
       }
     }
   }
-  w.pack_id = id("world", title2, w.sources, w.entities, w.events, w.relations, w.sandbox);
+  for (const [i, { u, m }] of brief.entries()) {
+    const ref = u.refs[0];
+    w.sources.push({
+      kind: "editorial",
+      id: "brief_" + u.hash.slice(0, 24) + "_" + i,
+      title: m.label + " \xB7 " + (ref.title || ref.book),
+      locator: ref.book + " \xB7 #" + ref.uid + " \xB7 \u7B2C " + ref.part + " \u6BB5",
+      notes: m.line
+    });
+  }
+  if (!base) w.pack_id = id("world", title2, w.sources, w.entities, w.events, w.relations, w.sandbox);
   const result = validatePackText(encodeWorld(d));
   if (!result.ok) throw Error("\u65E0\u6CD5\u751F\u6210\u4E16\u754C\u7EBF \xB7 " + result.errors.slice(0, 3).map((e) => e.path + " " + e.message).join(" / "));
   return d;
@@ -59824,11 +60070,16 @@ var fields = (r, i) => {
   ${control("result", "\u5B9E\u9645\u7ED3\u679C")}${control("place", "\u5730\u70B9")}<div class="ws-pair">${control("day", "\u76F8\u5BF9\u65E5")}${control("time", "\u65F6\u95F4 HH:MM")}</div>
   <small>\u7F3A\u5931\u7684\u65F6\u95F4\u5728\u751F\u6210\u8349\u7A3F\u65F6\u8865\u5168\uFF0C\u53EA\u5728\u5DE5\u4F5C\u53F0\u5185\u6807\u8BB0\u6765\u6E90\u3002</small></details></div>`;
 };
-async function openAtlas(host2, engine2, receive) {
+async function openAtlas(host2, engine2, receive, supplement) {
   if (document.getElementById("ce-atlas")) return;
   const owner = account(), chat = host2.chatId(), set = await booksForCard();
   const key2 = "atlas-v1:" + owner + ":" + set.card;
   const cache = await localRecord(owner, key2, "read") || {};
+  const prefKey = "periods:" + key2;
+  const prefs = await localRecord(owner, prefKey, "read");
+  let focus2 = supplement ? { ...emptyFocus(), enabled: true } : prefs?.focus ?? emptyFocus();
+  const existing = included(supplement?.base);
+  let expand = supplement?.hash;
   if (owner !== account() || chat !== host2.chatId() || set.card !== cardKey()) return;
   const dialog = document.createElement("dialog");
   dialog.id = "ce-atlas";
@@ -59843,7 +60094,29 @@ async function openAtlas(host2, engine2, receive) {
   <small>\u53EA\u5728\u672C\u673A\u626B\u63CF\u3002\u989D\u5916\u52FE\u9009\u7684\u6765\u6E90\u4E5F\u4F1A\u8FDB\u5165\u672C\u6B21\u89E3\u6790\u3002</small>
   ${set.books.map((b, i) => `<label class="at-tick"><input type="checkbox" data-book="${i}" ${b.selected ? "checked" : ""}><span>${esc11(b.name)}<small>${esc11(b.role)}</small></span></label>`).join("") || "<p>\u6CA1\u6709\u627E\u5230\u53EF\u8BFB\u53D6\u7684\u4E16\u754C\u4E66\u3002\u8BF7\u5148\u5728\u89D2\u8272\u5361\u7ED1\u5B9A\u4E16\u754C\u4E66\uFF0C\u6216\u4ECE\u8D44\u6599\u5E93\u8F7D\u5165\u3002</p>"}
   <button data-do="scan">\u91CD\u65B0\u626B\u63CF\u6240\u9009\u6765\u6E90</button><div id="at-stats" class="ws-audit"></div>
+  <h3>\u7CBE\u8BFB\u8303\u56F4</h3>
+  <div class="ws-pair"><button data-do="full">\u5168\u4E66\u7CBE\u8BFB</button><button data-do="rough">\u7C97\u8BFB\u4E16\u754C\u4E66</button></div>
+  <div id="at-range" hidden>
+    <small>\u672C\u673A\u6309\u539F\u6587\u65F6\u95F4\u6574\u7406\u7B80\u7EBF\uFF0C\u96F6\u6A21\u578B\u8BF7\u6C42\u3002\u8DE8\u671F\u7247\u6BB5\u547D\u4E2D\u4EFB\u4E00\u65E5\u671F\u5C31\u6574\u6BB5\u7CBE\u8BFB\u3002</small>
+    <label>\u6309\u539F\u6587\u9009\u65F6\u6BB5<select id="at-period"></select></label>
+    <button data-do="period">\u52A0\u5165\u7CBE\u8BFB\u8303\u56F4</button>
+    <details><summary>\u81EA\u5B9A\u8D77\u6B62\u8303\u56F4</summary>
+      <label>\u65F6\u95F4\u7C7B\u578B<select id="at-axis">${Object.entries(axes).filter(([a]) => a !== "unknown").map(([a, t2]) => opt(a, t2)).join("")}</select></label>
+      <label>\u5F00\u59CB<input id="at-start" placeholder="2020-08-01"></label><label>\u7ED3\u675F \xB7 \u53EF\u7559\u7A7A<input id="at-end" placeholder="2020-08-31"></label>
+      <button data-do="custom">\u52A0\u5165\u81EA\u5B9A\u8303\u56F4</button>
+    </details>
+    <div id="at-ranges"></div>
+    <label class="at-tick"><input id="at-uncertain" type="checkbox">\u8865\u67E5\u540C\u671F\u53EA\u5199\u6708\u65E5\u7684\u7EBF\u7D22</label>
+    <label class="at-tick"><input id="at-important" type="checkbox">\u4E00\u8D77\u7CBE\u8BFB\u65E0\u65E5\u671F\u7684\u5E38\u9A7B\u4E0E\u5173\u952E\u8BBE\u5B9A</label>
+    <label class="at-tick"><input id="at-linked" type="checkbox">\u5E26\u4E0A\u539F\u6587\u76F4\u63A5\u63D0\u53CA\u7684\u65E0\u65E5\u671F\u8D44\u6599</label>
+    <label class="at-tick"><input id="at-brief" type="checkbox" checked>\u6210\u54C1\u9644\u5E26\u8303\u56F4\u5916\u7B80\u7EBF\u77ED\u6458</label>
+    <div id="at-map" class="ws-audit"></div>
+    <div class="ws-pair"><button data-do="outside">\u770B\u7B80\u7565\u65F6\u95F4\u7EBF</button><button data-do="unknown">\u770B\u672A\u5B9A\u65F6\u95F4</button></div>
+  </div>
   <h3>\u5E76\u884C\u89E3\u6790</h3>
+  <label>\u6BCF\u7EC4\u5904\u7406\u91CF<select id="at-size">
+  <option value="small">\u5C0F\u7EC4 \xB7 \u6700\u591A 5 \u6BB5</option><option value="balanced" selected>\u5747\u8861 \xB7 \u6700\u591A 14 \u6BB5</option><option value="wide">\u5927\u7EC4 \xB7 \u6700\u591A 20 \u6BB5</option></select></label>
+  <div id="at-cost" class="ws-audit"></div>
   ${selectModel("\u63D0\u53D6\u6A21\u578B", "model")}
   <details><summary>\u6309\u4E13\u9879\u6307\u5B9A\u6A21\u578B</summary>${lanes2.map((l, i) => selectModel(l, "lane" + i, true)).join("")}</details>
   ${selectModel("\u72EC\u7ACB\u7EC8\u5BA1\u6A21\u578B", "review")}
@@ -59853,9 +60126,9 @@ async function openAtlas(host2, engine2, receive) {
   <small>\u7ED3\u679C\u4E0E\u5F15\u6587\u81EA\u52A8\u4FDD\u5B58\u5728\u672C\u673A\u5F53\u524D\u8D26\u6237\u3002\u5207\u6362\u6A21\u578B\u53EA\u5F71\u54CD\u540E\u7EED\u8BF7\u6C42\u3002\u53EF\u4EE5\u9010\u6BB5\u91CD\u505A\u3002</small>
   <button data-do="clear">\u6E05\u9664\u6B64\u5361\u89E3\u6790\u7F13\u5B58</button></section>
   <section class="ws-timeline">
-  <div class="ws-row"><h3>\u89E3\u6790\u7ED3\u679C</h3><button data-do="bulk">\u786E\u8BA4\u65E0\u7591\u70B9\u7247\u6BB5</button></div>
+  <div class="ws-row"><h3 id="at-heading">\u89E3\u6790\u7ED3\u679C</h3><button data-do="bulk">\u786E\u8BA4\u65E0\u7591\u70B9\u7247\u6BB5</button></div>
   <div class="ws-row"><input id="at-find" aria-label="\u641C\u7D22\u8D44\u6599" placeholder="\u641C\u7D22\u4EBA\u7269\u3001\u6761\u76EE\u6216\u539F\u6587"><select id="at-filter" aria-label="\u7B5B\u9009\u8D44\u6599">
-  <option value="">\u5168\u90E8\u7247\u6BB5</option><option value="issue">\u9700\u8981\u6838\u5BF9</option><option value="todo">\u5C1A\u672A\u786E\u8BA4</option><option value="done">\u5DF2\u786E\u8BA4</option>${choices2()}</select></div>
+  <option value="">\u7CBE\u8BFB\u7247\u6BB5</option><option value="outside">\u7B80\u7565\u65F6\u95F4\u7EBF</option><option value="unknown">\u65F6\u95F4\u672A\u660E</option><option value="all">\u6574\u672C\u8D44\u6599</option><option value="issue">\u9700\u8981\u6838\u5BF9</option><option value="todo">\u5C1A\u672A\u786E\u8BA4</option><option value="done">\u5DF2\u786E\u8BA4</option>${choices2()}</select></div>
   <small id="at-result"></small><div id="at-list"></div>
   <div class="ws-row at-pages"><button data-do="prev">\u4E0A\u4E00\u9875</button><small id="at-page"></small><button data-do="next">\u4E0B\u4E00\u9875</button></div>
   </section><section class="ws-edit"></section></main>
@@ -59866,6 +60139,19 @@ async function openAtlas(host2, engine2, receive) {
   const btn6 = (name3) => find('[data-do="' + name3 + '"]');
   const layer = find(".ws-layer"), editor = find(".ws-edit"), list2 = find("#at-list"), bar = find("progress");
   let scan, units = [], index = crossIndex([], cache), page = 0, selected;
+  let outline = readOutline([]), groups = periods(outline), reasons = /* @__PURE__ */ new Map(), brief = overviewRows([], outline, reasons, cache);
+  let origin;
+  const size = () => value("size");
+  const tick2 = (k) => find("#at-" + k);
+  find("#at-size").value = prefs?.size || "balanced";
+  const remember3 = () => supplement ? Promise.resolve() : localRecord(owner, prefKey, "write", { focus: focus2, size: size() });
+  if (supplement) {
+    btn6("read").hidden = btn6("save").hidden = true;
+    btn6("draft").textContent = "\u8865\u5165\u539F\u8349\u7A3F";
+    tick2("brief").parentElement.hidden = true;
+    find("header b").textContent = "\u8865\u5168\u7B80\u7EBF \xB7 \u4FDD\u7559\u539F\u8349\u7A3F";
+  }
+  const inside = (u) => !focus2.enabled || reasons.has(u.hash);
   let ac, dirty = false, action;
   const errors = /* @__PURE__ */ new Map();
   const live = () => dialog.isConnected && dialog.open && account() === owner && host2.chatId() === chat && cardKey() === set.card;
@@ -59925,6 +60211,67 @@ async function openAtlas(host2, engine2, receive) {
     ac.signal.throwIfAborted();
     if (!live()) throw Error("\u8BF7\u91CD\u65B0\u6253\u5F00\u5F53\u524D\u89D2\u8272\u7684\u89E3\u6790\u4E2D\u5FC3\u3002");
   }
+  function schedule() {
+    const pending2 = plan2(units, cache, size(), errors);
+    const total = requestCount(pending2), now = requestCount(pending2.slice(0, Number(value("limit"))));
+    find("#at-cost").textContent = "\u5269\u4F59\u7EA6 " + total + " \u6B21\u8BF7\u6C42 \xB7 \u672C\u8F6E\u6700\u591A " + now + " \u6B21\uFF08\u542B\u7EC8\u5BA1\uFF09" + (errors.size ? "\u3002\u5931\u8D25\u7684\u7247\u6BB5\u4E0B\u8F6E\u6539\u7528\u5C0F\u7EC4\u3002" : "");
+    return pending2;
+  }
+  function showRange() {
+    const all = scan?.units || [];
+    ({ units, reasons } = chooseDetail(all, outline, focus2, supplement ? {} : cache));
+    brief = focus2.enabled ? overviewRows(all, outline, reasons, cache) : [];
+    btn6("full").setAttribute("aria-pressed", String(!focus2.enabled));
+    btn6("rough").setAttribute("aria-pressed", String(focus2.enabled));
+    find("#at-range").hidden = !focus2.enabled;
+    tick2("linked").checked = focus2.linked;
+    tick2("important").checked = focus2.important;
+    tick2("uncertain").checked = focus2.uncertain;
+    find("#at-ranges").innerHTML = focus2.ranges.map((r, i) => `<button data-drop="${i}">${esc11(formatRange(r))}\u3000\xD7</button>`).join("") + (focus2.pins.length ? `<button data-do="unpin">\u53D6\u6D88\u624B\u52A8\u6307\u5B9A\u7684 ${focus2.pins.length} \u6BB5</button>` : "");
+    const counts = /* @__PURE__ */ new Map();
+    for (const v of reasons.values()) counts.set(v, (counts.get(v) || 0) + 1);
+    const unknown = all.filter((u) => !outline.get(u.hash)?.length && !inside(u) && !cache[u.hash]?.omitted).length;
+    find("#at-map").textContent = [
+      ...[...counts].map(([k, n]) => k + " " + n + " \u6BB5"),
+      "\u5171\u7CBE\u8BFB " + units.length + " \u6BB5 \xB7 \u7B80\u7EBF " + brief.length + " \u6761 \xB7 \u672A\u5B9A\u65F6\u95F4\u53E6\u6709 " + unknown + " \u6BB5",
+      origin !== void 0 ? "\u516C\u5386\u7B2C 0 \u5929 \xB7 " + dateText(origin) : "",
+      "\u65F6\u95F4\u6765\u81EA\u539F\u6587\u63D0\u53CA\uFF0C\u53EF\u80FD\u662F\u56DE\u5FC6\u3001\u5047\u8BBE\u6216\u8BA1\u5212\u3002\u672A\u5B9A\u8D44\u6599\u53EF\u9010\u6BB5\u6307\u5B9A\u3002"
+    ].filter(Boolean).join("\n");
+  }
+  function showFilter(k) {
+    find("#at-filter").value = k;
+    tick2("find").value = "";
+    page = 0;
+    drawList();
+    list2.scrollTop = 0;
+    pane(1);
+  }
+  async function applyFocus(filter = "") {
+    showRange();
+    selected = units[0];
+    page = 0;
+    tick2("find").value = "";
+    find("#at-filter").value = filter;
+    draw();
+    list2.scrollTop = 0;
+    status(focus2.enabled ? "\u5DF2\u6309\u8303\u56F4\u91CD\u65B0\u6392\u961F \xB7 \u9009\u62E9\u66F4\u591A\u65F6\u6BB5\u53EF\u63A5\u7740\u8865\u5168\u3002" : "\u5168\u4E66\u7CBE\u8BFB \xB7 \u590D\u7528\u5DF2\u5B8C\u6210\u7684\u7247\u6BB5\u3002");
+    await remember3();
+  }
+  async function addRange(r) {
+    if (!r || ![...outline.values()].some((ms) => matches2(ms, r) || focus2.uncertain && possible(ms, r))) throw Error("\u5F53\u524D\u6765\u6E90\u6CA1\u6709\u5339\u914D\u7684\u65F6\u95F4\u7EBF\u7D22\u3002\u53EF\u4EE5\u67E5\u770B\u672A\u5B9A\u65F6\u95F4\u6216\u624B\u52A8\u6307\u5B9A\u7247\u6BB5\u3002");
+    if (!focus2.ranges.some((x) => x.axis === r.axis && x.lo === r.lo && x.hi === r.hi)) {
+      focus2.ranges.push({ axis: r.axis, lo: r.lo, hi: r.hi });
+    }
+    await applyFocus();
+  }
+  async function pin(u) {
+    focus2.enabled = true;
+    focus2.pins = focus2.pins.includes(u.hash) ? focus2.pins.filter((h) => h !== u.hash) : [...focus2.pins, u.hash];
+    await applyFocus();
+    selected = u;
+    drawEditor();
+    drawList();
+  }
   const issues = (u) => {
     const b = cache[u.hash];
     if (!b) return [];
@@ -59938,19 +60285,25 @@ async function openAtlas(host2, engine2, receive) {
   const flagged = (u) => !!errors.get(u.hash) || !!cache[u.hash]?.reviewed && !cache[u.hash].approved && !!issues(u).length;
   function drawList() {
     const q = value("find").trim().toLowerCase(), filter = value("filter");
-    const shown = units.filter((u) => {
+    find("#at-heading").textContent = filter === "outside" ? "\u7B80\u7565\u65F6\u95F4\u7EBF" : filter === "unknown" ? "\u65F6\u95F4\u672A\u660E" : "\u89E3\u6790\u7ED3\u679C";
+    btn6("bulk").hidden = filter === "outside" || filter === "unknown";
+    const all = scan?.units || [];
+    const source = filter === "all" || filter === "unknown" ? all : units;
+    const shown = filter === "outside" ? brief.filter(({ u, m }) => !q || [m.label, m.line, u.refs[0].title, u.body].join(" ").toLowerCase().includes(q)) : source.filter((u) => {
       const b = cache[u.hash];
-      return (!filter || (filter === "issue" ? flagged(u) : filter === "todo" ? !b?.approved : filter === "done" ? b?.approved : b?.items.some((r) => r.kind === filter))) && (!q || [u.refs[0].title, u.body, ...(b?.items || []).map((r) => r.name + r.text)].join(" ").toLowerCase().includes(q));
-    });
+      return (!filter || filter === "all" || (filter === "unknown" ? !outline.get(u.hash)?.length : filter === "issue" ? flagged(u) : filter === "todo" ? !b?.approved : filter === "done" ? b?.approved : b?.items.some((r) => r.kind === filter))) && (!q || [u.refs[0].title, u.body, ...(b?.items || []).map((r) => r.name + r.text)].join(" ").toLowerCase().includes(q));
+    }).map((u) => ({ u, m: void 0 }));
     const pages = Math.max(1, Math.ceil(shown.length / 50));
     page = Math.max(0, Math.min(pages - 1, page));
-    find("#at-page").textContent = page + 1 + " / " + pages + " \u9875 \xB7 " + shown.length + " \u6BB5";
+    find("#at-page").textContent = page + 1 + " / " + pages + " \u9875 \xB7 " + shown.length + (filter === "outside" ? " \u6761" : " \u6BB5");
     btn6("prev").disabled = !page;
     btn6("next").disabled = page + 1 >= pages;
-    list2.innerHTML = shown.slice(page * 50, page * 50 + 50).map((u) => {
+    list2.innerHTML = shown.slice(page * 50, page * 50 + 50).map(({ u, m }) => {
       const b = cache[u.hash], ref = u.refs[0], bad = flagged(u);
-      const state2 = b?.omitted ? "\u5DF2\u6392\u9664" : errors.has(u.hash) ? "\u5931\u8D25" : b?.approved ? "\u5DF2\u786E\u8BA4" : bad ? "\u9700\u8981\u6838\u5BF9" : b?.reviewed ? "\u5F85\u786E\u8BA4" : b ? "\u5F85\u7EC8\u5BA1" : "\u5F85\u63D0\u53D6";
-      return `<button data-unit="${u.hash}" aria-pressed="${selected === u}"><small>${esc11(u.lane)} \xB7 #${esc11(ref.uid)} / ${ref.part}<em class="${bad ? "ws-error" : ""}">${state2}</em></small>
+      if (m) return `<button data-unit="${u.hash}" aria-pressed="${selected === u}"><small>${esc11(m.label)}<em>\u7B80\u7EBF \xB7 \u53EF\u8865\u5168</em></small>
+        <strong>${esc11(ref.title || ref.book)}</strong><span>${esc11(m.line)}</span></button>`;
+      const state2 = b?.omitted ? "\u5DF2\u6392\u9664" : !inside(u) ? "\u8303\u56F4\u5916" : errors.has(u.hash) ? "\u5931\u8D25" : b?.approved ? "\u5DF2\u786E\u8BA4" : bad ? "\u9700\u8981\u6838\u5BF9" : b?.reviewed ? "\u5F85\u786E\u8BA4" : b ? "\u5F85\u7EC8\u5BA1" : "\u5F85\u63D0\u53D6";
+      return `<button data-unit="${u.hash}" aria-pressed="${selected === u}"><small>${esc11(reasons.get(u.hash) || u.lane)} \xB7 #${esc11(ref.uid)} / ${ref.part}<em class="${bad ? "ws-error" : ""}">${state2}</em></small>
       <strong>${esc11(ref.title || ref.book)}</strong><span>${esc11(b?.items.map((r) => (r.exclude ? "\u5DF2\u6392\u9664 \xB7 " : "") + kinds[r.kind] + " " + r.name).join(" / ") || b?.skip || u.body.slice(0, 90))}</span></button>`;
     }).join("") || '<div class="ws-empty"><strong>\u6CA1\u6709\u5339\u914D\u7684\u7247\u6BB5</strong><p>\u8BF7\u68C0\u67E5\u6765\u6E90\u548C\u7B5B\u9009\u6761\u4EF6\u3002</p></div>';
   }
@@ -59964,26 +60317,28 @@ async function openAtlas(host2, engine2, receive) {
     const u = selected, b = cache[u.hash];
     editor.innerHTML = `<h3>\u6838\u5BF9\u539F\u6587</h3>
     <small>${u.refs.map((x) => esc11(x.book + " \xB7 #" + x.uid + " \xB7 " + x.title + " \xB7 \u7B2C " + x.part + " \u6BB5")).join("<br>")}</small>
+    ${focus2.enabled ? `<div class="ws-audit">${esc11(outline.get(u.hash)?.map((m) => m.label).join("\u3001") || "\u65F6\u95F4\u672A\u660E")}
+    ${focus2.pins.includes(u.hash) ? '<button data-do="pin">\u53D6\u6D88\u6307\u5B9A\u6B64\u6BB5</button>' : !inside(u) ? '<button class="ws-primary" data-do="pin">\u52A0\u5165\u7CBE\u8BFB\u5E76\u8865\u5168</button>' : esc11(reasons.get(u.hash))}</div>` : ""}
     <div class="at-source">${esc11(u.body)}</div>
     ${errors.has(u.hash) ? `<div class="ws-error">${esc11(errors.get(u.hash))}</div>` : ""}
-    ${b ? `<small>\u63D0\u53D6 \xB7 ${esc11(b.model)}<br>\u7EC8\u5BA1 \xB7 ${esc11(b.reviewer || "\u672A\u5B8C\u6210")}</small>
+    ${!inside(u) ? "<small>\u672C\u6BB5\u6682\u4E0D\u53D1\u7ED9\u6A21\u578B\uFF0C\u53EF\u52A0\u5165\u7CBE\u8BFB\u540E\u7EE7\u7EED\u3002</small>" : b ? `<small>\u63D0\u53D6 \xB7 ${esc11(b.model)}<br>\u7EC8\u5BA1 \xB7 ${esc11(b.reviewer || "\u672A\u5B8C\u6210")}</small>
     ${b.omitted ? "<p>\u5DF2\u6392\u9664\u6B64\u6BB5\uFF0C\u4E0D\u4F1A\u5199\u5165\u8D44\u6599\u3002</p>" : b.reviewed ? `<div class="ws-audit">${issues(u).map(esc11).join("<br>") || "\u5F15\u6587\u4E0E\u683C\u5F0F\u901A\u8FC7\u68C0\u67E5\uFF0C\u7EC8\u5BA1\u672A\u62A5\u544A\u7591\u70B9\u3002"}</div>
     <div id="at-items">${b.items.map(fields).join("")}</div>
     <button data-do="add">\uFF0B \u624B\u52A8\u8865\u5145\u8D44\u6599</button>
     <button class="ws-primary" data-do="approve">\u4FDD\u5B58\u5E76\u786E\u8BA4\u672C\u6BB5</button>` : "<p>\u8BF7\u7EE7\u7EED\u89E3\u6790\uFF0C\u8865\u505A\u7EC8\u5BA1\u3002</p>"}
     <button data-do="retry">\u6E05\u9664\u6B64\u6BB5\u7ED3\u679C\uFF0C\u91CD\u65B0\u6392\u961F</button>` : "<p>\u8BF7\u5148\u5728\u6765\u6E90\u680F\u786E\u8BA4\u6A21\u578B\uFF0C\u518D\u5F00\u59CB\u89E3\u6790\u3002</p>"}
-    ${!b?.reviewed && !scan?.errors.length ? '<button data-do="single">\u4EC5\u5904\u7406\u6B64\u6BB5</button><button data-do="omit">\u672C\u6BB5\u4E0D\u7EB3\u5165\u8D44\u6599</button>' : ""}`;
+    ${inside(u) && !b?.reviewed && !scan?.errors.length ? '<button data-do="single">\u4EC5\u5904\u7406\u6B64\u6BB5</button><button data-do="omit">\u672C\u6BB5\u4E0D\u7EB3\u5165\u8D44\u6599</button>' : ""}`;
   }
   function draw() {
     index = crossIndex(units, cache);
-    const blocks = units.map((u) => cache[u.hash]), pending2 = plan2(units, cache), ok = blocks.filter((b) => b?.approved).length;
-    const ready = !!units.length && !scan?.errors.length;
+    const blocks = units.map((u) => cache[u.hash]), pending2 = schedule(), ok = blocks.filter((b) => b?.approved).length;
+    const ready = !!units.length && !scan?.errors.length && !expand;
     btn6("run").disabled = !ready || !pending2.length;
     btn6("bulk").disabled = !blocks.some((b) => b?.reviewed && !b.approved);
     btn6("draft").disabled = btn6("save").disabled = !ready || ok !== units.length || !blocks.some((b) => b?.items.some((r) => !r.exclude));
     find("#at-stats").textContent = scan ? [
       scan.total + " \u6761 \xB7 \u505C\u7528 " + scan.disabled + " \xB7 \u8DF3\u8FC7 " + scan.skipped + " \xB7 \u53BB\u91CD " + scan.duplicates + " \u6BB5",
-      units.length + " \u6BB5 \xB7 \u5F85\u5904\u7406 " + pending2.length + " \u7EC4 \xB7 \u672C\u6B21\u8303\u56F4\u5916\u7F13\u5B58 " + (Object.keys(cache).length - blocks.filter(Boolean).length) + " \u6BB5",
+      scan.units.length + " \u6BB5 \xB7 \u7CBE\u8BFB\u5269\u4F59 " + pending2.length + " \u7EC4 \xB7 \u8303\u56F4\u5916\u7F13\u5B58 " + (Object.keys(cache).length - blocks.filter(Boolean).length) + " \u6BB5",
       scan.errors.length ? "\u672A\u8BFB\u5230 " + scan.errors.join("\u3001") + "\u3002\u8BF7\u91CD\u8BD5\u6216\u53D6\u6D88\u52FE\u9009\u540E\u518D\u626B\u63CF\u3002" : ""
     ].filter(Boolean).join("\n") : "\u8BF7\u52FE\u9009\u6765\u6E90\u540E\u91CD\u65B0\u626B\u63CF\u3002";
     find("#at-result").textContent = "\u7EC8\u5BA1 " + blocks.filter((b) => b?.reviewed && !b.omitted).length + " / " + units.length + " \xB7 \u6392\u9664 " + blocks.filter((b) => b?.omitted).length + " \u6BB5 \xB7 \u7591\u70B9\u6216\u5931\u8D25 " + units.filter(flagged).length + " \xB7 \u5DF2\u786E\u8BA4 " + ok + " \xB7 \u4FDD\u7559 " + blocks.reduce((n, b) => n + (b?.items.filter((r) => !r.exclude).length || 0), 0) + " \u9879";
@@ -59996,6 +60351,11 @@ async function openAtlas(host2, engine2, receive) {
     units = [];
     errors.clear();
     page = 0;
+    outline.clear();
+    groups = [];
+    origin = void 0;
+    find("#at-period").innerHTML = "";
+    showRange();
     find("#at-find").value = find("#at-filter").value = "";
     draw();
   }
@@ -60004,15 +60364,34 @@ async function openAtlas(host2, engine2, receive) {
     status("\u6B63\u5728\u672C\u673A\u626B\u63CF\u6240\u9009\u4E16\u754C\u4E66\u2026");
     scan = await scanBooks(set, ac.signal);
     check2();
-    units = scan.units;
-    selected = units[0];
+    if (supplement) scan.units = scan.units.filter((u) => !existing(u));
+    outline = readOutline(scan.units);
+    groups = periods(outline);
+    const days = [...outline.values()].flat().filter((m) => m.axis === "date" && m.lo === m.hi);
+    origin = days.reduce((a, m) => a === void 0 || m.lo < a ? m.lo : a, void 0);
+    find("#at-period").innerHTML = groups.map((g, i) => opt(String(i), g.label + " \xB7 " + g.count + " \u6BB5")).join("");
+    const target = expand && scan.units.find((u) => u.hash.startsWith(expand));
+    if (target) {
+      focus2.enabled = true;
+      if (!focus2.pins.includes(target.hash)) focus2.pins.push(target.hash);
+      expand = void 0;
+      await remember3();
+    }
+    showRange();
+    selected = target || units[0];
+    if (focus2.enabled && !units.length) find("#at-filter").value = brief.length ? "outside" : "unknown";
     draw();
     status(scan.errors.length ? "\u6709\u6765\u6E90\u8BFB\u53D6\u5931\u8D25\uFF0C\u8BE6\u89C1\u6765\u6E90\u680F\u3002" : "\u672C\u673A\u626B\u63CF\u5B8C\u6210 \xB7 \u672A\u8BF7\u6C42\u6A21\u578B\u6216\u5199\u5165\u6570\u636E\u5E93\u3002", !!scan.errors.length);
+    if (target) {
+      pane(2);
+      status("\u5DF2\u5B9A\u4F4D\u5E76\u52A0\u5165\u7CBE\u8BFB\u3002\u8BF7\u6838\u5BF9\u539F\u6587\uFF0C\u518D\u6309\u9700\u89E3\u6790\u3002");
+    } else if (expand) status("\u672A\u627E\u5230\u539F\u7247\u6BB5\u3002\u8BF7\u68C0\u67E5\u6240\u9009\u6765\u6E90\u6216\u539F\u6587\u7248\u672C\uFF0C\u91CD\u65B0\u626B\u63CF\u3002", true);
   }
   const route = (lane2) => value("lane" + lanes2.indexOf(lane2)) || value("model");
   const label3 = (model) => modelChoices().find((o) => o.id === model)?.label || "";
   function prepare(one) {
-    const batches = plan2(one ? [one] : units, cache).slice(0, Number(value("limit")));
+    if (expand) throw Error("\u8BF7\u5148\u627E\u5230\u539F\u7247\u6BB5\uFF0C\u518D\u8FDB\u884C\u8865\u5168\u3002");
+    const batches = plan2(one ? [one] : units, cache, size(), errors).slice(0, Number(value("limit")));
     if (!batches.length || scan?.errors.length) return;
     const fresh = batches.filter((b) => !b.reviewOnly), review = value("review");
     const routes = new Map(fresh.map((b) => [b.lane, route(b.lane)]));
@@ -60020,6 +60399,7 @@ async function openAtlas(host2, engine2, receive) {
     if ([...models.values()].includes("")) throw Error("\u8BF7\u91CD\u65B0\u9009\u62E9\u6709\u6548\u8FDE\u63A5\u3002");
     const count2 = batches.reduce((n, b) => n + b.units.length, 0), chars = batches.flatMap((b) => b.units).reduce((n, u) => n + u.body.length, 0);
     ask("\u786E\u8BA4\u53D1\u9001\u7ED9\u6240\u9009\u6A21\u578B", [
+      focus2.enabled ? "\u672C\u8F6E\u53EA\u53D1\u7CBE\u8BFB\u8303\u56F4\u5185\u7684\u7247\u6BB5\u3002\u8303\u56F4\u5916\u7B80\u7EBF\u4E0D\u4F1A\u63D0\u4F9B\u7ED9\u6A21\u578B\u3002" : "\u5168\u4E66\u7CBE\u8BFB \xB7 \u6309\u672C\u8F6E\u7EC4\u6570\u4E0A\u9650\u53D1\u9001\u3002",
       count2 + " \u6BB5\u539F\u6587\uFF0C\u5171 " + chars + " \u5B57\u7B26\u3002\u63D0\u53D6 " + fresh.length + " \u7EC4\uFF0C\u72EC\u7ACB\u7EC8\u5BA1 " + batches.length + " \u7EC4\u3002\u6700\u591A " + (fresh.length + batches.length) + " \u6B21\u8BF7\u6C42\uFF0C\u6309\u5404\u8FDE\u63A5\u7528\u91CF\u8BA1\u8D39\u3002",
       ...[...routes].map(([l, m]) => l + " \xB7 " + models.get(m)),
       "\u7EC8\u5BA1 \xB7 " + models.get(review),
@@ -60056,7 +60436,7 @@ async function openAtlas(host2, engine2, receive) {
           if (!senders.has(m)) senders.set(m, openAI(signal, rec, { model: m, mode: "json" }));
           const send = await senders.get(m);
           check2();
-          const raw2 = await send(stage, messages2, stage === "atlas_extract" ? 6144 : 3072);
+          const raw2 = await send(stage, messages2, stage === "atlas_extract" ? size() === "small" ? 6144 : 8192 : 4096);
           check2();
           return raw2;
         },
@@ -60085,10 +60465,14 @@ async function openAtlas(host2, engine2, receive) {
       throw e;
     } finally {
       if (live()) {
-        selected = units.find((u) => flagged(u)) || units.find((u) => !cache[u.hash]?.approved) || units[0];
-        page = 0;
+        const active2 = batches.flatMap((b) => b.units);
+        selected = active2.find((u) => flagged(u)) || active2.find((u) => !cache[u.hash]?.approved) || units[0];
+        find("#at-filter").value = "";
+        tick2("find").value = "";
+        page = Math.max(0, Math.floor(units.indexOf(selected) / 50));
         draw();
         pane(1);
+        list2.querySelector("[aria-pressed=true]")?.scrollIntoView({ block: "nearest" });
       }
     }
   }
@@ -60154,12 +60538,14 @@ async function openAtlas(host2, engine2, receive) {
   }
   function compile(save) {
     if (!units.length || scan?.errors.length) return;
-    const d = atlasDraft(set.title, units, cache), w = d.world, text2 = encodeWorld(d);
+    const include = !supplement && focus2.enabled && tick2("brief").checked ? brief : [];
+    const d = atlasDraft(set.title, units, cache, include, origin, supplement?.base), w = d.world, text2 = encodeWorld(d);
     ask(save ? "\u4FDD\u5B58\u6B64\u5361\u8D44\u6599\u5230 PostgreSQL" : "\u9001\u5165\u4E16\u754C\u7EBF\u5DE5\u4F5C\u53F0", [
       w.entities.length - 1 + " \u4E2A\u5B9E\u4F53\uFF0C" + w.relations?.length + " \u7EC4\u5173\u7CFB\uFF0C" + w.events.length + " \u4E2A\u5386\u53F2\u4E8B\u4EF6\uFF0C" + w.sandbox?.hints.length + " \u6761\u6761\u4EF6\u4E0E\u8BBE\u5B9A\u3002",
-      save ? "\u53EA\u4FDD\u5B58\u5DF2\u786E\u8BA4\u7684\u72EC\u7ACB\u8D44\u6599\u5305\u548C\u6765\u6E90\u4F4D\u7F6E\u3002\u4E0D\u4F1A\u4E0A\u4F20\u6574\u672C\u4E16\u754C\u4E66\u3001\u5F15\u6587\u3001\u5BA1\u67E5\u610F\u89C1\u6216\u65F6\u95F4\u63A8\u5B9A\u6807\u8BB0\u3002" : "\u5C06\u521B\u5EFA\u72EC\u7ACB\u8349\u7A3F\u3002\u8BF7\u5728\u5DE5\u4F5C\u53F0\u6838\u5BF9\u63A8\u5B9A\u65F6\u95F4\uFF0C\u68C0\u67E5\u4E0E\u5BFC\u51FA\u540E\u518D\u6309\u9700\u542F\u7528\u3002",
+      supplement ? "\u5C06\u8865\u5165\u5F53\u524D\u8349\u7A3F\uFF0C\u4FDD\u7559\u5DF2\u6709\u7F16\u8F91\u548C\u5176\u4F59\u7B80\u7EBF\u3002\u9700\u8981\u91CD\u65B0\u5BFC\u51FA\u6216\u4FDD\u5B58\u65B0\u7248\u672C\u3002" : include.length ? "\u9644\u5E26 " + include.length + " \u6761\u7B80\u7EBF\uFF0C\u5305\u62EC\u8303\u56F4\u5916\u7684\u6807\u9898\u3001\u65F6\u95F4\u548C\u539F\u6587\u77ED\u6458\u3002\u4EC5\u4F9B\u4F5C\u8005\u6D4F\u89C8\uFF0C\u4E0D\u4F5C\u4E3A\u5DF2\u53D1\u751F\u4E8B\u5B9E\u3002\u8BF7\u5148\u7528\u300C\u770B\u7B80\u7565\u65F6\u95F4\u7EBF\u300D\u6838\u5BF9\uFF0C\u6216\u53D6\u6D88\u52FE\u9009\u9644\u5E26\u7B80\u7EBF\u3002" : "\u4E0D\u9644\u5E26\u8303\u56F4\u5916\u5185\u5BB9\u3002",
+      save ? "\u53EA\u4FDD\u5B58\u786E\u8BA4\u7684\u8D44\u6599\u5305\u548C\u6765\u6E90\u4FE1\u606F\uFF0C\u4E0D\u542B\u6838\u5BF9\u5F15\u6587\u3001\u5BA1\u67E5\u610F\u89C1\u6216\u65F6\u95F4\u63A8\u5B9A\u6807\u8BB0\u3002" : "\u5C06\u521B\u5EFA\u72EC\u7ACB\u8349\u7A3F\u3002\u8BF7\u5728\u5DE5\u4F5C\u53F0\u6838\u5BF9\u63A8\u5B9A\u65F6\u95F4\uFF0C\u68C0\u67E5\u4E0E\u5BFC\u51FA\u540E\u518D\u6309\u9700\u542F\u7528\u3002",
       "\u4E0D\u4F1A\u66FF\u6362\u5F53\u524D\u804A\u5929\u3001\u6539\u5199\u89D2\u8272\u5361\u6216\u539F\u4E16\u754C\u4E66\u3002"
-    ].join("\n"), save ? "\u786E\u8BA4\u4FDD\u5B58" : "\u751F\u6210\u8349\u7A3F", async () => {
+    ].join("\n"), supplement ? "\u786E\u8BA4\u8865\u5165" : include.length ? save ? "\u786E\u8BA4\u542B\u7B80\u7EBF\u4FDD\u5B58" : "\u751F\u6210\u542B\u7B80\u7EBF\u8349\u7A3F" : save ? "\u786E\u8BA4\u4FDD\u5B58" : "\u751F\u6210\u8349\u7A3F", async () => {
       if (!save) {
         close();
         receive(d);
@@ -60178,6 +60564,23 @@ async function openAtlas(host2, engine2, receive) {
     });
   }
   const actions = {
+    full: () => {
+      focus2.enabled = false;
+      return applyFocus();
+    },
+    rough: () => {
+      focus2.enabled = true;
+      return applyFocus(outline.size && groups.every((g) => g.axis === "unknown") ? "unknown" : "outside");
+    },
+    period: () => addRange(groups[Number(value("period"))]),
+    custom: () => addRange(customRange(value("axis"), value("start"), value("end"))),
+    outside: () => showFilter("outside"),
+    unknown: () => showFilter("unknown"),
+    pin: () => selected && pin(selected),
+    unpin: () => {
+      focus2.pins = [];
+      return applyFocus();
+    },
     close,
     scan: rescan,
     run: prepare,
@@ -60221,7 +60624,7 @@ async function openAtlas(host2, engine2, receive) {
       await localRecord(owner, key2, "delete");
       for (const k of Object.keys(cache)) delete cache[k];
       errors.clear();
-      draw();
+      await applyFocus();
       status("\u672C\u673A\u89E3\u6790\u7F13\u5B58\u5DF2\u6E05\u9664\u3002");
     }),
     read: async () => {
@@ -60248,6 +60651,27 @@ async function openAtlas(host2, engine2, receive) {
   };
   dialog.onchange = (e) => {
     const el = e.target;
+    if (el.id === "at-axis") {
+      const [a, b2] = el.value === "date" ? ["2020-08-01", "2020-08-31"] : el.value === "month" ? ["08-01", "08-31"] : ["1", "10"];
+      tick2("start").placeholder = a;
+      tick2("end").placeholder = b2;
+      tick2("start").value = tick2("end").value = "";
+      return;
+    }
+    if (el.id === "at-size" || el.id === "at-limit") {
+      schedule();
+      void run2(remember3);
+      return;
+    }
+    if (el.id === "at-important" || el.id === "at-linked" || el.id === "at-uncertain") {
+      const k = el.id === "at-linked" ? "linked" : el.id === "at-important" ? "important" : "uncertain", checked2 = el.checked;
+      el.checked = focus2[k];
+      void run2(() => guard2(() => {
+        focus2[k] = checked2;
+        return applyFocus();
+      }));
+      return;
+    }
     if (!el.hasAttribute("data-book")) return;
     const b = set.books[Number(el.dataset.book)], checked = el.checked;
     el.checked = b.selected;
@@ -60279,9 +60703,16 @@ async function openAtlas(host2, engine2, receive) {
       pane(+n);
       return;
     }
+    if (el.dataset.drop !== void 0) {
+      void run2(() => guard2(() => {
+        focus2.ranges.splice(Number(el.dataset.drop), 1);
+        return applyFocus();
+      }));
+      return;
+    }
     if (unit) {
       void run2(() => guard2(() => {
-        selected = units.find((u) => u.hash === unit);
+        selected = scan?.units.find((u) => u.hash === unit);
         drawList();
         drawEditor();
         pane(2);
@@ -60443,6 +60874,7 @@ var shell = () => `<header><b>${symbol("graph")} \u4E16\u754C\u7EBF\u5DE5\u4F5C\
 <details><summary>\u4F5C\u54C1\u7B80\u4ECB</summary><textarea id="ws-desc" aria-label="\u4F5C\u54C1\u7B80\u4ECB" rows="3"></textarea></details>
 <label class="ws-expand" hidden><input type="checkbox" id="ws-expand">\u6309\u65B0\u589E\u4E8B\u4EF6\u6269\u5C55\u65F6\u95F4\u8303\u56F4</label>
 <div id="ws-sandbox" hidden></div>
+<button data-do="brief" hidden>\u7B80\u7565\u65F6\u95F4\u7EBF \xB7 \u9009\u62E9\u8865\u5168</button>
 <h3>\u5BFC\u5165\u7D20\u6750</h3>
 <button class="ws-file" data-do="atlas">\u4E16\u754C\u89E3\u6790\u4E2D\u5FC3<small>\u8BFB\u53D6\u5F53\u524D\u89D2\u8272\u5361\u7684\u4E16\u754C\u4E66</small></button>
 <label>\u6574\u7406\u65B9\u5F0F<select id="ws-method"><option value="read">\u63D0\u53D6\u539F\u6587\u4E8B\u4EF6</option><option value="write">\u6309\u8BBE\u60F3\u521B\u4F5C</option></select></label>
@@ -60454,7 +60886,7 @@ var shell = () => `<header><b>${symbol("graph")} \u4E16\u754C\u7EBF\u5DE5\u4F5C\
 </section>
 <section class="ws-timeline">
 <div class="ws-row"><h3>\u4E8B\u4EF6\u65F6\u95F4\u7EBF</h3><button data-do="add">\uFF0B \u65B0\u4E8B\u4EF6</button></div>
-<div class="ws-row"><input type="search" id="ws-find" aria-label="\u641C\u7D22\u4E8B\u4EF6" placeholder="\u641C\u7D22\u4E8B\u4EF6\u3001\u4EBA\u7269\u6216\u5730\u70B9"><select id="ws-filter" aria-label="\u7B5B\u9009\u4E8B\u4EF6"><option value="all">\u5168\u90E8</option><option value="review">\u5F85\u6838\u5BF9</option><option value="estimate">\u542B\u63A8\u5B9A\u65F6\u95F4</option><option value="date">\u65F6\u95F4\u5F85\u5B9A</option></select></div>
+<div class="ws-row"><input type="search" id="ws-find" aria-label="\u641C\u7D22\u4E8B\u4EF6" placeholder="\u641C\u7D22\u4E8B\u4EF6\u3001\u4EBA\u7269\u6216\u5730\u70B9"><select id="ws-filter" aria-label="\u7B5B\u9009\u4E8B\u4EF6"><option value="all">\u5168\u90E8\u4E8B\u4EF6</option><option value="brief" hidden>\u7B80\u7565\u65F6\u95F4\u7EBF</option><option value="review">\u5F85\u6838\u5BF9</option><option value="estimate">\u542B\u63A8\u5B9A\u65F6\u95F4</option><option value="date">\u65F6\u95F4\u5F85\u5B9A</option></select></div>
 <div class="ws-row"><small id="ws-stats"></small><button data-do="review">\u6279\u91CF\u6838\u5BF9</button></div>
 <div id="ws-events"></div>
 </section>
@@ -60565,6 +60997,9 @@ function openWorldStudio(host2, engine2, actions) {
     field3("expand").checked = !!d.expand;
     const summary = find("#ws-sandbox"), w = d.world;
     summary.hidden = !w.sandbox;
+    const count3 = w.sources.filter(briefId).length;
+    command("brief").hidden = find("#ws-filter option[value=brief]").hidden = !count3;
+    command("brief").textContent = "\u7B80\u7565\u65F6\u95F4\u7EBF \xB7 " + count3 + " \u6761\u53EF\u8865\u5168";
     summary.textContent = w.sandbox ? "\u6C99\u76D2\u8D44\u6599 \xB7 " + (w.entities.length - 1) + " \u4E2A\u5B9E\u4F53 \xB7 " + (w.relations?.length || 0) + " \u7EC4\u5173\u7CFB \xB7 " + w.sandbox.hints.length + " \u6761\u6761\u4EF6\u4E0E\u8BBE\u5B9A" : "";
     draw();
     pane(selected ? 1 : 0);
@@ -60598,6 +61033,17 @@ function openWorldStudio(host2, engine2, actions) {
     return sortedEvents(d.world).filter((e) => (filter === "all" || (filter === "date" ? !e.when.earliest : filter === "estimate" ? hasEstimate(d.checks?.[e.id]) : pending2.has(e.id))) && (!q || [e.title, e.when.label, JSON.stringify(e.summary), entities([...e.entity_ids, ...e.location_ids])].join(" ").toLowerCase().includes(q)));
   }
   function drawList() {
+    if (value("filter") === "brief") {
+      const q = value("find").toLowerCase();
+      const lines2 = d.world.sources.filter((s) => briefId(s) && (!q || (s.title + s.notes + s.locator).toLowerCase().includes(q)));
+      const pages = Math.max(1, Math.ceil(lines2.length / 80));
+      page = Math.min(pages - 1, Math.max(0, page));
+      command("review").hidden = true;
+      find("#ws-stats").textContent = lines2.length + " \u6761\u539F\u6587\u7EBF\u7D22 \xB7 \u672A\u4F5C\u4E3A\u5DF2\u53D1\u751F\u4E8B\u4EF6 \xB7 \u70B9\u51FB\u8865\u5168";
+      list2.innerHTML = lines2.slice(page * 80, page * 80 + 80).map((s) => `<button class="ws-node" data-expand="${briefId(s)}">
+        <small>${esc12(s.locator)} <em>\u8865\u5168</em></small><strong>${esc12(s.title)}</strong><span>${esc12(s.notes)}</span></button>`).join("") + (pages > 1 ? `<div class="ws-row"><button data-do="prev" ${page ? "" : "disabled"}>\u4E0A\u4E00\u9875</button>${page + 1} / ${pages}<button data-do="next" ${page + 1 < pages ? "" : "disabled"}>\u4E0B\u4E00\u9875</button></div>` : "");
+      return;
+    }
     const all = d.world.events, items2 = visible(), per = 80;
     page = Math.min(page, Math.max(0, Math.ceil(items2.length / per) - 1));
     const unknown = all.filter((e) => !e.when.earliest).length;
@@ -60639,7 +61085,7 @@ function openWorldStudio(host2, engine2, actions) {
     }
     const s = e.summary, a = e.when.earliest, b = e.when.latest, exact = e.when.precision === "minute", whole = e.when.precision === "day";
     const proof = d.proof[e.id], src = d.world.sources.filter((x) => e.source_refs.includes(x.id));
-    const marks = d.checks?.[e.id];
+    const marks2 = d.checks?.[e.id];
     const input = (id2, title3, text2, kind = "text", placeholder = "") => `<label>${title3}<input id="ws-${id2}" type="${kind}" value="${esc12(text2)}" placeholder="${esc12(placeholder)}"></label>`;
     const area = (id2, title3, text2, rows = 2) => `<label>${title3}<textarea id="ws-${id2}" rows="${rows}">${esc12(text2)}</textarea></label>`;
     const people = e.entity_ids.filter((id2) => d.world.entities.find((x) => x.id === id2)?.kind === "person");
@@ -60651,17 +61097,17 @@ function openWorldStudio(host2, engine2, actions) {
         <small>${esc12(src.map((x) => x.title + " \xB7 " + x.locator).join(" / "))}</small>${proof?.quote ? `<blockquote>${esc12(proof.quote)}</blockquote>` : ""}
         ${proof ? '<button data-do="source">\u67E5\u770B\u7D20\u6750\u4E0A\u4E0B\u6587</button>' : ""}</details>` : ""}
       ${input("event", "\u4E8B\u4EF6\u6807\u9898 *", e.title)}
-      ${marks ? `<div class="ws-clock ws-audit" data-estimate="${hasEstimate(marks)}">
-        <strong>${esc12(checkLabel(marks))}</strong>
-        ${marks.wording ? "<small>\u539F\u6587\u6458\u5F55\u3000" + esc12(marks.wording) + "</small>" : ""}
+      ${marks2 ? `<div class="ws-clock ws-audit" data-estimate="${hasEstimate(marks2)}">
+        <strong>${esc12(checkLabel(marks2))}</strong>
+        ${marks2.wording ? "<small>\u539F\u6587\u6458\u5F55\u3000" + esc12(marks2.wording) + "</small>" : ""}
         <small>\u6765\u6E90\u6807\u8BB0\u4EC5\u4F9B\u4F60\u548C\u65F6\u95F4\u68C0\u4FEE AI \u67E5\u770B\u3002\u5267\u60C5\u4F7F\u7528\u4E0B\u65B9\u7684\u5B9E\u9645\u65F6\u95F4\u3002</small>
-        ${hasEstimate(marks) ? '<button data-do="audit">AI \u68C0\u4FEE\u65F6\u95F4</button>' : ""}
+        ${hasEstimate(marks2) ? '<button data-do="audit">AI \u68C0\u4FEE\u65F6\u95F4</button>' : ""}
       </div>` : ""}
       <div class="ws-pair">${input("day", "\u76F8\u5BF9\u65E5", a?.day, "number", "\u65F6\u95F4\u5F85\u5B9A")}${input("time", "\u5F00\u59CB\u65F6\u523B", a && !whole ? timeText(a.minute) : "", "time")}</div>
       <details ${a && !exact && !whole ? "open" : ""}><summary>\u65F6\u95F4\u8303\u56F4\u4E0E\u539F\u6587\u8868\u8FF0</summary>
         <div class="ws-pair">${input("end", "\u7ED3\u675F\u65E5", b && !exact && !whole ? b.day : "", "number")}${input("until", "\u7ED3\u675F\u65F6\u523B", b && !exact && !whole ? timeText(b.minute) : "", "time")}</div>
         ${input("label", "\u65F6\u95F4\u8868\u8FF0", a || e.when.label !== "\u65F6\u95F4\u5F85\u5B9A" ? e.when.label : "")}
-        <small>\u76F8\u5BF9\u65E5\u4ECE 0 \u5F00\u59CB\uFF0C\u8D1F\u6570\u8868\u793A\u524D\u4F20\u3002${marks ? "\u6574\u7406\u4E8B\u4EF6\u8BF7\u4FDD\u7559\u65E5\u671F\u548C\u65F6\u523B\u3002" : "\u53EA\u586B\u65E5\u671F\u8868\u793A\u4E00\u6574\u5929\u3002\u65E5\u671F\u7559\u7A7A\u65F6\u53EA\u4F5C\u80CC\u666F\u53C2\u8003\u3002"}</small></details>
+        <small>\u76F8\u5BF9\u65E5\u4ECE 0 \u5F00\u59CB\uFF0C\u8D1F\u6570\u8868\u793A\u524D\u4F20\u3002${marks2 ? "\u6574\u7406\u4E8B\u4EF6\u8BF7\u4FDD\u7559\u65E5\u671F\u548C\u65F6\u523B\u3002" : "\u53EA\u586B\u65E5\u671F\u8868\u793A\u4E00\u6574\u5929\u3002\u65E5\u671F\u7559\u7A7A\u65F6\u53EA\u4F5C\u80CC\u666F\u53C2\u8003\u3002"}</small></details>
       ${input("people", "\u4EBA\u7269 \xB7 \u7528\u987F\u53F7\u5206\u9694", entities(people))}
       ${input("places", "\u5730\u70B9", entities(e.location_ids))}
       ${typeof s === "string" ? area("course", "\u539F\u6709\u53D9\u8FF0 *", s, 6) : area("trigger", "\u8D77\u56E0", s.trigger) + area("course", "\u7ECF\u8FC7 *", s.course, 4) + area("result", "\u7ED3\u679C *", s.result) + area("impact", "\u540E\u7EED\u5F71\u54CD", s.impact)}
@@ -61029,6 +61475,14 @@ function openWorldStudio(host2, engine2, actions) {
       reset(next);
       change();
     })),
+    brief: () => {
+      page = 0;
+      field3("filter").value = "brief";
+      field3("find").value = "";
+      drawList();
+      pane(1);
+      list2.scrollTop = 0;
+    },
     close: () => replace(close),
     reset: () => replace(() => reset(emptyWorld())),
     load: library2,
@@ -61106,6 +61560,14 @@ function openWorldStudio(host2, engine2, actions) {
         return next?.();
       }
       if (t2.do) return controls[t2.do]?.();
+      if (t2.expand) {
+        checkEdit();
+        return openAtlas(host2, engine2, (next) => {
+          reset(next);
+          change();
+          status("\u8865\u5168\u5DF2\u52A0\u5165\u8349\u7A3F \xB7 \u5C1A\u672A\u5BFC\u51FA\u6216\u5E94\u7528\u5230\u804A\u5929");
+        }, { hash: t2.expand, base: d });
+      }
       if (t2.pane !== void 0) return pane(Number(t2.pane));
       if (t2.id) return guard2(() => choose(t2.id));
       if (t2.part !== void 0) return openPassage(d.passages[Number(t2.part)]);
@@ -61569,18 +62031,18 @@ function renderSettings() {
   out.push(`<details class="canon-card canon-voice"${s.voiceOpen ? " open" : ""}><summary class="canon-card-title">${t("secVoice")} ${tip("secVoiceTip")} <span class="canon-sub">${esc13(VOICE_KINDS.filter((k) => pv[k]).map((k) => t("voice_" + k)).join("\u3001") || t("voiceNone"))}</span></summary>` + VOICE_KINDS.map((k) => check("voice:" + k, pv[k], t("voice_" + k), "voice_" + k + "Tip")).join("") + `<div class="canon-hint">${t("voiceHint")}</div>` + check("secretsReadable", s.secretsReadable !== false, t("secretsReadable"), "secretsReadableTip") + `</details>`);
   out.push(sectionCard("secEvents", "", check("ignoreFirstMessage", !!s.ignoreFirstMessage, t("ignoreFirstMessage"), "ignoreFirstMessageTip") + check("sceneGrouping", !!s.sceneGrouping, t("sceneGrouping"), "sceneGroupingTip") + check("followTrackerTime", s.followTrackerTime !== false, t("followHoraeTime"), "followHoraeTimeTip")));
   const adv = [
-    num("maxRepairs", s.maxRepairs),
-    num("maxOrdinaryPlanner", s.maxOrdinaryPlanner),
+    num2("maxRepairs", s.maxRepairs),
+    num2("maxOrdinaryPlanner", s.maxOrdinaryPlanner),
     check("forcedPlannerAttempt", !!s.forcedPlannerAttempt, t("adv_forcedPlannerAttempt"), "adv_forcedPlannerAttemptTip"),
-    num("budgetChars", s.budgetChars),
-    num("horizonMinutes", s.horizonMinutes),
-    num("taskTimeoutMs", s.taskTimeoutMs),
-    num("draftTimeoutMs", s.draftTimeoutMs),
-    num("taskTemperature", s.taskTemperature),
+    num2("budgetChars", s.budgetChars),
+    num2("horizonMinutes", s.horizonMinutes),
+    num2("taskTimeoutMs", s.taskTimeoutMs),
+    num2("draftTimeoutMs", s.draftTimeoutMs),
+    num2("taskTemperature", s.taskTemperature),
     `<div class="canon-frow canon-subhead"><b>${t("adv_combat")}</b> ${tip("adv_combatTip")}</div>`,
-    num("combatMaxDepth", s.combatMaxDepth ?? 3),
-    num("combatFullDepth", s.combatFullDepth ?? 2),
-    num("combatBudgetChars", s.combatBudgetChars ?? 9e3),
+    num2("combatMaxDepth", s.combatMaxDepth ?? 3),
+    num2("combatFullDepth", s.combatFullDepth ?? 2),
+    num2("combatBudgetChars", s.combatBudgetChars ?? 9e3),
     `<div class="canon-frow"><span class="canon-lbl">${t("hoLevel")} ${tip("hoLevelTip")}</span><select class="text_pole canon-small" data-set="dangerLevel">${["low", "medium", "high"].map((l) => `<option value="${l}" ${(s.dangerLevel || "medium") === l ? "selected" : ""}>${t("hoLevel_" + l)}</option>`).join("")}</select></div>`,
     check("debug", !!s.debug, t("debug"), "debugTip"),
     `<div class="canon-frow"><span class="canon-lbl">${t("uiLang")}</span><select class="text_pole canon-small" data-set="uiLang"><option value="zh" ${s.uiLang !== "en" ? "selected" : ""}>\u4E2D\u6587</option><option value="en" ${s.uiLang === "en" ? "selected" : ""}>English</option></select></div>`
@@ -61624,7 +62086,7 @@ function notifyNote() {
 function check(key2, on, label3, tipKey) {
   return `<div class="canon-frow"><label class="checkbox_label canon-check"><input type="checkbox" data-set="${key2}" ${on ? "checked" : ""}><span>${label3}</span></label>${tip(tipKey)}</div>`;
 }
-function num(key2, v) {
+function num2(key2, v) {
   return `<div class="canon-frow"><span class="canon-lbl">${t("adv_" + key2)} ${tip("adv_" + key2 + "Tip")}</span><input type="number" class="text_pole canon-small" data-set="${key2}" value="${v}"></div>`;
 }
 function profileField(current) {

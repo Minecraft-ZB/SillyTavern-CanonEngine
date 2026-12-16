@@ -1,6 +1,7 @@
 import {newId,validatePackText,type CanonEngine,type LoadedPack,type PackEdge} from '../../core';
 import type {StHost} from './st';
 import {openAtlas} from './atlas-ui';
+import {briefId} from './atlas-pack';
 import {symbol} from './symbol';
 import {listLibrary,loadFromLibrary,saveToLibrary} from './library';
 import {monitorCenter} from './checkpoint';
@@ -30,6 +31,7 @@ const shell=()=>`<header><b>${symbol('graph')} 世界线工作台</b>
 <details><summary>作品简介</summary><textarea id="ws-desc" aria-label="作品简介" rows="3"></textarea></details>
 <label class="ws-expand" hidden><input type="checkbox" id="ws-expand">按新增事件扩展时间范围</label>
 <div id="ws-sandbox" hidden></div>
+<button data-do="brief" hidden>简略时间线 · 选择补全</button>
 <h3>导入素材</h3>
 <button class="ws-file" data-do="atlas">世界解析中心<small>读取当前角色卡的世界书</small></button>
 <label>整理方式<select id="ws-method"><option value="read">提取原文事件</option><option value="write">按设想创作</option></select></label>
@@ -41,7 +43,7 @@ const shell=()=>`<header><b>${symbol('graph')} 世界线工作台</b>
 </section>
 <section class="ws-timeline">
 <div class="ws-row"><h3>事件时间线</h3><button data-do="add">＋ 新事件</button></div>
-<div class="ws-row"><input type="search" id="ws-find" aria-label="搜索事件" placeholder="搜索事件、人物或地点"><select id="ws-filter" aria-label="筛选事件"><option value="all">全部</option><option value="review">待核对</option><option value="estimate">含推定时间</option><option value="date">时间待定</option></select></div>
+<div class="ws-row"><input type="search" id="ws-find" aria-label="搜索事件" placeholder="搜索事件、人物或地点"><select id="ws-filter" aria-label="筛选事件"><option value="all">全部事件</option><option value="brief" hidden>简略时间线</option><option value="review">待核对</option><option value="estimate">含推定时间</option><option value="date">时间待定</option></select></div>
 <div class="ws-row"><small id="ws-stats"></small><button data-do="review">批量核对</button></div>
 <div id="ws-events"></div>
 </section>
@@ -115,6 +117,9 @@ export function openWorldStudio(host:StHost,engine:CanonEngine,actions:Actions){
     field('expand').parentElement!.hidden=d.fresh;field('expand').checked=!!d.expand;
     const summary=find('#ws-sandbox'),w=d.world;
     summary.hidden=!w.sandbox;
+    const count=w.sources.filter(briefId).length;
+    command('brief').hidden=find('#ws-filter option[value=brief]').hidden=!count;
+    command('brief').textContent='简略时间线 · '+count+' 条可补全';
     summary.textContent=w.sandbox?'沙盒资料 · '+(w.entities.length-1)+' 个实体 · '+(w.relations?.length||0)+' 组关系 · '+w.sandbox.hints.length+' 条条件与设定':'';
     draw();pane(selected?1:0);status('编辑独立草稿 · 不改变当前聊天');
   }
@@ -139,6 +144,17 @@ export function openWorldStudio(host:StHost,engine:CanonEngine,actions:Actions){
       (!q||[e.title,e.when.label,JSON.stringify(e.summary),entities([...e.entity_ids,...e.location_ids])].join(' ').toLowerCase().includes(q)));
   }
   function drawList(){
+    if(value('filter')==='brief'){
+      const q=value('find').toLowerCase();
+      const lines=d.world.sources.filter(s=>briefId(s)&&(!q||(s.title+s.notes+s.locator).toLowerCase().includes(q)));
+      const pages=Math.max(1,Math.ceil(lines.length/80));page=Math.min(pages-1,Math.max(0,page));
+      command('review').hidden=true;
+      find('#ws-stats').textContent=lines.length+' 条原文线索 · 未作为已发生事件 · 点击补全';
+      list.innerHTML=lines.slice(page*80,page*80+80).map(s=>`<button class="ws-node" data-expand="${briefId(s)}">
+        <small>${esc(s.locator)} <em>补全</em></small><strong>${esc(s.title)}</strong><span>${esc(s.notes)}</span></button>`).join('')+
+        (pages>1?`<div class="ws-row"><button data-do="prev" ${page?'':'disabled'}>上一页</button>${page+1} / ${pages}<button data-do="next" ${page+1<pages?'':'disabled'}>下一页</button></div>`:'');
+      return;
+    }
     const all=d.world.events,items=visible(),per=80;
     page=Math.min(page,Math.max(0,Math.ceil(items.length/per)-1));
     const unknown=all.filter(e=>!e.when.earliest).length;
@@ -481,6 +497,7 @@ export function openWorldStudio(host:StHost,engine:CanonEngine,actions:Actions){
   }
   const controls:Record<string,()=>unknown>={
     atlas:()=>openAtlas(host,engine,next=>replace(()=>{reset(next);change();})),
+    brief:()=>{page=0;field('filter').value='brief';field('find').value='';drawList();pane(1);list.scrollTop=0;},
     close:()=>replace(close),reset:()=>replace(()=>reset(emptyWorld())),load:library,
     save:()=>{
       checkEdit();
@@ -519,6 +536,10 @@ export function openWorldStudio(host:StHost,engine:CanonEngine,actions:Actions){
         const next=choices[Number(t.action)]?.[1];dismiss();return next?.();
       }
       if(t.do)return controls[t.do]?.();
+      if(t.expand){
+        checkEdit();
+        return openAtlas(host,engine,next=>{reset(next);change();status('补全已加入草稿 · 尚未导出或应用到聊天');},{hash:t.expand,base:d});
+      }
       if(t.pane!==undefined)return pane(Number(t.pane));
       if(t.id)return guard(()=>choose(t.id!));
       if(t.part!==undefined)return openPassage(d.passages[Number(t.part)]);
