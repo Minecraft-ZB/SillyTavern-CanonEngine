@@ -13,6 +13,7 @@ export interface Entry extends MonitorStart {
   notes:string[]; diagnosis?:string; revisionAfter?:number; metrics?:string;
 }
 const labels:Record<string,string>={
+  studio:'世界线整理',studio_ai:'分段提取事件',studio_check:'核对事件与原文',
   work_route:'工作台工具模式',work_tools:'接收工具请求',work_evidence:'定位资产依据',work_result:'检查答复与提案',
   assets:'本局资产核对',
   lane_plan:'分配专项与预算',lane_promise:'约定与伏笔',lane_relation:'人物关系',lane_scene:'地点与场景',lane_assets:'物品与交易',db_parents:'直接前因补查',
@@ -55,7 +56,7 @@ export function progressRows(e:Entry,order:ProgressOrder,now=Date.now()){
 }
 export function historyKind(op:string){
   if(['normal','regenerate','swipe','continue'].includes(op))return '剧情';
-  if(op.startsWith('work_'))return '工作台';
+  if(op.startsWith('work_')||op==='studio')return '工作台';
   if(['probe','local','db_sync'].includes(op))return '检索';
   return '维护';
 }
@@ -82,6 +83,7 @@ export function outcome(e:Entry){
   if(!e.ended)return '运行中';
   if(stopped(e))return '失败';
   if(e.outcome==='cancelled'||e.outcome==='stale')return e.outcome==='stale'?'对话已切换':'已取消';
+  if(e.op==='studio')return '整理完成 · 仅草稿';
   if(e.op==='work_query')return e.steps.some(s=>s.key==='work_propose'&&s.state==='ok')?'等待确认 · 未写入':'查询结束 · 无提案';
   if(e.op==='work_preview')return e.steps.some(s=>s.key==='work_preview'&&s.state==='skipped')?'预演暂停 · 未写入':'预演通过 · 未写入';
   if(e.op==='work_save'||e.op==='work_undo')return (e.op==='work_save'?'写入成功':'已撤销')+

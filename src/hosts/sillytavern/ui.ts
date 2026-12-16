@@ -15,6 +15,7 @@ import { listLibrary, saveToLibrary, loadFromLibrary, removeFromLibrary, type Li
 import { liveBuild, recallLabel, showRecall, monitorCenter } from './checkpoint';
 import {symbol} from './symbol';
 import {openWorkshop} from './workshop';
+import {openWorldStudio} from './world-studio';
 import {applyLocal} from './workshop-session';
 export { t };
 
@@ -28,6 +29,7 @@ let getLock: () => WriterLock | null;
 let overview:ReturnType<typeof mountOverview>|undefined;
 let inspector: ReturnType<typeof createInspector> | null = null;
 let graphPanel: GraphPanel | null = null;
+let resumeStudio: (()=>void) | undefined;
 /** A library pack opened for viewing (历史包库 → 查看): shown in the graph without binding it to a chat. */
 let packPreview: { label: string; pack: LoadedPack; origin: { y: number; m: number; d: number } | null } | null = null;
 
@@ -72,7 +74,12 @@ function mountTopButton() {
       else await E.undoForce(id);
     } catch (e) { reportError('graph', e); }
   }, (id) => { try { return E.linkCandidates(id); } catch { return []; } }, () => { try { return E.membershipView(!!E.campaign()?.uiPreferences.spoilers); } catch { return null; } }, () => { try { return E.natureView(!!E.campaign()?.uiPreferences.spoilers); } catch { return null; } }, (spoilers,scope) => E.relationshipMap(scope,spoilers));
-  graphPanel.onPreviewEnd = () => { packPreview = null; };
+  graphPanel.onPreviewEnd = () => {
+    packPreview = null;
+    const back = resumeStudio;
+    resumeStudio = undefined;
+    if (back) queueMicrotask(() => { if (graphPanel?.isOpen()) graphPanel.toggle(false); back(); });
+  };
   const holder = document.getElementById('top-settings-holder');
   const btn = document.createElement('div');
   btn.id = 'canon-engine-top-button';
@@ -93,6 +100,14 @@ function mountTopButton() {
 
 export function openGraph() { graphPanel?.toggle(true); }
 
+function studio(){
+  openWorldStudio(H,E,{refresh:refreshUi,configured:()=>!!getSettings().taskProfileId,start:openBindWizard,preview(pack,back){
+    packPreview={label:pack.pack.title,pack,origin:parseOriginLabel(pack.pack.calendar.origin_label)};
+    resumeStudio=back;
+    openGraph();
+  }});
+}
+
 // ---------------------------------------------------------------------------------------------
 function mountStatus() {
   if (document.getElementById('canon-engine-status')) return;
@@ -108,6 +123,7 @@ function mountStatus() {
     const act = b.dataset.act;
     if (act === 'more') { b.setAttribute('aria-expanded', String(b.getAttribute('aria-expanded') !== 'true')); return; }
     if (act === 'prompts') openPrompts(H,E,getSettings);
+    if (act === 'studio') studio();
     if (act === 'graph') openGraph();
     if (act === 'recall') showRecall(H, E);
     if (act === 'workshop') openWorkshop(H,E,getSettings);
@@ -272,6 +288,7 @@ function renderStatus() {
       ${monitor ? act('assets','资产')+act('workshop','AI 工作台')+act('monitor','运行监控','title="'+esc(monitor.buttonLabel())+'" data-state="'+(monitor.latest&&!monitor.latest.ended?'running':monitor.needsAttention?'issue':'idle')+'"'):act('inspect',t('inspect'))}
       ${act('more',t('wlMore'),'aria-controls="canon-more-actions" aria-expanded="'+more+'"')}
       <div class="canon-secondary" id="canon-more-actions">
+      ${act('graph','世界线工作台','','studio')}
       ${act('prompts','提示词管理')}
       ${monitor?act('overview','本局速览')+act('power',overview?.enabled?'悬浮窗 · 开':'悬浮窗 · 关','role="switch" aria-label="显示悬浮窗" aria-checked="'+!!overview?.enabled+'"','overview-switch')+act('recall',recallLabel())+act('inspect',t('inspect')):''}
       ${!busy && !conflict && camp.enabled && lockOk && E.pendingLeap() ? `<button class="menu_button canon-btn" data-act="leap-next" title="${esc(t('leapNextTip'))}">${t('leapNext')}</button>` : ''}
@@ -326,6 +343,7 @@ function renderSettings() {
       ${mode === 'enable' ? `<button class="menu_button canon-btn" data-act="lib-enable" data-i="${i}" ${profileOk ? '' : 'disabled'}>${t('libEnable')}</button>` : ''}
       <button class="menu_button canon-btn" data-act="lib-del" data-i="${i}" title="${t('libDelete')}">✕</button></div>`).join('');
   const chat: string[] = [];
+  chat.push('<div class="canon-btns"><button type="button" class="menu_button canon-btn" data-act="studio">世界线工作台</button></div>');
   if (!H.chatId()) {
     chat.push(`<div class="canon-hint">${t('noChat')}</div>`);
     if (lib.length) chat.push(`<details class="canon-lib"><summary>${t('library')} (${lib.length}) ${tip('libraryTip')}</summary>${libRows('none')}</details>`);
@@ -524,6 +542,7 @@ async function onSettingsClick(ev: Event) {
   const libEntry = (): LibraryEntry | undefined => listLibrary()[Number(b.dataset.i)];
   try {
     if (act === 'prompts') { openPrompts(H,E,getSettings); return; }
+    if (act === 'studio') { studio(); return; }
     if (act === 'copyValue') { if (await copyText(b.dataset.value || '')) b.textContent = t('copied'); return; }
     if (act === 'copilot-open') { showCopilot(); return; }
     if (act === 'enable' || act === 'import' || act === 'update') {

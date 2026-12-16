@@ -1,5 +1,7 @@
 # Canon Engine — history-pack authoring guide
 
+In the maintained 1.65.0 release, [World Studio / 世界线工作台](v2/TRIAL.md#世界线工作台) creates and edits playable packs from text, book files, story ideas or hand-written events. It uses the native validation and library flow described below. Advanced rules still require the schema. The editor does not import World Info files.
+
 This is the independent input-format specification for an author or coding agent creating a **new history data file**. Read it without needing the earlier design conversation. The companion `schemas/canon-pack.schema.json` is the exact structural contract. `examples/demo/demo.canon.json` is a complete valid example using an invented world.
 
 This guide is current for Canon Engine 1.47.0. The file format is `schema_version: "2.0.0"`: what an entity has (常态, 思考方式, 对抗倾向, abilities, links into the setting) lives in its `aspects`, and the combat section holds only the setting (see §3). A `1.0.0` pack is refused with that message; rebuild it. There is no lorebook input path. `examples/demo/unrelated-history.canon.json` is a second complete example with events independent of the main Hard chain.

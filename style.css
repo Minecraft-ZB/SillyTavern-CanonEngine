@@ -1,5 +1,5 @@
 /* Canon Engine • shared palette, scoped to the extension. */
-:where(.canon-status,#canon-engine-settings,.canon-graph-panel,.canon-inspector,.ci-big,.canon-report,.canon-modal-backdrop,.canon-tip,#ce-workshop,#ce-monitor,#ce-recall,#ce-overview,#ce-prompts){
+:where(.canon-status,#canon-engine-settings,.canon-graph-panel,.canon-inspector,.ci-big,.canon-report,.canon-modal-backdrop,.canon-tip,#ce-workshop,#ce-monitor,#ce-recall,#ce-overview,#ce-prompts,#ce-studio){
   --ce-bg:#101116; --ce-panel:#181a22; --ce-card:#1d202b; --ce-raised:#282b39;
   --ce-line:#353947; --ce-border:#484c60; --ce-ink:#f4f5fa; --ce-muted:#b0b5c9;
   --ce-accent:#b8b5ff; --ce-on:#201b46; --ce-selected:#333251; --ce-control:#13151d;
@@ -7,10 +7,10 @@
   --ce-font:system-ui,"Segoe UI","Microsoft YaHei",sans-serif;
   font-family:var(--ce-font); color-scheme:dark; text-shadow:none; accent-color:var(--ce-accent);
 }
-:is(.canon-status,#canon-engine-settings,.canon-graph-panel,.canon-inspector,.canon-report,.canon-modal-backdrop,#ce-workshop,#ce-monitor,#ce-recall,#ce-overview,#ce-prompts) :is(button,summary,select,input,textarea,[tabindex]):focus-visible{
+:is(.canon-status,#canon-engine-settings,.canon-graph-panel,.canon-inspector,.canon-report,.canon-modal-backdrop,#ce-workshop,#ce-monitor,#ce-recall,#ce-overview,#ce-prompts,#ce-studio) :is(button,summary,select,input,textarea,[tabindex]):focus-visible{
   outline:2px solid var(--ce-accent);outline-offset:-2px;
 }
-:is(.canon-status,#canon-engine-settings,.canon-inspector,.canon-report,.canon-modal-backdrop,#ce-workshop,#ce-monitor,#ce-recall,#ce-overview,#ce-prompts) :is(button,summary,select){
+:is(.canon-status,#canon-engine-settings,.canon-inspector,.canon-report,.canon-modal-backdrop,#ce-workshop,#ce-monitor,#ce-recall,#ce-overview,#ce-prompts,#ce-studio) :is(button,summary,select){
   touch-action:manipulation;cursor:pointer;
 }
 .ce-symbol{display:block;flex:none;width:18px;height:18px;pointer-events:none}
@@ -1046,4 +1046,96 @@ details.canon-card[open] > summary.canon-card-title { margin-bottom:4px; }
   #ce-prompts .cp-bar label{display:flex}
   #ce-prompts .cp-bar label select{width:calc(100% - 46px)}
   #ce-prompts pre{max-height:65dvh}
+}
+
+/* World studio. Keep popovers, scroll and focus inside the authoring dialog. */
+#ce-studio{padding:0;overflow:hidden;isolation:isolate;position:fixed;inset:0;margin:auto;width:min(1460px,96vw);height:94vh;height:94dvh;max-width:100vw;max-height:100dvh;background:var(--ce-bg);color:var(--ce-ink);border:1px solid var(--ce-border);border-radius:18px;box-shadow:0 26px 110px #0009;font:14px/1.55 var(--ce-font);text-align:left}
+#ce-studio[open]{display:flex;flex-direction:column}
+#ce-studio::backdrop{background:#08090fd4;backdrop-filter:blur(4px)}
+#ce-studio,#ce-studio *{box-sizing:border-box;text-shadow:none}
+#ce-studio [hidden],#ce-studio:not([open]),#ce-studio nav{display:none!important}
+#ce-studio :where(header,footer,.ws-row,header b,.ws-options){display:flex;align-items:center;gap:8px}
+#ce-studio header,#ce-studio footer{flex:none;padding:12px 18px;background:var(--ce-panel)}
+#ce-studio header{border-bottom:1px solid var(--ce-line)}
+#ce-studio header b{margin-right:auto;font-size:18px}
+#ce-studio header b svg{color:var(--ce-accent);width:24px;height:24px}
+#ce-studio :is(button,select,input,textarea){display:block;min-width:0;max-width:100%;width:100%;min-height:40px;padding:8px 10px;margin:0;border:1px solid var(--ce-line);border-radius:9px;background:var(--ce-control);color:var(--ce-ink);font:inherit;line-height:1.5;box-shadow:none}
+#ce-studio :is(input,textarea)::placeholder{color:#8d94aa;opacity:1}
+#ce-studio textarea{resize:vertical;min-height:72px}
+#ce-studio button{background:var(--ce-raised);font-weight:550;overflow-wrap:anywhere;text-align:center}
+#ce-studio button:disabled{opacity:.5;cursor:default}
+#ce-studio button.ws-primary{background:var(--ce-accent);color:var(--ce-on);font-weight:700}
+#ce-studio button.ws-remove,#ce-studio .ws-error{color:var(--ce-bad)}
+#ce-studio button:is([aria-pressed=true],:hover:not(:disabled,.ws-primary)){background:var(--ce-selected);border-color:var(--ce-accent)}
+#ce-studio button.ws-primary:hover{filter:brightness(1.09)}
+#ce-studio :where(header,.ws-row,.ws-options,footer) button{width:auto;flex:none;padding-inline:13px}
+#ce-studio [data-do=close]{display:grid;place-items:center;width:40px;border-color:transparent;background:transparent;padding:0}
+#ce-studio main{position:static;flex:1;min-height:0;display:grid;grid-template-columns:minmax(263px,25%) minmax(0,1fr) minmax(340px,35%);padding:0;margin:0;width:100%;max-width:none}
+#ce-studio main>section{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;padding:18px 20px;scrollbar-width:thin;background:var(--ce-panel)}
+#ce-studio .ws-input{border-right:1px solid var(--ce-line)}
+#ce-studio .ws-edit{border-left:1px solid var(--ce-line)}
+#ce-studio h3{font:700 16px/1.4 var(--ce-font);color:var(--ce-ink);margin:0;border:none}
+#ce-studio h3:not(:first-child){margin-top:20px;padding-top:16px;border-top:1px solid var(--ce-line)}
+#ce-studio label{display:grid;gap:5px;align-content:start;color:var(--ce-muted);font-size:13px;min-width:0;margin:0}
+#ce-studio :is(input,textarea,select){font-size:14px}
+#ce-studio :is(.ws-input,.ws-edit,#ws-queue,details)>:not(:first-child){margin-top:12px}
+#ce-studio .ws-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#ce-studio .ws-expand{display:flex;align-items:center;gap:8px}
+#ce-studio #ws-expand{width:18px;min-height:18px}
+#ce-studio summary{display:list-item;font-size:13px;color:var(--ce-accent);padding:5px 0;cursor:pointer}
+#ce-studio :is(p,small,blockquote){color:var(--ce-muted);overflow-wrap:anywhere;white-space:pre-wrap}
+#ce-studio small{display:block;font-size:12px}
+#ce-studio blockquote{margin-inline:0;padding:6px 12px;border-left:2px solid var(--ce-good)}
+#ce-studio .ws-proof{padding:6px 12px;border:1px solid var(--ce-line);background:var(--ce-card);border-radius:10px}
+#ce-studio .ws-file{border:1px dashed #7772ba;background:var(--ce-card);padding:18px 6px;color:var(--ce-accent)}
+#ce-studio .ws-file small{font-weight:400;margin-top:4px}
+#ce-studio progress{width:100%;display:block;height:8px;accent-color:var(--ce-good)}
+#ce-studio .ws-parts{display:grid;gap:5px;max-height:36vh;overflow:auto}
+#ce-studio :is(.ws-parts button,.ws-link){font-size:13px;text-align:left}
+#ce-studio .ws-row{justify-content:space-between}
+#ce-studio .ws-apply button.ws-primary{flex:1}
+#ce-studio main>.ws-timeline{display:flex;flex-direction:column;gap:12px;background:var(--ce-bg);overflow:hidden;padding-bottom:0}
+#ce-studio #ws-filter{width:auto;max-width:42%;flex:none}
+#ce-studio #ws-events{min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding-bottom:10px}
+#ce-studio button.ws-node{background:var(--ce-card);border:1px solid var(--ce-line);text-align:left;position:relative;display:grid;gap:4px;margin:0 0 10px 23px;width:calc(100% - 28px);padding:12px 14px;overflow:visible}
+#ce-studio .ws-node:before{content:"";position:absolute;left:-17px;top:0;height:calc(100% + 12px);border-left:1px solid var(--ce-border)}
+#ce-studio .ws-node:after{content:"";position:absolute;left:-21px;top:18px;background:var(--ce-muted);width:9px;height:9px;border-radius:100%;box-shadow:0 0 0 4px var(--ce-bg)}
+#ce-studio .ws-node[aria-pressed=true]:after{background:var(--ce-accent)}
+#ce-studio .ws-node small{color:var(--ce-accent);font-variant-numeric:tabular-nums}
+#ce-studio .ws-node em{float:right;font-style:normal;color:var(--ce-caution)}
+#ce-studio .ws-node span{font-size:13px;color:var(--ce-muted);font-weight:400}
+#ce-studio .ws-empty{display:flex;flex-direction:column;align-items:center;text-align:center;width:min(260px,100%);margin:clamp(12px,12vh,130px) auto 10px}
+#ce-studio .ws-empty strong{font-size:17px}
+#ce-studio .ws-empty svg{width:54px;height:54px;color:var(--ce-accent);border-radius:15px;background:var(--ce-selected);padding:12px;margin-bottom:14px}
+#ce-studio footer{border-top:1px solid var(--ce-line);color:var(--ce-muted);font-size:13px;justify-content:space-between}
+#ce-studio footer span{overflow-wrap:anywhere;overflow:auto;max-height:16dvh}
+#ce-studio .ws-layer{position:absolute;inset:0;background:#080911ce;display:grid;place-items:center;padding:14px;z-index:2}
+#ce-studio article{width:min(560px,100%);max-height:calc(90dvh - 32px);overflow:auto;border:1px solid var(--ce-border);border-radius:16px;padding:20px;background:var(--ce-panel);overflow-wrap:anywhere;overscroll-behavior:contain}
+#ce-studio .ws-message{white-space:pre-wrap;color:var(--ce-muted);margin:16px 0;line-height:1.7}
+#ce-studio .ws-options{justify-content:flex-end;flex-wrap:wrap}
+@media(max-width:960px),(max-height:525px){
+  #ce-studio{width:100vw;height:100dvh;border:none;border-radius:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+  #ce-studio nav{display:flex!important;gap:4px;padding:4px 10px;background:var(--ce-bg)}
+  #ce-studio nav button{background:transparent;border-color:transparent;color:var(--ce-muted)}
+  #ce-studio nav button[aria-pressed=true]{color:var(--ce-ink)}
+  #ce-studio main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+  #ce-studio main>section{padding:12px 14px;border:none}
+  #ce-studio[data-pane="0"] main>section:not(.ws-input),#ce-studio[data-pane="1"] main>section:not(.ws-timeline),#ce-studio[data-pane="2"] main>section:not(.ws-edit){display:none}
+  #ce-studio :is(input,select,textarea){font-size:16px}
+  #ce-studio header,#ce-studio footer{padding:6px 10px}
+  #ce-studio article{padding:14px}
+  #ce-studio :is(button,summary){min-height:42px}
+}
+@media(max-width:635px){
+  #ce-studio header{display:grid;gap:4px;grid-template-columns:1fr 1fr 1.5fr 1.9fr}
+  #ce-studio header b{grid-column:1/4;font-size:16px}
+  #ce-studio button[data-do=close]{grid-column:4;grid-row:1;justify-self:end}
+  #ce-studio header button{padding-inline:2px;font-size:13px}
+  #ce-studio .ws-row button{padding-inline:8px}
+}
+@media(max-height:525px){
+  #ce-studio main>.ws-timeline{overflow:auto}
+  #ce-studio #ws-events{flex:none;overflow:visible}
+  #ce-studio .ws-empty{margin-top:0}
+  #ce-studio .ws-empty svg{display:none}
 }

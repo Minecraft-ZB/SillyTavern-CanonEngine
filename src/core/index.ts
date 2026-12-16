@@ -28,6 +28,8 @@ export { aspectReader, aspectWritten, ASPECTS, type Ability, type Aspects, type 
 export { formatTick, fromTick, parseTickLabel, parseDateLabel, parseOriginLabel } from './domain/time';
 export { newId, sha256, deepClone, EngineError } from './domain/util';
 export type { LedgerRecord } from './domain/types';
+export type { CanonPack, PackEvent, PackEdge, PackEntity, PackWhen } from './domain/types';
+export type { EventSummary } from './domain/summary';
 
 // the interface pieces any host can show: the timeline window, the inspector, the texts
 export { GraphPanel, packGraph, currentGraph } from './ui/graph';
