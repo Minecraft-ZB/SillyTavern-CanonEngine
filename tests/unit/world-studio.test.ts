@@ -2,7 +2,9 @@ import {describe,it,expect} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {emptyWorld,splitBook,timing,encodeWorld,loadWorld,connect,removeScene,sortedEvents} from '../../src/hosts/sillytavern/world-draft';
 import {appendReply,runBatch,runSelection} from '../../src/hosts/sillytavern/world-extract';
+import {editedTime,fillTime,hasEstimate,readTimeReview,timeReviewMessages,upgradeDraft} from '../../src/hosts/sillytavern/world-time';
 import {validatePackText} from '../../src/core';
+import {makeEngine} from './fake';
 const raw='第一章 雨夜\n零点，阿久在港口收到了信。\n第二章 清晨\n阿久离开港口。';
 const event={title:'收信',people:['阿久'],places:['港口'],day:0,time:'00:00',course:'阿久在港口收到信。',result:'信交到阿久手中。',quote:'阿久在港口收到了信'};
 const reply=(...events:unknown[])=>JSON.stringify({events});
@@ -20,7 +22,8 @@ describe('world studio',()=>{
     const a=d.world.events[0],b=d.world.events[1];
     expect(d.proof[a.id].offset).toBe(raw.indexOf(event.quote));
     expect(d.proof[b.id].offset).toBe(-1);
-    expect(b.when.precision).toBe('unknown');
+    expect(b.when.earliest).toEqual({day:0,minute:30});
+    expect(d.checks?.[b.id]).toMatchObject({day:'fill',clock:'fill'});
     expect(d.world.edges[0]).toMatchObject({from:a.id,to:b.id});
     expect(d.world.entities).toHaveLength(3);
     const text=encodeWorld(d),v=validatePackText(text);
@@ -32,7 +35,7 @@ describe('world studio',()=>{
     expect(d.world.edges).toHaveLength(0);
     expect(d.world.events).toHaveLength(1);
   });
-  it('never partially commits malformed responses or invents a precise time',()=>{
+  it('never partially commits malformed responses and explicitly labels an invalid clock fallback',()=>{
     const d=sample(),s=JSON.stringify(d);
     expect(()=>appendReply(d,d.passages[0],reply(event,{title:'x'}))).toThrow();
     expect(JSON.stringify(d)).toBe(s);
@@ -43,7 +46,85 @@ describe('world studio',()=>{
     expect(timing(1,'','次日之前',2).precision).toBe('days');
     expect(timing(1,'00:00','全天',1,'23:59').precision).toBe('range');
     appendReply(d,d.passages[0],reply({...event,time:'25:00'}));
-    expect(d.world.events[0].when.earliest).toBeNull();
+    expect(d.world.events[0].when.earliest).toEqual({day:0,minute:480});
+    expect(d.checks?.[d.world.events[0].id]?.clock).toBe('fill');
+  });
+  it('keeps private source checks off the playable timeline and in the dedicated review request',()=>{
+    const d=sample();
+    appendReply(d,d.passages[0],reply({...event,when:'零点',dayExact:false,timeExact:false}));
+    const e=d.world.events[0],c=d.checks![e.id];
+    c.wording='private-author-note';
+    const review=timeReviewMessages(d,e);
+    expect(review[1].content).toContain('private-author-note');
+    expect(review[1].content).toContain('AI 推定');
+    const text=encodeWorld(d);
+    expect(text).not.toMatch(/private-author-note|AI 推定|timeReview|dayExact|自动补时/);
+    expect(validatePackText(text).loaded?.timeIndex).toContainEqual({id:e.id,lo:0,hi:0,exact:true});
+    d.checks={};
+    expect(encodeWorld(d)).toBe(text);
+  });
+  it('checks day and clock independently and rejects unsupported certainty',()=>{
+    const p=splitBook('第3天傍晚开船。第4天 07:35 抵达。2026-01-01 23:15 返程。','日志')[0];
+    const a=fillTime({day:3,time:'18:10',when:'第3天傍晚',dayExact:true,timeExact:false},p,'');
+    expect(a.check).toMatchObject({day:'text',clock:'ai'});
+    const b=fillTime({day:4,time:'07:35',when:'第4天 07:35'},p,'');
+    expect(hasEstimate(b.check)).toBe(false);
+    const c=fillTime({day:5,time:'06:30',when:'第5天 06:30',dayExact:true,timeExact:true},p,'');
+    expect(c.check).toMatchObject({day:'ai',clock:'ai'});
+    const x=fillTime({day:-1,time:'23:15',when:'2026-01-01 23:15'},p,'2026-01-02');
+    expect(x.check).toMatchObject({day:'text',clock:'text'});
+    expect(fillTime({day:3,time:null,when:'第3天傍晚'},p,'').when.earliest).toEqual({day:3,minute:1080});
+    const zh=splitBook('下午两点半。零点。约 09:15 左右。','日志')[0];
+    expect(fillTime({when:'下午两点半'},zh,'').when.earliest?.minute).toBe(870);
+    expect(fillTime({when:'零点'},zh,'').check.clock).toBe('text');
+    expect(fillTime({when:'约 09:15 左右',time:'09:15',timeExact:true},zh,'').check.clock).toBe('ai');
+  });
+  it('schedules an inferred event and never sends the author-only fields to the turn pipeline',async()=>{
+    const d=sample();
+    appendReply(d,d.passages[0],reply({...event,title:'灯塔守夜交接',day:0,time:'09:30',public:true}));
+    const e=d.world.events[0];
+    d.checks![e.id].wording='private-clock-evidence';
+    const x=makeEngine();
+    await x.engine.bind(encodeWorld(d),{startTick:550,mode:'new'});
+    await x.engine.reconcile('test');
+    x.host.addUser('我在港口等阿久。');
+    x.model.draft('海鸟掠过港口。');
+    expect(await x.engine.runOperation('normal')).toBe(true);
+    for(const key of ['draft','discover','evaluate'])expect(x.model.calls.some(c=>c.task===key)).toBe(true);
+    const calls=JSON.stringify(x.model.calls);
+    expect(calls).toContain('灯塔守夜交接');
+    expect(calls).not.toMatch(/private-clock-evidence|timeReview|AI 推定|自动补时|dayExact|timeExact/);
+  });
+  it('protects documented and manually edited components when reviewing a suggestion',()=>{
+    const d=sample();
+    appendReply(d,d.passages[0],reply(event));
+    const e=d.world.events[0],c=d.checks![e.id];
+    c.day='text';
+    const raw=JSON.stringify({day:99,time:'06:00',reason:'private'});
+    const suggestion=readTimeReview(raw,e,c);
+    expect(suggestion.when.earliest).toEqual({day:0,minute:360});
+    expect(e.when.earliest?.minute).toBe(0);
+    expect(suggestion.check).toMatchObject({day:'text',clock:'ai'});
+    const edited=editedTime(c,e.when,timing(1,'00:00'));
+    expect(edited).toMatchObject({day:'user',clock:'ai'});
+    expect(()=>editedTime(c,e.when,timing(null))).toThrow();
+    expect(()=>readTimeReview('{"time":"25:00"}',e,c)).toThrow();
+  });
+  it('uses nearby times, handles midnight, and keeps manual events unchanged in legacy drafts',()=>{
+    const d=sample();
+    const p=d.passages[0];
+    expect(fillTime({},p,'',timing(1,'23:55')).when.earliest).toEqual({day:2,minute:25});
+    expect(fillTime({},p,'',timing(1,'07:00'),{day:1,time:'07:20'}).when.earliest).toEqual({day:1,minute:430});
+    appendReply(d,p,reply(event,{...event,title:'开灯'}));
+    d.checks=undefined;d.pending=[];
+    d.world.events[0].when=timing(null);
+    d.world.events[1].when=timing(3);
+    delete d.proof[d.world.events[1].id];
+    expect(upgradeDraft(d)).toBe(1);
+    expect(upgradeDraft(d)).toBe(0);
+    expect(d.world.events[0].when.earliest).toBeTruthy();
+    expect(d.pending).toEqual([d.world.events[0].id]);
+    expect(d.world.events[1].when.precision).toBe('day');
   });
   it('loads advanced packs losslessly, including authored hard anchors',()=>{
     const data=readFileSync('examples/demo/demo.canon.json','utf8');

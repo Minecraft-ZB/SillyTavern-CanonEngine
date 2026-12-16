@@ -1104,6 +1104,10 @@ details.canon-card[open] > summary.canon-card-title { margin-bottom:4px; }
 #ce-studio .ws-node small{color:var(--ce-accent);font-variant-numeric:tabular-nums}
 #ce-studio .ws-node em{float:right;font-style:normal;color:var(--ce-caution)}
 #ce-studio .ws-node span{font-size:13px;color:var(--ce-muted);font-weight:400}
+#ce-studio .ws-clock[data-estimate]{font-size:12px;color:var(--ce-good)}
+#ce-studio .ws-clock[data-estimate=true]{color:var(--ce-caution)}
+#ce-studio .ws-audit{border-left:3px solid currentColor;padding:10px 12px;background:var(--ce-card);border-radius:5px 10px 10px 5px;display:grid;gap:6px}
+#ce-studio .ws-audit button{font-size:14px}
 #ce-studio .ws-empty{display:flex;flex-direction:column;align-items:center;text-align:center;width:min(260px,100%);margin:clamp(12px,12vh,130px) auto 10px}
 #ce-studio .ws-empty strong{font-size:17px}
 #ce-studio .ws-empty svg{width:54px;height:54px;color:var(--ce-accent);border-radius:15px;background:var(--ce-selected);padding:12px;margin-bottom:14px}

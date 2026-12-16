@@ -8,7 +8,8 @@ import {modelChoices,openAI} from './workshop-model';
 import {emptyWorld,loadWorld,encodeWorld,connect,removeScene,blankScene,timing,timeText,sceneTime,sortedEvents,
   names,resolveNames,splitBook,type Draft,type Scene,type Passage} from './world-draft';
 import {runSelection} from './world-extract';
-import {account,readSource,draftFile,downloadPack} from './world-files';
+import {account,readSource,draftFile,downloadPack,timeIndex} from './world-files';
+import {checkLabel,hasEstimate,editedTime,upgradeDraft,timeReviewMessages,readTimeReview} from './world-time';
 
 const esc=(v:unknown)=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const option=(id:string,name:string)=>`<option value="${esc(id)}">${esc(name)}</option>`;
@@ -37,7 +38,7 @@ const shell=()=>`<header><b>${symbol('graph')} 世界线工作台</b>
 </section>
 <section class="ws-timeline">
 <div class="ws-row"><h3>事件时间线</h3><button data-do="add">＋ 新事件</button></div>
-<div class="ws-row"><input type="search" id="ws-find" aria-label="搜索事件" placeholder="搜索事件、人物或地点"><select id="ws-filter" aria-label="筛选事件"><option value="all">全部</option><option value="review">待核对</option><option value="date">时间待定</option></select></div>
+<div class="ws-row"><input type="search" id="ws-find" aria-label="搜索事件" placeholder="搜索事件、人物或地点"><select id="ws-filter" aria-label="筛选事件"><option value="all">全部</option><option value="review">待核对</option><option value="estimate">含推定时间</option><option value="date">时间待定</option></select></div>
 <div class="ws-row"><small id="ws-stats"></small><button data-do="review">批量核对</button></div>
 <div id="ws-events"></div>
 </section>
@@ -111,22 +112,37 @@ export function openWorldStudio(host:StHost,engine:CanonEngine,actions:Actions){
     field('expand').parentElement!.hidden=d.fresh;field('expand').checked=!!d.expand;
     draw();pane(selected?1:0);status('编辑独立草稿 · 不改变当前聊天');
   }
+  async function reopen(text:string){
+    const next=loadWorld(text);
+    let failed=false;
+    try{next.checks=await timeIndex(owner,text);}catch{failed=true;}
+    if(!live())return;
+    reset(next);
+    if(failed)status('已打开历史包，本机时间标记不可用。',true);
+    else if(!next.checks)status('本机没有此包的时间标记，无法判断哪些时间有原文依据。');
+  }
+  async function remember(text:string){
+    if(!d.checks||!Object.keys(d.checks).length)return '';
+    try{await timeIndex(owner,text,d.checks);return ' · 时间标记已留在本机';}
+    catch{return ' · 时间标记未能在本机保存，请保留工作台草稿';}
+  }
   const entities=(ids:string[])=>ids.map(id=>d.world.entities.find(x=>x.id===id)?.name||id).join('、');
   function visible(){
     const filter=value('filter'),q=value('find').toLowerCase(),pending=new Set(d.pending);
-    return sortedEvents(d.world).filter(e=>(filter==='all'||(filter==='date'?!e.when.earliest:pending.has(e.id)))&&
+    return sortedEvents(d.world).filter(e=>(filter==='all'||(filter==='date'?!e.when.earliest:filter==='estimate'?hasEstimate(d.checks?.[e.id]):pending.has(e.id)))&&
       (!q||[e.title,e.when.label,JSON.stringify(e.summary),entities([...e.entity_ids,...e.location_ids])].join(' ').toLowerCase().includes(q)));
   }
   function drawList(){
     const all=d.world.events,items=visible(),per=80;
     page=Math.min(page,Math.max(0,Math.ceil(items.length/per)-1));
-    find('#ws-stats').textContent=all.length+' 个事件 · '+d.pending.length+' 待核对 · '+all.filter(e=>!e.when.earliest).length+' 待定';
+    const unknown=all.filter(e=>!e.when.earliest).length;
+    find('#ws-stats').textContent=all.length+' 个事件 · '+d.pending.length+' 待核对 · '+all.filter(e=>hasEstimate(d.checks?.[e.id])).length+' 含推定'+(unknown?' · '+unknown+' 待定':'');
     command('review').hidden=!d.pending.length;
     list.innerHTML=items.length?items.slice(page*per,(page+1)*per).map(e=>{
       const details=entities([...e.entity_ids,...e.location_ids]);
       const label=!e.when.earliest&&e.when.label!=='时间待定'?' · '+e.when.label:'';
       return `<button class="ws-node" data-id="${esc(e.id)}" aria-pressed="${!adding&&e.id===selected}"><small>${esc(sceneTime(e)+label)} ${d.pending.includes(e.id)?'<em>待核对</em>':''}</small>
-        <strong>${esc(e.title)}</strong><span>${esc(details||e.when.label)}</span></button>`;
+        <strong>${esc(e.title)}</strong>${d.checks?.[e.id]?'<span class="ws-clock" data-estimate="'+hasEstimate(d.checks[e.id])+'">'+esc(checkLabel(d.checks[e.id]))+'</span>':''}<span>${esc(details||e.when.label)}</span></button>`;
     }).join('')+(items.length>per?`<div class="ws-row"><button data-do="prev" ${page?'':'disabled'}>上一页</button>${page+1} / ${Math.ceil(items.length/per)}<button data-do="next" ${(page+1)*per<items.length?'':'disabled'}>下一页</button></div>`:''):
     `<div class="ws-empty">${symbol('graph')}<strong>${all.length?'没有符合条件的事件':'从第一个事件开始'}</strong>
     <p>${all.length?'换个搜索词或筛选条件。':'导入书稿交给 AI 整理，或亲手写下一个故事节点。'}</p>${!all.length?'<button data-do="add" class="ws-primary">手动创建事件</button>':''}</div>`;
@@ -156,6 +172,7 @@ export function openWorldStudio(host:StHost,engine:CanonEngine,actions:Actions){
     }
     const s=e.summary,a=e.when.earliest,b=e.when.latest,exact=e.when.precision==='minute',whole=e.when.precision==='day';
     const proof=d.proof[e.id],src=d.world.sources.filter(x=>e.source_refs.includes(x.id));
+    const marks=d.checks?.[e.id];
     const input=(id:string,title:string,text:unknown,kind='text',placeholder='')=>`<label>${title}<input id="ws-${id}" type="${kind}" value="${esc(text)}" placeholder="${esc(placeholder)}"></label>`;
     const area=(id:string,title:string,text:unknown,rows=2)=>`<label>${title}<textarea id="ws-${id}" rows="${rows}">${esc(text)}</textarea></label>`;
     const people=e.entity_ids.filter(id=>d.world.entities.find(x=>x.id===id)?.kind==='person');
@@ -167,11 +184,17 @@ export function openWorldStudio(host:StHost,engine:CanonEngine,actions:Actions){
         <small>${esc(src.map(x=>x.title+' · '+x.locator).join(' / '))}</small>${proof?.quote?`<blockquote>${esc(proof.quote)}</blockquote>`:''}
         ${proof?'<button data-do="source">查看素材上下文</button>':''}</details>`:''}
       ${input('event','事件标题 *',e.title)}
+      ${marks?`<div class="ws-clock ws-audit" data-estimate="${hasEstimate(marks)}">
+        <strong>${esc(checkLabel(marks))}</strong>
+        ${marks.wording?'<small>原文摘录　'+esc(marks.wording)+'</small>':''}
+        <small>来源标记仅供你和时间检修 AI 查看。剧情使用下方的实际时间。</small>
+        ${hasEstimate(marks)?'<button data-do="audit">AI 检修时间</button>':''}
+      </div>`:''}
       <div class="ws-pair">${input('day','相对日',a?.day,'number','时间待定')}${input('time','开始时刻',a&&!whole?timeText(a.minute):'','time')}</div>
       <details ${a&&!exact&&!whole?'open':''}><summary>时间范围与原文表述</summary>
         <div class="ws-pair">${input('end','结束日',b&&!exact&&!whole?b.day:'','number')}${input('until','结束时刻',b&&!exact&&!whole?timeText(b.minute):'','time')}</div>
         ${input('label','时间表述',a||e.when.label!=='时间待定'?e.when.label:'')}
-        <small>相对日从 0 开始，负数表示前传。只填日期表示一整天。日期留空时只作背景参考。</small></details>
+        <small>相对日从 0 开始，负数表示前传。${marks?'整理事件请保留日期和时刻。':'只填日期表示一整天。日期留空时只作背景参考。'}</small></details>
       ${input('people','人物 · 用顿号分隔',entities(people))}
       ${input('places','地点',entities(e.location_ids))}
       ${typeof s==='string'?area('course','原有叙述 *',s,6):
@@ -230,6 +253,10 @@ export function openWorldStudio(host:StHost,engine:CanonEngine,actions:Actions){
       if(mode==='restricted'&&!known.length)throw Error('指定知情范围时，请填写知情人物。');
       e.visibility={mode,knower_ids:known};
     }
+    if(old&&d.checks?.[old.id]){
+      if(!value('day')||!value('time'))throw Error('请保留事件的日期与开始时刻。');
+      d.checks[old.id]=editedTime(d.checks[old.id],old.when,e.when);
+    }
     if(!w.sources.some(x=>x.id===sid))w.sources.push({id:sid,title:'工作台手稿',kind:'editorial',locator:'手写事件',notes:''});
     w.entities=temp.entities;
     if(old)w.events[w.events.indexOf(old)]=e;else w.events.push(e);
@@ -265,8 +292,7 @@ export function openWorldStudio(host:StHost,engine:CanonEngine,actions:Actions){
     const text=await readSource(file);
     if(!live())return;
     if(/\.json$/i.test(file.name)){
-      const next=loadWorld(text);
-      replace(()=>reset(next));
+      return replace(()=>reopen(text));
     }else addText(text,file.name);
   }
 
@@ -325,6 +351,44 @@ export function openWorldStudio(host:StHost,engine:CanonEngine,actions:Actions){
       }
     }
   }
+  function audit(){
+    checkEdit();
+    const e=current(),dest=modelChoices().find(o=>o.id===model);
+    if(!e||!hasEstimate(d.checks?.[e.id]))throw Error('请先选择含推定时间的事件。');
+    if(!dest)throw Error('请选择可用的整理模型。');
+    ask('检修「'+e.title+'」的时间',dest.label+' · 最多 1 次请求，可能计费。\n\n只发送当前事件摘要、时间来源标记、基准日、已有短引文和前后各一条事件的标题与时间。检修建议需你采纳，原文和手动修改的部分保留。',[
+      '开始检修',async()=>{
+        if(engine.isBusy()||engine.status.phase==='reconciling')throw Error('请等待当前回合结束。');
+        if(modelChoices().find(o=>o.id===model)?.label!==dest.label)throw Error('模型已切换，请重新确认。');
+        const center=monitorCenter(host),camp=host.getCampaign();
+        if(center?.current&&!center.current.entry.ended)throw Error('运行监控中仍有任务，请稍后重试。');
+        const rec=center?.begin({id:newId('studio'),op:'studio',started:Date.now(),messages:camp?.manifest.length??0,revision:camp?.revision??0,pack:camp?.packVersion??''});
+        const ac=controller=new AbortController();
+        status('正在检修事件时间…');lock();
+        try{
+          const send=await openAI(ac.signal,rec,{model,mode:'json'});
+          if(!live()||host.getCampaign()!==camp)ac.abort();
+          ac.signal.throwIfAborted();
+          const raw=await send('studio_time',timeReviewMessages(d,e),768);
+          if(!live()||host.getCampaign()!==camp)ac.abort();
+          ac.signal.throwIfAborted();
+          const result=readTimeReview(raw,e,d.checks![e.id]);
+          const from=sceneTime(e),to=sceneTime({...e,when:result.when});
+          const options:Choice[]=from===to?[]:[['采纳到草稿',()=>{
+            e.when=result.when;d.checks![e.id]=result.check;
+            field('filter').value='all';field('find').value='';
+            page=Math.floor(sortedEvents(d.world).indexOf(e)/80);
+            choose(e.id);change();status('已采纳到草稿 · 时间来源标记保留');
+          }]];
+          ask('时间检修建议',from+(from===to?' · 建议保留原时间':' → '+to)+'\n'+result.reason,...options);
+          rec?.finish({outcome:'committed',notes:['建议仅供核对，未改动聊天'],revision:camp?.revision??0});
+          status('检修完成 · 草稿尚未改动');
+        }catch(e){
+          rec?.finish({outcome:ac.signal.aborted?'cancelled':'failed',where:'studio_time',reason:clean((e as Error).message),notes:[],revision:camp?.revision??0});
+          if(ac.signal.aborted)status('已停止检修，草稿未改动。');else throw e;
+        }finally{controller=undefined;}
+      }]);
+  }
   function publish(){
     checkEdit();
     if(!d.world.events.length)throw Error('请先写下事件，或导入素材后点击 AI 整理。');
@@ -349,9 +413,10 @@ export function openWorldStudio(host:StHost,engine:CanonEngine,actions:Actions){
       unfinished?unfinished+' 段尚未处理，导出只包含已整理的事件。':'',
       d.expand?'已允许向前或向后扩展原包时间。初始状态将沿用原包的事实，请核对前传是否适用。':'',
       ...result.warnings.slice(0,5).map(x=>x.path+' '+x.message),
+      d.checks?'含推定时间的事件有 '+w.events.filter(e=>hasEstimate(d.checks?.[e.id])).length+' 个。导出或入库时，时间来源标记单独保存在本浏览器当前账户，历史包只含排好的时间。':'',
       '将生成独立历史包。不会改动现有聊天、人物记忆或绑定。书稿全文及工作台提取的引文不随新包导出。'].filter(Boolean).join('\n\n');
     ask('通过校验',info,
-      ['下载历史包',()=>{downloadPack(w.title,text);status('已导出 .canon.json，可从「打开」重新编辑。');}],
+      ['下载历史包',async()=>{downloadPack(w.title,text);status('已导出 .canon.json，可从「打开」重新编辑'+await remember(text));}],
       ['预览世界线',()=>{
         dialog.close();
         try{actions.preview(pack,()=>{if(live())dialog.showModal();else dialog.remove();});}
@@ -361,12 +426,13 @@ export function openWorldStudio(host:StHost,engine:CanonEngine,actions:Actions){
         const checked=engine.previewPack(text);
         if(!checked.summary||!checked.ok)throw Error('引擎校验未通过。');
         await saveToLibrary(text,checked.summary);
+        const notice=await remember(text);
         actions.refresh();
         if(!live())return;
         const canBind=!!host.chatId()&&!host.getCampaign()&&!host.isGroup()&&actions.configured();
         const options:Choice[]=canBind?[['进入启用向导',()=>replace(()=>{close();actions.start(text);})]]:[];
         ask('已存入历史包库',canBind?'可在当前聊天进入启用向导，或稍后从扩展设置选择此包。':'已有对话保持原样。请在单人新聊天中配置分析连接，然后在历史包库选择「用此包启用」。',...options);
-        status('已存入历史包库 · 本局未改动');
+        status('已存入历史包库 · 本局未改动'+notice);
       }]);
   }
   function review(){
@@ -383,7 +449,7 @@ export function openWorldStudio(host:StHost,engine:CanonEngine,actions:Actions){
       const summary=typeof e.summary==='string'?e.summary:[e.summary.trigger,e.summary.course,e.summary.result,e.summary.impact].filter(Boolean).join(' ');
       const proof=d.proof[e.id];
       const links=d.world.edges.filter(x=>x.to===e.id).map(x=>titles.get(x.from)+' → '+labels[x.relation]+' → '+e.title);
-      return [sceneTime(e)+' · '+e.title,entities([...e.entity_ids,...e.location_ids]),
+      return [sceneTime(e)+' · '+e.title,d.checks?.[e.id]?checkLabel(d.checks[e.id]):'',entities([...e.entity_ids,...e.location_ids]),
         e.visibility.mode==='public'?'公开':'非公开',summary,...links,proof?.creative?'设想扩写':'摘录 · '+proof?.quote].filter(Boolean).join('\n');
     });
     ask('核对筛选中的 '+ids.size+' 个事件',reviewText.join('\n\n'),
@@ -393,14 +459,18 @@ export function openWorldStudio(host:StHost,engine:CanonEngine,actions:Actions){
     const entries=listLibrary();
     ask('打开世界线','选择历史包创建独立草稿，编辑不会覆盖原文件。',...entries.map(x=>[x.title+' · '+x.version,()=>replace(async()=>{
       const text=await loadFromLibrary(x);
-      if(live())reset(loadWorld(text));
+      if(live())await reopen(text);
     })] as Choice),['选择历史包文件',()=>field('file').click()],['本机草稿',async()=>{
       const draft=await draftFile(owner,'read');
       if(!draft)throw Error('当前账户在这个浏览器还没有保存草稿。');
       if(!live())return;
       ask('本机草稿 · '+draft.world.title,draft.world.events.length+' 个事件，'+draft.passages.length+' 段素材。',
         ['删除本机草稿',()=>ask('确认删除本机草稿','删除后无法恢复。不会删除历史包和当前编辑内容。',['确认删除',async()=>{await draftFile(owner,'delete');status('已删除本机草稿。');}])],
-        ['继续编辑',()=>replace(()=>reset(draft))]);
+        ['继续编辑',()=>replace(()=>{
+          const n=upgradeDraft(draft);
+          reset(draft);
+          if(n){dirty=true;status('已为旧草稿补齐 '+n+' 条时间，请核对并重新保存。');}
+        })]);
     }]);
   }
   const controls:Record<string,()=>unknown>={
@@ -413,7 +483,7 @@ export function openWorldStudio(host:StHost,engine:CanonEngine,actions:Actions){
     },
     choose:()=>field('file').click(),paste:()=>{addText(value('text'),'文字输入');field('text').value='';},
     add:()=>guard(()=>choose(selected,true)),apply,cancel:()=>{choose(selected);pane(1);status('已取消这次编辑');},
-    review:()=>{checkEdit();review();},publish,
+    review:()=>{checkEdit();review();},publish,audit,
     extract:()=>prepare(batch()),retry:()=>prepare(d.passages.filter(p=>p.status==='failed').slice(0,count)),
     prev:()=>{page--;drawList();list.scrollTop=0;},next:()=>{page++;drawList();list.scrollTop=0;},
     delete:()=>ask('删除事件','「'+current()!.title+'」和它的连线将从草稿移除。',['确认删除',()=>{

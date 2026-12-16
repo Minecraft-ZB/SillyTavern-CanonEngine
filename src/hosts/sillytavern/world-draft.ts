@@ -1,4 +1,5 @@
 import {newId,sha256,validatePackText,type CanonPack,type PackEvent,type PackWhen,type EventSummary,type PackEntity,type PackEdge} from '../../core';
+import type {TimeCheck} from './world-time';
 
 // Store the wire format. Runtime-normalized events contain derived fields that cannot be exported.
 export type Scene=Omit<PackEvent,'summary'|'sections'> & {summary:EventSummary|string};
@@ -10,6 +11,8 @@ export interface Passage {
 export interface Draft {
   world:World; passages:Passage[]; pending:string[]; fresh:boolean; expand?:boolean;
   proof:Record<string,{quote:string;offset:number;hash:string;creative:boolean}>;
+  // Author-only material. Never attach this map to World, Scene, source notes or chat metadata.
+  checks?:Record<string,TimeCheck>;
 }
 export function emptyWorld():Draft{
   const start={day:-1,minute:1439};
@@ -117,6 +120,7 @@ export function removeScene(d:Draft,id:string){
   for(const a of w.arcs)a.event_ids=a.event_ids.filter(x=>x!==id);
   d.pending=d.pending.filter(x=>x!==id);
   delete d.proof[id];
+  if(d.checks)delete d.checks[id];
 }
 export function connect(world:World,from:string,to:string,relation:PackEdge['relation'],note:string){
   if(from===to||![from,to].every(x=>world.events.some(e=>e.id===x)))throw Error('请选择两个不同的事件。');

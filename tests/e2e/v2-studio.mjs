@@ -32,10 +32,11 @@ try{
     const context=window.context={chatMetadata:{},chat:[],extensionSettings:{},currentUser:{handle:'author'},
       mainApi:'openai',generateTaskSenders:{sendOpenAIRequest:async(kind,prompt,signal,opts)=>{
         calls.push({kind,prompt,opts});
+        if(JSON.parse(prompt[1].content).timeReview)return JSON.stringify({day:10,time:'08:45',reason:'private-time-review'});
         if(window.failOnce){window.failOnce=false;return 'broken';}
         const creative=prompt[0].content.includes('根据用户的故事设想');
         return {choices:[{message:{content:JSON.stringify({events:[{
-          title:creative?'修好航标灯':'阿久收到来信',day:creative?2:0,time:'08:30',people:['阿久'],places:['港口'],
+          title:creative?'修好航标灯':'阿久收到来信',day:creative?2:0,time:'08:30',when:creative?'':'第0天清晨',dayExact:!creative,timeExact:false,people:['阿久'],places:['港口'],
           course:creative?'阿久换下旧灯泡。':'阿久从信使手中接过信封。',result:creative?'灯塔重新亮起。':'阿久得知航标灯熄灭了。',quote:creative?'':'阿久收到了信'
         }]})}}]};
       }},
@@ -63,12 +64,18 @@ try{
   await page.fill('#ws-people','阿久、老船长');await page.fill('#ws-places','港口');
   await page.fill('#ws-course','老船长在码头挂出了停航的旗子。');await page.fill('#ws-result','船只留港。');
   await click('apply');await click('publish');await confirm('返回');
-  await page.setInputFiles('#ws-file',{name:'雾港.txt',mimeType:'text/plain',buffer:Buffer.from('第一章 海雾\n港口起雾了。\n阿久收到了信。')});
+  await page.setInputFiles('#ws-file',{name:'雾港.txt',mimeType:'text/plain',buffer:Buffer.from('第一章 海雾\n第0天清晨，港口起雾了。\n阿久收到了信。')});
   await click('extract');assert.equal(await modelCount(),0);
   await confirm('开始整理');
   await dialog.locator('.ws-node em').waitFor();
   await click('publish');assert.match(await dialog.locator('footer').innerText(),/待核对/);
   await dialog.locator('.ws-node').first().click();await check();await shot('proof');
+  assert.match(await dialog.locator('.ws-audit').innerText(),/日期 · 原文.*时刻 · AI 推定/);
+  await click('audit');assert.equal(await modelCount(),1);await confirm('开始检修');
+  await dialog.getByText(/private-time-review/).waitFor();
+  assert.equal(await page.inputValue('#ws-time'),'08:30');
+  await confirm('采纳到草稿');
+  assert.equal(await page.inputValue('#ws-time'),'08:45');
   await click('source');await confirm('返回');await click('review');await confirm('确认这 1 条');
   await page.selectOption('#ws-method','write');
   await page.fill('#ws-text','第二天修复航标灯');await click('paste');
@@ -76,7 +83,8 @@ try{
   await click('extract');await confirm('开始整理');await click('retry');await confirm('开始整理');
   await dialog.locator('.ws-node em').click();await click('apply');
   assert.equal(await dialog.locator('.ws-node').count(),3);
-  assert.deepEqual(await page.evaluate(()=>calls.map(c=>JSON.parse(c.prompt[1].content).body)),['第一章 海雾\n港口起雾了。\n阿久收到了信。','第二天修复航标灯','第二天修复航标灯']);
+  assert.deepEqual(await page.evaluate(()=>calls.map(c=>JSON.parse(c.prompt[1].content).body??'review')),['第一章 海雾\n第0天清晨，港口起雾了。\n阿久收到了信。','review','第二天修复航标灯','第二天修复航标灯']);
+  assert.deepEqual(await page.evaluate(()=>calls.map(c=>!!JSON.parse(c.prompt[1].content).timeReview)),[false,true,false,false]);
   await page.selectOption('#ws-rel','motivates');await click('link');
   await click('publish');await confirm('预览世界线');
   await page.locator('.canon-graph-panel [data-act=preview-exit]').click();
@@ -84,6 +92,8 @@ try{
   assert.equal(await dialog.locator('.ws-node').count(),3);
   await click('save');await confirm('确认保存');await click('close');
   await open();await click('load');await confirm('本机草稿');await confirm('继续编辑');
+  await page.selectOption('#ws-filter','estimate');assert.equal(await dialog.locator('.ws-node').count(),2);
+  await page.selectOption('#ws-filter','all');
   await check();await shot('desktop');
   for(const [width,height] of [[390,844],[320,568],[844,390]]){
     await page.setViewportSize({width,height});
@@ -102,8 +112,23 @@ try{
   assert.equal(pack.edges.length,1);assert.equal(pack.entities.length,4);
   assert.ok(pack.events.some(e=>e.title==='晨雾中的信'));assert.ok(!uploaded[0].includes('港口起雾了'));
   assert.deepEqual(await page.evaluate(()=>context.chatMetadata),{});
-  assert.equal(await modelCount(),3);
+  assert.equal(await modelCount(),4);
+  assert.doesNotMatch(uploaded[0],/private-time-review|AI 推定|timeReview|checks|自动补时/);
+  assert.deepEqual(pack.events.find(e=>e.title==='晨雾中的信').when.earliest,{day:0,minute:525});
   await click('close');await confirm('放弃并继续');
+  const reopen=async()=>{
+    await open();
+    await page.setInputFiles('#ws-file',{name:'demo.canon.json',mimeType:'application/json',buffer:Buffer.from(uploaded[0])});
+    await dialog.locator('.ws-node').first().waitFor({state:'attached'});
+  };
+  await reopen();await pane(1);
+  assert.equal(await dialog.locator('.ws-node .ws-clock').count(),2);
+  await click('close');
+  await page.evaluate(()=>context.currentUser.handle='other-author');
+  await reopen();await pane(1);
+  assert.equal(await dialog.locator('.ws-node .ws-clock').count(),0);
+  await click('close');
+  await page.evaluate(()=>context.currentUser.handle='author');
   const bound=await page.evaluate(async text=>{
     window.chatName='test';context.chatMetadata.integrity='test';
     const {engine,host}=CanonEngine;
