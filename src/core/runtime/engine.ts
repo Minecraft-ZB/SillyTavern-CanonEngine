@@ -1,7 +1,7 @@
 import { applyPrompt, analysisPrompt, narrativePrompt } from './prompt-policy';
 // Canon Engine controller: binding, reconciliation, one foreground operation (stage -> validate ->
 // commit), journal recovery, backup. Host-independent (see host.ts).
-import { assetContext } from './assets';
+import { ledgerContext } from './card-bridge';
 import { loreFor, type LoreBackground, type LoreEntry } from './lore';
 import type { Persona } from './host';
 import { latestPanel, recordPanelRelations, relationshipMap, type RelationshipScope } from './relationship-map';
@@ -1851,6 +1851,8 @@ export class CanonEngine {
     if (c.revision !== f.revision) throw new EngineError('stale_response', 'world revision changed during the operation');
     if (this.epoch !== f.epoch) throw new EngineError('stale_response', 'the transcript was edited during the operation');
     const entries = this.transcriptFor({ excludeLastAssistant });
+    if(f.cardStamp!==this.host.cardBridge?.(entries)?.stamp)
+      throw new EngineError('stale_response','原卡变量或桥接设置已变化，请等状态更新完成后重试。');
     const fp = replayFingerprint(entries);
     if (fp !== f.sourcePrefixHash) throw new EngineError('stale_response', 'the selected transcript changed during the operation');
   }
@@ -1925,6 +1927,8 @@ export class CanonEngine {
       return await this.exclusive(async () => {
         const entries = this.transcriptFor({ excludeLastAssistant: excludeLast });
         const fences = this.captureFences(c, entries, operationId);
+        const bridge=this.host.cardBridge?.(entries);
+        fences.cardStamp=bridge?.stamp;
         this.opActive!.fences = fences;
         const pack = this.pack();
         const committedState = this.current!.replay.state;
@@ -2080,8 +2084,9 @@ export class CanonEngine {
           dangers: { on: this.settings.dangers !== false, level: this.settings.dangerLevel || 'medium' }, seed: c.sessionId,
         }) : null;
         (packetArgs as { hostile?: string }).hostile = hostile ? hostileSection(rIndex, hostile, { name: prof!.profile.personaName || rIndex.entityName(prof!.profile.playerId), looks: [prof!.profile.publicIdentity, prof!.profile.summary].filter(Boolean).join('; ').slice(0, 400) }) : undefined;
-        const verifiedAssets=assetContext({manifest:entries,assetJournal:c.assetJournal},this.ooc(userEntry?.text||'').story,
-          prof?.profile.playerId||rIndex.playerId||undefined,uniq([...(userInterp?.sceneEntities||[]),...(prevGmInterp?.present||[]),...sceneSeeds]),id=>rIndex.entityName(id));
+        const verifiedAssets=ledgerContext({manifest:entries,assetJournal:c.assetJournal},this.ooc(userEntry?.text||'').story,
+          prof?.profile.playerId||rIndex.playerId||undefined,uniq([...(userInterp?.sceneEntities||[]),...(prevGmInterp?.present||[]),...sceneSeeds]),id=>rIndex.entityName(id),bridge);
+        if(bridge)log.watch('card_bridge')('ok','选中回复 #'+bridge.floor+' · 映射 '+bridge.rows.length+' 项 · 共享 '+bridge.rows.filter(x=>x.shared&&x.value!==undefined).length+' 项 · 缺失 '+bridge.rows.filter(x=>x.value===undefined).length+' 项');
         if(c.assetJournal?.length)log.watch('assets')('ok',verifiedAssets?'按当前回复核对并合并资产 · '+verifiedAssets.length+' 字':'本轮没有相关资产');
         if(verifiedAssets.length>=packetArgs.budgetChars)throw new EngineError('capacity','本轮资产明细超过记忆包预算。请缩小盘点范围或调大上下文预算。未截断或发送正文。');
         let recallNote = '';

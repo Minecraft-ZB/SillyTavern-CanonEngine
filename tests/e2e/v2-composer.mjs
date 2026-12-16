@@ -92,6 +92,24 @@ try{
     };
     if(wide){
       await mode('dock');await readBag();
+      await page.evaluate(()=>{
+        window.originalBridge=host.cardBridge;
+        host.cardBridge=()=>({stamp:'first',money:true,items:true,context:'',rows:[
+          {label:'钱包',value:'800 银币',shared:false,group:'money'},
+          {label:'行囊',value:'怀表',shared:false,group:'items'}],floor:2,swipe:0});
+        Harness.refreshUi();
+      });
+      await dock.locator('.co-variables').filter({hasText:'800 银币'}).waitFor();
+      assert.doesNotMatch(await dock.innerText(),/1,234,567,890|小册子/);
+      await page.evaluate(()=>{
+        host.cardBridge=()=>({stamp:'second',money:true,items:false,context:'',rows:[
+          {label:'钱包',value:'220 银币',shared:false,group:'money'}],floor:2,swipe:1});
+      });
+      await dock.locator('.co-variables').filter({hasText:'220 银币'}).waitFor();
+      assert.match(await dock.innerText(),/小册子/);
+      assert.doesNotMatch(await dock.innerText(),/800 银币|怀表|1,234,567,890/);
+      await page.evaluate(()=>{host.cardBridge=window.originalBridge;Harness.refreshUi();});
+      await readBag();
       const right=await page.locator('#sheld').boundingBox(),side=await dock.boundingBox();
       assert.ok(side.x>=right.x+right.width+14&&side.x+side.width<=width);
       await dock.locator('[data-hide]').click();await mode('tab');

@@ -1,5 +1,7 @@
 import { openPrompts, activePrompts } from './prompt-ui';
 import {mountOverview} from './overview';
+import {openCardBridge} from './card-ui';
+import {mappingKey,readCard,guardCardText} from './card-map';
 // Small persistent UI: status pill near the composer, settings drawer, binding wizard,
 // on-demand inspector (spoilers behind a toggle), per-variant banners and conflict markers.
 import { VOICE_KINDS, playerVoice, labelForError, formatUsd, interpretationsFor, baseKey, parseTickLabel, parseDateLabel, parseOriginLabel, formatTick, parseLeapTime, t, setLang, getLang, COPILOT_GUIDE_EN, COPILOT_GUIDE_ZH, GraphPanel, packGraph, currentGraph, createInspector, validatePackText, type CanonEngine, type EngineSettings, type LoadedPack, timelineData } from '../../core';
@@ -38,13 +40,18 @@ const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '
 export function mountUi(engine: CanonEngine, host: StHost, settings: typeof getSettings, lock: typeof getLock) {
   E = engine; H = host; getSettings = settings; getLock = lock;
   host.promptPolicy=()=>activePrompts(host,settings());
+  host.cardBridge=entries=>{
+    const c=ctx(),profiles=settings().cardBridges;
+    return profiles&&readCard(c,profiles[mappingKey(c)],entries);
+  };
+  host.guardCardText=(before,after)=>guardCardText(settings().cardBridges?.[mappingKey(ctx())],before,after);
   const s = getSettings();
   setLang(s.uiLang === 'en' ? 'en' : 'zh');
   mountSettings();
   mountStatus();
   mountTopButton();
   overview?.destroy();
-  overview=liveBuild?mountOverview(E,(target)=>openWorkshop(H,E,getSettings,true,target)):undefined;
+  overview=liveBuild?mountOverview(E,(target)=>openWorkshop(H,E,getSettings,true,target),()=>host.cardBridge?.(),()=>openCardBridge(H,E,getSettings,refreshUi)):undefined;
   inspector = createInspector({
     engine: () => E, settings: () => getSettings(), saveSettings: () => ctx().saveSettingsDebounced?.(), refreshUi, toast, tip,
     lastDraftPrompt: () => gen.lastDraftPrompt,
@@ -124,6 +131,7 @@ function mountStatus() {
     if (act === 'more') { b.setAttribute('aria-expanded', String(b.getAttribute('aria-expanded') !== 'true')); return; }
     if (act === 'prompts') openPrompts(H,E,getSettings);
     if (act === 'studio') studio();
+    if (act === 'bridge') openCardBridge(H,E,getSettings,refreshUi);
     if (act === 'graph') openGraph();
     if (act === 'recall') showRecall(H, E);
     if (act === 'workshop') openWorkshop(H,E,getSettings);
@@ -289,6 +297,7 @@ function renderStatus() {
       ${act('more',t('wlMore'),'aria-controls="canon-more-actions" aria-expanded="'+more+'"')}
       <div class="canon-secondary" id="canon-more-actions">
       ${act('graph','世界线工作台','','studio')}
+      ${act('graph','变量桥接','','bridge')}
       ${act('prompts','提示词管理')}
       ${monitor?act('overview','本局速览')+act('power',overview?.enabled?'悬浮窗 · 开':'悬浮窗 · 关','role="switch" aria-label="显示悬浮窗" aria-checked="'+!!overview?.enabled+'"','overview-switch')+act('recall',recallLabel())+act('inspect',t('inspect')):''}
       ${!busy && !conflict && camp.enabled && lockOk && E.pendingLeap() ? `<button class="menu_button canon-btn" data-act="leap-next" title="${esc(t('leapNextTip'))}">${t('leapNext')}</button>` : ''}
@@ -343,7 +352,7 @@ function renderSettings() {
       ${mode === 'enable' ? `<button class="menu_button canon-btn" data-act="lib-enable" data-i="${i}" ${profileOk ? '' : 'disabled'}>${t('libEnable')}</button>` : ''}
       <button class="menu_button canon-btn" data-act="lib-del" data-i="${i}" title="${t('libDelete')}">✕</button></div>`).join('');
   const chat: string[] = [];
-  chat.push('<div class="canon-btns"><button type="button" class="menu_button canon-btn" data-act="studio">世界线工作台</button></div>');
+  chat.push('<div class="canon-btns"><button type="button" class="menu_button canon-btn" data-act="studio">世界线工作台</button><button type="button" class="menu_button canon-btn" data-act="bridge">角色卡兼容与变量桥接中心</button></div>');
   if (!H.chatId()) {
     chat.push(`<div class="canon-hint">${t('noChat')}</div>`);
     if (lib.length) chat.push(`<details class="canon-lib"><summary>${t('library')} (${lib.length}) ${tip('libraryTip')}</summary>${libRows('none')}</details>`);
@@ -543,6 +552,7 @@ async function onSettingsClick(ev: Event) {
   try {
     if (act === 'prompts') { openPrompts(H,E,getSettings); return; }
     if (act === 'studio') { studio(); return; }
+    if (act === 'bridge') { openCardBridge(H,E,getSettings,refreshUi); return; }
     if (act === 'copyValue') { if (await copyText(b.dataset.value || '')) b.textContent = t('copied'); return; }
     if (act === 'copilot-open') { showCopilot(); return; }
     if (act === 'enable' || act === 'import' || act === 'update') {

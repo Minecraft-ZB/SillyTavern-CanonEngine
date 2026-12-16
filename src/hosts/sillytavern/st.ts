@@ -119,6 +119,8 @@ export function contentHashOf(role: string, name: string, text: string, attach: 
 
 export class StHost implements HostPort {
   promptPolicy?: HostPort['promptPolicy'];
+  cardBridge?: HostPort['cardBridge'];
+  guardCardText?:(before:string,after:string)=>void;
   inheritPrompts?: HostPort['inheritPrompts'];
   recallForTurn?: HostPort['recallForTurn'];
   historyPlan?: HostPort['historyPlan'];

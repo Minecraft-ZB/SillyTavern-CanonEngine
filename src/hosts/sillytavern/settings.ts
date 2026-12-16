@@ -2,6 +2,7 @@
 import { DEFAULT_SETTINGS, type EngineSettings } from '../../core';
 
 export interface StSettings extends EngineSettings {
+  cardBridges?:Record<string,import('./card-map').Profile>;
   promptBook?: import('./prompt-book').PromptBook;
   inspectorOpen: boolean;
   /** The main-branch commit the "not a release" warning was last shown for (channel.ts). */

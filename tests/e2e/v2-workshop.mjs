@@ -25,7 +25,7 @@ try{
     const init=async pack=>{
       const context={chatMetadata:{},extensionSettings:{canonEngine:{ignoreFirstMessage:true}},chat:[{name:'Test',mes:'Opening',extra:{}}],getCurrentChatId:()=>'demo',getRequestHeaders:()=>({})};
       window.SillyTavern={getContext:()=>context};
-      const host=new Desk.StHost({});host.save=async()=>{host.getCampaign().saveToken='sv';};
+      const host=window.bridgeHost=new Desk.StHost({});host.save=async()=>{host.getCampaign().saveToken='sv';};
       host.verifySaved=async()=>({ok:true});host.lore.entries=async()=>[];
       window.engine=new Desk.CanonEngine(host);
       await engine.bind(pack,{mode:'new',startTick:2010});
@@ -200,6 +200,19 @@ try{
     await asset('撤销上一批');await wait('资产变化');await asset('确认撤销');await wait('已撤销');
     assert.equal(await page.evaluate(()=>engine.campaign().assetJournal.length),2);
     await click('close');
+    await page.evaluate(()=>{
+      bridgeHost.cardBridge=()=>({stamp:'v1',money:true,items:true,context:'',floor:0,swipe:0,rows:[
+        {group:'items',label:'行囊',value:'旧地图',shared:false},{group:'money',label:'钱包',value:'89 银币',shared:false}]});
+      show({account:true});
+    });
+    await wait('当前对话');
+    assert.match(await page.locator('.as-scroll').innerText(),/89 银币/);
+    await page.locator('[data-asset="tab:0"]').click();
+    assert.match(await page.locator('.as-scroll').innerText(),/旧地图/);
+    assert.doesNotMatch(await page.locator('.as-scroll').innerText(),/测试手表/);
+    assert.equal(await page.locator('.as-layout form button[type=submit]').count(),0);
+    await shot('bridge-assets');await click('close');
+    await page.evaluate(()=>delete bridgeHost.cardBridge);
     assert.deepEqual(await page.evaluate(()=>[engine.settings.maxRepairs,calls]),[2,2]);
     // A real document reload must preserve the Q&A, never a prior approval.
     await page.reload();

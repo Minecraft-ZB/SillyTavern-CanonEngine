@@ -109,6 +109,7 @@ export interface HostPort {
    *  game asks again. */
   memo?: import('./memo').MemoStore;
   promptPolicy?: () => import('./prompt-policy').PromptPolicy;
+  cardBridge?: (entries?:SourceEntry[]) => import('./card-bridge').CardBridge|undefined;
   /** Retain the account's prompt choices on a new branch, before its first replay. */
   inheritPrompts?: (source: CampaignData, chatId: string, branchId: string) => void;
   model: ModelPort;

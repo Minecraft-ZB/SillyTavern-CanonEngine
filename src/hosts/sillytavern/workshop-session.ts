@@ -1,5 +1,5 @@
 import { observePrompt } from './prompt-samples';
-import { applyPrompt, assetState } from '../../core';
+import { applyPrompt, assetState, authority, guardLedger } from '../../core';
 import { deepClone, newId, sha256, type CanonEngine, type CampaignData, type EngineSettings, type SourceEntry, type ModelPort, type LoreEntry } from '../../core';
 import { ctx,type StHost } from './st';
 import { checkpointScope,matches,monitorCenter,syncSavedIndex } from './checkpoint';
@@ -92,6 +92,7 @@ export class Session{
   readonly entries:SourceEntry[];
   readonly draft:Draft;
   readonly scope:string;
+  private readonly bridgeStamp?:string;
   private active?:{d:Draft;key:string};
   constructor(readonly engine:CanonEngine,readonly host:StHost,readonly lore:LoreEntry[],readonly store:Archive=archive(checkpointScope(host))){
     if(!matches(host)||!engine.current||engine.isBusy()||engine.status.phase==='reconciling')throw Error('请等本局就绪，再打开工作台');
@@ -99,7 +100,8 @@ export class Session{
     this.scope=checkpointScope(host);
     this.entries=host.readTranscript();
     this.id=stamp(this.source,this.entries);
-    this.draft=library(engine,this.entries,lore);
+    this.draft=library(engine,this.entries,lore,host.cardBridge?.(this.entries));
+    this.bridgeStamp=this.draft.bridge?.stamp;
     const last=monitorCenter(host)?.latest;
     if(last)this.draft.sheets.set('monitor',{id:'monitor',group:'运行监控',title:'最近一次运行诊断',edit:new Map(),values:{报告:report(last)}});
   }
@@ -108,7 +110,11 @@ export class Session{
   }
   verify(write=false){
     if(!this.same()||this.id!==stamp(this.source,this.host.readTranscript()))throw Error('本局或消息版本已变，旧提案已失效，请刷新资料。');
+    if(this.bridgeStamp!==this.host.cardBridge?.(this.entries)?.stamp)throw Error('原卡变量或桥接方案已变，旧提案已失效，请刷新资料。');
     if(write&&(!this.host.isWriter()||this.source.recoveryState.status==='unsaved'))throw Error('请先确认本页有写入权，且酒馆已成功保存。');
+  }
+  private guardAssets(data:CampaignData){
+    if(authority(this.draft.bridge))guardLedger(assetState(this.source),assetState(data),this.draft.bridge,this.draft.actors.find(a=>a.player)?.id);
   }
   async watch<T>(op:string,signal:AbortSignal,run:(rec?:Recording)=>Promise<T>){
     this.verify();
@@ -182,11 +188,13 @@ export class Session{
         changedMessages(this.entries,d.entries);
       }else if(paid&&this.active?.key===key)d=this.active.d;
       else{
-        d=library(this.engine,this.entries,this.lore);
+        d=library(this.engine,this.entries,this.lore,this.draft.bridge);
         applyDraft(d,edits,(e,text)=>this.host.workshopHash(e,text));
         this.active={d,key};
       }
       const c=d.data;
+      if(this.draft.bridge)for(const e of changedMessages(this.entries,d.entries))this.host.guardCardText?.(this.entries[e.index].text,e.text);
+      this.guardAssets(c);
       c.recoveryState=deepClone(undo?.before.recoveryState??this.source.recoveryState);
       let model:ModelPort|undefined,calls=0;
       if(paid){
@@ -204,6 +212,7 @@ export class Session{
       progress('正在内存副本中重建世界线…');
       const world=await this.engine.previewWorkshop(c,d.entries,model,signal);
       this.verify(true);
+      this.guardAssets(c);
       const issue=world.replay.issue;
       if(issue){
         if(issue.status==='conflict')throw Error('#'+issue.index+' 与本局冲突，未写入。'+issue.reasons.join(' / '));
@@ -222,8 +231,10 @@ export class Session{
       this.verify(true);
       const {host,engine,source}=this;
       const changed=changedMessages(this.entries,plan.entries);
+      if(this.draft.bridge)for(const e of changed)host.guardCardText?.(this.entries[e.index].text,e.text);
       const texts=changed.map(e=>this.entries[e.index]);
       const data=plan.data;
+      this.guardAssets(data);
       if(!source.saveToken||!matches(host)||source.revision+1!==data.revision)throw Error('当前存档尚未确认或版本不符');
       const before=source.saveToken;
       const expected=stamp(data,plan.entries);
@@ -240,6 +251,7 @@ export class Session{
         signal.throwIfAborted();
         this.verify(true);
         if(source.saveToken!==before)throw Error('存档在准备期间发生变化');
+        this.guardAssets(data);
         const chat=ctx().chat;
         replaceSelected(chat,this.entries,plan.entries);
         host.setCampaign(data);

@@ -1,4 +1,4 @@
-import { amountText, assetActions, assetState, type AssetActor, type AssetOperation } from '../../core';
+import { amountText, assetActions, assetState, authority, visibleLedger, type AssetActor, type AssetOperation } from '../../core';
 import type { Draft } from './workshop-data';
 import type {AssetTask} from './workshop-assets';
 
@@ -12,7 +12,8 @@ const title=(a:AssetActor)=>a.name+' · '+(a.player?'玩家':(a.local?'本局':'
 export type AssetView={actor:string;tab:number;edit?:string};
 export function renderAssets(root:HTMLElement,draft:Draft,view:AssetView,undo:boolean,
   stage:(o:AssetOperation)=>void,ask:(actor:AssetActor,task:AssetTask)=>void,back:()=>void){
-  const s=assetState(draft.data), actors=draft.actors;
+  const actors=draft.actors,bridge=draft.bridge,player=actors.find(a=>a.player)?.id;
+  const s=visibleLedger(assetState(draft.data),bridge,player);
   const names=new Map(actors.map(a=>[a.id,a.name]));
   const who=(id:string)=>names.get(id)||id;
   const byId=(id:string)=>s.items.find(x=>x.id===id);
@@ -75,6 +76,15 @@ export function renderAssets(root:HTMLElement,draft:Draft,view:AssetView,undo:bo
     if(change)el.onchange=()=>{if(el.value)change(el.value);};
   }
   function form(){
+    const blocked=(action:Action)=>!!bridge&&(!player||view.actor===player)&&(
+      bridge.money&&['open','income','expense','transfer','loan','repay','buy','sell'].includes(action)||
+      bridge.items&&!['open','income','expense','transfer','loan','repay'].includes(action));
+    const available=(Object.keys(assetActions) as Action[]).filter(k=>!blocked(k));
+    if(!available.length){
+      const box=rootEl<HTMLFormElement>('form');
+      box.onsubmit=e=>e.preventDefault();box.innerHTML='<p class="quiet">'+esc(authority(bridge))+'请在「更多 → 变量桥接」调整分工。</p>';return;
+    }
+    if(blocked(act)){act=available[0];chosen='';}
     const id=view.actor, isItem=['move','change','equip','unequip','lend','give','consume','return','sell'].includes(act);
     let fields='';
     if(isItem){
@@ -112,7 +122,7 @@ export function renderAssets(root:HTMLElement,draft:Draft,view:AssetView,undo:bo
     }
     const groups:Action[][]=[['register','equip','unequip','move','change','give','lend','return','consume','sell'],['open','income','expense','buy','transfer','loan','repay']];
     rootEl('form').innerHTML=`<div class="title">登记与结算 <span class="quiet">${esc(who(id))}</span></div>`+
-      picker('op','操作类型',groups.map((ops,i)=>'<optgroup label="'+(i?'资金':'物品')+'">'+ops.map(k=>option(k,assetActions[k],k===act)).join('')+'</optgroup>').join(''))+
+      picker('op','操作类型',groups.map((ops,i)=>'<optgroup label="'+(i?'资金':'物品')+'">'+ops.filter(k=>!blocked(k)).map(k=>option(k,assetActions[k],k===act)).join('')+'</optgroup>').join(''))+
       fields+input('note','依据或备注','选填，可标注剧情楼层','',true)+
       `<button class="go" type="submit">预演${assetActions[act]}</button><small>关联 ${anchor?'#'+anchor.index+' 当前回复':'本局'}，确认后才记账。</small>`;
     const query=<T extends HTMLInputElement|HTMLSelectElement=HTMLInputElement>(k:string)=>rootEl<T>('[name="'+k+'"]');
@@ -162,6 +172,17 @@ export function renderAssets(root:HTMLElement,draft:Draft,view:AssetView,undo:bo
     rootEl('[data-as-body]').innerHTML=`<div class="as-lead"><div><div class="quiet">${actor().player?'玩家':types[actor().kind]||'本局'}</div><strong>${esc(who(view.actor))}</strong></div><div class="row">${btn('register','＋ 登记物品')+btn('open','＋ 登记账户')}</div></div>
       <nav aria-label="资产分类">${tabs.map((k,i)=>btn('tab:'+i,k+' '+counts[i],i===view.tab?'as-active':'')).join('')}</nav>
       <div class="as-scroll">${warnings()}${rowsHtml||`<div class="as-empty"><b>${empty}</b><p>${desc}</p>${btn('ask:init','从当前状态建档')}</div>`}</div>`;
+    if(bridge&&(!player||view.actor===player)&&authority(bridge)){
+      const guard=bridge.items&&view.tab<2||bridge.money&&[2,3].includes(view.tab);
+      const hint='<p class="quiet">'+esc(authority(bridge))+'切换回复后请刷新本面板。</p>';
+      const box=rootEl('.as-scroll');
+      if(guard)box.innerHTML=hint+bridge.rows.filter(x=>x.group===(view.tab<2?'items':'money')).map(x=>record(x.label,x.value??'本条缺失','','原卡 · 只读')).join('');
+      else box.insertAdjacentHTML('afterbegin',hint);
+      for(const b of root.querySelectorAll<HTMLButtonElement>('[data-asset]')){
+        const op=b.dataset.asset!.split(':')[0];
+        if(bridge.items&&(op==='register'||op==='buy'||op==='sell')||bridge.money&&['open','buy','sell'].includes(op)||bridge.items&&bridge.money&&op==='ask')b.disabled=true;
+      }
+    }
     form();
   }
   root.innerHTML=`<div class="as-layout">

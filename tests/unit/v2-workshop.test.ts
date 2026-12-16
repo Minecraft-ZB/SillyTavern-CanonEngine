@@ -36,6 +36,17 @@ async function setup(){
   return {st,c,engine,host,model,store,open,session:open(),...mod};
 }
 describe('checkpoint workshop',()=>{
+  it('rejects existing workshop proposals after changes to bridge settings or selected variables',async()=>{
+    const {st,open,session}=await setup();
+    const state={stamp:'one',money:true,items:false,context:'',rows:[],floor:0,swipe:0};
+    st.cardBridge=()=>state;
+    expect(()=>session.verify()).toThrow('桥接方案');
+    const current=open();
+    const plan=await current.preview([edit],signal,false,quiet);
+    state.stamp='two';
+    await expect(current.commit(plan,signal,{})).rejects.toThrow('桥接方案');
+    expect(st.getCampaign()!.revision).toBeLessThan(plan.data.revision);
+  });
   it('keeps the verified save on index mismatch and retries the index without another write',async()=>{
     const {st,session,host,engine,c,open}=await setup();
     const cp=await import('../../src/hosts/sillytavern/checkpoint');

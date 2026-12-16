@@ -1,4 +1,4 @@
-import { amountText, assetState, baseKey, formatTick, type CanonEngine, type Holding } from '../../core';
+import { amountText, assetState, baseKey, formatTick, visibleLedger, type CardBridge, type CanonEngine, type Holding } from '../../core';
 import type { MonitorCenter } from './monitor-ui';
 import { label, opName, outcome, stopped } from './monitor-model';
 import { symbol } from './symbol';
@@ -21,7 +21,7 @@ export function carried(items:Holding[],player:string){
   }).sort((a,b)=>Number(!!b.slot)-Number(!!a.slot));
 }
 
-function snapshot(engine:CanonEngine){
+function snapshot(engine:CanonEngine,bridge?:CardBridge){
   const c=engine.campaign(),current=engine.current;
   if(!c||!current||current.replay.issue||current.replay.fingerprint!==c.transcriptFingerprint)return;
   const {index,replay}=current,clock=replay.state.clock;
@@ -34,7 +34,7 @@ function snapshot(engine:CanonEngine){
   const names=present&&[...new Set(present)].filter(id=>id!==player&&index.entityKind(id)==='person').map(id=>index.entityName(id));
   const now=engine.storyNow()??clock.lo;
   const [date,time]=formatTick(now,c.binding.originDate).split(' ');
-  const assets=assetState(c);
+  const assets=visibleLedger(assetState(c),bridge,player);
   const receipts=new Map<string,typeof assets.history>();
   const items=new Map(assets.items.map(x=>[x.id,x]));
   for(const r of assets.history)for(const id of r.refs){
@@ -58,7 +58,7 @@ function balance(cents:number){
   return units.replace(/\B(?=(\d{3})+(?!\d))/g,',')+(fraction==='00'?'':'.'+fraction);
 }
 
-export function mountOverview(engine:CanonEngine,assets:(target?:{account?:boolean;item?:string})=>void){
+export function mountOverview(engine:CanonEngine,assets:(target?:{account?:boolean;item?:string})=>void,read?:()=>CardBridge|undefined,openBridge?:()=>void){
   const root=document.createElement('aside');
   root.id='ce-overview';
   root.hidden=true;
@@ -76,6 +76,7 @@ export function mountOverview(engine:CanonEngine,assets:(target?:{account?:boole
         <div class="co-run"><div class="co-status"><b role="status"></b><time></time></div>
           <div class="co-phases"></div><div class="co-calls"></div></div></section>
       <section><div class="co-label">${symbol('people')}在场角色<small data-count></small></div><div class="co-cast"></div></section>
+      <section data-card hidden><button type="button" class="co-link" data-bridge>${symbol('graph')}原卡状态<small></small>${symbol('arrow')}</button><div class="co-variables"></div></section>
       <section><button type="button" class="co-link" data-money>${symbol('wallet')}持有货币<small>账户</small>${symbol('arrow')}</button>
         <div class="co-money"></div></section>
       <section><button type="button" class="co-link" data-assets>${symbol('assets')}玩家背包<small>本局资产</small>${symbol('arrow')}</button>
@@ -115,10 +116,18 @@ export function mountOverview(engine:CanonEngine,assets:(target?:{account?:boole
     el('.co-calls').textContent=!e?'':info+(rows.length?'\n'+rows.join('、'):'');
     tick();
   }
+  let bridgeStamp:string|undefined;
   function scene(){
     const current=engine.current,rev=engine.campaign()?.revision;
-    if(!dirty&&current===previous&&rev===revision)return;
-    const data=snapshot(engine);
+    const bridge=read?.();
+    if(!dirty&&current===previous&&rev===revision&&bridgeStamp===bridge?.stamp)return;
+    bridgeStamp=bridge?.stamp;
+    const data=snapshot(engine,bridge);
+    el('[data-card]').hidden=!bridge;
+    el('[data-bridge] small').textContent=bridge&&bridge.floor>=0?'#'+bridge.floor+' · 回复 '+(bridge.swipe+1):'';
+    el('.co-variables').innerHTML=bridge?.rows.map(r=>`<div><small>${esc(r.label)}</small><div>${esc(r.value??'本条缺失')}</div></div>`).join('')||'';
+    el('.co-money').parentElement!.hidden=!!bridge?.money;
+    el('.co-bag').parentElement!.hidden=!!bridge?.items;
     previous=current;revision=rev;dirty=false;
     el('[data-date]').textContent=data?.date||'核对中';
     el('[data-time]').textContent=data?.time||'--:--';
@@ -147,7 +156,7 @@ export function mountOverview(engine:CanonEngine,assets:(target?:{account?:boole
     if(!center||root.hidden||root.dataset.mode==='tab'||document.hidden)return;
     progress(center);
     scene();
-    timer??=window.setInterval(tick,1000);
+    timer??=window.setInterval(()=>{tick();if(!document.hidden&&center&&root.dataset.mode!=='tab')scene();},1000);
   }
   function schedule(){if(!frame)frame=requestAnimationFrame(paint);}
   function stop(){
@@ -206,11 +215,13 @@ export function mountOverview(engine:CanonEngine,assets:(target?:{account?:boole
     });
   };
   el('[data-monitor]').onclick=()=>center?.show();
+  el('[data-bridge]').onclick=()=>openBridge?.();
   function update(next?:MonitorCenter){
     if(center===next){if(center)schedule();return;}
     off?.();stop();
     center=next;dirty=true;previous=null;
     root.hidden=true;
+    el('.co-variables').replaceChildren();bridgeStamp=undefined;
     el('.co-scroll').scrollTop=0;
     for(const s of ['[data-count]','.co-cast','.co-owner','.co-money','.co-bag','[data-time]','[data-date]','.co-calls','.co-phases','[role=status]','time'])el(s).replaceChildren();
     off=center?.observe(disconnected=>disconnected?update(undefined):schedule());

@@ -1,5 +1,5 @@
 import { validAlias } from './story';
-import {assetState,type AssetActor,type SourceEntry} from '../../core';
+import {assetState,authority,guardLedger,visibleLedger,type AssetActor,type SourceEntry} from '../../core';
 import {assetBatch,type Draft,type Edit} from './workshop-data';
 import {clean} from './monitor-model';
 
@@ -7,6 +7,7 @@ export function proposedReceipts(draft:Draft,value:string){
   const batch=assetBatch(draft.entries,value);
   const names=new Map(draft.actors.map(a=>[a.id,a.name]));
   const next=assetState(draft.data,batch,new Set(names.keys()));
+  guardLedger(assetState(draft.data),next,draft.bridge,draft.actors.find(a=>a.player)?.id);
   return next.history.filter(h=>h.batch===batch.id).map(h=>({
     people:h.people.map(id=>names.get(id)||id).join(' → '),text:h.text,note:h.note,
   }));
@@ -97,7 +98,7 @@ export function assetInquiry(draft:Draft,wish:string,pins:string[],alias=''){
   if(!actor)return;
   const mode=task||'audit';
   const located=locateAssets(draft.entries,actor,mode,alias);
-  const state=assetState(draft.data),id=actor.id;
+  const state=visibleLedger(assetState(draft.data),draft.bridge,draft.actors.find(a=>a.player)?.id),id=actor.id;
   const items=state.items.filter(a=>a.owner===id||a.holder===id);
   const accounts=state.accounts.filter(a=>a.owner===id);
   const debts=state.debts.filter(d=>d.remaining&&accounts.some(a=>a.id===d.from||a.id===d.to));
@@ -110,7 +111,7 @@ export function assetInquiry(draft:Draft,wish:string,pins:string[],alias=''){
     if(size+s.length>4200)break;
     size+=s.length;selected.push(row);
   }
-  const facts={任务:tasks[mode],主体:actor,本局已登记:{物品:items.length,账户:accounts.length,借款:debts.length,最近流水:history.length},
+  const facts={任务:tasks[mode],主体:actor,...(authority(draft.bridge)?{禁止重复登记:authority(draft.bridge)}:{}),本局已登记:{物品:items.length,账户:accounts.length,借款:debts.length,最近流水:history.length},
     记录节选_金额单位为百分之一:selected,记录有省略:records.length>selected.length,
     已扫描楼层:located.scanned,候选有省略:located.partial,候选依据:located.rows};
   const detail='已扫描 '+located.scanned+' 层，定位 '+located.rows.length+' 段候选依据'+

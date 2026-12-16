@@ -1,11 +1,12 @@
 import { promptExample, promptStages, playerVoice, validNote, type PromptStage, assetGuide, assetState, recheckBatch, type AssetActor, type AssetBatch } from '../../core';
+import {authority,visibleLedger,guardLedger,type CardBridge} from '../../core';
 import { DEFAULT_SETTINGS, deepClone, interpretationsFor, newId, textHash, type CampaignData, type CanonEngine,
   type EngineSettings, type LedgerRecord, type LoreEntry, type SourceEntry, type WorldOverride } from '../../core';
 
 export type Sheet={id:string;group:string;title:string;values:Record<string,string>;edit:Map<string,(next:string)=>void>;record?:string};
 export type Library=Map<string,Sheet>;
 export type Edit={id:string;field:string;before:string;after:string;why?:string};
-export type Draft={data:CampaignData;entries:SourceEntry[];sheets:Library;changed:Set<string>;originals:SourceEntry[];actors:AssetActor[]};
+export type Draft={data:CampaignData;entries:SourceEntry[];sheets:Library;changed:Set<string>;originals:SourceEntry[];actors:AssetActor[];bridge?:CardBridge};
 export function assetBatch(entries:SourceEntry[],value:string):AssetBatch{
   const last=entries.slice().reverse().find(e=>e.role!=='system')??entries[0];
   if(!last)throw Error('请先完成一轮对话');
@@ -62,7 +63,7 @@ const text=(s:Sheet,k:string,v:string|undefined,fn:(x:string)=>void,required=fal
   fn(v);
 });
 
-export function library(engine:CanonEngine,entries:SourceEntry[],lore:LoreEntry[]=[]):Draft{
+export function library(engine:CanonEngine,entries:SourceEntry[],lore:LoreEntry[]=[],bridge?:CardBridge):Draft{
   const c=deepClone(engine.campaign()!),base=engine.basePack(),projection=engine.current!;
   const sheets:Library=new Map(),changed=new Set<string>(),originals=deepClone(entries);
   const clone=deepClone(entries);
@@ -85,7 +86,7 @@ export function library(engine:CanonEngine,entries:SourceEntry[],lore:LoreEntry[
   field(overview,'玩家',profile?.personaName||'');
   const player=profile?.playerId||projection.index.playerId;
   const actors:AssetActor[]=[];
-  const balances=assetState(c);
+  const originalLedger=assetState(c),balances=visibleLedger(originalLedger,bridge,player);
   const local=new Set([...(player?[player]:[]),...balances.history.flatMap(h=>h.people),...projection.replay.state.runtimeEntities.keys()]);
   for(const row of c.ledgerRecords.slice().reverse()){
     for(const ev of row.occurrences||[])if(ev.origin==='player'||ev.origin==='gm')
@@ -98,12 +99,13 @@ export function library(engine:CanonEngine,entries:SourceEntry[],lore:LoreEntry[
       actors.push({id,name:id===player&&profile?.personaName||name(id),kind,player:id===player,local:local.has(id)});
   }
   const book=sheet(sheets,'assets','资产','本局资产 · 登记与结算');
+  if(authority(bridge))field(book,'原卡分工',authority(bridge)+'不要根据聊天或状态栏重新登记这些项目。');
   field(book,'操作','',v=>{
     const batch=assetBatch(clone,v);
     if(Array.isArray(batch.ops)&&batch.ops.length===1&&batch.ops[0]?.op==='recheck'){
-      recheckBatch(c,String(batch.ops[0].id));return;
+      recheckBatch(c,String(batch.ops[0].id));guardLedger(originalLedger,assetState(c),bridge,player);return;
     }
-    assetState(c,batch,new Set(actors.map(a=>a.id)));
+    guardLedger(originalLedger,assetState(c,batch,new Set(actors.map(a=>a.id))),bridge,player);
     (c.assetJournal??=[]).push(batch);
   });
   field(book,'玩家编号',player||'未绑定');
@@ -345,7 +347,7 @@ export function library(engine:CanonEngine,entries:SourceEntry[],lore:LoreEntry[
     field(s,'状态',p.status);text(s,'依据',p.rationale,v=>p.rationale=v);
     p.steps.forEach((step,j)=>text(s,'行动'+(j+1),step.action,v=>step.action=v,true));
   });
-  return {data:c,entries:clone,sheets,changed,originals,actors};
+  return {data:c,entries:clone,sheets,changed,originals,actors,bridge};
 }
 
 export function replacement(s:Sheet,e:Edit):string{
