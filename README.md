@@ -1,8 +1,8 @@
 <p align="center"><img src="assets/logo.svg" width="136" alt="Canon Engine"></p>
 
-# Canon Engine 1.65.1 · 酒馆编年史
+# Canon Engine 1.66.0 · 酒馆编年史
 
-**把小说、书稿或故事设想整理成能在酒馆里玩的世界线。** 你可以自己编排事件，也可以让 AI 按段整理，再核对时间、人物和因果。游玩时可按当前选中的回复查事件、看人物关系、管背包和账户。
+**把角色世界书、小说、书稿或故事设想整理成能在酒馆里玩的世界线。** 你可以自己编排事件，也可以让 AI 按段整理，再核对时间、人物和因果。游玩时可按当前选中的回复查事件、看人物关系、管背包和账户。
 
 **转载出处**　原作者 [TaihouKai](https://github.com/TaihouKai)，原项目 [SillyTavern-CanonEngine](https://github.com/TaihouKai/SillyTavern-CanonEngine)。经原作者许可转载，保留原作者和贡献者的提交历史。从[原版 1.56.1](https://github.com/TaihouKai/SillyTavern-CanonEngine/commit/6c41a86ea7721073379a8236c247583848d7d6b5)起由 [Minecraft-ZB](https://github.com/Minecraft-ZB) 独立维护，改动见[更新记录](CHANGELOG.md)。本仓库的版本号与原项目分别管理。
 
@@ -20,6 +20,7 @@ https://github.com/Minecraft-ZB/SillyTavern-CanonEngine
 
 | 你想做什么 | 从哪里开始 |
 | --- | --- |
+| 玩大型沙盒卡 | 进入[世界解析中心](docs/v2/TRIAL.md#世界解析中心)，勾选世界书，分组提取、独立终审并人工核对 |
 | 用自己的作品开局 | 打开[世界线工作台](docs/v2/TRIAL.md#世界线工作台)，无需事先制作历史世界书 |
 | 第一次接入数据库 | 依次完成下面的 1–6 步。先用聊天副本，完成后可免费检查连接 |
 | 已经接好了，要升级到这版 | 见[升级与回退](#upgrade)。从 1.63.0 升级无需迁移聊天或重建数据库 |
@@ -31,6 +32,12 @@ https://github.com/Minecraft-ZB/SillyTavern-CanonEngine
 **新分支与检查点**　在支持创建通知的 Luker 中，新副本继承创建时来源对话正在使用的提示词。在副本里修改不会改变父聊天。最初绑定的检查点默认用「协作叙事」，没有个人设置的其他旧局沿用「原版」。改提示词不会给聊天增加数据库权限。
 
 「本局速览」能拖动展开窗与收起的小框，转屏后限制在可视区域内。用「更多 → 悬浮窗」控制显示。展开可看剧情时间、在场角色、请求进度、分币种的账户余额和随身物品说明。资产与 AI 工作台的修改先预演，再由你逐批确认。
+
+## 从沙盒角色卡开始
+
+打开单人角色卡，进入 **扩展 → Canon Engine → 本对话 → 世界线工作台 → 素材 → 世界解析中心**。电脑直接看左栏。默认读取角色主书和附加书，扫描留在本机。首次可选「仅处理此段」试读一个片段。确认发送后才会调用所选模型，可能计费。
+
+默认同时处理 3 组，一轮最多 12 组。可以给人物关系、地理组织、历史任务、规则物品和综合资料分别选模型。独立终审使用单独请求，默认跟随正文连接，也可另选。核对原文后可以生成独立世界线草稿，或将确认的资料保存到 PostgreSQL。不会自动切换正在玩的历史包。[分批操作、检修与费用说明](docs/v2/TRIAL.md#世界解析中心)
 
 ## 第一次制作世界线
 
@@ -48,18 +55,20 @@ https://github.com/Minecraft-ZB/SillyTavern-CanonEngine
 
 ```text
 浏览器里的酒馆扩展
-    │  同一站点、登录会话、POST /api/plugins/canon-memory/search
+    │  同一站点、登录会话、POST /api/plugins/canon-memory/search 或 /atlas
     ▼
 Luker 服务端插件 canon-memory ─── 读取该账户已保存的检查点 .jsonl
     │  共享本地套接字 /run/canon-memory
     ▼
 PostgreSQL 15 · canon_memory 库 · ce 命名空间
     ├── checkpoint_event   事件、检索词、来源
-    └── checkpoint_asset   物品、账户、借贷、流水
+    ├── checkpoint_asset   物品、账户、借贷、流水
+    └── world_atlas        你确认保存的角色卡资料包，单独备份
 ```
 
+- **角色卡资料库单独保存。** 第一次用新版接口读写时自动建表。按账户和角色卡头像文件名的摘要区分。卡名显示文字、聊天分支和检查点不影响读取。更换头像文件名会形成新标识，复用同名文件会命中旧资料。可先导出历史包再迁移。请备份数据库卷或导出 `ce.world_atlas`，此表无法从聊天索引重建。
 - **存档是恢复依据。** 聊天文件第一行的 `chat_metadata.canonEngine` 保存账本、选中回复和资产批次等。历史包另存于账户文件目录。改剧情或资产请用酒馆与工作台，直接改数据库会被下次核对覆盖。
-- **数据库是可重建的检索索引。** 服务端核对本局和分支，按存档更新这两张表，返回命中编号和校验值。前端核对版本、事件、资产和命中结果后使用。无须手工导入 SQL、复制全部聊天或配置向量模型。
+- **前两张表是可重建的检索索引。** 服务端核对本局和分支，按存档更新这两张表，返回命中编号和校验值。前端核对版本、事件、资产和命中结果后使用。无须手工导入 SQL、复制全部聊天或配置向量模型。
 - **隐私边界。** 事件表排除标为 `secret` 的事件，仍含部分限知事件的内容。资产表含名称、金额与备注等。数据库、存档、工作台历史和备份都按私人资料保护。浏览器的工作台问询历史、窗口位置等不会靠数据库在设备间同步。
 - **手机与电脑共用酒馆服务。** 手机打开同一个酒馆站点并登录绑定账户即可。浏览器不连接数据库，手机也不用填数据库地址、端口或密码。
 
@@ -258,6 +267,8 @@ docker compose @dc exec -T --user postgres canon-memory-db psql -U postgres -d c
 
 ## 前后端对接细节
 
+**角色卡资料库**使用同源 `POST /api/plugins/canon-memory/atlas`，沿用酒馆登录和防跨站请求校验。账户从服务端会话取得，须与 `scope.json` 的 `owner` 相符。前端发送 `card = SHA256("card/" + avatar)` 和 `action`。选择 `save` 时另发 `text`，即含 `sandbox` 的已确认历史包 JSON 字符串，最大 8 MiB。服务端校验格式并返回内容摘要。相同版本重复保存仅刷新时间。选择 `read` 时返回该卡最近保存的 `text` 或空值。其他账户无权调用。此接口不授予聊天索引查询权。
+
 前端入口在 [checkpoint.ts](src/hosts/sillytavern/checkpoint.ts)，请求使用酒馆的 `getRequestHeaders()`、当前登录会话和防跨站请求校验。服务端在 [index.mjs](server/canon-memory/index.mjs) 注册 `/search`，酒馆挂载到 `/api/plugins/canon-memory/search`。没有额外的 HTTP 服务、跨域配置或前端数据库连接串。
 
 | 字段 | 谁产生，怎样使用 |
@@ -291,7 +302,7 @@ docker compose @dc exec -T --user postgres canon-memory-db psql -U postgres -d c
 <a id="upgrade"></a>
 ## 升级与回退
 
-从 1.64.1 升级至 1.65.1 只更新前端。已有 PostgreSQL 索引、服务配置和检查点绑定可以继续用。单独制作或启用历史包不会自动开通该聊天的数据库权限。
+**从 1.65.x 升到 1.66.0**　只用解析与本机草稿可直接更新前端。使用「保存到数据库」或「载入资料库」须同步更新服务端插件并重启酒馆，按下方配套更新流程执行。已有 PostgreSQL 索引、服务配置和检查点绑定可以继续用。单独制作或启用历史包不会自动开通该聊天的数据库权限。
 
 - **已经订阅本仓库并使用独立绑定文件**　日常前端更新在酒馆内完成。正常的 Git 更新保留本机 `dist/checkpoint.local.json`。删除插件、重新安装或换机器时需要单独恢复该文件。服务器代码、资产规则或绑定目标有变更时，按下面的配套流程更新。
 - **从 1.63.0 或 1.64.0 的专用脚本升级**　先保留旧目录。按第 3 步用最初绑定的聊天生成配套文件，核对旧服务端的 `scope.json` 和 `index.mjs`。两者内容相同时，保留原服务端和数据库，将 `checkpoint.local.json` 放进新订阅插件的 `dist`，刷新后核对「记忆协作」即可。两端不一致时按下方步骤处理。
@@ -303,7 +314,7 @@ docker compose @dc exec -T --user postgres canon-memory-db psql -U postgres -d c
 3. 跳过第 2、4 步，用原绑定检查点执行第 3 步。确认新旧 `scope.json` 的账户、目标和分支来源一致。若意外不同，先查当初绑定的文件，暂停替换。按第 5 步安装并重启，按第 6 步验证。
 4. **回退**时等酒馆空闲，停用自动检索，停止酒馆，恢复成套的旧前端、服务端、绑定及原来的配置，用原项目和原文件组合启动。若原先没有服务端插件，把新增目录移到加载目录之外，保留数据库卷。恢复程序文件不会撤销已经写入的剧情或资产，如有需要另行恢复对应存档。
 
-不要在真实项目运行 `docker compose down -v`。索引可从存档重建，其他服务的数据卷也可能被这条命令删除。数据库备份不能替代聊天和历史包备份。
+不要在真实项目运行 `docker compose down -v`。聊天索引可重建，独立资料库和其他服务的数据卷可能永久丢失。数据库备份不能替代聊天和历史包备份。
 
 <a id="test"></a>
 ## 隔离验证与开发
@@ -315,7 +326,9 @@ Set-Location -LiteralPath $Repo
 npm.cmd run build
 npm.cmd run typecheck
 npm.cmd test
-# 下列两项另需本地 Playwright 与 Chromium，可用 PLAYWRIGHT_PATH 指向其 package.json
+# 下列浏览器测试另需本地 Playwright 与 Chromium，可用 PLAYWRIGHT_PATH 指向其 package.json
+node tests/e2e/v2-atlas.mjs
+node tests/e2e/v2-studio.mjs
 node tests/e2e/v2-prompts.mjs
 node tests/e2e/v2-subscription.mjs
 

@@ -1,5 +1,6 @@
 import {newId,validatePackText,type CanonEngine,type LoadedPack,type PackEdge} from '../../core';
 import type {StHost} from './st';
+import {openAtlas} from './atlas-ui';
 import {symbol} from './symbol';
 import {listLibrary,loadFromLibrary,saveToLibrary} from './library';
 import {monitorCenter} from './checkpoint';
@@ -28,7 +29,9 @@ const shell=()=>`<header><b>${symbol('graph')} 世界线工作台</b>
 <div class="ws-pair"><label>第 0 天的含义<input id="ws-origin" placeholder="如 2020-01-01"></label><label>版本<input id="ws-version"></label></div>
 <details><summary>作品简介</summary><textarea id="ws-desc" aria-label="作品简介" rows="3"></textarea></details>
 <label class="ws-expand" hidden><input type="checkbox" id="ws-expand">按新增事件扩展时间范围</label>
+<div id="ws-sandbox" hidden></div>
 <h3>导入素材</h3>
+<button class="ws-file" data-do="atlas">世界解析中心<small>读取当前角色卡的世界书</small></button>
 <label>整理方式<select id="ws-method"><option value="read">提取原文事件</option><option value="write">按设想创作</option></select></label>
 <button class="ws-file" data-do="choose">＋ 选择书稿或小说<small>TXT · Markdown · EPUB · 文字 PDF</small></button>
 <input type="file" id="ws-file" accept=".txt,.md,.markdown,.epub,.pdf,.json" hidden>
@@ -110,6 +113,9 @@ export function openWorldStudio(host:StHost,engine:CanonEngine,actions:Actions){
     field('title').value=d.world.title;field('origin').value=d.world.calendar.origin_label;field('version').value=d.world.pack_version;
     field('desc').value=d.world.description;field('find').value=field('text').value='';
     field('expand').parentElement!.hidden=d.fresh;field('expand').checked=!!d.expand;
+    const summary=find('#ws-sandbox'),w=d.world;
+    summary.hidden=!w.sandbox;
+    summary.textContent=w.sandbox?'沙盒资料 · '+(w.entities.length-1)+' 个实体 · '+(w.relations?.length||0)+' 组关系 · '+w.sandbox.hints.length+' 条条件与设定':'';
     draw();pane(selected?1:0);status('编辑独立草稿 · 不改变当前聊天');
   }
   async function reopen(text:string){
@@ -391,7 +397,7 @@ export function openWorldStudio(host:StHost,engine:CanonEngine,actions:Actions){
   }
   function publish(){
     checkEdit();
-    if(!d.world.events.length)throw Error('请先写下事件，或导入素材后点击 AI 整理。');
+    if(!d.world.events.length&&!d.world.sandbox)throw Error('请先写下事件，或导入素材后点击 AI 整理。');
     if(d.pending.length){
       field('filter').value='review';field('find').value='';page=0;drawList();pane(1);
       throw Error('还有 '+d.pending.length+' 个 AI 事件待核对。可逐条应用或批量核对。');
@@ -474,6 +480,7 @@ export function openWorldStudio(host:StHost,engine:CanonEngine,actions:Actions){
     }]);
   }
   const controls:Record<string,()=>unknown>={
+    atlas:()=>openAtlas(host,engine,next=>replace(()=>{reset(next);change();})),
     close:()=>replace(close),reset:()=>replace(()=>reset(emptyWorld())),load:library,
     save:()=>{
       checkEdit();

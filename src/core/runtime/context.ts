@@ -557,6 +557,34 @@ function projectHistory(inp:PacketInput, text:string, groups:Map<string,string[]
   return text;
 }
 
+/** Surface a small number of relevant hooks. The branch ledger remains the only source of actual outcomes. */
+export function sandboxHints(inp:Pick<PacketInput,'pack'|'index'|'present'|'playerScope'|'sceneLabel'|'retrieval'>){
+  const hints=inp.pack.pack.sandbox?.hints;
+  if(!hints?.length)return [];
+  const fold=(s:string)=>s.normalize('NFKC').toLowerCase().trim();
+  const present=new Set((inp.present||[]).map(id=>fold(inp.index.entityName(id))));
+  const context=fold([inp.sceneLabel,...inp.playerScope,...present,
+    ...[...inp.retrieval.entities].filter(([,via])=>via.has('scene')).slice(0,24).map(([id])=>inp.index.entityName(id))].join(' '));
+  const happened=new Set<string>();
+  for(const o of inp.index.state.occurrences.values())happened.add(fold(o.title));
+  const candidates=hints.flatMap(h=>{
+    const score=h.keys.reduce((n,k)=>n+(k.trim()&&context.includes(fold(k))?1:0),0);
+    if(!score||h.kind==='quest'&&happened.has(fold(h.title)))return [];
+    if(h.kind==='secret'&&!h.knowers.some(n=>present.has(fold(n))))return [];
+    const lead=h.kind==='quest'?'可选支线，须先核对条件「'+h.condition+'」，未满足、已经发生或本局已改变前提则跳过':
+      h.kind==='secret'?'仅 '+h.knowers.join('、')+' 知情，不得直接泄露':'世界规则';
+    return [{score,text:'【沙盒参考 · '+lead+'】'+h.title+'　'+h.text}];
+  });
+  const lines:string[]=[];
+  let chars=0;
+  for(const c of candidates.sort((a,b)=>b.score-a.score)){
+    if(chars+c.text.length>2000)continue;
+    lines.push(c.text);chars+=c.text.length;
+    if(lines.length===5)break;
+  }
+  return lines;
+}
+
 export function buildPacket(inp: PacketInput, compact = false): Packet {
   const { pack, index, retrieval, checkpointTick } = inp;
   const cpLabel = formatTick(checkpointTick, inp.origin);
@@ -683,6 +711,7 @@ export function buildPacket(inp: PacketInput, compact = false): Packet {
   if (frames) required.splice(2, 0, frames);
   if (inp.review && inp.verifiedAssets) required.push(inp.verifiedAssets);
   if (inp.review) optional.length = 0;
+  optional.unshift(...sandboxHints(inp));
   const reqText = required.join('\n\n');
   let text = reqText;
   let truncated = false;

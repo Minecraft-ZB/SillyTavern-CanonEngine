@@ -29,7 +29,7 @@ export function account(){
   return c.currentUser?.handle?sha256(c.currentUser.handle):c.accountsEnabled===false?'single':'';
 }
 // This is a private, opt-in authoring draft. It never participates in campaign retrieval.
-function localRecord<T>(owner:string,key:string,action:'read'|'write'|'delete',value?:T):Promise<T|undefined>{
+export function localRecord<T>(owner:string,key:string,action:'read'|'write'|'delete',value?:T):Promise<T|undefined>{
   if(!owner||owner!==account())throw Error('无法确认当前酒馆账户，请导出历史包到文件。');
   return new Promise((resolve,reject)=>{
     const req=indexedDB.open('canon-world-studio-v1',1);

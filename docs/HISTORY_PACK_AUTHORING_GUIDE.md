@@ -1,14 +1,16 @@
 # Canon Engine — history-pack authoring guide
 
-In the maintained 1.65.0 release, [World Studio / 世界线工作台](v2/TRIAL.md#世界线工作台) creates and edits playable packs from text, book files, story ideas or hand-written events. It uses the native validation and library flow described below. Advanced rules still require the schema. The editor does not import World Info files.
+In the maintained 1.66.0 release, [World Studio / 世界线工作台](v2/TRIAL.md#世界线工作台) creates and edits playable packs from text, book files, story ideas or hand-written events. It uses the native validation and library flow described below. Advanced rules still require the schema. For linked World Info, open [世界解析中心](v2/TRIAL.md#世界解析中心) from the studio and confirm the extracted entries before compiling a pack.
 
 This is the independent input-format specification for an author or coding agent creating a **new history data file**. Read it without needing the earlier design conversation. The companion `schemas/canon-pack.schema.json` is the exact structural contract. `examples/demo/demo.canon.json` is a complete valid example using an invented world.
 
-This guide is current for Canon Engine 1.47.0. The file format is `schema_version: "2.0.0"`: what an entity has (常态, 思考方式, 对抗倾向, abilities, links into the setting) lives in its `aspects`, and the combat section holds only the setting (see §3). A `1.0.0` pack is refused with that message; rebuild it. There is no lorebook input path. `examples/demo/unrelated-history.canon.json` is a second complete example with events independent of the main Hard chain.
+This guide is current for Canon Engine 1.47.0. The file format is `schema_version: "2.0.0"`: what an entity has (常态, 思考方式, 对抗倾向, abilities, links into the setting) lives in its `aspects`, and the combat section holds only the setting (see §3). A `1.0.0` pack is refused with that message; rebuild it. The pack loader expects a compiled history pack. `examples/demo/unrelated-history.canon.json` is a second complete example with events independent of the main Hard chain.
 
 ## 1. Scope and intended workflow
 
-The plugin accepts UTF-8 JSON with the `.canon.json` extension and the schema defined here. It does not accept SillyTavern World Info files, character cards, YAML, CSV, database files, or the user's old history lorebook. There is no lorebook importer or conversion workflow inside the plugin.
+The plugin accepts UTF-8 JSON with the `.canon.json` extension and the schema defined here. It does not accept SillyTavern World Info files, character cards, YAML, CSV, database files, or the user's old history lorebook. The separate studio conversion flow reads books linked to the selected character.
+
+The maintained 1.66.0 build supports an optional `sandbox.hints` array. Each hint contains `kind` (quest, rule or secret), `title`, `text`, `condition`, `keys`, `knowers` (names) and `source_refs`. Quests require a condition and trigger terms. Empty event lists are valid for a sandbox containing hints or non-world entities. Older loaders may reject this additional field. Keep review notes and time provenance outside the pack.
 
 The user has arranged to correct the original chronology independently. Treat their corrected reference material as input to a **separate authoring assignment**: read it, select appropriate facts and anchor classifications, then write a new pack from scratch in this format. Do not “repair” chronology again unless separately asked. Do not claim that renaming a lorebook or moving its prose into an `events` array produces a valid pack.
 

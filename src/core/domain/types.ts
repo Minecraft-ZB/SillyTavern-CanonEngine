@@ -145,6 +145,9 @@ export interface CanonPack {
   edges: PackEdge[];
   /** How two people stand with each other, in stages (see PackRelation). */
   relations?: PackRelation[];
+  /** Reviewed sandbox rules and hooks. Neither is an occurrence in the history ledger. */
+  sandbox?: { hints: {kind:'quest'|'rule'|'secret'; title:string; text:string; condition:string;
+    keys:string[]; knowers:string[]; source_refs:string[]}[] };
   /** 战斗: what a confrontation is judged by (see PackCombat). Every pack says it, if only that it has none. */
   combat: PackCombat;
 }

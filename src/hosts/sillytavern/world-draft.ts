@@ -50,7 +50,7 @@ export function encodeWorld(d:Draft){
     if(d.fresh||lo<=p.coverage.start.day)p.initial_state.at=p.coverage.start={day:lo-1,minute:1439};
     if(d.fresh||hi>=p.coverage.end.day)p.coverage.end={day:hi,minute:1439};
   }
-  if(d.fresh){
+  if(d.fresh&&!p.sandbox){
     // Remove abandoned names and citations only from new, studio-created worlds.
     const used=new Set(['world',...p.events.flatMap(e=>[...e.entity_ids,...e.location_ids,...e.visibility.knower_ids])]);
     p.entities=p.entities.filter(e=>used.has(e.id));

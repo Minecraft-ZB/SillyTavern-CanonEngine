@@ -254,6 +254,8 @@ async function init() {
     forgetPrompts();
     gen.lastDraftPrompt=null;
     document.getElementById('ce-prompts')?.remove();
+    const atlas=document.querySelector<HTMLDialogElement>('#ce-atlas');
+    atlas?.close();atlas?.remove();
     const studio=document.querySelector<HTMLDialogElement>('#ce-studio');
     studio?.close();studio?.remove();
     leaveWorkshop();

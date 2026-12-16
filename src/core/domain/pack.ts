@@ -70,7 +70,7 @@ function looksLikeWorldInfo(raw: unknown): boolean {
 }
 
 export const WORLD_INFO_ERROR =
-  'This file is a SillyTavern World Info (lorebook) export. Canon Engine accepts only the new .canon.json history-pack format (schema_version 2.0.0) and has no lorebook importer. Author a new pack with HISTORY_PACK_AUTHORING_GUIDE.md and schemas/canon-pack.schema.json.';
+  'This is a SillyTavern World Info (lorebook) export. Link it to a character, then use Worldline Studio → 世界解析中心 to build a .canon.json history pack (schema_version 2.0.0).';
 
 export const OLD_PACK_ERROR =
   'This pack is in the old format (schema_version 1.0.0): what an entity has (常态, 思考方式, 对抗倾向, abilities) now lives in its aspects, and the combat section holds only the setting. Rebuild it with the pack builder.';
@@ -248,6 +248,13 @@ export function lintPack(input: CanonPack): { errors: LintIssue[]; warnings: Lin
 
   // coverage / baseline
   const covStart = toTick(pack.coverage.start);
+  if(pack.sandbox){
+    if(!pack.events.length&&!pack.sandbox.hints.length&&!pack.entities.some(e=>e.kind!=='world'))err('/sandbox','empty sandbox');
+    pack.sandbox.hints.forEach((h,i)=>{
+      checkSources(h.source_refs,'/sandbox/hints/'+i+'/source_refs');
+      if(h.kind==='quest'&&(!h.condition.trim()||!h.keys.some(k=>k.trim())))err('/sandbox/hints/'+i,'a quest requires a condition and trigger terms');
+    });
+  }
   const covEnd = toTick(pack.coverage.end);
   if (covEnd < covStart) err('/coverage', 'coverage.end precedes coverage.start');
   if (toTick(pack.initial_state.at) !== covStart) err('/initial_state/at', 'initial_state.at must equal coverage.start');

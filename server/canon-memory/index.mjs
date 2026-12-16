@@ -4,6 +4,7 @@ import { resolve, sep, basename } from 'node:path';
 import pg from 'pg';
 import { searchRows } from '../../src/v2/search-index.ts';
 import { assetRows } from '../../src/core/runtime/assets.ts';
+import { validatePackText } from '../../src/core/domain/pack.ts';
 
 export const info={id:'canon-memory',name:'Canon local memory',description:'Private, rebuildable checkpoint retrieval index'};
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -88,9 +89,47 @@ export function makePool(){
   db.on('error',()=>console.warn('[canon-memory] connection unavailable'));
   return db;
 }
+// This library is user-authored data, not a rebuildable conversation index.
+export const atlasDDL=`CREATE TABLE IF NOT EXISTS ce.world_atlas(
+  owner text NOT NULL, card text NOT NULL, digest text NOT NULL, body text NOT NULL,
+  updated timestamptz NOT NULL DEFAULT clock_timestamp(), PRIMARY KEY(owner,card,digest))`;
+export function registerAtlas(router,db,config){
+  let ready;
+  router.post('/atlas',async(req,res)=>{
+    res.set('Cache-Control','no-store');
+    const owner=req.user?.profile?.handle;
+    if(!owner||owner!==config.owner||!req.user?.directories?.chats)return res.sendStatus(403);
+    const {action,card,text}=req.body||{};
+    if(typeof card!=='string'||!/^[a-f0-9]{64}$/.test(card)||!['save','read'].includes(action)||
+      Object.keys(req.body).some(k=>!['action','card','text'].includes(k)))return res.sendStatus(400);
+    if(action==='save'){
+      if(typeof text!=='string'||Buffer.byteLength(text)>8388608)return res.sendStatus(413);
+      try{
+        const check=validatePackText(text);
+        if(!check.ok||!check.loaded?.pack.sandbox)return res.sendStatus(422);
+      }catch{return res.sendStatus(422);}
+    }
+    try{
+      ready??=db.query(atlasDDL).catch(e=>{ready=undefined;throw e;});
+      await ready;
+      if(action==='read'){
+        const {rows}=await db.query(`SELECT body, digest FROM ce.world_atlas WHERE owner=$1 AND card=$2
+          ORDER BY updated DESC,digest LIMIT 1`,[owner,card]);
+        if(!rows.length)return res.json({text:null});
+        if(hash(rows[0].body)!==rows[0].digest)throw Error('invalid content');
+        return res.json({text:rows[0].body});
+      }
+      const digest=hash(text);
+      await db.query(`INSERT INTO ce.world_atlas(owner,card,digest,body) VALUES($1,$2,$3,$4)
+        ON CONFLICT(owner,card,digest) DO UPDATE SET updated=clock_timestamp()`,[owner,card,digest,text]);
+      return res.json({digest});
+    }catch{return res.status(503).json({error:'atlas_unavailable'});}
+  });
+}
 export async function init(router) {
   const config=JSON.parse(await readFile(new URL('./scope.json',import.meta.url),'utf8'));
   pool=makePool();
+  registerAtlas(router,pool,config);
   let initialized=false;
   router.post('/search',async(req,res)=>{
     res.set('Cache-Control','no-store');
