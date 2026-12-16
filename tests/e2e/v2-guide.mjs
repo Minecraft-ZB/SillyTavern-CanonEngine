@@ -71,6 +71,7 @@ try{
   assert.equal(await page.evaluate(()=>window.saved),undefined);
   for(const [width,height] of [[1280,860],[390,844],[320,568],[844,390]]){
     await page.setViewportSize({width,height});
+    assert.deepEqual(await guide.boundingBox(),{x:0,y:0,width,height});
     for(let i=0;i<6;i++){
       await step(i);
       const bad=await guide.evaluate(d=>[d,...d.querySelectorAll('main,section,footer,nav,.cg-bar,.cg-controls,header')].filter(x=>x.scrollWidth>x.clientWidth+1||x===d&&x.scrollHeight>x.clientHeight+1).map(x=>x.className||x.tagName));

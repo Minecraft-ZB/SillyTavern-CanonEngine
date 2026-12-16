@@ -46,11 +46,11 @@ export const channelPanel=`<div class="at-group at-channel">
   <label class="at-tick"><input id="at-fill" type="checkbox" checked data-hint="写满资料项时最多再查一轮，保留第一份结果。会额外计次计费。">提取写满时再查一次遗漏</label>
   <small>只补查已写满的片段，包括待终审的旧结果。已确认的资料不变。</small>
   <details><summary>推理强度、前置提示词与工具</summary>
-  <small>按环节分别设置。可粘贴文字或导入 TXT、MD、酒馆 JSON 预设。只读系统提示词，不运行宏或脚本。请检查后再发给模型。工具可提交资料，也可直接返回 JSON。请勿填写凭据。</small>
+  <small>按环节分别设置。可粘贴文字或导入 TXT、MD、酒馆 JSON 预设。只读系统提示词，不运行宏或脚本。请检查后再发给模型。默认允许工具提交。正文显示 0 字时，结果也可能在工具参数里。模型也可直接返回 JSON。请勿填写凭据。</small>
   ${stages.map(k=>`<div class="at-channel-stage"><label>${stageName[k]} · 推理强度<select id="at-effort-${k}" data-hint="模型和酒馆须支持这种推理方式。跟随正文会沿用正文连接。">${Object.entries(modes).map(([v,name])=>'<option value="'+v+'">'+name+'</option>').join('')}</select></label>
     <label>${stageName[k]} · 前置提示词<textarea id="at-prefix-${k}" rows="3" placeholder="选填，粘贴纯文本预设" data-hint="仅在本环节系统提示前附加文字，不会写进聊天。"></textarea></label>
     <label class="at-file">导入${stageName[k]}预设（可选）<input type="file" accept=".txt,.md,.json" data-import="${k}" data-hint="只在本机读取，追加到上方输入框。JSON 仅选已启用的系统提示词，请检查后再发送。"></label>
-    <label class="at-tick"><input id="at-tools-${k}" type="checkbox" data-hint="仅注册一次性结果提交工具。不会调用其他插件工具，也不能操作存档或网络。">允许${stageName[k]}模型调用提交工具</label></div>`).join('')}
+    <label class="at-tick"><input id="at-tools-${k}" type="checkbox" checked data-hint="仅注册一次性结果提交工具。不会调用其他插件工具，也不能操作存档或网络。">允许${stageName[k]}模型调用提交工具</label></div>`).join('')}
   <button data-do="saveChannel" data-hint="保存专线、补查、推理、提示词和工具选择。只存在此浏览器当前账户的本卡设置中。">保存本卡解析预设</button>
   </details></div>`;
 export type ChannelPrefs={channels:Channels;fill:boolean};
@@ -62,7 +62,7 @@ export function restoreChannels(d:HTMLDialogElement,p?:ChannelPrefs){
   for(const k of stages){
     const c=p.channels[k]??defaultChannel;
     get('prefix-'+k).value=typeof c.prefix==='string'?c.prefix:'';
-    get('tools-'+k).checked=c.tools===true;
+    get('tools-'+k).checked=c.tools!==false;
     get('effort-'+k).value=Object.hasOwn(modes,c.effort)?c.effort:'default';
   }
 }

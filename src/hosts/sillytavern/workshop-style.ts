@@ -1,7 +1,6 @@
 export const workshopStyle=`
 #ce-workshop{--ink:var(--ce-ink);--soft:var(--ce-muted);--line:var(--ce-line);--green:var(--ce-accent);--card:var(--ce-card);--base:var(--ce-bg);
-  position:fixed;inset:0;margin:auto;width:min(1550px,97vw);height:min(990px,94dvh);max-width:100vw;max-height:100dvh;border:1px solid var(--ce-border);padding:0;
-  color-scheme:dark;color:var(--ink);background:var(--base);border-radius:19px;text-align:left;font:14px/1.6 var(--ce-font);text-shadow:none;overflow:hidden}
+  color-scheme:dark;color:var(--ink);background:var(--base);text-align:left;font:14px/1.6 var(--ce-font);text-shadow:none;overflow:hidden}
 #ce-workshop[open]{display:flex;flex-direction:column}
 #ce-workshop::backdrop{background:#070c14bd;backdrop-filter:blur(4px)}
 #ce-workshop *{box-sizing:border-box;min-width:0;text-shadow:none;overflow-wrap:anywhere}
@@ -99,7 +98,6 @@ export const workshopStyle=`
  #ce-workshop .approval-note{margin:0}
 }
 @media(max-width:1000px),(max-height:540px){
- #ce-workshop{width:100vw;height:100dvh;border-radius:0;border:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
  #ce-workshop .top{padding:9px 12px;flex-wrap:nowrap}
  #ce-workshop .brand{font-size:16px;gap:6px}
  #ce-workshop .brand small,#ce-workshop .brand svg{display:none}

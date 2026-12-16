@@ -70,7 +70,6 @@ export function createInspector(d: InspectorDeps) {
   let bigEl: HTMLElement | null = null;
   const E = () => d.engine();
   const camp = () => E().campaign();
-  const width = () => { try { return Number(localStorage.getItem('canon-insp-width')) || 0; } catch { return 0; } };
 
   function toggle(open: boolean) {
     const s = d.settings();
@@ -450,7 +449,7 @@ export function createInspector(d: InspectorDeps) {
       <button class="menu_button ci-x" data-act="close" title="${esc(t('ciClose'))}">✕</button></div>`;
     const tools = `<div class="ci-tools"><div class="ci-search"><input class="text_pole ci-filter" type="search" placeholder="${esc(t('ciFilter'))}" value="${esc(filters.get(tab) || '')}"><span class="ci-count"></span></div>${pg.secs.length > 1 ? `<div class="ci-jumps">${pg.secs.map((x) => `<button class="ci-jump" data-jump="${x.id}">${esc(x.label)}</button>`).join('')}</div>` : ''}</div>`;
     const main = `<div class="ci-page">${pg.html}<div class="ci-empty ci-nomatch" hidden>${esc(t('ciNoMatch'))}</div></div>`;
-    const html = `${head}<div class="ci-grid"><nav class="ci-nav">${n.html}</nav><div class="ci-main">${tools}<div class="ci-scroll">${main}</div></div></div><div class="ci-grip" title="${esc(t('ciResize'))}"></div>`;
+    const html = `${head}<div class="ci-grid"><nav class="ci-nav">${n.html}</nav><div class="ci-main">${tools}<div class="ci-scroll">${main}</div></div></div>`;
     if (!force && html === lastHtml && tab === lastTab) return;
     // keep the reader's place: scroll and opened folds
     const sc = el!.querySelector('.ci-scroll');
@@ -519,8 +518,6 @@ export function createInspector(d: InspectorDeps) {
     el = document.createElement('div');
     el.id = 'canon-inspector';
     el.className = 'canon-inspector';
-    const wd = width();
-    if (wd) el.style.width = `${wd}px`;
     document.body.appendChild(el);
     el.addEventListener('toggle', (ev) => {
       const det = ev.target as HTMLDetailsElement;
@@ -549,14 +546,6 @@ export function createInspector(d: InspectorDeps) {
     });
     el.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !(ev.target as HTMLElement).closest('textarea')) toggle(false); });
     // drag the left edge to resize (remembered in this browser)
-    el.addEventListener('pointerdown', (ev) => {
-      if (!(ev.target as HTMLElement).classList.contains('ci-grip')) return;
-      ev.preventDefault();
-      const move = (e: PointerEvent) => { if (el) el.style.width = `${Math.max(340, Math.min(window.innerWidth - 40, window.innerWidth - e.clientX))}px`; };
-      const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); try { localStorage.setItem('canon-insp-width', String(el?.offsetWidth || 0)); } catch { /* private mode */ } };
-      window.addEventListener('pointermove', move);
-      window.addEventListener('pointerup', up);
-    });
     el.addEventListener('click', (ev) => {
       const b = (ev.target as HTMLElement).closest('[data-tab],[data-act],[data-jump]') as HTMLElement | null;
       if (!b || !el) return;

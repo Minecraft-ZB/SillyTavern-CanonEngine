@@ -3,7 +3,7 @@ import type {Stage} from './atlas-run';
 export type Effort='default'|'auto'|'off'|'low'|'high'|'max';
 export type Channel={isolated:boolean;effort:Effort;prefix:string;tools:boolean};
 export type Channels=Record<Stage,Channel>;
-export const defaultChannel:Channel={isolated:true,effort:'default',prefix:'',tools:false};
+export const defaultChannel:Channel={isolated:true,effort:'default',prefix:'',tools:true};
 export const modes:Record<Effort,string>={default:'DeepSeek 关闭，其他跟随连接',auto:'跟随连接',off:'关闭推理',low:'低',high:'高',max:'最高'};
 // Import text only. Connection metadata, scripts, assistant examples and other
 // extensions' tool definitions must never become part of the submitted preset.
@@ -38,10 +38,11 @@ export function routeInfo(c:any,id:string,options:Channel){
   const requested=options.effort==='default'?(ds?'off':'auto'):options.effort;
   const effort=!controlled||thinkingOnly&&requested==='off'?'auto':requested;
   const route=direct?'解析专线':id==='flash'?'协作连接':'酒馆连接';
+  const tools=options.tools&&(id==='story'?c.mainApi==='openai'&&!!c.generateTaskSenders?.sendOpenAIRequest:profile?.mode!=='tc');
   const info=route+' · '+(effort==='auto'?'推理跟随连接':effort==='off'?'请求关闭推理':'请求推理「'+modes[effort]+'」')+
     (effort!==requested?'（此连接不支持单独覆盖）':'')+
-    (options.tools?' · 允许提交工具':'')+(options.prefix?' · 前置 '+options.prefix.length+' 字符':'');
-  return {direct,effort,info,profile,ds,thinkingOnly};
+    (tools?' · 允许提交工具':options.tools?' · 此连接只收 JSON 文字':'')+(options.prefix?' · 前置 '+options.prefix.length+' 字符':'');
+  return {direct,effort,tools,info,profile,ds,thinkingOnly};
 }
 
 const spec={extract:['entries','提交本组逐段提取结果'],scout:['rows','提交本组逐段粗读索引'],review:['reviews','提交本批逐段终审意见']} as const;
@@ -64,11 +65,48 @@ export function reviewOverhead(o:Channel){
   const extra=JSON.stringify(applyChannel(plain,'review',o)).length-JSON.stringify(plain).length;
   return extra+(o.tools?JSON.stringify({tools:[submission('review')],tool_choice:'auto'}).length:0);
 }
+// Prefer the normalized host reply. A provider may also return native blocks
+// instead, or alongside the same normalized call. Never execute a host tool.
+export function atlasCalls(data:any){
+  const first=data?.choices?.[0]?.message;
+  const calls=first?.tool_calls??data?.tool_calls;
+  if(calls?.length)return calls;
+  if(first?.function_call)return [{function:first.function_call}];
+  const parts=data?.candidates?.[0]?.content?.parts;
+  if(Array.isArray(parts))return parts.filter(v=>v?.functionCall).map(({functionCall:f})=>({function:{name:f.name,arguments:f.args}}));
+  if(Array.isArray(data?.content))return data.content.filter((v:any)=>v?.type==='tool_use')
+    .map((v:any)=>({function:{name:v.name,arguments:v.input}}));
+  if(Array.isArray(data?.output))return data.output.filter((v:any)=>v?.type==='function_call').map((v:any)=>({function:v}));
+  return [];
+}
+export function parseSubmission(raw:string,stage:Stage){
+  let text=raw.trim().replace(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i,'$1');
+  const tag=text.match(/^<function[=:]\s*([\w.-]+)>\s*([\s\S]+?)\s*<\/function>$/);
+  if(tag){
+    if(tag[1]!=='canon_atlas_'+stage)throw Error('文本中的工具与当前步骤不符，未执行其他工具');
+    text=tag[2];
+  }
+  try{return JSON.parse(text);}catch{/* only repair literal whitespace and redundant closing brackets */}
+  let quoted=false,depth=0,fixed='';
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(quoted&&c==='\\'){fixed+=text.slice(i,i+2);i++;continue;}
+    if(c==='"')quoted=!quoted;
+    if(quoted&&/[\n\r\t]/.test(c)){fixed+=JSON.stringify(c).slice(1,-1);continue;}
+    fixed+=c;
+    if(quoted)continue;
+    if(c==='{'||c==='[')depth++;
+    if((c==='}'||c===']')&&--depth===0){
+      if(/^[\s}\]]*$/.test(text.slice(i+1)))try{return JSON.parse(fixed);}catch{/* reject below */}
+      break;
+    }
+  }
+  throw Error('模型没有返回完整的 JSON，请检查工具参数或文字格式');
+}
 export function submitResult(stage:Stage,calls:any){
   const f=calls?.[0]?.function;
   if(!Array.isArray(calls)||calls.length!==1||f?.name!=='canon_atlas_'+stage)throw Error('只接受一次当前步骤的资料提交，未执行其他工具');
-  let args;
-  try{args=typeof f.arguments==='string'?JSON.parse(f.arguments):f.arguments;}catch{/* report below */}
+  const args=typeof f.arguments==='string'?parseSubmission(f.arguments,stage):f.arguments;
   if(!Array.isArray(args?.[spec[stage][0]]))throw Error('提交工具缺少当前步骤的资料列表');
   return JSON.stringify(args);
 }
@@ -76,26 +114,6 @@ export function applyChannel(messages:{role:string;content:string}[],stage:Stage
   return messages.map((m,i)=>i?m:{...m,content:(o.prefix?o.prefix+'\n\n':'')+
     (o.tools?m.content.replace('不要工具、正文或解释','不要正文或解释')+
       '\n可调用一次 '+submission(stage).function.name+' 提交上面的 JSON 对象，或直接返回该对象。禁止调用其他工具。':m.content)});
-}
-// A single same-origin request, with the host's own session and CSRF headers.
-// Never replace window.fetch, install interceptors or modify host generation settings.
-export function isolatedPost(body:object,headers:HeadersInit,signal:AbortSignal):Promise<any>{
-  signal.throwIfAborted();
-  return new Promise((resolve,reject)=>{
-    const xhr=new XMLHttpRequest();
-    xhr.open('POST','/api/backends/chat-completions/generate',true);
-    new Headers(headers).forEach((v,k)=>xhr.setRequestHeader(k,v));
-    function abort(){xhr.abort();reject(signal.reason);}
-    function done(){signal.removeEventListener('abort',abort);}
-    xhr.onloadend=done;
-    xhr.onerror=()=>reject(Error('解析专线网络错误 · network error'));
-    xhr.onload=()=>{
-      if(xhr.status<200||xhr.status>=300)return reject(Error('解析专线 HTTP '+xhr.status));
-      try{resolve(JSON.parse(xhr.responseText));}catch{reject(Error('解析专线未收到有效 JSON，请检查连接和登录状态'));}
-    };
-    signal.addEventListener('abort',abort,{once:true});
-    try{xhr.send(JSON.stringify(body));}catch(e){done();reject(e);}
-  });
 }
 export function usageInfo(data:any){
   const u=data?.usage??data?.usageMetadata;

@@ -47,6 +47,7 @@ try{
   const select=key=>d.locator('#cb-list button').filter({hasText:key}).first().click();
   const read=()=>page.evaluate(()=>window.CanonEngine.host.cardBridge());
   const check=async()=>{
+    assert.deepEqual(await d.boundingBox(),{x:0,y:0,...page.viewportSize()});
     const bad=await d.evaluate(x=>[x,...x.querySelectorAll('header,main,section,nav,.cb-id,footer,.cb-two,article,.cb-layer')].filter(el=>el.clientWidth&&el.scrollWidth>el.clientWidth+2).map(el=>[el.className,el.scrollWidth,el.clientWidth]));
     assert.deepEqual(bad,[]);
   };

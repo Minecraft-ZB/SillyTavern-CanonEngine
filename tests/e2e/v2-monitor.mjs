@@ -21,6 +21,7 @@ try {
     await page.addScriptTag({content:outputFiles[0].text});
     const shot=async name=>{
       if(process.env.MONITOR_SNAPSHOTS)await page.screenshot({path:join(process.env.MONITOR_SNAPSHOTS,'test-'+width+'-'+name+'.png')});
+      assert.deepEqual(await page.locator('#ce-monitor').boundingBox(),{x:0,y:0,width,height});
       const problems=await page.evaluate(()=>[...document.querySelectorAll('#ce-monitor,.body,header,footer,nav,.summary,#ce-monitor button')].filter(e=>e.scrollWidth>e.clientWidth+2||e.getBoundingClientRect().right>innerWidth+1||e.getBoundingClientRect().left< -1).map(e=>e.className||e.tagName));
       assert.deepEqual(problems,[]);
       assert.ok(await page.locator('[data-do=copy]').evaluate(e=>e.getBoundingClientRect().bottom<=innerHeight+1));

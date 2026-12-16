@@ -10,7 +10,7 @@ export interface Item {
 }
 export interface Block {
   items:Item[];skip:string;issues:string[];reviewed:boolean;approved:boolean;
-  model:string;reviewer?:string;omitted?:boolean;split?:boolean;checked?:boolean;extra?:number;checkError?:string;
+  model:string;reviewer?:string;omitted?:boolean;split?:boolean;checked?:boolean;extra?:number;checkError?:string;warnings?:string[];
 }
 export type Cache=Record<string,Block>;
 export type Batch={lane:Lane;units:Unit[];reviewOnly:boolean};
@@ -62,6 +62,7 @@ export function item(x:any):Item{
 }
 export function problems(r:Item,u:Unit){
   const issues:string[]=[];
+  if(r.quote.length>120)issues.push('引文超过 120 字，请保留能证明该项的连续原文。');
   if(!r.name||!r.text)issues.push('缺少名称或内容');
   if(!r.quote||!u.body.includes(r.quote))issues.push('请补充本片段的连续原文引文');
   if(r.kind==='relation'&&r.people.length!==2)issues.push('关系双方应为两个不同的人物');
@@ -79,13 +80,41 @@ function decode(raw:string,key:string,n:number){
     rows.some(x=>!Number.isInteger(x?.id)||x.id<1||x.id>n))throw Error('批次编号缺失或重复，已保留上一次进度');
   return rows.sort((a,b)=>a.id-b.id);
 }
-function extract(raw:string,rows:ReturnType<typeof payload>,model:string):Block[]{
-  return decode(raw,'entries',rows.length).map((x,i)=>{
-    if(!Array.isArray(x.items)||x.items.length>rows[i].maxItems)throw Error('本段需返回 0–'+rows[i].maxItems+' 项资料');
-    const items:Item[]=x.items.map(item),skip=str(x.skip);
-    if(!items.length&&!skip)throw Error('空白结果必须说明原因');
-    return {items,skip,reviewed:false,issues:[],approved:false,model};
+// Keep valid items when a model overshoots the requested target. The cap
+// guards storage and review costs. Do not silently slice or auto-approve.
+function candidate(v:any,n:number,warnings:string[]){
+  if(!v||typeof v!=='object')throw Error('资料格式错误');
+  const quote=str(v.quote,800);
+  const x={...v,quote:''};
+  const time=str(x.time,60);
+  if(time&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)){
+    warnings.push('第 '+n+' 项时间「'+time+'」不是 HH:MM，未写入时间字段，请对照原文。');
+    x.time='';
+  }
+  const result=item(x);
+  result.quote=quote;
+  return result;
+}
+function extract(raw:string,rows:ReturnType<typeof payload>,model:string,rejected?:Map<number,string>):Block[]{
+  const accepted:Block[]=[];
+  decode(raw,'entries',rows.length).forEach((x,i)=>{
+    try{
+      const max=rows[i].maxItems,warnings:string[]=[];
+      if(!Array.isArray(x.items))throw Error('缺少资料列表');
+      const cap=max===6?12:64;
+      if(x.items.length>cap)throw Error('返回 '+x.items.length+' 项，超过单段保护上限 '+cap+' 项，请缩小片段');
+      if(x.items.length>max)warnings.push('建议 '+max+' 项，实际返回 '+x.items.length+' 项，已全部保留待核对。');
+      const items:Item[]=x.items.map((v:any,j:number)=>candidate(v,j+1,warnings)),skip=str(x.skip);
+      if(!items.length&&!skip)throw Error('空白结果必须说明原因');
+      accepted.push({items,skip,reviewed:false,issues:[],approved:false,model,...(warnings.length?{warnings}:{})});
+    }catch(e){
+      const error='片段 '+(i+1)+' · '+(e as Error).message;
+      if(!rejected)throw Error(error);
+      rejected.set(i,error);
+    }
   });
+  if(!accepted.length)throw Error(rejected?.values().next().value||'没有可用片段');
+  return accepted;
 }
 // A failed audit reuses its extraction. Packing and merge order never depend on network timing.
 export const sizes={small:{count:5,chars:3000},balanced:{count:14,chars:7600},wide:{count:20,chars:10500}};
@@ -224,15 +253,15 @@ export async function execute(opts:{
   }
   async function process(jobs:Job[],phase:Phase){
     const {root,depth}=jobs[0];
-    const b=jobs.length===1?jobs[0].b:{...jobs[0].b,units:jobs.flatMap(j=>j.b.units)};
+    let b=jobs.length===1?jobs[0].b:{...jobs[0].b,units:jobs.flatMap(j=>j.b.units)};
     const label=(jobs.length===1?b.lane:'联合终审')+' · 第 '+jobs.map(j=>ordinal.get(j.root)).join('、')+' 组 · '+b.units.length+' 段'+(depth?'（拆分第 '+depth+' 层）':'');
     const invalid=new Set<Unit>();
     const call=<T>(fn:()=>Promise<T>)=>run?run.call(phase,label,fn):fn();
-    const read=(rows:ReturnType<typeof payload>,context='')=>call(async()=>{
+    const read=(rows:ReturnType<typeof payload>,context='',rejected?:Map<number,string>)=>call(async()=>{
       const raw=await send('atlas_extract',b.lane,messages(focus[b.lane]+instructions+'逐段覆盖不同日期、人物和因果。保持每条事件的原文日期在 quote 内，不得为压缩篇幅合并不同日期的事件。'+
         (context?'邻近原文仅用于理解指代，不提取、不引用邻近原文。':''),context?rows.map(x=>({...x,context})):rows));
       signal.throwIfAborted();
-      return extract(raw,rows,opts.model(b.lane));
+      return extract(raw,rows,opts.model(b.lane),rejected);
     });
     async function fragment(body:string,context:string,n:number):Promise<Block>{
       try{return (await read([{...payload(b.units)[0],body,maxItems:itemLimit(body)}],context))[0];}
@@ -247,7 +276,7 @@ export async function execute(opts:{
       const a=await fragment(left,'后文 '+right.slice(0,80),n+1);
       const c=await fragment(right,'前文 '+left.slice(-80),n+1);
       const items=[...new Map([...a.items,...c.items].map(x=>[JSON.stringify(x),x])).values()];
-      return {...a,items,skip:items.length?'':[a.skip,c.skip].filter(Boolean).join(' / '),split:true};
+      return {...a,items,skip:items.length?'':[a.skip,c.skip].filter(Boolean).join(' / '),split:true,warnings:[...a.warnings||[],...c.warnings||[]]};
     }
     // One extra pass over saturated fragments only. First-pass results stay
     // usable even if the supplement fails or the request allowance runs out.
@@ -265,6 +294,7 @@ export async function execute(opts:{
         });
         for(const [i,u] of targets.entries()){
           const saved=cache[u.hash];
+          if(additions[i].warnings?.length)(saved.warnings??=[]).push(...additions[i].warnings!.map(w=>'补查 · '+w));
           let added=0;
           delete saved.checkError;
           for(const extra of additions[i].items){
@@ -307,12 +337,19 @@ export async function execute(opts:{
       if(phase==='extract'){
         if(!b.reviewOnly){
           let rows:Block[];
-          try{rows=await read(payload(b.units));}
+          const rejected=new Map<number,string>();
+          try{rows=await read(payload(b.units),'',rejected);}
           catch(e){
             if(!splitOK(e,depth)||b.units.length!==1||b.units[0].body.length<160)throw e;
             rows=[await halves(b.units[0].body,depth)];
           }
           signal.throwIfAborted();
+          if(rejected.size){
+            failed.add(root);
+            persisting=true;
+            for(const [i,error] of rejected)await progress({...b,units:[b.units[i]]},phase,error,root);
+            b={...b,units:b.units.filter((_,i)=>!rejected.has(i))};
+          }
           b.units.forEach((u,i)=>cache[u.hash]=rows[i]);
           persisting=true;
           await progress(b,'extract',undefined,root);
@@ -338,6 +375,7 @@ export async function execute(opts:{
           const issues=rows[i];
           if(!issues){invalid.add(u);return;}
           const block=cache[u.hash],evidence=block.items.map(r=>r.quote).join('\n');
+          if(block.warnings)issues.push(...block.warnings);
           const cited=marks(evidence);
           const missing=[...new Set(marks(u.body).filter(m=>!cited.some(c=>c.axis===m.axis&&c.lo===m.lo&&c.hi===m.hi)).map(m=>m.label))];
           if(missing.length)issues.push('引文未覆盖的时间线索，请检查是否漏项 · '+missing.slice(0,8).join('、')+(missing.length>8?' 等共 '+missing.length+' 处':''));

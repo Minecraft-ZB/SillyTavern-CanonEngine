@@ -122,7 +122,7 @@
 }
 
 /* Retrieval: status, automation, isolated trials, and evidence. */
-#ce-recall{position:fixed;inset:0;box-sizing:border-box;width:min(590px,96vw);max-width:100vw;margin:auto;max-height:92dvh;overflow:hidden;
+#ce-recall{overflow:hidden;
   border:1px solid var(--ce-border);border-radius:18px;background:var(--ce-bg);color:var(--ce-ink);padding:0;text-align:left;font:14px/1.6 var(--ce-font)}
 #ce-recall[open]{display:flex;flex-direction:column}
 #ce-recall::backdrop{background:#070814ad;backdrop-filter:blur(4px)}
@@ -151,21 +151,28 @@
 #ce-recall button.ce-lookup:hover:not(:disabled){background:#ceccff}
 #ce-recall button.ce-stop{grid-column:1/-1;color:var(--ce-bad);background:var(--ce-error)}
 @media(max-width:650px),(max-height:520px){
- #ce-recall{width:100vw;max-height:100dvh;height:100dvh;border:0;border-radius:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
  #ce-recall .ce-recall-content{padding:10px}
  #ce-recall .ce-recall-card{padding:12px}
  #ce-recall header{padding:6px 10px}
  #ce-recall .ce-recall-actions button{padding:6px 4px}
 }
 
+/* One viewport for all main workspaces. Keep confirmation cards, the
+   floating HUD, embedded settings and host dialogs independent. */
+dialog:is(#ce-recall,#ce-monitor,#ce-workshop,#ce-prompts,#ce-studio,#ce-atlas,#ce-bridge,#ce-guide),
+.canon-graph-panel,.canon-inspector,.canon-report,.ci-big-backdrop,#ce-binding.canon-modal-backdrop{
+  position:fixed;inset:0;box-sizing:border-box;margin:0;width:100%;height:100vh;height:100dvh;
+  max-width:none;max-height:none;border:0;border-radius:0;
+  padding:env(safe-area-inset-top,0) env(safe-area-inset-right,0) env(safe-area-inset-bottom,0) env(safe-area-inset-left,0);
+}
 /* ---------------------------------------------------------------- history graph panel */
 /* Worldline: keep scrolling inside the active pane. */
 .canon-graph-panel {
   --wl-bg:var(--ce-bg); --wl-pane:var(--ce-panel); --wl-soft:var(--ce-raised); --wl-line:var(--ce-line);
   --wl-text:var(--ce-ink); --wl-sub:var(--ce-muted); --wl-mint:var(--ce-accent); --wl-amber:var(--ce-caution);
-  position:fixed; z-index:9999; inset:calc(var(--topBarBlockSize, 40px) + 8px) max(2vw, (100vw - 1480px)/2) 2vh;
+  z-index:9999;
   display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-rows:auto auto minmax(0,1fr);
-  background:var(--wl-bg); color:var(--wl-text); border:1px solid var(--wl-line); border-radius:17px;
+  background:var(--wl-bg); color:var(--wl-text);
   box-shadow:0 16px 70px #0008; font-size:15px; line-height:1.5; text-align:left; overflow:hidden;
   color-scheme:dark; isolation:isolate; overscroll-behavior:contain; outline:none;
 }
@@ -389,10 +396,9 @@
   .canon-graph-panel .cg-pages { border-bottom:1px solid var(--wl-line); }
 }
 
-/* Full-window diagrams. Reading views keep their shorter line length. */
+/* Diagram controls use a separate row. */
 .canon-graph-panel.cg-diagram {
-  inset:0; width:100%; max-width:none; height:100vh; height:100dvh; box-sizing:border-box;
-  border:0; border-radius:0; grid-template-rows:auto auto auto minmax(0,1fr);
+  grid-template-rows:auto auto auto minmax(0,1fr);
 }
 .cg-diagram .cg-body .cg-detail { width:clamp(340px,25vw,420px); }
 .cg-diagram .cn-bar {
@@ -525,8 +531,8 @@
 
 /* ---------------------------------------------------------------- analysis connection */
 .canon-status .canon-reply.cut { color: var(--warning, #e0a040); font-weight: 600; }
-.canon-report { position:fixed; inset:0; z-index:10000; background:rgba(0,0,0,.5); display:flex; align-items:center; justify-content:center; padding:16px; }
-.canon-report-card { background:var(--ce-panel); color:var(--ce-ink); border-radius:10px; width:min(900px, 100%); max-height:85vh; display:flex; flex-direction:column; padding:10px 12px; box-shadow:0 4px 24px rgba(0,0,0,.5); }
+.canon-report { position:fixed; inset:0; z-index:10000; background:rgba(0,0,0,.5); display:flex; align-items:center; justify-content:center; }
+.canon-report-card { background:var(--ce-panel); color:var(--ce-ink); width:100%; height:100%; min-height:0; display:flex; flex-direction:column; padding:10px 12px; box-shadow:0 4px 24px rgba(0,0,0,.5); }
 .canon-report-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; }
 .canon-report-text { white-space:pre-wrap; word-break:break-word; overflow:auto; margin:0; font-size:0.85em; line-height:1.45; }
 .canon-report-head span { display:flex; gap:6px; flex-shrink:0; } .canon-report-head .canon-btn { white-space:nowrap; width:auto; }
@@ -642,12 +648,10 @@ details.canon-card[open] > summary.canon-card-title { margin-bottom:4px; }
 /* 检查面板: a drawer at the right — grouped navigation, one scrolling page, cards with their actions in the header */
 .canon-inspector, .ci-big { --ci-line:var(--ce-line); --ci-accent:var(--ce-accent); --ci-soft:rgba(128,128,128,.14); --ci-softer:rgba(128,128,128,.06); }
 .canon-inspector {
-  position:fixed; top:var(--topBarBlockSize, 50px); right:0; height:calc(100dvh - var(--topBarBlockSize, 50px)); width:clamp(380px, 44vw, 780px); max-width:100vw; z-index:9998; display:flex; flex-direction:column;
-  background:var(--ce-panel); color:var(--ce-ink); border-left:1px solid var(--ci-line); box-shadow:-6px 0 24px rgba(0,0,0,.35); backdrop-filter:blur(var(--SmartThemeBlurStrength, 8px)); font-size:14px; line-height:1.5; }
+  z-index:9998; display:flex; flex-direction:column;
+  background:var(--ce-panel); color:var(--ce-ink);  backdrop-filter:blur(var(--SmartThemeBlurStrength, 8px)); font-size:14px; line-height:1.5; }
 .canon-inspector .menu_button { width:auto !important; margin:0; white-space:nowrap; flex:0 0 auto; }
 .canon-inspector [hidden] { display:none !important; }
-.ci-grip { position:absolute; left:-3px; top:0; bottom:0; width:6px; cursor:ew-resize; }
-.ci-grip:hover { background:var(--ci-accent); opacity:.4; }
 .ci-headbar { display:flex; align-items:center; gap:10px; padding:8px 12px; border-bottom:1px solid var(--ci-line); }
 .ci-heading { display:flex; align-items:baseline; gap:10px; flex:1 1 auto; min-width:0; }
 .ci-heading b { font-size:1.05em; white-space:nowrap; }
@@ -739,8 +743,8 @@ details.canon-card[open] > summary.canon-card-title { margin-bottom:4px; }
 .ci-cbgraph-big { position:absolute; top:6px; right:6px; width:28px; height:28px; padding:0; border-radius:6px; border:1px solid var(--ci-line); background:var(--ce-panel); color:inherit; font-size:16px; line-height:26px; text-align:center; cursor:pointer; opacity:.7; }
 .ci-cbgraph-big:hover { opacity:1; border-color:var(--ci-accent); }
 /* the 设定 graph in a large window over everything (the panel keeps its size) */
-.ci-big-backdrop { position:fixed; inset:0; z-index:10001; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; padding:2vh 2vw; box-sizing:border-box; }
-.ci-big { width:100%; max-width:1600px; height:100%; box-sizing:border-box; display:flex; flex-direction:column; gap:6px; padding:10px 14px 12px; border-radius:12px; border:1px solid var(--ci-line);
+.ci-big-backdrop { position:fixed; inset:0; z-index:10001; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; }
+.ci-big { width:100%; height:100%; box-sizing:border-box; display:flex; flex-direction:column; gap:6px; padding:10px 14px 12px;
   background:var(--ce-panel); color:var(--ce-ink); box-shadow:0 10px 40px rgba(0,0,0,.45); backdrop-filter:blur(max(12px, var(--SmartThemeBlurStrength, 12px))); font-size:14px; line-height:1.5; }
 .ci-big .menu_button { width:auto !important; margin:0; white-space:nowrap; flex:0 0 auto; }
 .ci-big-head { display:flex; align-items:center; gap:8px; }
@@ -797,7 +801,6 @@ details.canon-card[open] > summary.canon-card-title { margin-bottom:4px; }
 .ci-arrow { margin-left:auto; opacity:.6; }
 @media (max-width: 760px) {
   .canon-inspector { left:0; width:100% !important; border-left:0; }
-  .ci-grip { display:none; }
   .ci-grid { grid-template-columns:1fr; grid-template-rows:auto 1fr; }
   .ci-cmp { grid-template-columns:1fr; }
 }
@@ -810,7 +813,8 @@ details.canon-card[open] > summary.canon-card-title { margin-bottom:4px; }
 .ci-indent { margin-left: 1.2em; padding-left: 8px; border-left: 2px solid var(--SmartThemeBorderColor, #8884); margin-top: 4px; }
 
 /* Copilot dialog */
-.canon-cp { width:min(760px, 100%); }
+#ce-binding .canon-modal{width:100%;height:100%;max-height:none;border:0;border-radius:0}
+.canon-report-card>.canon-report-text,.canon-cp-body{flex:1;min-height:0}
 .canon-cp-body { overflow:auto; display:flex; flex-direction:column; gap:8px; }
 .canon-cp-sec { padding:6px 8px; border-radius:6px; background:rgba(127,127,127,.12); }
 .canon-cp-ok { border-left:3px solid #3a9d5d; } .canon-cp-bad { border-left:3px solid #c0503c; }
@@ -970,7 +974,7 @@ details.canon-card[open] > summary.canon-card-title { margin-bottom:4px; }
 }
 
 /* Prompt center */
-#ce-prompts{position:fixed;inset:0;margin:auto;width:min(1110px,96vw);height:min(870px,94dvh);max-width:100vw;max-height:100dvh;padding:0;color:var(--ce-ink);background:var(--ce-panel);border:1px solid var(--ce-border);border-radius:17px;overflow:hidden;font:14px/1.55 var(--ce-font);box-shadow:0 24px 90px #0008}
+#ce-prompts{color:var(--ce-ink);background:var(--ce-panel);overflow:hidden;font:14px/1.55 var(--ce-font)}
 #ce-prompts[open]{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto}
 #ce-prompts::backdrop{background:#080a10bc;backdrop-filter:blur(4px)}
 #ce-prompts *{box-sizing:border-box;min-width:0;text-shadow:none}
@@ -1021,7 +1025,6 @@ details.canon-card[open] > summary.canon-card-title { margin-bottom:4px; }
 #ce-prompts .cp-confirm section>div:first-of-type{margin:14px 0;color:var(--ce-muted);line-height:1.85}
 #ce-prompts .cp-confirm section>div:first-of-type button{width:100%;margin-top:7px}
 @media(max-width:750px),(max-height:520px){
-  #ce-prompts{width:100vw;height:100dvh;max-height:100dvh;border-radius:0;border:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
   #ce-prompts :is(header,footer,.cp-bar){padding:7px 10px;gap:6px}
   #ce-prompts .cp-brand,#ce-prompts strong{font-size:16px}
   #ce-prompts .cp-applied{font-size:11px}
@@ -1049,7 +1052,7 @@ details.canon-card[open] > summary.canon-card-title { margin-bottom:4px; }
 }
 
 /* World studio. Keep popovers, scroll and focus inside the authoring dialog. */
-:is(#ce-studio,#ce-atlas){padding:0;overflow:hidden;isolation:isolate;position:fixed;inset:0;margin:auto;width:min(1460px,96vw);height:94vh;height:94dvh;max-width:100vw;max-height:100dvh;background:var(--ce-bg);color:var(--ce-ink);border:1px solid var(--ce-border);border-radius:18px;box-shadow:0 26px 110px #0009;font:14px/1.55 var(--ce-font);text-align:left}
+:is(#ce-studio,#ce-atlas){overflow:hidden;isolation:isolate;background:var(--ce-bg);color:var(--ce-ink);font:14px/1.55 var(--ce-font);text-align:left}
 :is(#ce-studio,#ce-atlas)[open]{display:flex;flex-direction:column}
 :is(#ce-studio,#ce-atlas)::backdrop{background:#08090fd4;backdrop-filter:blur(4px)}
 :is(#ce-studio,#ce-atlas),:is(#ce-studio,#ce-atlas) *{box-sizing:border-box;text-shadow:none}
@@ -1118,7 +1121,6 @@ details.canon-card[open] > summary.canon-card-title { margin-bottom:4px; }
 :is(#ce-studio,#ce-atlas) .ws-message{white-space:pre-wrap;color:var(--ce-muted);margin:16px 0;line-height:1.7}
 :is(#ce-studio,#ce-atlas) .ws-options{justify-content:flex-end;flex-wrap:wrap}
 @media(max-width:960px),(max-height:525px){
-  :is(#ce-studio,#ce-atlas){width:100vw;height:100dvh;border:none;border-radius:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
   :is(#ce-studio,#ce-atlas) nav{display:flex!important;gap:4px;padding:4px 10px;background:var(--ce-bg)}
   :is(#ce-studio,#ce-atlas) nav button{background:transparent;border-color:transparent;color:var(--ce-muted)}
   :is(#ce-studio,#ce-atlas) nav button[aria-pressed=true]{color:var(--ce-ink)}
@@ -1159,7 +1161,7 @@ details.canon-card[open] > summary.canon-card-title { margin-bottom:4px; }
 #ce-atlas .ws-audit [data-unit]{text-align:left;white-space:normal;overflow-wrap:anywhere;height:auto}
 
 /* Per-card variable bridge */
-#ce-bridge{position:fixed;inset:0;margin:auto;padding:0;width:min(1160px,96vw);height:min(940px,94dvh);max-width:100vw;max-height:100dvh;background:var(--ce-bg);color:var(--ce-ink);font:14px/1.55 var(--ce-font);border:1px solid var(--ce-border);border-radius:18px;overflow:hidden;text-align:left;box-shadow:0 22px 80px #0009}
+#ce-bridge{background:var(--ce-bg);color:var(--ce-ink);font:14px/1.55 var(--ce-font);overflow:hidden;text-align:left}
 #ce-bridge[open]{display:flex;flex-direction:column}
 #ce-bridge::backdrop{background:#08090fd4;backdrop-filter:blur(4px)}
 #ce-bridge,#ce-bridge *{box-sizing:border-box;min-width:0;text-shadow:none;overflow-wrap:anywhere}
@@ -1209,7 +1211,6 @@ details.canon-card[open] > summary.canon-card-title { margin-bottom:4px; }
 #ce-overview .co-variables>div{padding:6px 0;overflow-wrap:anywhere;white-space:pre-wrap}
 #ce-overview .co-variables small{color:var(--ce-accent)}
 @media(max-width:800px),(max-height:520px){
-  #ce-bridge{width:100vw;height:100dvh;border:none;border-radius:0; padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
   #ce-bridge main{grid-template-columns:1fr}
   #ce-bridge :is(header,footer,.cb-id,section){padding:7px 10px;gap:6px}
   #ce-bridge header b{font-size:15px}
@@ -1256,7 +1257,7 @@ details.canon-card[open] > summary.canon-card-title { margin-bottom:4px; }
 
 /* First-run guide. Only the reading pane scrolls, even under a phone keyboard. */
 #ce-guide,#ce-guide *{box-sizing:border-box;min-width:0;text-shadow:none}
-#ce-guide{position:fixed;inset:0;padding:0;margin:auto;width:min(890px,95vw);height:min(690px,94dvh);max-width:100vw;max-height:100dvh;overflow:hidden;color:var(--ce-ink);background:var(--ce-panel);border:1px solid var(--ce-border);border-radius:20px;box-shadow:0 24px 90px #0009;font:15px/1.7 var(--ce-font);text-align:left;overflow-wrap:anywhere}
+#ce-guide{overflow:hidden;color:var(--ce-ink);background:var(--ce-panel);font:15px/1.7 var(--ce-font);text-align:left;overflow-wrap:anywhere}
 #ce-guide::backdrop{background:#050711be;backdrop-filter:blur(4px)}
 #ce-guide[open]{display:flex;flex-direction:column}
 #ce-guide :is(header,header b,.cg-card,.cg-actions,.cg-bar,.cg-controls){display:flex;align-items:center;gap:10px}
@@ -1301,7 +1302,6 @@ details.canon-card[open] > summary.canon-card-title { margin-bottom:4px; }
 #ce-guide .cg-info{background:var(--ce-selected);padding:8px 16px;font-size:14px;max-height:18dvh;overflow:auto}
 #ce-binding .canon-row{flex-wrap:wrap}
 @media(max-width:700px),(max-height:520px){
-  #ce-guide{width:100vw;height:100dvh;border:none;border-radius:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
   #ce-guide header{padding:5px 12px}
   #ce-guide .cg-body{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
   #ce-guide nav{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;padding:6px 8px;border:none}
@@ -1349,7 +1349,15 @@ details.canon-card[open] > summary.canon-card-title { margin-bottom:4px; }
 #ce-atlas.at-live [data-do=close]{background:var(--ce-raised);width:auto;padding:6px 14px}
 #ce-atlas.at-live [data-do=close] svg{display:none}
 #ce-atlas.at-live [data-do=close]::after{content:'收起'}
-#ce-atlas #at-dashboard{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:clamp(14px,3vw,36px);width:min(100%,860px);margin:auto;overflow-wrap:anywhere}
+#ce-atlas #at-dashboard{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:clamp(14px,3vw,36px);width:100%;margin:0;overflow-wrap:anywhere}
+#ce-atlas .at-grid{display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+#ce-atlas .at-grid>div{min-width:0}
+@media(min-width:1060px){
+  #ce-atlas .at-grid{grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:clamp(20px,3vw,56px)}
+  #ce-atlas .at-grid #at-log{max-height:52dvh}
+  #ce-recall .ce-recall-content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+  #ce-recall .ce-recall-state{grid-column:1/-1}
+}
 #ce-atlas #at-dashboard h3{margin:0;border:0;padding:0;font-size:18px}
 #ce-atlas .at-live-head,#ce-atlas #at-workers-live{display:flex;align-items:center;justify-content:space-between;gap:10px}
 #ce-atlas .at-live-head button{width:auto;font-size:13px}

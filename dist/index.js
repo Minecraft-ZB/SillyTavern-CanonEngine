@@ -4973,8 +4973,8 @@ function recheckBatch(c, id2) {
   const b = c.assetJournal?.find((x) => x.id === id2);
   const m = c.manifest.find((x) => x.messageId === b?.anchor.messageId && x.variantId === b?.anchor.variantId);
   if (!m || !b || m.contentHash === b.anchor.contentHash) throw Error("\u539F\u56DE\u590D\u5DF2\u7ECF\u5207\u6362\u6216\u65E0\u9700\u6838\u5BF9");
-  const candidate = { ...b, anchor: { ...m } };
-  const verified = assetState({ ...c, assetJournal: c.assetJournal.map((x) => x === b ? candidate : x) });
+  const candidate2 = { ...b, anchor: { ...m } };
+  const verified = assetState({ ...c, assetJournal: c.assetJournal.map((x) => x === b ? candidate2 : x) });
   if (!verified.history.some((h) => h.batch === id2)) throw Error("\u8FD9\u6279\u64CD\u4F5C\u4ECD\u65E0\u6CD5\u7ED3\u7B97\uFF0C\u8BF7\u5148\u68C0\u67E5\u524D\u9762\u7684\u8BB0\u5F55");
   b.anchor = { ...m };
 }
@@ -37090,7 +37090,7 @@ var WorldIndex = class _WorldIndex {
 
 // src/core/runtime/types.ts
 var STORAGE_VERSION = 1;
-var ENGINE_RELEASE = "1.73.0";
+var ENGINE_RELEASE = "1.73.1";
 
 // src/core/runtime/worldset.ts
 var WORLD_MARK_RE = /[(（]\s*(?:本局设定|world change)\s*[)）]/i;
@@ -46064,7 +46064,7 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
           draft = await firstDraft();
           this.checkFences(fences, excludeLast);
         }
-        let candidate = continuing ? joinContinuation(continuedEntry.text, draft) : draft;
+        let candidate2 = continuing ? joinContinuation(continuedEntry.text, draft) : draft;
         if (!continuing && !draft.trim()) {
           const info2 = this.host.model.lastDraftInfo?.() || null;
           const why = info2 ? ` twice (last: finish reason ${info2.finish ?? "unknown"}, ${info2.outputTokens ?? "?"} output tokens of which ${info2.reasoningTokens ?? 0} reasoning${info2.maxTokens ? `, limit ${info2.maxTokens}` : ""})` : " twice";
@@ -46077,7 +46077,7 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
         for (let attempt = 0; attempt <= this.settings.maxRepairs + (lastResort ? 1 : 0); attempt++) {
           log.stage = "evaluate";
           this.setStatus("validating", attempt > this.settings.maxRepairs ? "Re-checking final HARD repair\u2026" : attempt ? `Re-checking repaired draft (${attempt}/${this.settings.maxRepairs})\u2026` : "Validating\u2026");
-          let review = await this.reviewCandidate({ text: candidate, verifiedAssets, index: rIndex, userEntry: lastIsUser || op !== "continue" ? userEntry : null, operationId, signal: abort.signal, mode: "draft", plan: plan3, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: lp?.notes || [], stagedHard: lp?.stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept });
+          let review = await this.reviewCandidate({ text: candidate2, verifiedAssets, index: rIndex, userEntry: lastIsUser || op !== "continue" ? userEntry : null, operationId, signal: abort.signal, mode: "draft", plan: plan3, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: lp?.notes || [], stagedHard: lp?.stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept });
           this.checkFences(fences, excludeLast);
           let adj = null;
           let adjTo = clock;
@@ -46108,7 +46108,7 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
             log.stage = "evaluate";
             const stagedIndex = new WorldIndex(pack2, this.overlay(rIndex.state, adj.records.filter((r) => r.storyTime.lo <= end.lo)));
             const stagedHard = new Map([...lp?.stagedHard || [], ...adj.stagedHard]);
-            review = await this.reviewCandidate({ text: candidate, verifiedAssets, index: stagedIndex, userEntry: lastIsUser || op !== "continue" ? userEntry : null, operationId, signal: abort.signal, mode: "draft", plan: plan3, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: [...lp?.notes || [], ...adj.notes], stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept });
+            review = await this.reviewCandidate({ text: candidate2, verifiedAssets, index: stagedIndex, userEntry: lastIsUser || op !== "continue" ? userEntry : null, operationId, signal: abort.signal, mode: "draft", plan: plan3, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: [...lp?.notes || [], ...adj.notes], stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept });
             review.gate = runGate({
               pack: pack2,
               index: stagedIndex,
@@ -46144,13 +46144,13 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
             this.checkFences(fences, excludeLast);
           }
           const violations = [...review.gate.violations, ...review.gate.coverageGaps.map((g) => `Coverage gap: ${g}`)];
-          log.reviewed(attempt + 1, candidate.length, review.text.length, review.evaluation.violations.map((v) => v.code), violations, review.gate.warnings);
+          log.reviewed(attempt + 1, candidate2.length, review.text.length, review.evaluation.violations.map((v) => v.code), violations, review.gate.warnings);
           trace.attempts.push({
-            candidateHash: sha256(candidate),
+            candidateHash: sha256(candidate2),
             violations,
             coverageGaps: review.gate.coverageGaps,
             manifestId: review.manifest?.manifestId || "",
-            ...this.settings.debug ? { draft: candidate, warnings: review.gate.warnings.slice(0, 20) } : {}
+            ...this.settings.debug ? { draft: candidate2, warnings: review.gate.warnings.slice(0, 20) } : {}
           });
           if (!violations.length && review.manifest?.complete) {
             accepted = { review, adj };
@@ -46202,7 +46202,7 @@ Why the drafts were rejected: ${violations.slice(0, 4).join(" | ")}`;
 Existing part of the reply (keep it unchanged; output only the continuation):
 ${continuedEntry.text}` : ""), excludeLastAssistant: excludeLast, signal: abort.signal }), this.settings.draftTimeoutMs, abort.signal, this.draftTimeoutMessage()));
           this.checkFences(fences, excludeLast);
-          candidate = continuing ? joinContinuation(continuedEntry.text, draft) : draft;
+          candidate2 = continuing ? joinContinuation(continuedEntry.text, draft) : draft;
         }
         if (!accepted) {
           throw new EngineError("narrative_validation_failure", `The reply could not be validated within ${this.settings.maxRepairs} repairs${lastResort ? " plus a final HARD repair" : ""}. Last problems: ${lastViolations.slice(0, 3).join(" | ")}`);
@@ -46214,7 +46214,7 @@ ${continuedEntry.text}` : ""), excludeLastAssistant: excludeLast, signal: abort.
         const lastEntry = this.host.readTranscript().slice(-1)[0];
         const messageId = (op === "swipe" || op === "continue") && lastEntry && lastEntry.role === "gm" ? lastEntry.messageId : newId("msg");
         const variantId = newId("var");
-        const contentHash = this.host.hashAssistant(candidate);
+        const contentHash = this.host.hashAssistant(candidate2);
         const interp = this.interpretationFromGate(messageId, variantId, contentHash, accepted.review.gate, accepted.review, index, userEntry, clock, "engine_commit", commitId);
         if (plan3) interp.planId = plan3.planId;
         if (turn?.accept) interp.accepted = { waived: accepted.review.gate.waived || [] };
@@ -46246,7 +46246,7 @@ ${continuedEntry.text}` : ""), excludeLastAssistant: excludeLast, signal: abort.
         }
         this.checkFences(fences, excludeLast);
         if (prof && this.host.panelRelations) {
-          recordPanelRelations(rIndex, interp, prof.profile.playerId, this.host.panelRelations(candidate, true));
+          recordPanelRelations(rIndex, interp, prof.profile.playerId, this.host.panelRelations(candidate2, true));
         }
         this.stampBasis(interp, index, accepted.review.text);
         if (accepted.review.manifest) {
@@ -46254,17 +46254,17 @@ ${continuedEntry.text}` : ""), excludeLastAssistant: excludeLast, signal: abort.
           trimManifests(c);
         }
         const info = this.host.model.lastDraftInfo?.() || null;
-        this.lastReply = { chars: replyChars(continuing ? draft : candidate), ...info || {} };
+        this.lastReply = { chars: replyChars(continuing ? draft : candidate2), ...info || {} };
         if (turn) {
           this.setStatus("awaiting", "Waiting for the player to approve the correction");
-          const ok = await turn.decide({ reply: candidate, waived: accepted.review.gate.waived || [] }, abort.signal);
+          const ok = await turn.decide({ reply: candidate2, waived: accepted.review.gate.waived || [] }, abort.signal);
           if (!ok) throw new EngineError("cancelled", "the correction was not approved");
           this.checkFences(fences, excludeLast);
           for (const m of c.manualRecords || []) if (m.provisional === turn.id) delete m.provisional;
           this.setStatus("committing", "Saving\u2026");
         }
         log.stage = "publish";
-        const done = await this.commit(c, { op, interp, fences, candidate, commitId, messageId, variantId, contentHash });
+        const done = await this.commit(c, { op, interp, fences, candidate: candidate2, commitId, messageId, variantId, contentHash });
         committed = true;
         if (!done.saved) {
           const msg = `The reply is in the chat, but saving it failed (${c.recoveryState.reason || "unknown error"}). Use Retry to save again.`;
@@ -51804,13 +51804,6 @@ function createInspector(d) {
   let bigEl = null;
   const E2 = () => d.engine();
   const camp = () => E2().campaign();
-  const width = () => {
-    try {
-      return Number(localStorage.getItem("canon-insp-width")) || 0;
-    } catch {
-      return 0;
-    }
-  };
   function toggle(open) {
     const s = d.settings();
     s.inspectorOpen = open;
@@ -52201,7 +52194,7 @@ function createInspector(d) {
       <button class="menu_button ci-x" data-act="close" title="${esc6(t("ciClose"))}">\u2715</button></div>`;
     const tools2 = `<div class="ci-tools"><div class="ci-search"><input class="text_pole ci-filter" type="search" placeholder="${esc6(t("ciFilter"))}" value="${esc6(filters.get(tab) || "")}"><span class="ci-count"></span></div>${pg.secs.length > 1 ? `<div class="ci-jumps">${pg.secs.map((x) => `<button class="ci-jump" data-jump="${x.id}">${esc6(x.label)}</button>`).join("")}</div>` : ""}</div>`;
     const main = `<div class="ci-page">${pg.html}<div class="ci-empty ci-nomatch" hidden>${esc6(t("ciNoMatch"))}</div></div>`;
-    const html = `${head}<div class="ci-grid"><nav class="ci-nav">${n.html}</nav><div class="ci-main">${tools2}<div class="ci-scroll">${main}</div></div></div><div class="ci-grip" title="${esc6(t("ciResize"))}"></div>`;
+    const html = `${head}<div class="ci-grid"><nav class="ci-nav">${n.html}</nav><div class="ci-main">${tools2}<div class="ci-scroll">${main}</div></div></div>`;
     if (!force && html === lastHtml && tab === lastTab) return;
     const sc = el.querySelector(".ci-scroll");
     if (sc && lastTab) scrolls.set(lastTab, sc.scrollTop);
@@ -52276,8 +52269,6 @@ function createInspector(d) {
     el = document.createElement("div");
     el.id = "canon-inspector";
     el.className = "canon-inspector";
-    const wd = width();
-    if (wd) el.style.width = `${wd}px`;
     document.body.appendChild(el);
     el.addEventListener("toggle", (ev) => {
       const det = ev.target;
@@ -52314,23 +52305,6 @@ function createInspector(d) {
     });
     el.addEventListener("keydown", (ev) => {
       if (ev.key === "Escape" && !ev.target.closest("textarea")) toggle(false);
-    });
-    el.addEventListener("pointerdown", (ev) => {
-      if (!ev.target.classList.contains("ci-grip")) return;
-      ev.preventDefault();
-      const move = (e) => {
-        if (el) el.style.width = `${Math.max(340, Math.min(window.innerWidth - 40, window.innerWidth - e.clientX))}px`;
-      };
-      const up = () => {
-        window.removeEventListener("pointermove", move);
-        window.removeEventListener("pointerup", up);
-        try {
-          localStorage.setItem("canon-insp-width", String(el?.offsetWidth || 0));
-        } catch {
-        }
-      };
-      window.addEventListener("pointermove", move);
-      window.addEventListener("pointerup", up);
     });
     el.addEventListener("click", (ev) => {
       const b = ev.target.closest("[data-tab],[data-act],[data-jump]");
@@ -54768,8 +54742,7 @@ async function parallel(run2, lanes3, query, secretId, signal, send, observe, op
 // src/hosts/sillytavern/monitor-style.ts
 var style = `
 #ce-monitor {--bg:var(--ce-bg);--card:var(--ce-card);--ink:var(--ce-ink);--muted:var(--ce-muted);--line:var(--ce-line);--mint:var(--ce-good);--blue:var(--ce-accent);--red:var(--ce-bad);--gold:var(--ce-caution);
-position:fixed;inset:0;box-sizing:border-box;width:min(880px,94vw);height:min(900px,92dvh);max-height:96dvh;max-width:100vw;padding:0;margin:auto;
-background:var(--bg);color:var(--ink);border:1px solid var(--ce-border);border-radius:19px;box-shadow:0 18px 80px #0008;
+background:var(--bg);color:var(--ink);
 font:14px/1.55 var(--ce-font);text-align:left;overflow:hidden;color-scheme:dark;text-shadow:none;}
 #ce-monitor[open]{display:flex;flex-direction:column}
 #ce-monitor::backdrop{background:#0208139c;backdrop-filter:blur(3px)}
@@ -54834,7 +54807,6 @@ font:14px/1.55 var(--ce-font);text-align:left;overflow:hidden;color-scheme:dark;
 #ce-monitor :is(.kinds,.tool) button[aria-pressed=true]{border-color:var(--ce-accent);color:var(--ce-accent);background:var(--ce-selected)}
 #ce-monitor footer{background:var(--ce-panel)}
 @media(max-width:650px),(max-height:520px){
-#ce-monitor{margin:auto 0 0;width:100vw;max-width:100vw;height:100dvh;max-height:calc(100dvh - env(safe-area-inset-top,0px));border-radius:0;padding-inline:env(safe-area-inset-left,0px) env(safe-area-inset-right,0px)}
 #ce-monitor header{padding:10px 12px 7px}
 #ce-monitor .title{font-size:17px}
 #ce-monitor .bar{margin:0 12px 8px;padding:9px 10px}
@@ -58079,8 +58051,75 @@ function notifyDone(info, opts) {
   return done;
 }
 
+// src/hosts/sillytavern/atlas-transport.ts
+var endpoint = "/api/backends/chat-completions/generate";
+var post2 = (url, init2) => {
+  const signal = init2.signal;
+  signal?.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url, true);
+    new Headers(init2.headers).forEach((v, k) => xhr.setRequestHeader(k, v));
+    function abort() {
+      xhr.abort();
+      reject(signal.reason);
+    }
+    xhr.onloadend = () => signal?.removeEventListener("abort", abort);
+    xhr.onerror = () => reject(Error("\u89E3\u6790\u4E13\u7EBF\u7F51\u7EDC\u9519\u8BEF \xB7 network error"));
+    xhr.onload = () => {
+      if (!xhr.status) return reject(Error("\u89E3\u6790\u4E13\u7EBF\u672A\u6536\u5230\u670D\u52A1\u54CD\u5E94"));
+      const headers2 = new Headers();
+      for (const key2 of ["x-luker-generation-id", "x-luker-generation-attempt"]) {
+        const value = xhr.getResponseHeader(key2);
+        if (value) headers2.set(key2, value);
+      }
+      resolve(new Response(xhr.status === 204 ? null : xhr.responseText, { status: xhr.status, headers: headers2 }));
+    };
+    signal?.addEventListener("abort", abort, { once: true });
+    xhr.send(init2.body);
+  });
+};
+async function isolatedPost(body, headers2, signal) {
+  signal.throwIfAborted();
+  const host2 = globalThis;
+  const delivery = host2.__lukerDelivery;
+  const target = { fetch: post2, Headers, Response };
+  if (delivery || host2.__lukerFetchProxyDisposer) {
+    try {
+      if (typeof delivery?.subscribe !== "function") throw Error();
+      const url = "/scripts/ws-delivery.js";
+      const { installFetchProxy } = await import(
+        /* @vite-ignore */
+        url
+      );
+      installFetchProxy(delivery, { targetWindow: target, originalFetch: post2, getExtraHeaders: () => Object.fromEntries(new Headers(headers2)) });
+      if (target.fetch === post2) throw Error();
+    } catch {
+      throw Error("Luker \u5B9E\u65F6\u901A\u9053\u672A\u5C31\u7EEA\uFF0C\u672C\u6B21\u672A\u53D1\u9001\u3002\u8BF7\u5237\u65B0\u9152\u9986\u6216\u5173\u95ED\u89E3\u6790\u4E13\u7EBF\u3002");
+    }
+  }
+  signal.throwIfAborted();
+  const response = await target.fetch(endpoint, { method: "POST", headers: headers2, signal, body: JSON.stringify(body) });
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {
+    });
+    throw Error("\u89E3\u6790\u4E13\u7EBF HTTP " + response.status);
+  }
+  const raw2 = await response.text();
+  signal.throwIfAborted();
+  let data;
+  try {
+    data = JSON.parse(raw2);
+  } catch {
+    throw Error("\u89E3\u6790\u4E13\u7EBF\u672A\u6536\u5230\u6709\u6548 JSON\uFF0C\u8BF7\u68C0\u67E5\u8FDE\u63A5\u548C\u767B\u5F55\u72B6\u6001");
+  }
+  if (response.headers.has("x-luker-generation-id") && data && Object.keys(data).length === 0)
+    throw Error("\u4EC5\u6536\u5230 Luker \u4EFB\u52A1\u56DE\u6267\uFF0C\u672A\u6536\u5230\u6A21\u578B\u7ED3\u679C\u3002\u5DF2\u53D1\u9001\u7684\u8BF7\u6C42\u53EF\u80FD\u8BA1\u8D39\uFF0C\u8BF7\u68C0\u67E5\u5B9E\u65F6\u8FDE\u63A5\u3002");
+  return data;
+}
+
 // src/hosts/sillytavern/atlas-channel.ts
-var defaultChannel = { isolated: true, effort: "default", prefix: "", tools: false };
+var defaultChannel = { isolated: true, effort: "default", prefix: "", tools: true };
 var modes = { default: "DeepSeek \u5173\u95ED\uFF0C\u5176\u4ED6\u8DDF\u968F\u8FDE\u63A5", auto: "\u8DDF\u968F\u8FDE\u63A5", off: "\u5173\u95ED\u63A8\u7406", low: "\u4F4E", high: "\u9AD8", max: "\u6700\u9AD8" };
 function presetText(raw2, json) {
   if (!json) return raw2.trim();
@@ -58111,8 +58150,9 @@ function routeInfo(c, id2, options2) {
   const requested = options2.effort === "default" ? ds ? "off" : "auto" : options2.effort;
   const effort = !controlled || thinkingOnly && requested === "off" ? "auto" : requested;
   const route = direct ? "\u89E3\u6790\u4E13\u7EBF" : id2 === "flash" ? "\u534F\u4F5C\u8FDE\u63A5" : "\u9152\u9986\u8FDE\u63A5";
-  const info = route + " \xB7 " + (effort === "auto" ? "\u63A8\u7406\u8DDF\u968F\u8FDE\u63A5" : effort === "off" ? "\u8BF7\u6C42\u5173\u95ED\u63A8\u7406" : "\u8BF7\u6C42\u63A8\u7406\u300C" + modes[effort] + "\u300D") + (effort !== requested ? "\uFF08\u6B64\u8FDE\u63A5\u4E0D\u652F\u6301\u5355\u72EC\u8986\u76D6\uFF09" : "") + (options2.tools ? " \xB7 \u5141\u8BB8\u63D0\u4EA4\u5DE5\u5177" : "") + (options2.prefix ? " \xB7 \u524D\u7F6E " + options2.prefix.length + " \u5B57\u7B26" : "");
-  return { direct, effort, info, profile: profile2, ds, thinkingOnly };
+  const tools2 = options2.tools && (id2 === "story" ? c.mainApi === "openai" && !!c.generateTaskSenders?.sendOpenAIRequest : profile2?.mode !== "tc");
+  const info = route + " \xB7 " + (effort === "auto" ? "\u63A8\u7406\u8DDF\u968F\u8FDE\u63A5" : effort === "off" ? "\u8BF7\u6C42\u5173\u95ED\u63A8\u7406" : "\u8BF7\u6C42\u63A8\u7406\u300C" + modes[effort] + "\u300D") + (effort !== requested ? "\uFF08\u6B64\u8FDE\u63A5\u4E0D\u652F\u6301\u5355\u72EC\u8986\u76D6\uFF09" : "") + (tools2 ? " \xB7 \u5141\u8BB8\u63D0\u4EA4\u5DE5\u5177" : options2.tools ? " \xB7 \u6B64\u8FDE\u63A5\u53EA\u6536 JSON \u6587\u5B57" : "") + (options2.prefix ? " \xB7 \u524D\u7F6E " + options2.prefix.length + " \u5B57\u7B26" : "");
+  return { direct, effort, tools: tools2, info, profile: profile2, ds, thinkingOnly };
 }
 var spec = { extract: ["entries", "\u63D0\u4EA4\u672C\u7EC4\u9010\u6BB5\u63D0\u53D6\u7ED3\u679C"], scout: ["rows", "\u63D0\u4EA4\u672C\u7EC4\u9010\u6BB5\u7C97\u8BFB\u7D22\u5F15"], review: ["reviews", "\u63D0\u4EA4\u672C\u6279\u9010\u6BB5\u7EC8\u5BA1\u610F\u89C1"] };
 function submission(stage) {
@@ -58139,51 +58179,63 @@ function reviewOverhead(o) {
   const extra = JSON.stringify(applyChannel(plain, "review", o)).length - JSON.stringify(plain).length;
   return extra + (o.tools ? JSON.stringify({ tools: [submission("review")], tool_choice: "auto" }).length : 0);
 }
+function atlasCalls(data) {
+  const first = data?.choices?.[0]?.message;
+  const calls2 = first?.tool_calls ?? data?.tool_calls;
+  if (calls2?.length) return calls2;
+  if (first?.function_call) return [{ function: first.function_call }];
+  const parts2 = data?.candidates?.[0]?.content?.parts;
+  if (Array.isArray(parts2)) return parts2.filter((v) => v?.functionCall).map(({ functionCall: f }) => ({ function: { name: f.name, arguments: f.args } }));
+  if (Array.isArray(data?.content)) return data.content.filter((v) => v?.type === "tool_use").map((v) => ({ function: { name: v.name, arguments: v.input } }));
+  if (Array.isArray(data?.output)) return data.output.filter((v) => v?.type === "function_call").map((v) => ({ function: v }));
+  return [];
+}
+function parseSubmission(raw2, stage) {
+  let text2 = raw2.trim().replace(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i, "$1");
+  const tag2 = text2.match(/^<function[=:]\s*([\w.-]+)>\s*([\s\S]+?)\s*<\/function>$/);
+  if (tag2) {
+    if (tag2[1] !== "canon_atlas_" + stage) throw Error("\u6587\u672C\u4E2D\u7684\u5DE5\u5177\u4E0E\u5F53\u524D\u6B65\u9AA4\u4E0D\u7B26\uFF0C\u672A\u6267\u884C\u5176\u4ED6\u5DE5\u5177");
+    text2 = tag2[2];
+  }
+  try {
+    return JSON.parse(text2);
+  } catch {
+  }
+  let quoted2 = false, depth = 0, fixed = "";
+  for (let i = 0; i < text2.length; i++) {
+    const c = text2[i];
+    if (quoted2 && c === "\\") {
+      fixed += text2.slice(i, i + 2);
+      i++;
+      continue;
+    }
+    if (c === '"') quoted2 = !quoted2;
+    if (quoted2 && /[\n\r\t]/.test(c)) {
+      fixed += JSON.stringify(c).slice(1, -1);
+      continue;
+    }
+    fixed += c;
+    if (quoted2) continue;
+    if (c === "{" || c === "[") depth++;
+    if ((c === "}" || c === "]") && --depth === 0) {
+      if (/^[\s}\]]*$/.test(text2.slice(i + 1))) try {
+        return JSON.parse(fixed);
+      } catch {
+      }
+      break;
+    }
+  }
+  throw Error("\u6A21\u578B\u6CA1\u6709\u8FD4\u56DE\u5B8C\u6574\u7684 JSON\uFF0C\u8BF7\u68C0\u67E5\u5DE5\u5177\u53C2\u6570\u6216\u6587\u5B57\u683C\u5F0F");
+}
 function submitResult(stage, calls2) {
   const f = calls2?.[0]?.function;
   if (!Array.isArray(calls2) || calls2.length !== 1 || f?.name !== "canon_atlas_" + stage) throw Error("\u53EA\u63A5\u53D7\u4E00\u6B21\u5F53\u524D\u6B65\u9AA4\u7684\u8D44\u6599\u63D0\u4EA4\uFF0C\u672A\u6267\u884C\u5176\u4ED6\u5DE5\u5177");
-  let args;
-  try {
-    args = typeof f.arguments === "string" ? JSON.parse(f.arguments) : f.arguments;
-  } catch {
-  }
+  const args = typeof f.arguments === "string" ? parseSubmission(f.arguments, stage) : f.arguments;
   if (!Array.isArray(args?.[spec[stage][0]])) throw Error("\u63D0\u4EA4\u5DE5\u5177\u7F3A\u5C11\u5F53\u524D\u6B65\u9AA4\u7684\u8D44\u6599\u5217\u8868");
   return JSON.stringify(args);
 }
 function applyChannel(messages2, stage, o) {
   return messages2.map((m, i) => i ? m : { ...m, content: (o.prefix ? o.prefix + "\n\n" : "") + (o.tools ? m.content.replace("\u4E0D\u8981\u5DE5\u5177\u3001\u6B63\u6587\u6216\u89E3\u91CA", "\u4E0D\u8981\u6B63\u6587\u6216\u89E3\u91CA") + "\n\u53EF\u8C03\u7528\u4E00\u6B21 " + submission(stage).function.name + " \u63D0\u4EA4\u4E0A\u9762\u7684 JSON \u5BF9\u8C61\uFF0C\u6216\u76F4\u63A5\u8FD4\u56DE\u8BE5\u5BF9\u8C61\u3002\u7981\u6B62\u8C03\u7528\u5176\u4ED6\u5DE5\u5177\u3002" : m.content) });
-}
-function isolatedPost(body, headers2, signal) {
-  signal.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api/backends/chat-completions/generate", true);
-    new Headers(headers2).forEach((v, k) => xhr.setRequestHeader(k, v));
-    function abort() {
-      xhr.abort();
-      reject(signal.reason);
-    }
-    function done() {
-      signal.removeEventListener("abort", abort);
-    }
-    xhr.onloadend = done;
-    xhr.onerror = () => reject(Error("\u89E3\u6790\u4E13\u7EBF\u7F51\u7EDC\u9519\u8BEF \xB7 network error"));
-    xhr.onload = () => {
-      if (xhr.status < 200 || xhr.status >= 300) return reject(Error("\u89E3\u6790\u4E13\u7EBF HTTP " + xhr.status));
-      try {
-        resolve(JSON.parse(xhr.responseText));
-      } catch {
-        reject(Error("\u89E3\u6790\u4E13\u7EBF\u672A\u6536\u5230\u6709\u6548 JSON\uFF0C\u8BF7\u68C0\u67E5\u8FDE\u63A5\u548C\u767B\u5F55\u72B6\u6001"));
-      }
-    };
-    signal.addEventListener("abort", abort, { once: true });
-    try {
-      xhr.send(JSON.stringify(body));
-    } catch (e) {
-      done();
-      reject(e);
-    }
-  });
 }
 function usageInfo(data) {
   const u = data?.usage ?? data?.usageMetadata;
@@ -58311,11 +58363,12 @@ async function openAI(signal, rec, choice3 = defaults, init2 = false, atlas) {
     }
     if (mode === "read" && key2 === "work_ai") prompt[0].content += "\n\u672C\u6B21\u53EA\u8BFB\u3002\u53EF\u4EE5\u67E5\u8BE2\u548C\u8BFB\u53D6\uFF0C\u4E0D\u5F97\u63D0\u51FA\u6539\u52A8\uFF0Cedits \u5FC5\u987B\u4E3A\u7A7A\u3002";
     const stage = key2.slice(6);
-    const channel = atlas?.channels?.[stage] ?? defaultChannel;
+    const requested = atlas?.channels?.[stage] ?? defaultChannel;
     let costKnown = false;
     try {
       let data;
-      const route = atlas ? routeInfo(c, model, channel) : void 0;
+      const route = atlas ? routeInfo(c, model, requested) : void 0;
+      const channel = route ? { ...requested, tools: route.tools } : requested;
       const payload2 = atlas ? applyChannel(prompt, stage, channel) : prompt;
       const allowed = atlas && channel.tools ? [submission(stage)] : native ? tools : [];
       const overrides = route ? {
@@ -58352,15 +58405,14 @@ async function openAI(signal, rec, choice3 = defaults, init2 = false, atlas) {
             requestScope: "extension_internal",
             replaceTools: true,
             tools: allowed,
-            allowStreamingForQuiet: false
+            allowStreamingForQuiet: false,
+            ...atlas && channel.tools ? { functionCallMode: "native" } : {}
           });
         } else {
-          if (atlas && channel.tools) throw Error("\u6B64\u6B63\u6587\u8FDE\u63A5\u4E0D\u652F\u6301\u72EC\u7ACB\u63D0\u4EA4\u5DE5\u5177\uFF0C\u8BF7\u5173\u95ED\u5DE5\u5177\u6216\u4F7F\u7528\u804A\u5929\u8865\u5168\u8FDE\u63A5");
           const opts = { prompt: payload2, responseLength: output, trimNames: false, signal: timer.signal };
           data = c.generateRawData ? await c.generateRawData(opts) : await c.generateRaw(opts);
         }
       } else {
-        if (atlas && channel.tools && route?.profile?.mode === "tc") throw Error("\u6587\u672C\u8865\u5168\u8FDE\u63A5\u4E0D\u652F\u6301\u63D0\u4EA4\u5DE5\u5177");
         data = await c.ConnectionManagerRequestService.sendRequest(
           profile2,
           payload2,
@@ -58376,6 +58428,9 @@ async function openAI(signal, rec, choice3 = defaults, init2 = false, atlas) {
       const estimate2 = (model === "flash" || route?.direct) && quote == null ? deepseekCost(data.model || route?.profile?.model || modelName, u, started) : null;
       const usage2 = usageInfo(data);
       const finish = String(data.choices?.[0]?.finish_reason || data.stop_reason || data.candidates?.[0]?.finishReason || "");
+      const first = data.choices?.[0], calls2 = atlas ? atlasCalls(data) : first?.message?.tool_calls;
+      const reply = first?.message?.content ?? first?.text ?? data.content ?? data.results?.[0]?.text;
+      const hasText = typeof data === "string" ? data.trim() : typeof reply === "string" ? reply.trim() : Array.isArray(reply) ? reply.some((v) => v?.text) : data.candidates?.[0]?.content?.parts?.some?.((v) => v?.text);
       costKnown = true;
       atlas?.charge(quote ?? estimate2 ?? null);
       if (atlas && route) atlas.record?.({
@@ -58383,6 +58438,7 @@ async function openAI(signal, rec, choice3 = defaults, init2 = false, atlas) {
         model: label3,
         route: route.info,
         ms: Date.now() - startedAt,
+        format: calls2?.length ? "\u5DE5\u5177\u53C2\u6570" : hasText ? "\u6587\u5B57\u7B54\u590D" : "\u672A\u8BC6\u522B\u5230\u5185\u5BB9",
         chars: JSON.stringify(payload2).length,
         limit: output,
         finish: /^[a-z_]{1,32}$/i.test(finish) ? finish : "\u672A\u62A5\u544A",
@@ -58399,7 +58455,6 @@ async function openAI(signal, rec, choice3 = defaults, init2 = false, atlas) {
         usd: quote ?? estimate2 ?? void 0,
         estimated: estimate2 != null
       });
-      const first = data.choices?.[0], calls2 = first?.message?.tool_calls;
       if (first?.finish_reason === "length" || atlas && /max_tokens|^length$/i.test(first?.finish_reason || data.stop_reason || data.candidates?.[0]?.finishReason || "")) throw Error("\u6A21\u578B\u7B54\u590D\u88AB\u622A\u65AD" + (atlas ? " \xB7 " + (usage2.reasoning ? "\u63A8\u7406 " + usage2.reasoning + "\uFF0C\u7B54\u590D " + (usage2.visible ?? "\u672A\u77E5") + " \xB7 " : "") + (output ? "\u6307\u5B9A\u4E0A\u9650 " + output : "\u8FDE\u63A5\u6216\u6A21\u578B\u9ED8\u8BA4\u4E0A\u9650") : "\uFF0C\u8BF7\u7F29\u5C0F\u672C\u6279\u8303\u56F4"));
       if (atlas && channel.tools && calls2?.length) {
         const result = submitResult(stage, calls2);
@@ -58407,8 +58462,14 @@ async function openAI(signal, rec, choice3 = defaults, init2 = false, atlas) {
         return result;
       }
       if (calls2?.length && !native) throw Error("\u5F53\u524D\u6A21\u5F0F\u672A\u542F\u7528\u539F\u751F\u5DE5\u5177");
-      if (first?.finish_reason === "tool_calls" && !calls2?.length) throw Error("\u6A21\u578B\u8BF7\u6C42\u4E86\u5DE5\u5177\uFF0C\u4F46\u8FD4\u56DE\u4E2D\u7F3A\u5C11\u8C03\u7528\u53C2\u6570\u3002");
-      const text2 = calls2?.length ? toolResult(calls2) : typeof data === "string" ? data : first?.message?.content ?? first?.text ?? data.content ?? data.results?.[0]?.text ?? c.extractMessageFromData?.(data, c.mainApi);
+      if (!atlas && first?.finish_reason === "tool_calls" && !calls2?.length) throw Error("\u6A21\u578B\u8BF7\u6C42\u4E86\u5DE5\u5177\uFF0C\u4F46\u8FD4\u56DE\u4E2D\u7F3A\u5C11\u8C03\u7528\u53C2\u6570\u3002");
+      const text2 = calls2?.length ? toolResult(calls2) : typeof data === "string" ? data : atlas && Array.isArray(reply) ? reply.filter((v) => v?.type === "text").map((v) => v.text).join("") : reply ?? c.extractMessageFromData?.(data, c.mainApi);
+      if (atlas && typeof text2 === "string" && text2.trim()) {
+        const result = JSON.stringify(parseSubmission(text2, stage));
+        done?.("ok");
+        return result;
+      }
+      if (atlas && finish === "tool_calls") throw Error("\u6A21\u578B\u6807\u8BB0\u4E86\u5DE5\u5177\u8C03\u7528\uFF0C\u4F46\u6CA1\u6709\u8FD4\u56DE\u53C2\u6570\u6216\u53EF\u8BFB\u7684 JSON\u3002\u8BF7\u68C0\u67E5\u8FDE\u63A5\u7684\u5DE5\u5177\u8BBE\u7F6E\u3002");
       if (typeof text2 !== "string" || !text2.trim()) throw Error("\u6A21\u578B\u6CA1\u6709\u8FD4\u56DE\u6709\u6548\u6587\u5B57");
       if (key2 === "work_ai" && !/^\s*(?:\{|```)/.test(text2)) throw Error(native ? "\u539F\u751F\u5DE5\u5177\u53EA\u8FD4\u56DE\u4E86\u666E\u901A\u6587\u5B57\uFF0C\u53EF\u80FD\u88AB\u9884\u8BBE\u8F6C\u6362\u3002" : "\u6A21\u578B\u672A\u6309\u7EA6\u5B9A\u8FD4\u56DE JSON\uFF0C\u672A\u751F\u6210\u63D0\u6848\u3002");
       if (calls2?.length) rec?.add("work_tools", "ok", "\u6536\u5230 " + calls2.length + " \u4E2A\u5DE5\u5177\u8BF7\u6C42");
@@ -58879,8 +58940,7 @@ var AnalysisNeeded = class extends Error {
 // src/hosts/sillytavern/workshop-style.ts
 var workshopStyle = `
 #ce-workshop{--ink:var(--ce-ink);--soft:var(--ce-muted);--line:var(--ce-line);--green:var(--ce-accent);--card:var(--ce-card);--base:var(--ce-bg);
-  position:fixed;inset:0;margin:auto;width:min(1550px,97vw);height:min(990px,94dvh);max-width:100vw;max-height:100dvh;border:1px solid var(--ce-border);padding:0;
-  color-scheme:dark;color:var(--ink);background:var(--base);border-radius:19px;text-align:left;font:14px/1.6 var(--ce-font);text-shadow:none;overflow:hidden}
+  color-scheme:dark;color:var(--ink);background:var(--base);text-align:left;font:14px/1.6 var(--ce-font);text-shadow:none;overflow:hidden}
 #ce-workshop[open]{display:flex;flex-direction:column}
 #ce-workshop::backdrop{background:#070c14bd;backdrop-filter:blur(4px)}
 #ce-workshop *{box-sizing:border-box;min-width:0;text-shadow:none;overflow-wrap:anywhere}
@@ -58978,7 +59038,6 @@ var workshopStyle = `
  #ce-workshop .approval-note{margin:0}
 }
 @media(max-width:1000px),(max-height:540px){
- #ce-workshop{width:100vw;height:100dvh;border-radius:0;border:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
  #ce-workshop .top{padding:9px 12px;flex-wrap:nowrap}
  #ce-workshop .brand{font-size:16px;gap:6px}
  #ce-workshop .brand small,#ce-workshop .brand svg{display:none}
@@ -60117,6 +60176,9 @@ var AtlasRun = class {
   log = [];
   audits = [];
   receipts = [];
+  toolReplies = 0;
+  textReplies = 0;
+  emptyReplies = 0;
   input = 0;
   out = 0;
   thinking = 0;
@@ -60130,6 +60192,9 @@ var AtlasRun = class {
   added = 0;
   record = (r) => {
     const { stage, model, route, ms, chars, limit: limit2, finish, input: input2, out, reasoning, visible, cached, usd } = r;
+    if (r.format === "\u5DE5\u5177\u53C2\u6570") this.toolReplies++;
+    else if (r.format === "\u6587\u5B57\u7B54\u590D") this.textReplies++;
+    else if (r.format) this.emptyReplies++;
     if (input2 != null || out != null) this.usageCount++;
     if (visible != null && reasoning != null) this.details++;
     this.input += input2 ?? 0;
@@ -60147,13 +60212,13 @@ var AtlasRun = class {
       "\u53D1\u9001\u524D " + chars + " \u5B57\u7B26",
       "\u4E0A\u9650 " + (limit2 || "\u968F\u8FDE\u63A5"),
       "\u8F93\u5165 " + (input2 ?? "?") + " \xB7 \u8F93\u51FA " + (out ?? "?") + "\uFF08\u63A8\u7406 " + (reasoning ?? "?") + " \xB7 \u7B54\u590D " + (visible ?? "?") + "\uFF09",
-      finish,
+      r.format ? finish + " \xB7 " + r.format : finish,
       usd == null ? "\u65E0\u62A5\u4EF7" : (r.estimated ? "\u4F30\u7B97 " : "") + "$" + usd.toFixed(6)
     ].join(" \xB7 "));
     this.change();
   };
   usage() {
-    return "\u5DF2\u62A5 Token \xB7 \u8F93\u5165 " + this.input + " \xB7 \u8F93\u51FA " + this.out + " \xB7 \u5DF2\u62A5\u7F13\u5B58\u547D\u4E2D " + this.cached + "\uFF08" + this.usageCount + " \u6B21\u6709\u7528\u91CF\uFF09\n\u5176\u4E2D " + this.details + " \u6B21\u6709\u660E\u7EC6 \xB7 \u63A8\u7406 " + this.thinking + " \xB7 \u7B54\u590D " + this.visible + (this.estimated ? " \xB7 " + this.estimated + " \u6B21\u6309\u5185\u7F6E\u4EF7\u683C\u4F30\u7B97" : "") + (this.ignored ? "\n\u6CE8\u610F \xB7 \u8BF7\u6C42\u5173\u95ED\u63A8\u7406\u540E\u4ECD\u6709 " + this.ignored + " \u6B21\u62A5\u544A\u63A8\u7406\u7528\u91CF\uFF0C\u8BF7\u68C0\u67E5\u6A21\u578B\u548C\u8FDE\u63A5\u3002" : "") + (this.checks ? "\n\u8865\u67E5 " + this.checks + " \u7EC4 \xB7 \u65B0\u589E " + this.added + " \u9879" : "");
+    return (this.receipts.length ? "\u6536\u5230\u5DE5\u5177\u53C2\u6570 " + this.toolReplies + " \u6B21 \xB7 \u6587\u5B57\u7B54\u590D " + this.textReplies + " \u6B21 \xB7 \u672A\u8BC6\u522B\u5230\u5185\u5BB9 " + this.emptyReplies + " \u6B21\n" : "") + "\u5DF2\u62A5 Token \xB7 \u8F93\u5165 " + this.input + " \xB7 \u8F93\u51FA " + this.out + " \xB7 \u5DF2\u62A5\u7F13\u5B58\u547D\u4E2D " + this.cached + "\uFF08" + this.usageCount + " \u6B21\u6709\u7528\u91CF\uFF09\n\u5176\u4E2D " + this.details + " \u6B21\u6709\u660E\u7EC6 \xB7 \u63A8\u7406 " + this.thinking + " \xB7 \u7B54\u590D " + this.visible + (this.estimated ? " \xB7 " + this.estimated + " \u6B21\u6309\u5185\u7F6E\u4EF7\u683C\u4F30\u7B97" : "") + (this.ignored ? "\n\u6CE8\u610F \xB7 \u8BF7\u6C42\u5173\u95ED\u63A8\u7406\u540E\u4ECD\u6709 " + this.ignored + " \u6B21\u62A5\u544A\u63A8\u7406\u7528\u91CF\uFF0C\u8BF7\u68C0\u67E5\u6A21\u578B\u548C\u8FDE\u63A5\u3002" : "") + (this.checks ? "\n\u8865\u67E5 " + this.checks + " \u7EC4 \xB7 \u65B0\u589E " + this.added + " \u9879" : "");
   }
   pause(reason) {
     if (!this.reason) this.reason = reason;
@@ -60241,6 +60306,7 @@ var AtlasRun = class {
           lane2.limit = Math.max(1, Math.floor(lane2.limit / 2));
           lane2.cool = Date.now() + Math.min(3e4, 1e3 * 2 ** attempt);
         }
+        if (/Luker 实时通道未就绪|仅收到 Luker 任务回执/.test(msg)) this.pause(msg);
         if (lane2.consecutive >= 5) this.pause(stageName[stage] + "\u8FDE\u7EED 5 \u6B21\u51FA\u73B0\u540C\u7C7B\u9519\u8BEF \xB7 " + kind);
         if (this.reason || !transient(msg) || attempt >= this.policy.retries) throw e;
         this.retries++;
@@ -60297,11 +60363,11 @@ var channelPanel = `<div class="at-group at-channel">
   <label class="at-tick"><input id="at-fill" type="checkbox" checked data-hint="\u5199\u6EE1\u8D44\u6599\u9879\u65F6\u6700\u591A\u518D\u67E5\u4E00\u8F6E\uFF0C\u4FDD\u7559\u7B2C\u4E00\u4EFD\u7ED3\u679C\u3002\u4F1A\u989D\u5916\u8BA1\u6B21\u8BA1\u8D39\u3002">\u63D0\u53D6\u5199\u6EE1\u65F6\u518D\u67E5\u4E00\u6B21\u9057\u6F0F</label>
   <small>\u53EA\u8865\u67E5\u5DF2\u5199\u6EE1\u7684\u7247\u6BB5\uFF0C\u5305\u62EC\u5F85\u7EC8\u5BA1\u7684\u65E7\u7ED3\u679C\u3002\u5DF2\u786E\u8BA4\u7684\u8D44\u6599\u4E0D\u53D8\u3002</small>
   <details><summary>\u63A8\u7406\u5F3A\u5EA6\u3001\u524D\u7F6E\u63D0\u793A\u8BCD\u4E0E\u5DE5\u5177</summary>
-  <small>\u6309\u73AF\u8282\u5206\u522B\u8BBE\u7F6E\u3002\u53EF\u7C98\u8D34\u6587\u5B57\u6216\u5BFC\u5165 TXT\u3001MD\u3001\u9152\u9986 JSON \u9884\u8BBE\u3002\u53EA\u8BFB\u7CFB\u7EDF\u63D0\u793A\u8BCD\uFF0C\u4E0D\u8FD0\u884C\u5B8F\u6216\u811A\u672C\u3002\u8BF7\u68C0\u67E5\u540E\u518D\u53D1\u7ED9\u6A21\u578B\u3002\u5DE5\u5177\u53EF\u63D0\u4EA4\u8D44\u6599\uFF0C\u4E5F\u53EF\u76F4\u63A5\u8FD4\u56DE JSON\u3002\u8BF7\u52FF\u586B\u5199\u51ED\u636E\u3002</small>
+  <small>\u6309\u73AF\u8282\u5206\u522B\u8BBE\u7F6E\u3002\u53EF\u7C98\u8D34\u6587\u5B57\u6216\u5BFC\u5165 TXT\u3001MD\u3001\u9152\u9986 JSON \u9884\u8BBE\u3002\u53EA\u8BFB\u7CFB\u7EDF\u63D0\u793A\u8BCD\uFF0C\u4E0D\u8FD0\u884C\u5B8F\u6216\u811A\u672C\u3002\u8BF7\u68C0\u67E5\u540E\u518D\u53D1\u7ED9\u6A21\u578B\u3002\u9ED8\u8BA4\u5141\u8BB8\u5DE5\u5177\u63D0\u4EA4\u3002\u6B63\u6587\u663E\u793A 0 \u5B57\u65F6\uFF0C\u7ED3\u679C\u4E5F\u53EF\u80FD\u5728\u5DE5\u5177\u53C2\u6570\u91CC\u3002\u6A21\u578B\u4E5F\u53EF\u76F4\u63A5\u8FD4\u56DE JSON\u3002\u8BF7\u52FF\u586B\u5199\u51ED\u636E\u3002</small>
   ${stages2.map((k) => `<div class="at-channel-stage"><label>${stageName[k]} \xB7 \u63A8\u7406\u5F3A\u5EA6<select id="at-effort-${k}" data-hint="\u6A21\u578B\u548C\u9152\u9986\u987B\u652F\u6301\u8FD9\u79CD\u63A8\u7406\u65B9\u5F0F\u3002\u8DDF\u968F\u6B63\u6587\u4F1A\u6CBF\u7528\u6B63\u6587\u8FDE\u63A5\u3002">${Object.entries(modes).map(([v, name3]) => '<option value="' + v + '">' + name3 + "</option>").join("")}</select></label>
     <label>${stageName[k]} \xB7 \u524D\u7F6E\u63D0\u793A\u8BCD<textarea id="at-prefix-${k}" rows="3" placeholder="\u9009\u586B\uFF0C\u7C98\u8D34\u7EAF\u6587\u672C\u9884\u8BBE" data-hint="\u4EC5\u5728\u672C\u73AF\u8282\u7CFB\u7EDF\u63D0\u793A\u524D\u9644\u52A0\u6587\u5B57\uFF0C\u4E0D\u4F1A\u5199\u8FDB\u804A\u5929\u3002"></textarea></label>
     <label class="at-file">\u5BFC\u5165${stageName[k]}\u9884\u8BBE\uFF08\u53EF\u9009\uFF09<input type="file" accept=".txt,.md,.json" data-import="${k}" data-hint="\u53EA\u5728\u672C\u673A\u8BFB\u53D6\uFF0C\u8FFD\u52A0\u5230\u4E0A\u65B9\u8F93\u5165\u6846\u3002JSON \u4EC5\u9009\u5DF2\u542F\u7528\u7684\u7CFB\u7EDF\u63D0\u793A\u8BCD\uFF0C\u8BF7\u68C0\u67E5\u540E\u518D\u53D1\u9001\u3002"></label>
-    <label class="at-tick"><input id="at-tools-${k}" type="checkbox" data-hint="\u4EC5\u6CE8\u518C\u4E00\u6B21\u6027\u7ED3\u679C\u63D0\u4EA4\u5DE5\u5177\u3002\u4E0D\u4F1A\u8C03\u7528\u5176\u4ED6\u63D2\u4EF6\u5DE5\u5177\uFF0C\u4E5F\u4E0D\u80FD\u64CD\u4F5C\u5B58\u6863\u6216\u7F51\u7EDC\u3002">\u5141\u8BB8${stageName[k]}\u6A21\u578B\u8C03\u7528\u63D0\u4EA4\u5DE5\u5177</label></div>`).join("")}
+    <label class="at-tick"><input id="at-tools-${k}" type="checkbox" checked data-hint="\u4EC5\u6CE8\u518C\u4E00\u6B21\u6027\u7ED3\u679C\u63D0\u4EA4\u5DE5\u5177\u3002\u4E0D\u4F1A\u8C03\u7528\u5176\u4ED6\u63D2\u4EF6\u5DE5\u5177\uFF0C\u4E5F\u4E0D\u80FD\u64CD\u4F5C\u5B58\u6863\u6216\u7F51\u7EDC\u3002">\u5141\u8BB8${stageName[k]}\u6A21\u578B\u8C03\u7528\u63D0\u4EA4\u5DE5\u5177</label></div>`).join("")}
   <button data-do="saveChannel" data-hint="\u4FDD\u5B58\u4E13\u7EBF\u3001\u8865\u67E5\u3001\u63A8\u7406\u3001\u63D0\u793A\u8BCD\u548C\u5DE5\u5177\u9009\u62E9\u3002\u53EA\u5B58\u5728\u6B64\u6D4F\u89C8\u5668\u5F53\u524D\u8D26\u6237\u7684\u672C\u5361\u8BBE\u7F6E\u4E2D\u3002">\u4FDD\u5B58\u672C\u5361\u89E3\u6790\u9884\u8BBE</button>
   </details></div>`;
 function restoreChannels(d, p) {
@@ -60312,7 +60378,7 @@ function restoreChannels(d, p) {
   for (const k of stages2) {
     const c = p.channels[k] ?? defaultChannel;
     get2("prefix-" + k).value = typeof c.prefix === "string" ? c.prefix : "";
-    get2("tools-" + k).checked = c.tools === true;
+    get2("tools-" + k).checked = c.tools !== false;
     get2("effort-" + k).value = Object.hasOwn(modes, c.effort) ? c.effort : "default";
   }
 }
@@ -60490,10 +60556,10 @@ function help(d) {
 var panel = `<section id="at-dashboard" hidden>
   <div class="at-live-head"><h3>\u672C\u8F6E\u8FDB\u5EA6</h3><button data-do="copyLog">\u590D\u5236\u8BCA\u65AD</button></div>
   <p id="at-caption"></p><progress id="at-meter" value="0" max="1"></progress>
-  <div id="at-workers-live"></div><p id="at-total"></p><small id="at-receipt"></small>
+  <div class="at-grid"><div><div id="at-workers-live"></div><p id="at-total"></p><small id="at-receipt"></small>
   <p id="at-actions">\u300C\u6682\u505C\u6D3E\u53D1\u300D\u4F1A\u7B49\u5DF2\u53D1\u8BF7\u6C42\u5B8C\u6210\u3002\u300C\u505C\u6B62\u300D\u4F1A\u5C1D\u8BD5\u4E2D\u65AD\u8BF7\u6C42\u3002\u4E24\u8005\u90FD\u4FDD\u7559\u5DF2\u7F13\u5B58\u7ED3\u679C\uFF0C\u5DF2\u53D1\u8BF7\u6C42\u4ECD\u53EF\u80FD\u6536\u8D39\u3002</p>
-  <div id="at-why" hidden></div><h3>\u5904\u7406\u8BB0\u5F55</h3>
-  <p id="at-last"></p><pre id="at-log"></pre><small>\u590D\u5236\u524D\u8BF7\u6838\u5BF9\uFF0C\u62A5\u9519\u4E2D\u53EF\u80FD\u6709\u5267\u60C5\u7247\u6BB5\u3002\u53EA\u5217\u6700\u8FD1 20 \u6761\uFF0C\u590D\u5236\u5305\u542B\u672C\u8F6E\u5168\u90E8\u9519\u8BEF\u3002</small>
+  </div><div><div id="at-why" hidden></div><h3>\u5904\u7406\u8BB0\u5F55</h3>
+  <p id="at-last"></p><pre id="at-log"></pre><small>\u590D\u5236\u524D\u8BF7\u6838\u5BF9\uFF0C\u62A5\u9519\u4E2D\u53EF\u80FD\u6709\u5267\u60C5\u7247\u6BB5\u3002\u53EA\u5217\u6700\u8FD1 20 \u6761\uFF0C\u590D\u5236\u5305\u542B\u672C\u8F6E\u5168\u90E8\u9519\u8BEF\u3002</small></div></div>
   </section>`;
 function dashboard(d, valid) {
   const find = (s) => d.querySelector(s);
@@ -61444,6 +61510,7 @@ function item2(x) {
 }
 function problems(r, u) {
   const issues = [];
+  if (r.quote.length > 120) issues.push("\u5F15\u6587\u8D85\u8FC7 120 \u5B57\uFF0C\u8BF7\u4FDD\u7559\u80FD\u8BC1\u660E\u8BE5\u9879\u7684\u8FDE\u7EED\u539F\u6587\u3002");
   if (!r.name || !r.text) issues.push("\u7F3A\u5C11\u540D\u79F0\u6216\u5185\u5BB9");
   if (!r.quote || !u.body.includes(r.quote)) issues.push("\u8BF7\u8865\u5145\u672C\u7247\u6BB5\u7684\u8FDE\u7EED\u539F\u6587\u5F15\u6587");
   if (r.kind === "relation" && r.people.length !== 2) issues.push("\u5173\u7CFB\u53CC\u65B9\u5E94\u4E3A\u4E24\u4E2A\u4E0D\u540C\u7684\u4EBA\u7269");
@@ -61464,13 +61531,39 @@ function decode(raw2, key2, n) {
   if (!Array.isArray(rows) || rows.length !== n || new Set(rows.map((x) => x?.id)).size !== n || rows.some((x) => !Number.isInteger(x?.id) || x.id < 1 || x.id > n)) throw Error("\u6279\u6B21\u7F16\u53F7\u7F3A\u5931\u6216\u91CD\u590D\uFF0C\u5DF2\u4FDD\u7559\u4E0A\u4E00\u6B21\u8FDB\u5EA6");
   return rows.sort((a, b) => a.id - b.id);
 }
-function extract(raw2, rows, model) {
-  return decode(raw2, "entries", rows.length).map((x, i) => {
-    if (!Array.isArray(x.items) || x.items.length > rows[i].maxItems) throw Error("\u672C\u6BB5\u9700\u8FD4\u56DE 0\u2013" + rows[i].maxItems + " \u9879\u8D44\u6599");
-    const items3 = x.items.map(item2), skip2 = str2(x.skip);
-    if (!items3.length && !skip2) throw Error("\u7A7A\u767D\u7ED3\u679C\u5FC5\u987B\u8BF4\u660E\u539F\u56E0");
-    return { items: items3, skip: skip2, reviewed: false, issues: [], approved: false, model };
+function candidate(v, n, warnings) {
+  if (!v || typeof v !== "object") throw Error("\u8D44\u6599\u683C\u5F0F\u9519\u8BEF");
+  const quote = str2(v.quote, 800);
+  const x = { ...v, quote: "" };
+  const time = str2(x.time, 60);
+  if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+    warnings.push("\u7B2C " + n + " \u9879\u65F6\u95F4\u300C" + time + "\u300D\u4E0D\u662F HH:MM\uFF0C\u672A\u5199\u5165\u65F6\u95F4\u5B57\u6BB5\uFF0C\u8BF7\u5BF9\u7167\u539F\u6587\u3002");
+    x.time = "";
+  }
+  const result = item2(x);
+  result.quote = quote;
+  return result;
+}
+function extract(raw2, rows, model, rejected) {
+  const accepted = [];
+  decode(raw2, "entries", rows.length).forEach((x, i) => {
+    try {
+      const max = rows[i].maxItems, warnings = [];
+      if (!Array.isArray(x.items)) throw Error("\u7F3A\u5C11\u8D44\u6599\u5217\u8868");
+      const cap2 = max === 6 ? 12 : 64;
+      if (x.items.length > cap2) throw Error("\u8FD4\u56DE " + x.items.length + " \u9879\uFF0C\u8D85\u8FC7\u5355\u6BB5\u4FDD\u62A4\u4E0A\u9650 " + cap2 + " \u9879\uFF0C\u8BF7\u7F29\u5C0F\u7247\u6BB5");
+      if (x.items.length > max) warnings.push("\u5EFA\u8BAE " + max + " \u9879\uFF0C\u5B9E\u9645\u8FD4\u56DE " + x.items.length + " \u9879\uFF0C\u5DF2\u5168\u90E8\u4FDD\u7559\u5F85\u6838\u5BF9\u3002");
+      const items3 = x.items.map((v, j) => candidate(v, j + 1, warnings)), skip2 = str2(x.skip);
+      if (!items3.length && !skip2) throw Error("\u7A7A\u767D\u7ED3\u679C\u5FC5\u987B\u8BF4\u660E\u539F\u56E0");
+      accepted.push({ items: items3, skip: skip2, reviewed: false, issues: [], approved: false, model, ...warnings.length ? { warnings } : {} });
+    } catch (e) {
+      const error = "\u7247\u6BB5 " + (i + 1) + " \xB7 " + e.message;
+      if (!rejected) throw Error(error);
+      rejected.set(i, error);
+    }
   });
+  if (!accepted.length) throw Error(rejected?.values().next().value || "\u6CA1\u6709\u53EF\u7528\u7247\u6BB5");
+  return accepted;
 }
 var sizes = { small: { count: 5, chars: 3e3 }, balanced: { count: 14, chars: 7600 }, wide: { count: 20, chars: 10500 } };
 var requestCount = (batches, merge = 1) => batches.filter((b) => !b.reviewOnly).length + Math.ceil(batches.length / positive(merge));
@@ -61488,8 +61581,8 @@ function plan2(units, cache, sizeMode = "balanced", retry) {
       const compact = !!retry?.has(u.hash);
       const cap2 = compact ? sizes.small : limit2;
       const density = cap2 === sizes.small ? 1 : Math.max(1, Math.ceil(u.body.length / 580), Math.ceil(marks(u.body).length / 2));
-      const candidate = b ? JSON.stringify(b.items).length : 0;
-      if (!batch || !!batch.units[0].gate !== !!u.gate || small !== compact || weight + density > cap2.count || size + cost > cap2.chars || reviewSize + candidate > 12e3) {
+      const candidate2 = b ? JSON.stringify(b.items).length : 0;
+      if (!batch || !!batch.units[0].gate !== !!u.gate || small !== compact || weight + density > cap2.count || size + cost > cap2.chars || reviewSize + candidate2 > 12e3) {
         batch = { lane: lane2, units: [], reviewOnly };
         result.push(batch);
         size = weight = reviewSize = 0;
@@ -61498,7 +61591,7 @@ function plan2(units, cache, sizeMode = "balanced", retry) {
       batch.units.push(u);
       size += cost;
       weight += density;
-      reviewSize += candidate;
+      reviewSize += candidate2;
     }
   }
   return result;
@@ -61613,14 +61706,14 @@ async function execute(opts) {
   }
   async function process(jobs, phase) {
     const { root, depth } = jobs[0];
-    const b = jobs.length === 1 ? jobs[0].b : { ...jobs[0].b, units: jobs.flatMap((j) => j.b.units) };
+    let b = jobs.length === 1 ? jobs[0].b : { ...jobs[0].b, units: jobs.flatMap((j) => j.b.units) };
     const label3 = (jobs.length === 1 ? b.lane : "\u8054\u5408\u7EC8\u5BA1") + " \xB7 \u7B2C " + jobs.map((j) => ordinal.get(j.root)).join("\u3001") + " \u7EC4 \xB7 " + b.units.length + " \u6BB5" + (depth ? "\uFF08\u62C6\u5206\u7B2C " + depth + " \u5C42\uFF09" : "");
     const invalid2 = /* @__PURE__ */ new Set();
     const call = (fn) => run2 ? run2.call(phase, label3, fn) : fn();
-    const read = (rows, context = "") => call(async () => {
+    const read = (rows, context = "", rejected) => call(async () => {
       const raw2 = await send("atlas_extract", b.lane, messages(focus[b.lane] + instructions2 + "\u9010\u6BB5\u8986\u76D6\u4E0D\u540C\u65E5\u671F\u3001\u4EBA\u7269\u548C\u56E0\u679C\u3002\u4FDD\u6301\u6BCF\u6761\u4E8B\u4EF6\u7684\u539F\u6587\u65E5\u671F\u5728 quote \u5185\uFF0C\u4E0D\u5F97\u4E3A\u538B\u7F29\u7BC7\u5E45\u5408\u5E76\u4E0D\u540C\u65E5\u671F\u7684\u4E8B\u4EF6\u3002" + (context ? "\u90BB\u8FD1\u539F\u6587\u4EC5\u7528\u4E8E\u7406\u89E3\u6307\u4EE3\uFF0C\u4E0D\u63D0\u53D6\u3001\u4E0D\u5F15\u7528\u90BB\u8FD1\u539F\u6587\u3002" : ""), context ? rows.map((x) => ({ ...x, context })) : rows));
       signal.throwIfAborted();
-      return extract(raw2, rows, opts.model(b.lane));
+      return extract(raw2, rows, opts.model(b.lane), rejected);
     });
     async function fragment(body, context, n) {
       try {
@@ -61636,7 +61729,7 @@ async function execute(opts) {
       const a = await fragment(left, "\u540E\u6587 " + right.slice(0, 80), n + 1);
       const c = await fragment(right, "\u524D\u6587 " + left.slice(-80), n + 1);
       const items3 = [...new Map([...a.items, ...c.items].map((x) => [JSON.stringify(x), x])).values()];
-      return { ...a, items: items3, skip: items3.length ? "" : [a.skip, c.skip].filter(Boolean).join(" / "), split: true };
+      return { ...a, items: items3, skip: items3.length ? "" : [a.skip, c.skip].filter(Boolean).join(" / "), split: true, warnings: [...a.warnings || [], ...c.warnings || []] };
     }
     async function supplement() {
       const targets = b.units.filter((u) => needsCheck(u, cache[u.hash]));
@@ -61651,6 +61744,7 @@ async function execute(opts) {
         });
         for (const [i, u] of targets.entries()) {
           const saved = cache[u.hash];
+          if (additions[i].warnings?.length) (saved.warnings ??= []).push(...additions[i].warnings.map((w) => "\u8865\u67E5 \xB7 " + w));
           let added = 0;
           delete saved.checkError;
           for (const extra of additions[i].items) {
@@ -61698,13 +61792,20 @@ async function execute(opts) {
       if (phase === "extract") {
         if (!b.reviewOnly) {
           let rows;
+          const rejected = /* @__PURE__ */ new Map();
           try {
-            rows = await read(payload(b.units));
+            rows = await read(payload(b.units), "", rejected);
           } catch (e) {
             if (!splitOK(e, depth) || b.units.length !== 1 || b.units[0].body.length < 160) throw e;
             rows = [await halves(b.units[0].body, depth)];
           }
           signal.throwIfAborted();
+          if (rejected.size) {
+            failed.add(root);
+            persisting = true;
+            for (const [i, error] of rejected) await progress({ ...b, units: [b.units[i]] }, phase, error, root);
+            b = { ...b, units: b.units.filter((_, i) => !rejected.has(i)) };
+          }
           b.units.forEach((u, i) => cache[u.hash] = rows[i]);
           persisting = true;
           await progress(b, "extract", void 0, root);
@@ -61733,6 +61834,7 @@ async function execute(opts) {
             return;
           }
           const block = cache[u.hash], evidence = block.items.map((r) => r.quote).join("\n");
+          if (block.warnings) issues.push(...block.warnings);
           const cited = marks(evidence);
           const missing = [...new Set(marks(u.body).filter((m) => !cited.some((c) => c.axis === m.axis && c.lo === m.lo && c.hi === m.hi)).map((m) => m.label))];
           if (missing.length) issues.push("\u5F15\u6587\u672A\u8986\u76D6\u7684\u65F6\u95F4\u7EBF\u7D22\uFF0C\u8BF7\u68C0\u67E5\u662F\u5426\u6F0F\u9879 \xB7 " + missing.slice(0, 8).join("\u3001") + (missing.length > 8 ? " \u7B49\u5171 " + missing.length + " \u5904" : ""));

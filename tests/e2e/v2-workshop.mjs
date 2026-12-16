@@ -69,6 +69,7 @@ try{
     const wait=async value=>{try{await hint.filter({hasText:value}).waitFor();}catch(e){throw Error((await hint.innerText())+errors.join('\n')+' '+value);}};
     const tab=async index=>{if(width<1000)await page.locator('.tabs button[data-id="'+index+'"]').click();};
     const shot=async name=>{
+      assert.deepEqual(await page.locator('#ce-workshop').boundingBox(),{x:0,y:0,width,height});
       if(process.env.MONITOR_SNAPSHOTS)await page.screenshot({path:join(process.env.MONITOR_SNAPSHOTS,'desk-'+width+'-'+name+'.png')});
       assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('#ce-workshop,.grid,.pane,.scroll,.dock,.tabs,button')].filter(e=>e.clientWidth&&e.scrollWidth-e.clientWidth>3).map(e=>e.className||e.tagName)),[]);
     };

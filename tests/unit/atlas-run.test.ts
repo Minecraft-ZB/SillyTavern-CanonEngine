@@ -17,6 +17,27 @@ function setup(n:number,overrides:Partial<Policy>={},parallel=1){
   return {run,signal,parallel,reviewParallel:2,cache,all,batches:plan(all,cache,'small'),progress:async()=>{},send:mock,model:()=> 'writer',reviewer:'audit'};
 }
 describe('world parsing scheduler',()=>{
+  it('preserves extra candidates and marks ambiguous times and long quotes for review',async()=>{
+    const o=setup(1);
+    const items=Array.from({length:27},(_,i)=>({kind:'person',name:'旅人'+i,quote:'港'.repeat(130),text:'抵港',time:i?'':'午后'}));
+    expect(await execute({...o,send:async(k,l,m)=>k==='atlas_extract'?JSON.stringify({entries:[{id:1,items}]}):mock(k,l,m)})).toBe(0);
+    const b=o.cache[o.all[0].hash];
+    expect(b).toMatchObject({approved:false,reviewed:true});
+    expect(b.items).toHaveLength(27);
+    expect(b.items[0].quote.length).toBe(130);
+    expect(b.items[0].time).toBe('');
+    expect(b.issues.join(' ')).toMatch(/27 项.*午后/);
+  });
+  it('queues only the invalid fragment and does not shift sibling source ids',async()=>{
+    const o=setup(3);
+    const good=(id:number)=>({id,items:[{kind:'person',text:'访客'+id,quote:'港',name:'访客'}]});
+    const bad={id:2,items:Array(65).fill(good(2).items[0])};
+    expect(await execute({...o,send:async(k,l,m)=>k==='atlas_extract'?JSON.stringify({entries:[good(3),bad,good(1)]}):mock(k,l,m)})).toBe(1);
+    expect(o.cache[o.all[0].hash].items[0].text).toBe('访客1');
+    expect(o.cache[o.all[2].hash].items[0].text).toBe('访客3');
+    expect(plan(o.all,o.cache).flatMap(b=>b.units)).toEqual([o.all[1]]);
+    expect(o.run.attempted).toBe(2);
+  });
   it('handles more than 64 groups with independent pools and sends nothing outside selected work',async()=>{
     const o=setup(400,{},11);
     const active=[0,0],peak=[0,0];let overlap=false;

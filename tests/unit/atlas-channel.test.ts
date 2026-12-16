@@ -1,5 +1,5 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
-import {presetText,reviewOverhead,defaultChannel,usageInfo,routeInfo,submitResult,applyChannel} from '../../src/hosts/sillytavern/atlas-channel';
+import {parseSubmission,atlasCalls,presetText,reviewOverhead,defaultChannel,usageInfo,routeInfo,submitResult,applyChannel} from '../../src/hosts/sillytavern/atlas-channel';
 import {openAI} from '../../src/hosts/sillytavern/workshop-model';
 import {AtlasRun} from '../../src/hosts/sillytavern/atlas-run';
 afterEach(()=>vi.unstubAllGlobals());
@@ -19,6 +19,34 @@ function setup(extra={}){
 }
 const prompt=[{role:'system',content:'测试'},{role:'user',content:'[]'}];
 describe('scoped world book requests',()=>{
+  it('reads the current tool even when the reply text is empty, including native provider blocks',()=>{
+    const name='canon_atlas_extract',args={entries:[{id:1,items:[],skip:'仅标题'}]};
+    for(const v of [
+      {candidates:[{content:{parts:[{functionCall:{name,args}}]}}]},
+      {output:[{type:'function_call',name,arguments:JSON.stringify(args)}]},
+      {content:[{type:'tool_use',name,input:args}]},
+      {choices:[{message:{content:'',function_call:{name,arguments:args}}}]}
+    ])expect(JSON.parse(submitResult('extract',atlasCalls(v)))).toEqual(args);
+    expect(parseSubmission('<function=canon_atlas_extract>\n'+JSON.stringify(args)+'\n</function>','extract')).toEqual(args);
+    expect(parseSubmission('{"entries":[{"skip":"一\n二"}]}]}','extract')).toEqual({entries:[{skip:'一\n二'}]});
+    for(const raw of ['<function=canon_propose>{}</function>','{}{}','{"entries":[', '预设文字 {"entries":[]}','{"entries":[]} 解释'])
+      expect(()=>parseSubmission(raw,'extract')).toThrow();
+  });
+  it('stops before sending if the host delivery adapter is missing, with no retry',async()=>{
+    vi.stubGlobal('__lukerFetchProxyDisposer',()=>{});
+    const sendSpy=vi.fn();vi.stubGlobal('XMLHttpRequest',sendSpy);
+    const {q,send}=setup(),sender=await send();
+    await expect(q.call('extract','1',()=>sender('atlas_extract',prompt,0))).rejects.toThrow(/未就绪/);
+    expect(q.reason).toMatch(/未发送/);
+    expect(sendSpy).not.toHaveBeenCalled();
+  });
+  it('keeps text-only profiles available with the default tool setting',async()=>{
+    const {c,send}=setup({mode:'tc'});
+    const spy=c.ConnectionManagerRequestService.sendRequest.mockResolvedValue('{"entries":[]}');
+    expect(await (await send())('atlas_extract',prompt,0)).toEqual('{"entries":[]}');
+    expect(spy.mock.calls[0][4]).toEqual({});
+    expect(spy.mock.calls[0][1][0].content).not.toContain('canon_atlas_extract');
+  });
   it('imports enabled system text in preset order without importing credentials, tools or scripts',()=>{
     const prompts=[{identifier:'a',role:'system',content:'A'},{identifier:'b',role:'system',content:'B'},
       {identifier:'x',role:'assistant',content:'ignore'},{identifier:'z',role:'system',content:'disabled'}];
@@ -26,7 +54,8 @@ describe('scoped world book requests',()=>{
     expect(presetText(JSON.stringify({prompts,prompt_order:[{order}],scripts:['ignore'],tools:[{}]}),true)).toBe('B\n\nA');
     expect(()=>presetText('{"url":"unused"}',true)).toThrow();
     expect(presetText(' normal ',false)).toBe('normal');
-    expect(reviewOverhead(defaultChannel)).toBe(0);
+    expect(defaultChannel.tools).toBe(true);
+    expect(reviewOverhead({...defaultChannel,tools:false})).toBe(0);
     expect(reviewOverhead({...defaultChannel,prefix:'rules',tools:true})).toBeGreaterThan(30);
   });
   it('uses an isolated request without a length override, submits only its tool and measures reasoning', async()=>{
@@ -36,6 +65,7 @@ describe('scoped world book requests',()=>{
     vi.stubGlobal('XMLHttpRequest',class {
       open(m:string,u:string){expect([m,u]).toEqual(['POST','/api/backends/chat-completions/generate']);}
       setRequestHeader(){}
+      getResponseHeader(){return null;}
       status=200;
       responseText=JSON.stringify({choices:[{message:{tool_calls:[{function:{name:'canon_atlas_extract',arguments:'{"entries":[]}'}}]},finish_reason:'tool_calls'}],usage:{prompt_tokens:50,completion_tokens:36,completion_tokens_details:{reasoning_tokens:20}}});
       onload!:()=>void;onloadend!:()=>void;
@@ -57,9 +87,10 @@ describe('scoped world book requests',()=>{
     const sender=await send();
     await sender('atlas_review',prompt,777);
     const [,messages,n,,overrides]=spy.mock.calls[0];
-    expect(n).toBe(777);expect(overrides).toEqual({reasoning_effort:'high'});expect(messages).toEqual(prompt);
+    expect(n).toBe(777);expect(overrides).toMatchObject({reasoning_effort:'high',tool_choice:'auto'});
+    expect(messages[0].content).toContain('canon_atlas_review');
     await sender('atlas_scout',prompt,0);
-    expect(spy.mock.calls[1][2]).toBeUndefined();expect(spy.mock.calls[1][4]).toEqual({reasoning_effort:'off'});
+    expect(spy.mock.calls[1][2]).toBeUndefined();expect(spy.mock.calls[1][4]).toMatchObject({reasoning_effort:'off',tool_choice:'auto'});
     expect(c.chatCompletionSettings).toEqual({chat_completion_source:'other'});
   });
   it('prefers existing connection controls and never turns off thinking-only models',()=>{
@@ -84,7 +115,7 @@ describe('scoped world book requests',()=>{
     expect(()=>submitResult('review',[call])).toThrow();
     expect(()=>submitResult('scout',[call,call])).toThrow();
     expect(()=>submitResult('review',[{function:{name:'canon_propose'}}])).toThrow();
-    expect(applyChannel(prompt,'review',defaultChannel)).toEqual(prompt);
+    expect(applyChannel(prompt,'review',{...defaultChannel,tools:false})).toEqual(prompt);
   });
   it('reports unknown details and separates candidate tokens',()=>{
     expect(usageInfo({usage:{completion_tokens:13}}).visible).toBeUndefined();

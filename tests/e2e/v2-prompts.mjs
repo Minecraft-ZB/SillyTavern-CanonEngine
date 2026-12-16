@@ -50,6 +50,7 @@ try{
     },pack);
     const pc=page.locator('#ce-prompts'),cmd=k=>pc.locator('[data-cmd="'+k+'"]');
     const shot=async id=>{
+      assert.deepEqual(await pc.boundingBox(),{x:0,y:0,width,height});
       const overflow=await pc.evaluate(d=>[d,...d.querySelectorAll('header,footer,.cp-bar,.cp-shell,.cp-main,.cp-heading,.cp-tabs,.cp-editor,pre,button:not([hidden])')].filter(n=>n.clientWidth&&n.scrollWidth>n.clientWidth+3).map(n=>n.className||n.localName));
       if(process.env.MONITOR_SNAPSHOTS)await page.screenshot({path:join(process.env.MONITOR_SNAPSHOTS,'prompt-'+width+'-'+id+'.png')});
       assert.deepEqual(overflow,[]);

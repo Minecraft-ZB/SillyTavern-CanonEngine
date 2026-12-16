@@ -1,5 +1,6 @@
+import {isolatedPost} from './atlas-transport';
 import {ctx,costOf,deepseekCost} from './st';
-import {applyChannel,defaultChannel,routeInfo,submission,submitResult,isolatedPost,usageInfo,type Channels} from './atlas-channel';
+import {applyChannel,defaultChannel,routeInfo,submission,submitResult,atlasCalls,parseSubmission,usageInfo,type Channels} from './atlas-channel';
 import type {Stage,Usage} from './atlas-run';
 import {post} from './checkpoint';
 import {credentialLabel,modelName} from './live-recall';
@@ -106,11 +107,12 @@ export async function openAI(signal:AbortSignal,rec?:Recording,choice:ModelChoic
     }
     if(mode==='read'&&key==='work_ai')prompt[0].content+='\n本次只读。可以查询和读取，不得提出改动，edits 必须为空。';
     const stage=key.slice(6) as Stage;
-    const channel=atlas?.channels?.[stage]??defaultChannel;
+    const requested=atlas?.channels?.[stage]??defaultChannel;
     let costKnown=false;
     try{
       let data;
-      const route=atlas?routeInfo(c,model,channel):undefined;
+      const route=atlas?routeInfo(c,model,requested):undefined;
+      const channel=route?{...requested,tools:route.tools}:requested;
       const payload=atlas?applyChannel(prompt,stage,channel):prompt;
       const allowed=atlas&&channel.tools?[submission(stage)]:native?tools:[];
       const overrides=route?{
@@ -131,14 +133,13 @@ export async function openAI(signal:AbortSignal,rec?:Recording,choice:ModelChoic
         if(c.mainApi==='openai'&&c.generateTaskSenders?.sendOpenAIRequest){
           data=await c.generateTaskSenders.sendOpenAIRequest('quiet',payload,timer.signal,{
             responseLength:output,requestScope:'extension_internal',replaceTools:true,tools:allowed,allowStreamingForQuiet:false,
+            ...(atlas&&channel.tools?{functionCallMode:'native'}:{}),
           });
         }else{
-          if(atlas&&channel.tools)throw Error('此正文连接不支持独立提交工具，请关闭工具或使用聊天补全连接');
           const opts={prompt:payload,responseLength:output,trimNames:false,signal:timer.signal};
           data=c.generateRawData?await c.generateRawData(opts):await c.generateRaw(opts);
         }
       }else{
-        if(atlas&&channel.tools&&route?.profile?.mode==='tc')throw Error('文本补全连接不支持提交工具');
         data=await c.ConnectionManagerRequestService.sendRequest(profile,payload,output,
           {stream:false,signal:timer.signal,extractData:false,includePreset:false},overrides);
       }
@@ -149,21 +150,31 @@ export async function openAI(signal:AbortSignal,rec?:Recording,choice:ModelChoic
       const estimate=(model==='flash'||route?.direct)&&quote==null?deepseekCost(data.model||route?.profile?.model||modelName,u,started):null;
       const usage=usageInfo(data);
       const finish=String(data.choices?.[0]?.finish_reason||data.stop_reason||data.candidates?.[0]?.finishReason||'');
+      const first=data.choices?.[0],calls=atlas?atlasCalls(data):first?.message?.tool_calls;
+      const reply=first?.message?.content??first?.text??data.content??data.results?.[0]?.text;
+      const hasText=typeof data==='string'?data.trim():typeof reply==='string'?reply.trim():
+        Array.isArray(reply)?reply.some((v:any)=>v?.text):data.candidates?.[0]?.content?.parts?.some?.((v:any)=>v?.text);
       costKnown=true;atlas?.charge(quote??estimate??null);
       if(atlas&&route)atlas.record?.({stage,model:label,route:route.info,ms:Date.now()-startedAt,
+        format:calls?.length?'工具参数':hasText?'文字答复':'未识别到内容',
         chars:JSON.stringify(payload).length,limit:output,finish:/^[a-z_]{1,32}$/i.test(finish)?finish:'未报告',
         estimated:estimate!=null,usd:quote??estimate??undefined,off:route.effort==='off',...usage});
       request?.({model:data.model||label,input:u?.prompt_tokens,output:u?.completion_tokens,cached:u?.prompt_cache_hit_tokens,
         usd:quote??estimate??undefined,estimated:estimate!=null});
-      const first=data.choices?.[0],calls=first?.message?.tool_calls;
       if(first?.finish_reason==='length'||atlas&&/max_tokens|^length$/i.test(first?.finish_reason||data.stop_reason||data.candidates?.[0]?.finishReason||''))throw Error('模型答复被截断'+(atlas?' · '+(usage.reasoning?'推理 '+usage.reasoning+'，答复 '+(usage.visible??'未知')+' · ':'')+(output?'指定上限 '+output:'连接或模型默认上限'):'，请缩小本批范围'));
       if(atlas&&channel.tools&&calls?.length){
         const result=submitResult(stage,calls);done?.('ok');return result;
       }
       if(calls?.length&&!native)throw Error('当前模式未启用原生工具');
-      if(first?.finish_reason==='tool_calls'&&!calls?.length)throw Error('模型请求了工具，但返回中缺少调用参数。');
+      if(!atlas&&first?.finish_reason==='tool_calls'&&!calls?.length)throw Error('模型请求了工具，但返回中缺少调用参数。');
       const text=calls?.length?toolResult(calls):typeof data==='string'?data:
-        first?.message?.content??first?.text??data.content??data.results?.[0]?.text??c.extractMessageFromData?.(data,c.mainApi);
+        atlas&&Array.isArray(reply)?reply.filter(v=>v?.type==='text').map(v=>v.text).join(''):
+        reply??c.extractMessageFromData?.(data,c.mainApi);
+      if(atlas&&typeof text==='string'&&text.trim()){
+        const result=JSON.stringify(parseSubmission(text,stage));
+        done?.('ok');return result;
+      }
+      if(atlas&&finish==='tool_calls')throw Error('模型标记了工具调用，但没有返回参数或可读的 JSON。请检查连接的工具设置。');
       if(typeof text!=='string'||!text.trim())throw Error('模型没有返回有效文字');
       if(key==='work_ai'&&!/^\s*(?:\{|```)/.test(text))throw Error(native?'原生工具只返回了普通文字，可能被预设转换。':'模型未按约定返回 JSON，未生成提案。');
       if(calls?.length)rec?.add('work_tools','ok','收到 '+calls.length+' 个工具请求');

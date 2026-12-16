@@ -6,10 +6,10 @@ type Config=ReturnType<ReturnType<typeof options>['config']>;
 export const panel=`<section id="at-dashboard" hidden>
   <div class="at-live-head"><h3>本轮进度</h3><button data-do="copyLog">复制诊断</button></div>
   <p id="at-caption"></p><progress id="at-meter" value="0" max="1"></progress>
-  <div id="at-workers-live"></div><p id="at-total"></p><small id="at-receipt"></small>
+  <div class="at-grid"><div><div id="at-workers-live"></div><p id="at-total"></p><small id="at-receipt"></small>
   <p id="at-actions">「暂停派发」会等已发请求完成。「停止」会尝试中断请求。两者都保留已缓存结果，已发请求仍可能收费。</p>
-  <div id="at-why" hidden></div><h3>处理记录</h3>
-  <p id="at-last"></p><pre id="at-log"></pre><small>复制前请核对，报错中可能有剧情片段。只列最近 20 条，复制包含本轮全部错误。</small>
+  </div><div><div id="at-why" hidden></div><h3>处理记录</h3>
+  <p id="at-last"></p><pre id="at-log"></pre><small>复制前请核对，报错中可能有剧情片段。只列最近 20 条，复制包含本轮全部错误。</small></div></div>
   </section>`;
 export function dashboard(d:HTMLDialogElement,valid:()=>boolean){
   const find=<T extends HTMLElement=HTMLElement>(s:string)=>d.querySelector<T>(s)!;
