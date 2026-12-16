@@ -21,6 +21,7 @@ export class AtlasRun{
   private wake=new Set<()=>void>();
   attempted=0;errors=0;splits=0;retries=0;spent=0;unknown=0;reason='';
   readonly log:string[]=[];
+  readonly audits:string[]=[];
   constructor(readonly policy:Policy,readonly signal:AbortSignal,counts:Record<Stage,number>,readonly change:()=>void=()=>{}){
     const lane=(n:number)=>({max:positive(n),limit:n,active:0,good:0,last:'',consecutive:0,cool:0});
     this.lanes={extract:lane(counts.extract),review:lane(counts.review),scout:lane(counts.scout)};
@@ -73,6 +74,7 @@ export class AtlasRun{
       // hit the cap, but must not cancel the last already-counted request.
       for(let wait=this.enter(lane);wait;wait=this.enter(lane))await wait;
       const number=this.attempted;
+      if(stage==='review'){this.audits.push('请求 #'+number+' · '+group);this.change();}
       try{
         this.check();
         const result=await fn();

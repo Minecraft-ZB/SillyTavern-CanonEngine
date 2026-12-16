@@ -4,6 +4,7 @@ import type {CampaignData} from './types';
 // Ephemeral projection only. The ledger, database proof and source messages
 // always retain their native representation, including the inactive swipes.
 export interface CardBridge {
+  sharedMvu?:import('./unlock').SharedValues;
   stamp:string;
   money:boolean;
   items:boolean;

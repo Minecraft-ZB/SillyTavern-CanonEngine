@@ -77,6 +77,93 @@ describe('world parsing scheduler',()=>{
       expect(o.run.attempted).toBe(1);
     }
   });
+  it('combines four independent groups per audit, with unique ids and out-of-order results',async()=>{
+    const o=setup(80,{},6);const reviews:number[]=[];
+    await execute({...o,merge:4,send:async(k,l,m)=>{
+      if(k==='atlas_extract')return mock(k,l,m);
+      const rows=JSON.parse(m[1].content);
+      reviews.push(new Set(rows.map((x:any)=>x.group)).size);
+      return JSON.stringify({reviews:rows.reverse().map((x:any)=>({id:x.id,issues:[x.body]}))});
+    }});
+    expect(reviews).toEqual([4,4,4,4]);expect(o.run.attempted).toBe(20);
+    for(const u of o.all)expect(o.cache[u.hash].issues).toEqual([u.body]);
+  });
+  it('retains valid rows from a partial joint audit and replans only duplicate and missing ids',async()=>{
+    const o=setup(20);const problems:number[]=[];
+    const failed=await execute({...o,merge:4,progress:async(b,p,e)=>{if(e)problems.push(b.units.length);},send:async(k,l,m)=>{
+      if(k==='atlas_extract')return mock(k,l,m);
+      const result=JSON.parse(await mock(k,l,m));
+      result.reviews.pop();result.reviews.push(result.reviews[0]);
+      return JSON.stringify(result);
+    }});
+    expect(failed).toBe(2);expect(problems).toEqual([1,1]);
+    const todo=plan(o.all,o.cache);
+    expect(todo.flatMap(b=>b.units)).toEqual([o.all[0],o.all[19]]);
+    expect(todo.every(b=>b.reviewOnly)).toBe(true);
+    await execute({...o,batches:todo,merge:4});
+    expect(o.run.attempted).toBe(6);
+  });
+  it('splits truncated merged reviews back into original work without re-extracting',async()=>{
+    const o=setup(20);let extract=0;
+    await execute({...o,merge:4,send:async(k,l,m)=>{
+      if(k==='atlas_extract')extract++;
+      else if(JSON.parse(m[1].content).length>5)throw Error('模型答复被截断');
+      return mock(k,l,m);
+    }});
+    expect(extract).toBe(4);expect(o.run.splits).toBe(1);expect(plan(o.all,o.cache)).toEqual([]);
+  });
+  it('uses the serialised review size and never dispatches beyond the budget',async()=>{
+    const o=setup(15);const calls:number[]=[];
+    const failed=await execute({...o,merge:4,reviewChars:1650,send:async(k,l,m)=>{
+      if(k==='atlas_review')calls.push(JSON.stringify(m).length);
+      return mock(k,l,m);
+    }});
+    expect(failed).toBe(0);expect(calls.length).toBeGreaterThan(1);
+    expect(Math.max(...calls)).toBeLessThanOrEqual(1650);
+    const narrow=setup(5);
+    expect(await execute({...narrow,reviewChars:10})).toBe(1);
+    expect(narrow.run.attempted).toBe(1);expect(plan(narrow.all,narrow.cache)[0].reviewOnly).toBe(true);
+  });
+  it('counts escaping inside the request when a joint review just exceeds the input budget',async()=>{
+    const exercise=async(budget:number)=>{
+      const o=setup(10),sizes:number[]=[];
+      o.all.forEach(u=>u.body+='"人物"');
+      const failed=await execute({...o,merge:2,reviewChars:budget,send:async(k,l,m)=>{
+        if(k==='atlas_review')sizes.push(JSON.stringify(m).length);
+        return mock(k,l,m);
+      }});
+      expect(failed).toBe(0);
+      return sizes;
+    };
+    const [joint]=await exercise(48000);
+    expect(await exercise(joint)).toEqual([joint]);
+    expect(await exercise(joint-1)).toHaveLength(2);
+  });
+  it('prefers a related group over the next unrelated group and drains a partial last batch',async()=>{
+    const o=setup(15);
+    await execute(o);
+    for(const [i,u] of o.all.entries()){
+      const b=o.cache[u.hash];b.reviewed=false;
+      b.items[0].name=i>=5&&i<10?'北街':'水塔';
+    }
+    const groups:number[][]=[];
+    await execute({...o,batches:plan(o.all,o.cache,'small'),merge:2,send:async(k,l,m)=>{
+      groups.push([...new Set<number>(JSON.parse(m[1].content).map((x:any)=>x.group))]);
+      return mock(k,l,m);
+    }});
+    expect(groups).toEqual([[1,3],[2]]);
+  });
+  it('scales the extraction allowance for complete biographies and flags a full result',async()=>{
+    const o=setup(1);o.all[0].body='海'.repeat(4000);
+    await execute({...o,send:async(k,l,m)=>{
+      if(k==='atlas_review')return mock(k,l,m);
+      const [row]=JSON.parse(m[1].content);
+      expect(row.maxItems).toBe(24);
+      return JSON.stringify({entries:[{id:1,items:Array.from({length:24},(_,i)=>({kind:'person',name:'访客'+i,text:'海',quote:'海'}))}]});
+    }});
+    expect(o.cache.hash0.items).toHaveLength(24);
+    expect(o.cache.hash0.issues.join('')).toMatch(/24 项/);
+  });
   it('adapts after 429 and shares a sliding minute limit between stages',async()=>{
     vi.useFakeTimers();
     try{

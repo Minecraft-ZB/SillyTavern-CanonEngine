@@ -2,9 +2,11 @@ import {allowance,type Policy} from './atlas-run';
 
 const parameters={
   parallel:['提取同时几组',3,'同时让几组原文去提取资料。越大越快，也更容易遇到接口限流。先试 3 组。'],
-  audit:['终审同时几组',2,'每组提取完就能送审。建议先试 2 组。若共用一个连接，两边的并发量会相加。'],
+  audit:['同时发几批终审',2,'填 2 表示允许两个终审请求同时运行。与每批包含多少组分开调。共用连接时还要加上提取请求。'],
+  merge:['每次终审最多合并几组',4,'填 4 会尽量让模型一次核对 4 组，填 1 恢复逐组终审。原文或提取结果太长时会少装几组。'],
+  reviewChars:['每批终审输入预算（字符）',48000,'限制插件交给终审的提示词、原文、候选资料和关联摘要总长度。按字符估算，连接另加的内容不在内。单段仍过长会留待补审。'],
   workers:['粗读同时几组',3,'只影响 AI 粗读，建议先用 3 组。有些接口会拒绝同时发来的大量请求。'],
-  limit:['这轮最多处理几组',12,'一组是几段合在一起处理的新资料或待审资料。先用 1 组试效果。默认 12 组，可自己填或选全部。'],
+  limit:['这轮最多处理几组',12,'这里算原始提取组，合审不会减少选中的组数。16 组每批合审 4 组，放得下时只需 4 次终审。'],
   round:['这轮最多粗读几组',12,'只读没有确定时间的资料，一组通常发一次。选择全部也要遵守请求上限。'],
   output:['提取输出上限',16384,'一个请求最多让模型写多少个词元（Token）。人物档案太长时可增大。不是字数，调大可能更慢、更贵。'],
   reviewOutput:['终审输出上限',8192,'终审写核对意见的空间。建议先用 8192，仍被截断时再加。'],
@@ -26,8 +28,8 @@ export function limits(scout=false){
   const k=scout?'round':'limit';
   return `<div class="at-group">
     <strong>${scout?'AI 粗读 · 速度与范围':'精读与终审 · 速度与范围'}</strong>
-    ${scout?pair('workers','scoutOutput'):pair('parallel','audit')}
-    <small>${scout?'只影响 AI 粗读。输出填 0 跟随连接。':'提取一组就送审一组。共用接口时，两边同时发出的请求会叠加。'}</small>
+    ${scout?pair('workers','scoutOutput'):pair('parallel','audit')+pair('merge','reviewChars')}
+    <small>${scout?'只影响 AI 粗读。输出填 0 跟随连接。':'合并管一次看多少组，同时发几批管速度。优先合审相关资料，放不下就少装。填 1 可逐组审。共用连接时，提取和终审的并发会相加。'}</small>
     <div class="ws-pair at-round">${number(k)}<label class="at-tick"><input type="checkbox" id="at-${k}All">全部待处理组</label></div>
     <small>组数管这次总量，同时几组管速度。第一次建议只跑 1 组。</small>
     ${scout?'':pair('output','reviewOutput')+'<small>单位为 Token，模型计量文字的单位。0 跟随连接。请核对接口支持的最大输出，调大可能增加时间和费用。</small>'}
@@ -54,22 +56,24 @@ export function options(d:HTMLDialogElement){
     if(field(k+'All').checked)return Infinity;
     return strict?count(k):Math.max(1,Math.floor(Number(field(k).value)||1));
   }
-  function config(base:number,scout:boolean){
+  function config(base:number,scout:boolean,unmerged=base){
     const split=field('split').checked,retries=count('retries');
-    const policy:Policy={rpm:count('rpm'),usd:count('usd'),calls:allowance(base,count('calls'),split||retries>0),split,timeout:count('timeout'),retries};
+    const merge=scout?1:count('merge'),reviewChars=scout?0:count('reviewChars');
+    const policy:Policy={rpm:count('rpm'),usd:count('usd'),calls:count('calls')||Math.max(unmerged,allowance(base,0,split||retries>0)),split,timeout:count('timeout'),retries};
     const counts={extract:scout?1:count('parallel'),review:scout?1:count('audit'),scout:scout?count('workers'):1};
     const output=scout?count('scoutOutput'):count('output'),audit=scout?0:count('reviewOutput');
     const length=(n:number)=>n?n+' Token':'跟随连接';
     const summary=[
       scout?'粗读同时最多 '+counts.scout+' 组 · 输出 '+length(output):
         '提取同时 '+counts.extract+' 组 · 输出 '+length(output)+'\n终审同时 '+counts.review+' 组 · 输出 '+length(audit)+'。两边可同时工作。',
-      '正常需要 '+base+' 次请求，含补救最多 '+policy.calls+' 次。'+(base>policy.calls?'额度不够跑完本轮，到上限后暂停。':''),
+      ...(scout?[]:['每批最多合审 '+merge+' 组，输入预算 '+reviewChars+' 字符。资料长时会分成更多批。']),
+      '预计 '+base+' 次请求，含补救最多 '+policy.calls+' 次。'+(base>policy.calls?'额度不够跑完本轮，到上限后暂停。':''),
       (split?'截断自动拆小，最多 3 层':'不拆分')+' · 临时故障最多重试 '+retries+' 次 · 每次等 '+policy.timeout+' 秒'+(policy.rpm?' · 每分钟最多 '+policy.rpm+' 次':''),
       policy.usd?'费用累计到 $'+policy.usd+' 或无法核价即暂停。已发请求仍可能计费，实际金额可能超出。':'按连接用量计费。未设置费用暂停线。',
     ].join('\n');
-    return {policy,counts,output,audit,summary};
+    return {policy,counts,output,audit,summary,merge,reviewChars};
   }
-  return {limit,config};
+  return {limit,config,merge:()=>Math.max(1,Math.floor(Number(field('merge').value)||1))};
 }
 
 const hints:Record<string,string>={

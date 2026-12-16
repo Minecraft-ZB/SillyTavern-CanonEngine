@@ -72,6 +72,7 @@ try{
   };
   await open();await check();assert.equal(await count(),0);
   assert.deepEqual(await page.evaluate(()=>books),['船坞','航线图']);
+  await a.locator('#at-merge').fill('1'); // legacy single-group review and retry
   await click('run');assert.equal(await count(),0);await click('yes');
   await a.locator('footer').getByText(/失败 1 组/).waitFor();
   assert.equal(await count(),6);await click('close');await open();
@@ -191,7 +192,7 @@ try{
   });
   await open();await click('rough');
   await a.locator('#at-period').selectOption({label:'2020 年 8 月 · 1 段'});await click('period');
-  assert.match(await a.locator('#at-stats').innerText(),/2 条含变量或状态栏/);
+  assert.match(await a.locator('#at-stats').innerText(),/机制 2 条、纯排版 0 条/);
   await click('scout');assert.equal(await count(),11);
   assert.match(await a.locator('.ws-message').innerText(),/3 段未定原文/);
   await click('back');assert.equal(await count(),11);

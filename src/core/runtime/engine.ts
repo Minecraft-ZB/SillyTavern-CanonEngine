@@ -2048,7 +2048,7 @@ export class CanonEngine {
         log.stage = 'context';
         const decisionLines=eng.lines(clock);
         const packetArgs = {
-          pack, index: rIndex, retrieval, checkpointTick: cp, origin: c.binding.originDate, sceneLabel,
+          pack, index: rIndex, retrieval, checkpointTick: cp, origin: c.binding.originDate, sceneLabel,sharedMvu:bridge?.sharedMvu,
           playerScope: fresh ? [this.ooc(userEntry!.text).story, ...(userInterp?.intents || []).map((i) => `intent: ${i.summary}`)] : [],
           plan: leapTo ? null : plan, forced: planInfo.forced, stagedNotes: [] as string[], opportunities: opps.map((o) => `${o.title} (${o.when}): ${o.hook}`), focus: legacy ? this.focusLines(index, clock) : [], budgetChars: this.settings.budgetChars, horizon: this.settings.horizonMinutes,
           timeJumpTo: leapTo ? null : jumpTo,

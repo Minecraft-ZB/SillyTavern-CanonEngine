@@ -207,6 +207,6 @@ export function chooseDetail(all:Unit[],outline:Outline,focus:Focus,cache:Cache)
 }
 export function overviewRows(all:Unit[],map:Outline,reasons:Map<string,string>,cache:Cache){
   const axesOrder=Object.keys(axes);
-  return all.flatMap(u=>reasons.has(u.hash)||cache[u.hash]?.omitted?[]:
+  return all.flatMap(u=>u.gate||reasons.has(u.hash)||cache[u.hash]?.omitted?[]:
     (map.get(u.hash)||[]).map(m=>({u,m}))).sort((a,b)=>axesOrder.indexOf(a.m.axis)-axesOrder.indexOf(b.m.axis)||a.m.lo-b.m.lo);
 }

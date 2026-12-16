@@ -7,7 +7,7 @@
     "css": "style.css",
     "author": "TaihouKai & Canon Engine contributors · Minecraft-ZB 维护版",
     "homePage": "https://github.com/Minecraft-ZB/SillyTavern-CanonEngine",
-    "version": "1.71.0",
+    "version": "1.72.0",
     "auto_update": false,
     "generate_interceptor": "canonEngineGenerateInterceptor"
 }

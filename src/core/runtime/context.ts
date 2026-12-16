@@ -1,3 +1,4 @@
+import {activeKeys} from './unlock';
 // Controller-owned retrieval (causal OR mentioned, plus scene/entity constraints) and the
 // bounded GM context packet. The model receives record CONTENT, never bare ids.
 import type { Id, MindProfile, NatureVersion, PackEvent, PerceiveKind, RelationView } from '../domain/types';
@@ -173,6 +174,7 @@ export interface HistoryPlan {
 }
 
 export interface PacketInput {
+  sharedMvu?:import('./unlock').SharedValues;
   historyPlan?: HistoryPlan;
   /** The unmodified source of both the rendered section and evaluate's engagement field. */
   decisionLines?: string[];
@@ -558,7 +560,7 @@ function projectHistory(inp:PacketInput, text:string, groups:Map<string,string[]
 }
 
 /** Surface a small number of relevant hooks. The branch ledger remains the only source of actual outcomes. */
-export function sandboxHints(inp:Pick<PacketInput,'pack'|'index'|'present'|'playerScope'|'sceneLabel'|'retrieval'>){
+export function sandboxHints(inp:Pick<PacketInput,'pack'|'index'|'present'|'playerScope'|'sceneLabel'|'retrieval'|'sharedMvu'>){
   const hints=inp.pack.pack.sandbox?.hints;
   if(!hints?.length)return [];
   const fold=(s:string)=>s.normalize('NFKC').toLowerCase().trim();
@@ -567,12 +569,15 @@ export function sandboxHints(inp:Pick<PacketInput,'pack'|'index'|'present'|'play
     ...[...inp.retrieval.entities].filter(([,via])=>via.has('scene')).slice(0,24).map(([id])=>inp.index.entityName(id))].join(' '));
   const happened=new Set<string>();
   for(const o of inp.index.state.occurrences.values())happened.add(fold(o.title));
+  const gates=new Map(inp.pack.pack.sources?.filter(s=>s.id.startsWith('gate_')).map(s=>[s.id,s.notes]));
   const candidates=hints.flatMap(h=>{
-    const score=h.keys.reduce((n,k)=>n+(k.trim()&&context.includes(fold(k))?1:0),0);
+    const gate=h.source_refs?.find(id=>id.startsWith('gate_'));
+    const keys=gate?activeKeys(gates.get(gate),inp.sharedMvu):h.keys;
+    const score=keys.reduce((n,k)=>n+(k.trim()&&context.includes(fold(k))?1:0),0);
     if(!score||h.kind==='quest'&&happened.has(fold(h.title)))return [];
     if(h.kind==='secret'&&!h.knowers.some(n=>present.has(fold(n))))return [];
     const lead=h.kind==='quest'?'可选支线，须先核对条件「'+h.condition+'」，未满足、已经发生或本局已改变前提则跳过':
-      h.kind==='secret'?'仅 '+h.knowers.join('、')+' 知情，不得直接泄露':'世界规则';
+      h.kind==='secret'?'仅 '+h.knowers.join('、')+' 知情，不得直接泄露':gate?'当前条件下可用的设定，非本局经历'+(h.condition?'，额外前提「'+h.condition+'」':''):'世界规则';
     return [{score,text:'【沙盒参考 · '+lead+'】'+h.title+'　'+h.text}];
   });
   const lines:string[]=[];

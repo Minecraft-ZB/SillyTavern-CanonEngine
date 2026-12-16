@@ -1,4 +1,4 @@
-import {sha256,validatePackText,type PackEntity,type CanonPack} from '../../core';
+import {sha256,validatePackText,gateLabel,type PackEntity,type CanonPack} from '../../core';
 import {blankScene,emptyWorld,encodeWorld,type Passage,type Draft} from './world-draft';
 import {fillTime} from './world-time';
 import {dateText,marks,type Mark} from './atlas-outline';
@@ -65,6 +65,19 @@ export function atlasDraft(title:string,units:Unit[],cache:Cache,brief:{u:Unit;m
       const issues=problems(r,u);
       if(issues.length)throw Error(r.name+' · '+issues.join('、'));
       const kind=r.kind;
+      if(u.gate){
+        // Do not materialise locked text as a static entity, event, relationship
+        // or a keyword-searchable hint. Old readers cannot trigger an empty key list.
+        const gateId=id('gate',u.hash,r);
+        if(seen.has(gateId))continue;
+        const keys=union(r.keys,[...r.people,r.name,...u.keys]).filter(Boolean).slice(0,64);
+        const {quote,exclude,...record}=r;
+        const notes=JSON.stringify({version:1,gate:u.gate,keys,record});
+        w.sources.push({id:gateId,kind:'editorial',title:'条件资料',locator:gateLabel(u.gate),notes});
+        const hint={kind:kind==='secret'?'secret' as const:'rule' as const,title:r.name,text:r.text,
+          condition:r.condition,keys:[],knowers:kind==='secret'?r.people:[],source_refs:[...refs,gateId]};
+        w.sandbox.hints.push(hint);seen.set(gateId,hint);continue;
+      }
       if(kind==='person'||kind==='place'||kind==='org'||kind==='item'){
         entity(kind==='org'?'organization':kind==='item'?'object':kind,r.name,refs,r.text);continue;
       }
@@ -104,6 +117,7 @@ export function atlasDraft(title:string,units:Unit[],cache:Cache,brief:{u:Unit;m
   // Outside the play range, keep author-approved navigation notes separate from facts.
   // Editorial sources survive normal pack import, library storage and the existing server.
   for(const [i,{u,m}] of brief.entries()){
+    if(u.gate)continue;
     const ref=u.refs[0];
     w.sources.push({kind:'editorial',id:'brief_'+u.hash.slice(0,24)+'_'+i,
       title:m.label+' · '+(ref.title||ref.book),locator:ref.book+' · #'+ref.uid+' · 第 '+ref.part+' 段',notes:m.line});

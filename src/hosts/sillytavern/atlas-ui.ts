@@ -1,3 +1,4 @@
+import {gateLabel,unlocked} from '../../core';
 import {options,help,limits,safeguards} from './atlas-controls';
 import {dashboard,panel} from './atlas-dashboard';
 import {newId,sha256,type CanonEngine} from '../../core';
@@ -67,10 +68,14 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   </details>
   ${set.books.map((b,i)=>`<label class="at-tick"><input type="checkbox" data-book="${i}" ${b.selected?'checked':''}><span>${esc(b.name)}<small>${esc(b.role)}</small></span></label>`).join('')||'<p>没有找到可读取的世界书。请先在角色卡绑定世界书，或从资料库载入。</p>'}
   <button data-do="scan">重新扫描所选来源</button><div id="at-stats" class="ws-audit"></div>
+  <details id="at-isolated" hidden><summary></summary>
+    <small>只在本机显示。不会执行原卡脚本，也不会把这里暂存的片段发给模型或写入资料包。请对照原书检查条件。</small>
+    <div id="at-warnings"></div><div id="at-held"></div>
+  </details>
   <details><summary>世界设定存在哪？原世界书要关吗？</summary>
     <p>建议先保持原书开启。人设、地点和组织收进实体档案，世界法则归入规则，条件剧情和秘密单独保存。核对后生成草稿或手动保存到数据库，启用资料包后才参与本局检索。规则依赖触发词和可用篇幅，必守规则请保留原卡常驻条目。</p>
     <p>带 MVU 的卡请保留变量初始化、更新规则、脚本和状态栏正则。可在「变量桥接中心」读取选定的变量，并把原卡已管理的资产交给原卡维护，避免重复记账。只有在副本验证过后，再考虑停用重复的纯剧情条目。</p>
-    <small>扫描只识别常见标记，无法确定所有脚本是否运行。混有变量指令的设定可单独整理为纯文字再导入。</small>
+    <small>在「有解锁条件」检查动态设定。未识别的条件请到「本机核对」逐条查看。原卡自己的世界书注入仍由原卡控制。</small>
   </details>
   ${safeguards}
   <h3>精读范围</h3>
@@ -105,7 +110,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   <h3>每次交给模型多少原文</h3>
   <label>每组处理量<select id="at-size">
   <option value="small">小组 · 最多 5 段</option><option value="balanced" selected>均衡 · 最多 14 段</option><option value="wide">大组 · 最多 20 段</option></select></label>
-  <small>一组会装进同一次请求。人物多、档案长时先选小组，容易截断时不用改总组数。</small>
+  <small>一组会装进同一次提取请求。新扫描尽量保留完整条目，单段最多 7600 字符。解锁分支单独编号，已缓存的旧片段沿用原分段。</small>
   <h3>谁来提取和核对</h3>
   ${selectModel('提取模型','model')}
   <details><summary>按专项指定模型</summary>${lanes.map((l,i)=>selectModel(l,'lane'+i,true)).join('')}</details>
@@ -121,7 +126,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   <option value="">精读片段</option><option value="outside">简略时间线</option><option value="unknown">时间未明</option>
   <option value="suggest">AI 建议精读</option><option value="doubt">AI 存疑或失败</option><option value="core">未入选的关键资料</option>
   <option value="read">全部粗读结果</option><option value="pending">待粗读</option><option value="all">整本资料</option>
-  <option value="issue">需要核对</option><option value="todo">尚未确认</option><option value="done">已确认</option>${choices()}</select></div>
+  <option value="gated">有解锁条件</option><option value="issue">需要核对</option><option value="todo">尚未确认</option><option value="done">已确认</option>${choices()}</select></div>
   <small id="at-result"></small><div id="at-list"></div>
   <div class="ws-row at-pages"><button data-do="prev">上一页</button><small id="at-page"></small><button data-do="next">下一页</button></div>
   </section><section class="ws-edit"></section></main>
@@ -195,8 +200,9 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   }
   function schedule(){
     const pending=plan(units,cache,size(),errors);
-    const total=requestCount(pending),current=pending.slice(0,config.limit('limit')),now=requestCount(current);
-    find('#at-cost').textContent='剩余约 '+total+' 次请求 · 本轮 '+current.length+' 组\n提取 '+(now-current.length)+' 次 + 终审 '+current.length+' 次，正常共 '+now+' 次。拆分或重试会额外计次。'+(errors.size?'失败片段会改用小组。':'');
+    const merge=config.merge(),total=requestCount(pending,merge),current=pending.slice(0,config.limit('limit')),now=requestCount(current,merge);
+    const fresh=current.filter(b=>!b.reviewOnly).length;
+    find('#at-cost').textContent='剩余约 '+total+' 次请求 · 本轮 '+current.length+' 组\n提取 '+fresh+' 次 + 终审约 '+(now-fresh)+' 批，预计 '+now+' 次。按每批装满估算，长资料、拆分和重试会增加次数。'+(errors.size?'失败片段会改用小组。':'');
     return pending;
   }
   function showRange(){
@@ -296,7 +302,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   const issues=(u:Unit)=>{
     const b=cache[u.hash];
     if(!b)return [];
-    return [...b.issues,...(b.skip?[b.skip]:[]),...b.items.filter(r=>!r.exclude).flatMap(r=>problems(r,u)),
+    return [...(u.gate?['请核对引文和解锁范围。本段需逐段确认。']:[]),...b.issues,...(b.skip?[b.skip]:[]),...b.items.filter(r=>!r.exclude).flatMap(r=>problems(r,u)),
       ...peers(u,b,index).map(x=>'同名或同一组关系，请核对 · '+x)];
   };
   const flagged=(u:Unit)=>!!errors.get(u.hash)||!!cache[u.hash]?.reviewed&&!cache[u.hash].approved&&!!issues(u).length;
@@ -311,7 +317,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     const shown=filter==='outside'?brief.filter(({u,m})=>!q||[m.label,m.line,u.refs[0].title,u.body].join(' ').toLowerCase().includes(q)):source.filter(u=>{
       const b=cache[u.hash];
       const match=scoutFilter?(filter==='suggest'?suggested.has(u.hash):filter==='doubt'?doubt.has(u.hash):filter==='core'?core.has(u.hash):filter==='read'?!!note(u):true):
-        (!filter||filter==='all'||(filter==='unknown'?!outline.get(u.hash)?.length:filter==='issue'?flagged(u):filter==='todo'?!b?.approved:filter==='done'?b?.approved:b?.items.some(r=>r.kind===filter)));
+        (!filter||filter==='all'||(filter==='gated'?!!u.gate:filter==='unknown'?!outline.get(u.hash)?.length:filter==='issue'?flagged(u):filter==='todo'?!b?.approved:filter==='done'?b?.approved:b?.items.some(r=>r.kind===filter)));
       return match&&(!q||[u.refs[0].title,u.body,summary(u),note(u)?.why,...(b?.items||[]).map(r=>r.name+r.text)].join(' ').toLowerCase().includes(q));
     }).map(u=>({u,m:undefined}));
     const pages=Math.max(1,Math.ceil(shown.length/50));page=Math.max(0,Math.min(pages-1,page));
@@ -323,7 +329,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
         <strong>${esc(ref.title||ref.book)}</strong><span>${esc(m.line)}</span></button>`;
       const state=b?.omitted?'已排除':!inside(u)?'范围外':errors.has(u.hash)?'失败':b?.approved?'已确认':bad?'需要核对':b?.reviewed?'待确认':b?'待终审':'待提取';
       return `<button data-unit="${u.hash}" aria-pressed="${selected===u}"><small>${esc(reasons.get(u.hash)||u.lane)} · #${esc(ref.uid)} / ${ref.part}<em class="${bad?'ws-error':''}">${state}</em></small>
-      <strong>${esc(ref.title||ref.book)}</strong>${note(u)?`<small>${esc(summary(u))}</small>`:scoutErrors.has(u.hash)?'<small class="ws-error">粗读失败 · 可重试</small>':''}
+      <strong>${esc(ref.title||ref.book)}</strong>${u.gate?`<small class="at-gate">解锁条件 · ${esc(gateLabel(u.gate))}</small>`:""}${note(u)?`<small>${esc(summary(u))}</small>`:scoutErrors.has(u.hash)?'<small class="ws-error">粗读失败 · 可重试</small>':''}
       <span>${esc((scoutFilter&&note(u)?.why)||b?.items.map(r=>(r.exclude?'已排除 · ':'')+kinds[r.kind]+' '+r.name).join(' / ')||b?.skip||u.body.slice(0,90))}</span></button>`;
     }).join('')||'<div class="ws-empty"><strong>没有匹配的片段</strong><p>请检查来源和筛选条件。</p></div>';
   }
@@ -331,7 +337,10 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     dirty=false;editor.scrollTop=0;
     if(!selected){editor.innerHTML='<h3>核对原文</h3><p>选择一个片段，检查提取依据和终审意见。资料确认后才可保存或生成草稿。</p>';return;}
     const u=selected,b=cache[u.hash];
+    let open=false;
+    if(u.gate)try{open=unlocked(u.gate,host.cardBridge?.()?.sharedMvu);}catch{/* Missing or invalid mapping remains locked. */}
     editor.innerHTML=`<h3>核对原文</h3>
+    ${u.gate?`<div class="ws-audit at-gate"><strong>${open?'当前回复满足条件':'当前锁定 · 未满足或缺少共享变量'}</strong><p>${esc(gateLabel(u.gate))}</p>这是作者核对页。游玩时只使用「变量桥接中心」已共享的 MVU 字段判断，满足条件且命中关键词才可能引用，不写入常驻人设和已发生事件。</div>`:''}
     <small>${u.refs.map(x=>esc(x.book+' · #'+x.uid+' · '+x.title+' · 第 '+x.part+' 段')).join('<br>')}</small>
     ${focus.enabled?`<div class="ws-audit">${esc(outline.get(u.hash)?.map(m=>m.label).join('、')||'时间未明')}
     ${focus.adopted?.includes(u.hash)?'<button data-do="pin">取消采纳此段</button>':focus.pins.includes(u.hash)?'<button data-do="pin">取消指定此段</button>':!inside(u)?'<button class="ws-primary" data-do="pin">加入精读并补全</button>':esc(reasons.get(u.hash))}</div>`:''}
@@ -357,9 +366,10 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     btn('bulk').disabled=!blocks.some(b=>b?.reviewed&&!b.approved);
     btn('draft').disabled=btn('save').disabled=!ready||ok!==units.length||!blocks.some(b=>b?.items.some(r=>!r.exclude));
     find('#at-stats').textContent=scan?[
-      scan.total+' 条 · 停用 '+scan.disabled+' · 跳过 '+scan.skipped+' · 去重 '+scan.duplicates+' 段',
-      scan.mechanisms?'其中 '+scan.mechanisms+' 条含变量或状态栏标记，留给原卡处理。':'',
-      scan.units.length+' 段 · 精读剩余 '+pending.length+' 组 · 范围外缓存 '+(Object.keys(cache).length-blocks.filter(Boolean).length)+' 段',
+      '原书 '+scan.total+' 条 − 停用 '+scan.disabled+' − 跳过 '+scan.skipped+' ＝ 纳入 '+scan.accepted+' 条',
+      '跳过中含机制 '+scan.mechanisms+' 条、纯排版 '+scan.format+' 条。已分离动态内容 '+scan.mixed+' 条。',
+      '长文和条件分支多出 '+scan.expanded+' 段，去重 '+scan.duplicates+' 段。共 '+(scan.accepted+scan.expanded-scan.duplicates)+' 段，其中 '+scan.gated+' 段有解锁条件。',
+      '本次选中 '+units.length+' 段 · 精读剩余 '+pending.length+' 组 · 范围外缓存 '+(Object.keys(cache).length-blocks.filter(Boolean).length)+' 段',
       scan.errors.length?'未读到 '+scan.errors.join('、')+'。请重试或取消勾选后再扫描。':''
     ].filter(Boolean).join('\n'):'请勾选来源后重新扫描。';
     const repeats=[...index.values()].filter(matches=>matches.some(v=>v.hash!==matches[0].hash)).length;
@@ -367,6 +377,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     drawList();drawEditor();
   }
   function reset(){
+    find('#at-isolated').hidden=true;find('#at-held').replaceChildren();find('#at-warnings').textContent='';
     scan=undefined;selected=undefined;units=[];errors.clear();page=0;pool=undefined;scoutErrors.clear();
     outline.clear();groups=[];origin=undefined;find('#at-period').innerHTML='';showRange();
     find<HTMLInputElement>('#at-find').value=find<HTMLSelectElement>('#at-filter').value='';
@@ -374,7 +385,15 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   }
   async function rescan(){
     reset();status('正在本机扫描所选世界书…');
-    scan=await scanBooks(set,ac!.signal);check();
+    scan=await scanBooks(set,ac!.signal,new Set([...Object.keys(cache),...Object.keys(notes),...focus.pins,...(focus.adopted||[])]));check();
+    const isolated=find<HTMLDetailsElement>('#at-isolated');
+    isolated.hidden=!scan.warnings.length&&!scan.held.length;
+    find('#at-isolated summary').textContent='本机核对 · '+scan.held.length+' 段暂存，'+scan.warnings.length+' 条提示';
+    find('#at-warnings').textContent=scan.warnings.join('\n');
+    find('#at-held').replaceChildren(...scan.held.map(h=>{
+      const row=document.createElement('details'),title=document.createElement('summary'),text=document.createElement('pre');
+      title.textContent=h.label;row.append(title,text);row.ontoggle=()=>{text.textContent=row.open?h.condition+'\n'+h.body:'';};return row;
+    }));
     if(supplement)scan.units=scan.units.filter(u=>!existing(u));
     outline=readOutline(scan.units);groups=periods(outline);
     const days=[...outline.values()].flat().filter(m=>m.axis==='date'&&m.lo===m.hi);
@@ -402,6 +421,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     const rows=batches.flat(),refs=rows.reduce((n,c)=>n+c.anchors.length,0);
     ask('确认 AI 粗读范围',[
       name+' · '+batches.length+' 组。',settings.summary,
+      ...(rows.some(c=>c.unit.gate)?['含解锁条件及对应剧情，仅交给粗读模型分析，不含当前变量值。']:[]),
       '发送 '+rows.length+' 段未定原文（'+rows.reduce((n,c)=>n+c.unit.body.length,0)+' 字符）、标题、关键词及 '+refs+' 条候选剧情短摘（含重复）。',
       '短摘来自勾选的来源，可能包含精读范围外的剧情与剧透。只找时间线索，不会自动发起精读。',
       '建议只缓存在当前浏览器。请核对引文，采纳后仍需单独精读、审查和确认。'
@@ -482,10 +502,11 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     const models=new Map([...routes.values(),review].map(m=>[m,label(m)]));
     if([...models.values()].includes(''))throw Error('请重新选择有效连接。');
     const count=batches.reduce((n,b)=>n+b.units.length,0),chars=batches.flatMap(b=>b.units).reduce((n,u)=>n+u.body.length,0);
-    const settings=config.config(requestCount(batches),false);
+    const settings=config.config(requestCount(batches,config.merge()),false,requestCount(batches));
     ask('确认发送给所选模型',[
       focus.enabled?'本轮只发精读范围内的片段。范围外简线不会提供给模型。':'全书精读 · 按本轮组数上限发送。',
-      count+' 段原文，共 '+chars+' 字符。提取 '+fresh.length+' 组，独立终审 '+batches.length+' 组。',settings.summary,
+      count+' 段原文，共 '+chars+' 字符。提取 '+fresh.length+' 组，终审 '+batches.length+' 组，预计 '+Math.ceil(batches.length/settings.merge)+' 批。',settings.summary,
+      ...(batches.some(b=>b.units.some(u=>u.gate))?['包含尚未解锁的作者资料及条件，确认后会发给解析模型。不会发送当前变量值。']:[]),
       ...[...routes].map(([l,m])=>l+' · '+models.get(m)),'终审 · '+models.get(review),
       '提取模型会收到对应片段、标题和关键词。终审还会收到候选资料和所选来源中的同名摘要。结果与引文缓存在本机，未确认的内容不会存入数据库。'
     ].join('\n'),'开始解析',()=>analyze(batches,models,settings));
@@ -505,7 +526,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     bar.hidden=false;bar.max=total;bar.value=0;status('准备模型连接…');
     let saving=Promise.resolve();
     try{
-      const failed=await execute({batches,cache,all:units,parallel:settings.counts.extract,reviewParallel:settings.counts.review,signal,run,
+      const failed=await execute({batches,cache,all:units,parallel:settings.counts.extract,reviewParallel:settings.counts.review,merge:settings.merge,reviewChars:settings.reviewChars,signal,run,
         model:l=>models.get(route(l))!,reviewer:models.get(reviewer)!,
         send:async(stage,lane,messages)=>{
           check();
@@ -590,6 +611,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     const d=atlasDraft(set.title,units,cache,include,origin,supplement?.base),w=d.world,text=encodeWorld(d);
     ask(save?'保存此卡资料到 PostgreSQL':'送入世界线工作台',[
       (w.entities.length-1)+' 个实体，'+w.relations?.length+' 组关系，'+w.events.length+' 个历史事件，'+w.sandbox?.hints.length+' 条条件与设定。',
+      '其中条件锁定资料 '+w.sources.filter(s=>s.id.startsWith('gate_')).length+' 项。暂存核对区的内容不进入成品。',
       ...(focus.enabled&&suggested.size+doubt.size+queue.length?['仍有 '+suggested.size+' 段建议未采纳、'+(doubt.size-queue.filter(c=>scoutErrors.has(c.unit.hash)).length)+' 段存疑、'+queue.length+' 段待粗读（含失败）。这些资料未纳入成品。']:[]),
       ...(core.size?['另请核对未入选的关键资料 '+core.size+' 段，包含存疑和其他时期的关键线索。']:[]),
       supplement?'将补入当前草稿，保留已有编辑和其余简线。需要重新导出或保存新版本。':include.length?'附带 '+include.length+' 条简线，包括范围外的标题、时间和原文短摘。仅供作者浏览，不作为已发生事实。请先用「看简略时间线」核对，或取消勾选附带简线。':'不附带范围外内容。',
@@ -659,6 +681,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       if(name==='limit')schedule();else coverage();return;
     }
     if(el.id==='at-round'){coverage();return;}
+    if(el.id==='at-merge'){schedule();return;}
     if(el.id==='at-size'||el.id==='at-limit'){schedule();if(el.id==='at-size')void run(remember);return;}
     if(el.id==='at-important'||el.id==='at-linked'||el.id==='at-uncertain'){
       const k=el.id==='at-linked'?'linked':el.id==='at-important'?'important':'uncertain',checked=el.checked;

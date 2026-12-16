@@ -68,6 +68,7 @@ try{
     Object.defineProperty(navigator,'clipboard',{value:{writeText:async s=>{window.copied=s;}}});
   });
   await open();await check();assert.equal(await count(),0);
+  await a.locator('#at-merge').fill('1');
   await a.locator('#at-size').selectOption('small');
   const set=(k,v)=>a.locator('#at-'+k).fill(String(v));
   await set('parallel',1);await a.locator('#at-limitAll').check();

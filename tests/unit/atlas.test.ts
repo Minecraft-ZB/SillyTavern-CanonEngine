@@ -29,7 +29,7 @@ describe('world book atlas',()=>{
     const load=vi.fn(async(name:string)=>({entries:[
       {uid:1,comment:'人物',key:['守门人'],content:'{{char}}为{{user}}指路'},
       {uid:2,content:'<script>bad'},{uid:3,content:'hidden',disable:true},{uid:4,content:'{{eval}}'},
-      {uid:5,content:'长'.repeat(2000)+name}
+      {uid:5,content:'长'.repeat(7600)+name}
     ]}));
     const books=['A','B','C'].map(name=>({name,role:'test',selected:name!=='C'}));
     const scan=await scanBooks({books,title:'松',card:'1',load},signal);

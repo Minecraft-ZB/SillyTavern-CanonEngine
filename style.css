@@ -1333,6 +1333,11 @@ details.canon-card[open] > summary.canon-card-title { margin-bottom:4px; }
 #ce-atlas .at-group,#ce-atlas .at-safety{padding:12px;border:1px solid var(--ce-line);border-radius:12px;background:var(--ce-card)}
 #ce-atlas .at-group{display:grid;gap:10px}
 #ce-atlas .at-group strong{font-size:15px;color:var(--ce-accent)}
+#ce-atlas #at-isolated{border:1px solid var(--ce-line);padding:12px;border-radius:12px;background:var(--ce-card)}
+#ce-atlas #at-warnings,#ce-atlas #at-held pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:32dvh;overflow:auto;font:13px/1.6 system-ui;user-select:text}
+#ce-atlas #at-held details{padding:8px 0;border-top:1px solid var(--ce-line);overflow-wrap:anywhere}
+#ce-atlas .at-gate{color:var(--ce-accent);overflow-wrap:anywhere}
+#ce-atlas #at-cost,#ce-atlas #at-stats{white-space:pre-line;line-height:1.7}
 #ce-atlas .at-group .at-round{align-items:end}
 #ce-atlas .at-round label.at-tick{min-height:42px;align-items:center}
 #ce-atlas .at-group label{display:flex;flex-direction:column;justify-content:space-between}

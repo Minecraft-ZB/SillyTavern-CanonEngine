@@ -32,6 +32,7 @@ export function dashboard(d:HTMLDialogElement,valid:()=>boolean){
     const done=[...outcomes].filter(([i,x])=>!x.bad&&x.done===sizes[i-1]).length;
     const bad=[...outcomes.values()].filter(x=>x.bad).length;
     return '成功 '+done+' 组 · 有失败 '+bad+' 组 · 未结 '+(groups-done-bad)+' 组'+
+      (scouting?'':'\n已发终审 '+q.audits.length+' 批'+(q.audits.length?' · '+q.audits.at(-1):''))+
       '\n已尝试 '+q.attempted+' / '+q.policy.calls+' 次请求 · 异常 '+q.errors+' 次 · 拆分 '+q.splits+' 次 · 重试 '+q.retries+' 次'+
       '\n'+(q.unknown===q.attempted&&q.unknown?'费用未知，未收到报价':'已知费用或估算 $'+q.spent.toFixed(5))+(q.unknown?' · '+q.unknown+' 次无报价':'');
   }
@@ -100,7 +101,7 @@ export function dashboard(d:HTMLDialogElement,valid:()=>boolean){
   };
   async function copy(){
     if(!queue)return;
-    const report=clean(['Canon Engine '+ENGINE_RELEASE+' · 世界解析中心 · '+new Date().toISOString(),stamp(),summary,counts(),info(),queue.reason,latest,...queue.log].filter(Boolean).join('\n'));
+    const report=clean(['Canon Engine '+ENGINE_RELEASE+' · 世界解析中心 · '+new Date().toISOString(),stamp(),summary,counts(),info(),queue.reason,latest,...queue.log,...(queue.audits.length?['终审分批记录',...queue.audits]:[])].filter(Boolean).join('\n'));
     try{await navigator.clipboard.writeText(report);button('copyLog').textContent='已复制';}
     catch{find('#at-log').textContent=report;button('copyLog').textContent='请选中记录复制';}
   }
