@@ -111,7 +111,6 @@ export function customRange(axis:Axis,start:string,stop:string):Range{
 export function periods(map:Outline){
   const groups=new Map<string,Period>();
   for(const list of map.values()){
-    const counted=new Set<string>();
     for(const mark of list.length?list:[{axis:'unknown' as const,lo:0,hi:0}]){
       let {axis,lo,hi}=mark;
       let label=formatRange(mark);
@@ -121,14 +120,34 @@ export function periods(map:Outline){
         label=axis==='date'?y+' 年 '+m+' 月':m+' 月 · 年份未明';
       }
       const k=axis+'/'+lo+'/'+hi;
-      if(counted.has(k))continue;
-      counted.add(k);
       if(!groups.has(k))groups.set(k,{axis,lo,hi,label,count:0});
-      groups.get(k)!.count++;
     }
   }
   const sort=Object.keys(axes);
-  return [...groups.values()].sort((a,b)=>sort.indexOf(a.axis)-sort.indexOf(b.axis)||a.lo-b.lo||a.hi-b.hi);
+  const result=[...groups.values()].sort((a,b)=>sort.indexOf(a.axis)-sort.indexOf(b.axis)||a.lo-b.lo||a.hi-b.hi);
+  // Count distinct fragments intersecting the actual selection, including longer
+  // intervals. A prefix of end dates lets us skip earlier, disjoint periods.
+  for(const axis of sort){
+    const rows=result.filter(r=>r.axis===axis);
+    if(!rows.length)continue;
+    let last=-Infinity;
+    const ends=rows.map(r=>last=Math.max(last,r.hi));
+    for(const list of map.values()){
+      if(axis==='unknown'){if(!list.length)rows[0].count++;continue;}
+      const seen=new Set<Period>();
+      for(const m of list){
+        if(m.axis!==axis)continue;
+        let lo=0,hi=ends.length;
+        while(lo<hi){
+          const mid=Math.floor((lo+hi)/2);
+          if(ends[mid]<m.lo)lo=mid+1;else hi=mid;
+        }
+        for(let i=lo;i<rows.length&&rows[i].lo<=m.hi;i++)if(overlaps(m,rows[i]))seen.add(rows[i]);
+      }
+      for(const p of seen)p.count++;
+    }
+  }
+  return result;
 }
 export function overlaps(a:Range,b:Range){
   return a.axis===b.axis&&a.lo<=b.hi&&a.hi>=b.lo;

@@ -10,6 +10,16 @@ const scan=async (notes:string[])=> (await scanBooks({title:'test',card:'test',b
   {selected:true,role:'main',name:'book',embedded:notes.map((content,uid)=>({content,uid,comment:'记录'+uid}))}
 ],load:async()=>({})},signal)).units;
 describe('local period planning and preserved sketch',()=>{
+  it('counts an overlapping range once in each applicable month, even with repeated mentions',async()=>{
+    const all=await scan(['2020年7月11日至2020年9月2日，船坞关闭。','2020年8月3日首航。2020年8月4日返港。','2020年10月1日落幕。']);
+    const map=readOutline(all);
+    const groups=periods(map);
+    expect(groups.find(g=>g.label==='2020 年 8 月')?.count).toBe(2);
+    for(const g of groups){
+      const f={...emptyFocus(),enabled:true,ranges:[g],linked:false,important:false,uncertain:false};
+      expect(chooseDetail(all,map,f,{}).units).toHaveLength(g.count);
+    }
+  });
   it('surfaces month-only candidates across year boundaries without changing their year',async()=>{
     const all=await scan(['12月30日封港。','1月2日开港。','8月1日涨潮。']);
     const map=readOutline(all),f={...emptyFocus(),enabled:true,ranges:[customRange('date','2021-12-25','2022-01-10')]};

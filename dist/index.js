@@ -59487,7 +59487,6 @@ function customRange(axis, start2, stop) {
 function periods(map) {
   const groups = /* @__PURE__ */ new Map();
   for (const list2 of map.values()) {
-    const counted = /* @__PURE__ */ new Set();
     for (const mark of list2.length ? list2 : [{ axis: "unknown", lo: 0, hi: 0 }]) {
       let { axis, lo, hi } = mark;
       let label3 = formatRange(mark);
@@ -59498,14 +59497,36 @@ function periods(map) {
         label3 = axis === "date" ? y + " \u5E74 " + m + " \u6708" : m + " \u6708 \xB7 \u5E74\u4EFD\u672A\u660E";
       }
       const k = axis + "/" + lo + "/" + hi;
-      if (counted.has(k)) continue;
-      counted.add(k);
       if (!groups.has(k)) groups.set(k, { axis, lo, hi, label: label3, count: 0 });
-      groups.get(k).count++;
     }
   }
   const sort = Object.keys(axes);
-  return [...groups.values()].sort((a, b) => sort.indexOf(a.axis) - sort.indexOf(b.axis) || a.lo - b.lo || a.hi - b.hi);
+  const result = [...groups.values()].sort((a, b) => sort.indexOf(a.axis) - sort.indexOf(b.axis) || a.lo - b.lo || a.hi - b.hi);
+  for (const axis of sort) {
+    const rows = result.filter((r) => r.axis === axis);
+    if (!rows.length) continue;
+    let last2 = -Infinity;
+    const ends2 = rows.map((r) => last2 = Math.max(last2, r.hi));
+    for (const list2 of map.values()) {
+      if (axis === "unknown") {
+        if (!list2.length) rows[0].count++;
+        continue;
+      }
+      const seen = /* @__PURE__ */ new Set();
+      for (const m of list2) {
+        if (m.axis !== axis) continue;
+        let lo = 0, hi = ends2.length;
+        while (lo < hi) {
+          const mid = Math.floor((lo + hi) / 2);
+          if (ends2[mid] < m.lo) lo = mid + 1;
+          else hi = mid;
+        }
+        for (let i = lo; i < rows.length && rows[i].lo <= m.hi; i++) if (overlaps(m, rows[i])) seen.add(rows[i]);
+      }
+      for (const p of seen) p.count++;
+    }
+  }
+  return result;
 }
 function overlaps(a, b) {
   return a.axis === b.axis && a.lo <= b.hi && a.hi >= b.lo;
