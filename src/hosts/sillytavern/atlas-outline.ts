@@ -7,7 +7,7 @@ export type Range={axis:Axis;lo:number;hi:number};
 export type Mark=Range & {label:string;line:string};
 export type Outline=Map<string,Mark[]>;
 export type Period=Range & {label:string;count:number};
-export type Focus={enabled:boolean;ranges:Range[];pins:string[];linked:boolean;important:boolean;uncertain:boolean};
+export type Focus={enabled:boolean;ranges:Range[];pins:string[];adopted?:string[];linked:boolean;important:boolean;uncertain:boolean};
 export const emptyFocus=():Focus=>({enabled:false,ranges:[],pins:[],linked:true,important:true,uncertain:true});
 const pad=(n:number)=>String(n).padStart(2,'0');
 const epoch=(y:number,m:number,d:number)=>Date.UTC(y,m-1,d)/86400000;
@@ -200,6 +200,9 @@ export function chooseDetail(all:Unit[],outline:Outline,focus:Focus,cache:Cache)
       else if([u.refs[0].title,...u.keys].some(k=>tokens.has(k)))reasons.set(u.hash,'直接关联');
     }
   }
+  // Approved reading choices don't recursively pull in another set of links.
+  const adopted=new Set(focus.adopted);
+  for(const u of all)if(adopted.has(u.hash)&&!reasons.has(u.hash))reasons.set(u.hash,'采纳粗读建议');
   return {units:all.filter(u=>reasons.has(u.hash)),reasons};
 }
 export function overviewRows(all:Unit[],map:Outline,reasons:Map<string,string>,cache:Cache){

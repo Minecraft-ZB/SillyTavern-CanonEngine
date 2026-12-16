@@ -46,7 +46,7 @@ export const lanes:Lane[]=['人物关系','地理组织','历史任务','规则�
 export type Ref={book:string;uid:string;title:string;part:number};
 export type Unit={hash:string;refs:Ref[];lane:Lane;keys:string[];body:string;important?:boolean};
 export interface Scan {
-  units:Unit[]; total:number; skipped:number; disabled:number; duplicates:number; errors:string[];
+  units:Unit[]; total:number; skipped:number; mechanisms:number; disabled:number; duplicates:number; errors:string[];
 }
 const terms=(xs:unknown)=>Array.isArray(xs)?xs.filter((v):v is string=>typeof v==='string'&&!!v.trim()&&v.length<=60&&!/\{\{|<%|(?:sk-|ghp_)[\w-]{16,}/i.test(v)).slice(0,12):[];
 function lane(text:string):Lane{
@@ -75,7 +75,7 @@ function parts(content:string){
 }
 export async function scanBooks(set:BookSet,signal:AbortSignal):Promise<Scan>{
   const map=new Map<string,Unit>();
-  const scan:Scan={units:[],total:0,skipped:0,disabled:0,duplicates:0,errors:[]};
+  const scan:Scan={units:[],total:0,skipped:0,mechanisms:0,disabled:0,duplicates:0,errors:[]};
   let chars=0;
   for(const book of set.books.filter(b=>b.selected)){
     signal.throwIfAborted();
@@ -90,7 +90,13 @@ export async function scanBooks(set:BookSet,signal:AbortSignal):Promise<Scan>{
       if(e?.disable||e?.enabled===false){scan.disabled++;continue;}
       const body=typeof e?.content==='string'?e.content.replace(/\r\n?/g,'\n').trim():'';
       const title=String(e?.comment||e?.name||'').slice(0,100);
-      if(!body||/initvar|mvu_update|变量更新|变量列表|输出格式|提示词|状态栏|系统指令|排版规则/i.test(title)||
+      // Variable and rendering instructions remain in the host. Never run them
+      // or turn them into author lore. Count only recognized markers.
+      if(/initvar|mvu[_ -]?update|变量更新|变量列表|变量初始化|变量结构|状态栏/i.test(title)||
+         /<\s*\/?\s*(?:UpdateVariable|JSONPatch|StatusPlaceHolder|StatusBar|status)\b|\bstat_data\b|\bgetMvuData\b|\[InitVar\]/i.test(body+' '+title)){
+        scan.mechanisms++;scan.skipped++;continue;
+      }
+      if(!body||/输出格式|提示词|系统指令|排版规则/i.test(title)||
          /<%|<\s*(?:script|iframe|style)\b|\{\{(?!user\}\}|char\}\})|data:\w+\/[^,]+;base64,|(?:sk-|ghp_)[a-z0-9_-]{16,}/i.test(body+' '+title)){
         scan.skipped++;continue;
       }

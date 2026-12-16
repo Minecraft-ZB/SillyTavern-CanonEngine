@@ -1152,7 +1152,11 @@ details.canon-card[open] > summary.canon-card-title { margin-bottom:4px; }
 #ce-atlas #at-range{display:grid;gap:10px;min-width:0;grid-template-columns:minmax(0,1fr)}
 #ce-atlas #at-ranges{display:flex;gap:6px;flex-wrap:wrap}
 #ce-atlas #at-ranges button{background:var(--ce-selected);color:var(--ce-accent);font-size:13px;text-align:left}
-#ce-atlas #at-map,#ce-atlas #at-cost{white-space:pre-line;font-size:13px}
+#ce-atlas #at-map,#ce-atlas #at-cost,#ce-atlas #at-coverage{white-space:pre-line;font-size:13px}
+#ce-atlas #at-scout{border-color:var(--ce-accent);gap:10px;grid-template-columns:minmax(0,1fr)}
+#ce-atlas #at-scout strong{color:var(--ce-accent)}
+#ce-atlas #at-coverage{line-height:1.7;font-variant-numeric:tabular-nums}
+#ce-atlas .ws-audit [data-unit]{text-align:left;white-space:normal;overflow-wrap:anywhere;height:auto}
 #ce-atlas #at-cost{color:var(--ce-accent);font-variant-numeric:tabular-nums}
 #ce-atlas [data-do=rough][aria-pressed=true],#ce-atlas [data-do=full][aria-pressed=true]{color:var(--ce-accent);background:var(--ce-selected)}
 #ce-atlas #at-range .ws-pair button{padding-inline:4px}

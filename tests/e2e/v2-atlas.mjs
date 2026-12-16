@@ -159,6 +159,86 @@ try{
   assert.equal(await count(),11);
   assert.deepEqual(errors,[]);
   console.log('periods ok · zero-call overview, focus, remembered range, portable brief, add one missing scene');
+  await s.locator('[data-do=reset]').click();
+  await s.locator('.ws-layer').getByText('放弃并继续').click();
+  await page.evaluate(()=>{
+    context.characters[0]={name:'北岸群岛',avatar:'Isles.png',data:{extensions:{world:'灯塔手记'}}};
+    context.loadWorldInfo=async()=>({entries:[
+      {uid:1,comment:'雾中来船',content:'2020年8月2日，白帆船队驶入雾港。'},
+      {uid:2,comment:'船长的手记',content:'白帆船队的船长受命寻找银铃。'},
+      {uid:3,comment:'潮汐法则',content:'银铃一旦碰水就会失去声音。'},
+      {uid:4,comment:'失踪的旅客',content:'旅客在松林中失踪。'},
+      {uid:5,comment:'变量初始化',content:'stat_data: 1000'},
+      {uid:6,comment:'维护界面',content:'<status>doNotRead</status>'}
+    ]});
+    window.retry=true;
+    context.generateTaskSenders.sendOpenAIRequest=async(kind,prompt)=>{
+      const data=JSON.parse(prompt[1].content);
+      calls.push(data);
+      if(prompt[0].content.includes('世界书索引员')){
+        const retry=window.retry;window.retry=false;
+        return JSON.stringify({rows:data.map(({id,body,title})=>({
+          id,kind:title==='潮汐法则'?'rule':'person',confidence:'high',core:true,
+          quote:retry&&title==='失踪的旅客'?'不存在的引文':body,
+          scope:title==='潮汐法则'?'global':title==='船长的手记'?'linked':'unknown',
+          links:title==='船长的手记'?[{id:1,quote:'白帆船队驶入雾港'}]:[],
+          why:title==='潮汐法则'?'潮汐法则对各个时期都有效':title==='船长的手记'?'手记提到的船队在雾港出现，任务进度仍待核对':'没有明确时间线索'
+        }))});
+      }
+      return JSON.stringify(prompt[0].content.includes('独立终审')?{reviews:data.map(({id})=>({id,issues:[]}))}:
+        {entries:data.map(({id,title,body})=>({id,items:[{kind:title==='潮汐法则'?'rule':'person',name:title,text:body,keys:['银铃'],quote:body}]}))});
+    };
+  });
+  await open();await click('rough');
+  await a.locator('#at-period').selectOption({label:'2020 年 8 月 · 1 段'});await click('period');
+  assert.match(await a.locator('#at-stats').innerText(),/2 条含变量或状态栏/);
+  await click('scout');assert.equal(await count(),11);
+  assert.match(await a.locator('.ws-message').innerText(),/3 段未定原文/);
+  await click('back');assert.equal(await count(),11);
+  await click('scout');await click('yes');
+  await a.locator('footer').getByText(/失败 1 段/).waitFor();
+  assert.equal(await count(),12);
+  assert.match(await a.locator('#at-coverage').innerText(),/同期 1 · 跨期关键 1/);
+  assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(calls.at(-1))),/stat_data|doNotRead/);
+  await click('scout');await click('yes');
+  await a.locator('footer').getByText(/AI 粗读成功 1 段/).waitFor();
+  assert.equal(await page.evaluate(()=>calls.at(-1).length),1);
+  await click('close');await open();
+  assert.equal(await count(),13);assert.equal(await a.locator('[data-do=scout]').isDisabled(),true);
+  await click('doubt');assert.match(await a.locator('#at-list').innerText(),/失踪的旅客/);
+  await click('core');assert.equal(await a.locator('#at-list button').count(),1);
+  assert.match(await a.locator('#at-list').innerText(),/失踪的旅客/);
+  await click('suggest');assert.equal(await a.locator('#at-list button').count(),2);
+  await a.locator('#at-list button').first().click();
+  assert.match(await a.locator('.ws-edit').innerText(),/2020年8月2日/);
+  await a.locator('#at-scout').evaluate(el=>el.scrollIntoView({block:'start'}));
+  await check();await shot('scout-desktop');
+  for(const [width,height] of [[320,640],[844,390],[390,844]]){
+    await page.setViewportSize({width,height});
+    for(const i of [0,1,2]){
+      await a.locator('nav button').nth(i).click();
+      if(i===0)await a.locator('#at-scout').evaluate(el=>el.scrollIntoView({block:'start'}));
+      await check();
+      if(width===390)await shot('scout-mobile-'+i);
+    }
+  }
+  await page.setViewportSize({width:1440,height:920});
+  await a.locator('.ws-edit [data-unit]').click();assert.match(await a.locator('.at-source').innerText(),/驶入雾港/);
+  await click('adopt');assert.match(await a.locator('.ws-message').innerText(),/加入后共 3 段/);
+  await click('yes');assert.equal(await count(),13);
+  await click('close');await open();
+  assert.match(await a.locator('#at-map').innerText(),/采纳粗读建议 2 段/);
+  await click('run');await click('yes');await a.locator('footer').getByText(/本轮终审完成/).waitFor();
+  await click('bulk');await click('yes');await click('save');
+  assert.match(await a.locator('.ws-message').innerText(),/1 段存疑/);
+  await click('yes');await a.locator('footer').getByText(/资料已保存/).waitFor();
+  assert.doesNotMatch(saved,/任务进度仍待核对|各个时期|旅客|stat_data|doNotRead/);
+  assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(calls.slice(13))),/任务进度仍待核对|各个时期|旅客|stat_data|doNotRead/);
+  assert.equal(JSON.parse(saved).sandbox.hints[0].kind,'rule');
+  await click('clear');await click('yes');await a.locator('footer').getByText(/本机解析缓存已清除/).waitFor();
+  assert.match(await a.locator('#at-coverage').innerText(),/待查 3 段/);
+  assert.deepEqual(errors,[]);
+  console.log('scout ok · consent, retries, cache, coverage, evidence, no guess in extraction or database, 4 viewports');
 }catch(e){
   console.log(errors,await page.locator('dialog footer').allTextContents());
   await shot('atlas-failed');throw e;

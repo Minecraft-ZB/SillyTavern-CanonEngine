@@ -14,7 +14,7 @@ export interface Entry extends MonitorStart {
 }
 const labels:Record<string,string>={
   studio:'世界线整理',studio_ai:'分段提取事件',studio_check:'核对事件与原文',
-  studio_time:'检修事件时间',atlas_extract:'世界书专项提取',atlas_review:'世界书独立终审',atlas_check:'核对世界书片段',
+  studio_time:'检修事件时间',atlas_scout:'AI 粗读未定资料',atlas_extract:'世界书专项提取',atlas_review:'世界书独立终审',atlas_check:'核对世界书片段',
   work_route:'工作台工具模式',work_tools:'接收工具请求',work_evidence:'定位资产依据',work_result:'检查答复与提案',
   assets:'本局资产核对',
   lane_plan:'分配专项与预算',lane_promise:'约定与伏笔',lane_relation:'人物关系',lane_scene:'地点与场景',lane_assets:'物品与交易',db_parents:'直接前因补查',

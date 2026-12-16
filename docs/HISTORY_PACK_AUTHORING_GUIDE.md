@@ -12,6 +12,8 @@ The plugin accepts UTF-8 JSON with the `.canon.json` extension and the schema de
 
 Version 1.67.0 can retain approved out-of-range excerpts as editorial sources. IDs beginning with `brief_` reference the original fragment by a truncated content digest. Their notes are author navigation aids. Do not treat them as evidence of an occurrence. The studio can expand these entries using the original linked book.
 
+In 1.68.0 the optional [reading assistant](v2/TRIAL.md#ai-粗读未定资料) can point to dated excerpts related to an undated passage. Its suggestions stay in the author's browser. Accepting a suggestion selects the original passage for detailed extraction. A suggested association never sets an event date or changes the pack format. Leave the original card's variable and rendering instructions enabled.
+
 The maintained 1.66.0 build supports an optional `sandbox.hints` array. Each hint contains `kind` (quest, rule or secret), `title`, `text`, `condition`, `keys`, `knowers` (names) and `source_refs`. Quests require a condition and trigger terms. Empty event lists are valid for a sandbox containing hints or non-world entities. Older loaders may reject this additional field. Keep review notes and time provenance outside the pack.
 
 The user has arranged to correct the original chronology independently. Treat their corrected reference material as input to a **separate authoring assignment**: read it, select appropriate facts and anchor classifications, then write a new pack from scratch in this format. Do not “repair” chronology again unless separately asked. Do not claim that renaming a lorebook or moving its prose into an `events` array produces a valid pack.
