@@ -15,6 +15,8 @@ export function positive(n:number){
 export function allowance(base:number,limit:number,extra:boolean){
   return limit||base+(extra?Math.max(6,Math.ceil(base/2)):0);
 }
+export type Usage={stage:Stage;model:string;route:string;ms:number;chars:number;limit?:number;finish:string;estimated:boolean;usd?:number;
+  input?:number;out?:number;reasoning?:number;visible?:number;cached?:number;off:boolean};
 export class AtlasRun{
   readonly lanes:Record<Stage,LaneState>;
   private stamps:number[]=[];
@@ -22,6 +24,26 @@ export class AtlasRun{
   attempted=0;errors=0;splits=0;retries=0;spent=0;unknown=0;reason='';
   readonly log:string[]=[];
   readonly audits:string[]=[];
+  readonly receipts:string[]=[];
+  input=0;out=0;thinking=0;visible=0;usageCount=0;details=0;estimated=0;ignored=0;cached=0;checks=0;added=0;
+  record=(r:Usage)=>{
+    const {stage,model,route,ms,chars,limit,finish,input,out,reasoning,visible,cached,usd}=r;
+    if(input!=null||out!=null)this.usageCount++;
+    if(visible!=null&&reasoning!=null)this.details++;
+    this.input+=input??0;this.out+=out??0;this.thinking+=reasoning??0;this.visible+=visible??0;this.cached+=cached??0;
+    if(r.estimated)this.estimated++;
+    if(r.off&&reasoning)this.ignored++;
+    this.receipts.push([stageName[stage],model,route,ms+'ms','发送前 '+chars+' 字符','上限 '+(limit||'随连接'),
+      '输入 '+(input??'?')+' · 输出 '+(out??'?')+'（推理 '+(reasoning??'?')+' · 答复 '+(visible??'?')+'）',
+      finish,usd==null?'无报价':(r.estimated?'估算 ':'')+'$'+usd.toFixed(6)].join(' · '));
+    this.change();
+  };
+  usage(){
+    return '已报 Token · 输入 '+this.input+' · 输出 '+this.out+' · 已报缓存命中 '+this.cached+'（'+this.usageCount+' 次有用量）'+
+      '\n其中 '+this.details+' 次有明细 · 推理 '+this.thinking+' · 答复 '+this.visible+
+      (this.estimated?' · '+this.estimated+' 次按内置价格估算':'')+(this.ignored?'\n注意 · 请求关闭推理后仍有 '+this.ignored+' 次报告推理用量，请检查模型和连接。':'')+
+      (this.checks?'\n补查 '+this.checks+' 组 · 新增 '+this.added+' 项':'');
+  }
   constructor(readonly policy:Policy,readonly signal:AbortSignal,counts:Record<Stage,number>,readonly change:()=>void=()=>{}){
     const lane=(n:number)=>({max:positive(n),limit:n,active:0,good:0,last:'',consecutive:0,cool:0});
     this.lanes={extract:lane(counts.extract),review:lane(counts.review),scout:lane(counts.scout)};

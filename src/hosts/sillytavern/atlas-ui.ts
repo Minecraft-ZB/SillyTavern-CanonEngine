@@ -1,5 +1,7 @@
 import {gateLabel,unlocked} from '../../core';
-import {options,help,limits,safeguards} from './atlas-controls';
+import {ctx} from './st';
+import {routeInfo,presetText} from './atlas-channel';
+import {options,help,limits,safeguards,channelPanel,restoreChannels,type ChannelPrefs} from './atlas-controls';
 import {dashboard,panel} from './atlas-dashboard';
 import {newId,sha256,type CanonEngine} from '../../core';
 import type {StHost} from './st';
@@ -10,7 +12,7 @@ import {modelChoices,openAI} from './workshop-model';
 import {names,loadWorld,encodeWorld,type Draft} from './world-draft';
 import {account,localRecord,timeIndex} from './world-files';
 import {booksForCard,cardKey,scanBooks,lanes,type Scan,type Unit,type Lane} from './atlas-source';
-import {plan,execute,crossIndex,peers,kinds,item,problems,requestCount,type Size,type Cache,type Item,type Batch} from './atlas-pipeline';
+import {plan,execute,needsCheck,crossIndex,peers,kinds,item,problems,requestCount,type Size,type Cache,type Item,type Batch} from './atlas-pipeline';
 import {axes,customRange,formatRange,readOutline,periods,chooseDetail,emptyFocus,overviewRows,matches,possible,dateText,type Axis,type Focus,type Range} from './atlas-outline';
 import {atlasDraft,included} from './atlas-pack';
 import {candidates,hintFor,recommend,scopes,strengths,scoutPlan,scout,type Candidate,type Notebook} from './atlas-triage';
@@ -45,6 +47,8 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   const scoutKey='scout-v1:'+key;
   const notes=await localRecord<Notebook>(owner,scoutKey,'read')||{};
   const prefKey='periods:'+key;
+  const channelKey='atlas-channels:'+key;
+  const channels=await localRecord<ChannelPrefs>(owner,channelKey,'read');
   const prefs=await localRecord<{focus:Focus;size:Size}>(owner,prefKey,'read');
   let focus=supplement?{...emptyFocus(),enabled:true}:prefs?.focus??emptyFocus();
   const existing=included(supplement?.base);
@@ -77,6 +81,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     <p>带 MVU 的卡请保留变量初始化、更新规则、脚本和状态栏正则。可在「变量桥接中心」读取选定的变量，并把原卡已管理的资产交给原卡维护，避免重复记账。只有在副本验证过后，再考虑停用重复的纯剧情条目。</p>
     <small>在「有解锁条件」检查动态设定。未识别的条件请到「本机核对」逐条查看。原卡自己的世界书注入仍由原卡控制。</small>
   </details>
+  ${channelPanel}
   ${safeguards}
   <h3>精读范围</h3>
   <div class="ws-pair"><button data-do="full">全书精读</button><button data-do="rough">粗读世界书</button></div>
@@ -140,6 +145,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   const btn=(name:string)=>find<HTMLButtonElement>('[data-do="'+name+'"]');
   const layer=find('.ws-layer'),editor=find('.ws-edit'),list=find('#at-list'),bar=find<HTMLProgressElement>('footer progress');
   const config=options(dialog);
+  restoreChannels(dialog,channels);
   help(dialog);
   let scan:Scan|undefined,units:Unit[]=[],index=crossIndex([],cache),page=0,selected:Unit|undefined;
   let outline=readOutline([]),groups=periods(outline),reasons=new Map<string,string>(),brief=overviewRows([],outline,reasons,cache);
@@ -202,7 +208,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     const pending=plan(units,cache,size(),errors);
     const merge=config.merge(),total=requestCount(pending,merge),current=pending.slice(0,config.limit('limit')),now=requestCount(current,merge);
     const fresh=current.filter(b=>!b.reviewOnly).length;
-    find('#at-cost').textContent='剩余约 '+total+' 次请求 · 本轮 '+current.length+' 组\n提取 '+fresh+' 次 + 终审约 '+(now-fresh)+' 批，预计 '+now+' 次。按每批装满估算，长资料、拆分和重试会增加次数。'+(errors.size?'失败片段会改用小组。':'');
+    find('#at-cost').textContent='剩余约 '+total+' 次请求 · 本轮 '+current.length+' 组\n提取 '+fresh+' 次 + 终审约 '+(now-fresh)+' 批，预计 '+now+' 次。按每批装满估算，长资料、拆分和重试会增加次数。'+(tick('fill').checked?'写满后补查另计。':'')+(errors.size?'失败片段会改用小组。':'');
     return pending;
   }
   function showRange(){
@@ -420,7 +426,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     if(!name)throw Error('请重新选择粗读模型。');
     const rows=batches.flat(),refs=rows.reduce((n,c)=>n+c.anchors.length,0);
     ask('确认 AI 粗读范围',[
-      name+' · '+batches.length+' 组。',settings.summary,
+      name+' · '+batches.length+' 组。',routeInfo(ctx(),model,settings.channels.scout).info,settings.summary,
       ...(rows.some(c=>c.unit.gate)?['含解锁条件及对应剧情，仅交给粗读模型分析，不含当前变量值。']:[]),
       '发送 '+rows.length+' 段未定原文（'+rows.reduce((n,c)=>n+c.unit.body.length,0)+' 字符）、标题、关键词及 '+refs+' 条候选剧情短摘（含重复）。',
       '短摘来自勾选的来源，可能包含精读范围外的剧情与剧透。只找时间线索，不会自动发起精读。',
@@ -435,7 +441,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       const run=task.start({...settings,summary:'粗读模型 · '+name+'\n'+settings.summary},signal,batches.map(b=>b.length),true);
       bar.hidden=false;bar.max=rows.length;bar.value=0;status('正在准备 AI 粗读…');
       try{
-        const send=await openAI(signal,rec,{model,mode:'json'},false,{timeout:settings.policy.timeout,charge:run.charge});
+        const send=await openAI(signal,rec,{model,mode:'json'},false,{timeout:settings.policy.timeout,charge:run.charge,record:run.record,channels:settings.channels});
         await scout({batches,parallel,model:name,signal,run,
           send:async messages=>{check();const raw=await send('atlas_scout',messages,settings.output);check();return raw;},
           record:async(batch,hints,error,group)=>{
@@ -498,16 +504,19 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     const batches=plan(one?[one]:units,cache,size(),errors).slice(0,config.limit('limit',true));
     if(!batches.length||scan?.errors.length)return;
     const fresh=batches.filter(b=>!b.reviewOnly),review=value('review');
-    const routes=new Map(fresh.map(b=>[b.lane,route(b.lane)]));
+    const fill=tick('fill').checked;
+    const work=batches.filter(b=>!b.reviewOnly||fill&&b.units.some(u=>needsCheck(u,cache[u.hash])));
+    const routes=new Map(work.map(b=>[b.lane,route(b.lane)]));
     const models=new Map([...routes.values(),review].map(m=>[m,label(m)]));
     if([...models.values()].includes(''))throw Error('请重新选择有效连接。');
     const count=batches.reduce((n,b)=>n+b.units.length,0),chars=batches.flatMap(b=>b.units).reduce((n,u)=>n+u.body.length,0);
-    const settings=config.config(requestCount(batches,config.merge()),false,requestCount(batches));
+    const settings=config.config(requestCount(batches,config.merge()),false,requestCount(batches),work.length);
     ask('确认发送给所选模型',[
       focus.enabled?'本轮只发精读范围内的片段。范围外简线不会提供给模型。':'全书精读 · 按本轮组数上限发送。',
       count+' 段原文，共 '+chars+' 字符。提取 '+fresh.length+' 组，终审 '+batches.length+' 组，预计 '+Math.ceil(batches.length/settings.merge)+' 批。',settings.summary,
       ...(batches.some(b=>b.units.some(u=>u.gate))?['包含尚未解锁的作者资料及条件，确认后会发给解析模型。不会发送当前变量值。']:[]),
-      ...[...routes].map(([l,m])=>l+' · '+models.get(m)),'终审 · '+models.get(review),
+      ...[...routes].map(([l,m])=>l+' · '+models.get(m)+' · '+routeInfo(ctx(),m,settings.channels.extract).info),
+      '终审 · '+models.get(review)+' · '+routeInfo(ctx(),review,settings.channels.review).info,
       '提取模型会收到对应片段、标题和关键词。终审还会收到候选资料和所选来源中的同名摘要。结果与引文缓存在本机，未确认的内容不会存入数据库。'
     ].join('\n'),'开始解析',()=>analyze(batches,models,settings));
   }
@@ -520,19 +529,21 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     let done=0,first='';
     const reviewer=value('review');
     const total=batches.reduce((n,b)=>n+b.units.length,0);
-    const modelInfo=[...new Set(batches.filter(b=>!b.reviewOnly).map(b=>b.lane+' · '+models.get(route(b.lane))))];
+    const modelInfo=[...new Set(batches.filter(b=>!b.reviewOnly||settings.fill&&b.units.some(u=>needsCheck(u,cache[u.hash]))).map(b=>b.lane+' · '+models.get(route(b.lane))))];
     const summary=[...modelInfo,'终审 · '+models.get(reviewer),settings.summary].join('\n');
     const run=task.start({...settings,summary},signal,batches.map(b=>b.units.length),false,batches.filter(b=>b.reviewOnly).reduce((n,b)=>n+b.units.length,0));
     bar.hidden=false;bar.max=total;bar.value=0;status('准备模型连接…');
     let saving=Promise.resolve();
     try{
-      const failed=await execute({batches,cache,all:units,parallel:settings.counts.extract,reviewParallel:settings.counts.review,merge:settings.merge,reviewChars:settings.reviewChars,signal,run,
+      const failed=await execute({batches,cache,all:units,fill:settings.fill,
+        checkpoint:async()=>{check();saving=saving.then(async()=>{await persist();});await saving;},
+        parallel:settings.counts.extract,reviewParallel:settings.counts.review,merge:settings.merge,reviewChars:settings.reviewChars,signal,run,
         model:l=>models.get(route(l))!,reviewer:models.get(reviewer)!,
         send:async(stage,lane,messages)=>{
           check();
           const m=stage==='atlas_extract'?route(lane):reviewer;
           if(models.get(m)!==label(m))throw Error('模型已切换，请重新确认。');
-          if(!senders.has(m))senders.set(m,openAI(signal,rec,{model:m,mode:'json'},false,{timeout:settings.policy.timeout,charge:run.charge}));
+          if(!senders.has(m))senders.set(m,openAI(signal,rec,{model:m,mode:'json'},false,{timeout:settings.policy.timeout,charge:run.charge,record:run.record,channels:settings.channels}));
           const send=await senders.get(m)!;
           check();
           const raw=await send(stage,messages,stage==='atlas_extract'?settings.output:settings.audit);
@@ -650,6 +661,10 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     retry:()=>ask('重新排队','本段的本机结果和人工修订会被清除，下次解析将重新提取。','清除此段',async()=>{
       delete cache[selected!.hash];errors.delete(selected!.hash);await persist();pool=undefined;showRange();draw();status('本段已重新排队。');
     }),
+    saveChannel:async()=>{
+      await localRecord(owner,channelKey,'write',config.preferences());
+      status('已在本机保存本卡解析预设。没有更改正文或清除解析结果。');
+    },
     clear:()=>ask('清除本卡的本机缓存','将删除这张卡在本账户的全部粗读建议、采纳记录、解析结果和人工修订。不会删除数据库、世界书、工作台草稿和聊天。','清除本机缓存',async()=>{
       await localRecord(owner,scoutKey,'delete');for(const k of Object.keys(notes))delete notes[k];
       scoutErrors.clear();pool=undefined;focus.adopted=[];
@@ -671,6 +686,19 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   };
   dialog.onchange=e=>{
     const el=e.target as HTMLInputElement;
+    if(el.dataset.import){
+      const file=el.files?.[0],target=tick('prefix-'+el.dataset.import);
+      el.value='';
+      if(file)void run(async()=>{
+        const raw=await file.text();check();
+        const text=presetText(raw,/\.json$/i.test(file.name));
+        if(!text)throw Error('预设文件为空。');
+        if(/\[redacted\]|\[凭据已隐藏\]/i.test(clean(text)))throw Error('文件疑似含凭据，请改用不含凭据的提示词。');
+        target.value=[target.value.trim(),text].filter(Boolean).join('\n\n');
+        status('已追加 '+text.length+' 字符，请先核对。尚未保存或发送。');
+      });
+      return;
+    }
     if(el.id==='at-axis'){
       const [a,b]=el.value==='date'?['2020-08-01','2020-08-31']:el.value==='month'?['08-01','08-31']:['1','10'];
       tick('start').placeholder=a;tick('end').placeholder=b;tick('start').value=tick('end').value='';return;
@@ -681,7 +709,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       if(name==='limit')schedule();else coverage();return;
     }
     if(el.id==='at-round'){coverage();return;}
-    if(el.id==='at-merge'){schedule();return;}
+    if(el.id==='at-merge'||el.id==='at-fill'){schedule();return;}
     if(el.id==='at-size'||el.id==='at-limit'){schedule();if(el.id==='at-size')void run(remember);return;}
     if(el.id==='at-important'||el.id==='at-linked'||el.id==='at-uncertain'){
       const k=el.id==='at-linked'?'linked':el.id==='at-important'?'important':'uncertain',checked=el.checked;

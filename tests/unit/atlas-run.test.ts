@@ -164,6 +164,32 @@ describe('world parsing scheduler',()=>{
     expect(o.cache.hash0.items).toHaveLength(24);
     expect(o.cache.hash0.issues.join('')).toMatch(/24 项/);
   });
+  it('persists a full initial response before supplementing once, deduplicates and checks evidence',async()=>{
+    const o=setup(1);const u=o.all[0];u.body='码头上的旅人找到了船长和一盏灯。';
+    let saved=0,checked=0;
+    await execute({...o,fill:true,progress:async(_,phase)=>{if(phase==='extract')saved=o.cache.hash0.items.length;},send:async(k,l,m)=>{
+      const [row]=JSON.parse(m[1].content);
+      if(k==='atlas_review'){expect(row.items).toHaveLength(13);return mock(k,l,m);}
+      if(row.known){
+        checked++;expect(saved).toBe(12);expect(row.known).toHaveLength(12);
+        return JSON.stringify({entries:[{id:1,items:['灯','码头','原文以外'].map(quote=>({kind:'item',name:quote,text:quote,quote}))}]});
+      }
+      return JSON.stringify({entries:[{id:1,items:Array.from({length:12},(_,i)=>({kind:'person',name:'旅人'+i,text:'段落'+i,quote:'码头'}))}]});
+    }});
+    expect(checked).toBe(1);expect(o.cache.hash0).toMatchObject({checked:true,extra:1,reviewed:true});
+    expect(o.run.added).toBe(1);expect(o.cache.hash0.issues.join('')).toMatch(/无效项目/);
+  });
+  it('recovers saturated pending cache data without rerunning initial extraction, even if the check fails',async()=>{
+    const o=setup(1),u=o.all[0];
+    await execute(o);const b=o.cache[u.hash];b.reviewed=false;
+    b.items=Array(12).fill(b.items[0]);let checks=0;
+    await execute({...o,fill:true,batches:plan(o.all,o.cache),send:async(k,l,m)=>{
+      if(k==='atlas_extract'){checks++;expect(JSON.parse(m[1].content)[0].known).toHaveLength(12);throw Error('模型答复被截断');}
+      return mock(k,l,m);
+    }});
+    expect(b.items.length).toBe(12);expect(b.reviewed).toBe(true);expect(b.issues.join('')).toMatch(/补查未完成/);expect(checks).toBe(1);
+    expect(plan(o.all,o.cache)).toEqual([]);
+  });
   it('adapts after 429 and shares a sliding minute limit between stages',async()=>{
     vi.useFakeTimers();
     try{

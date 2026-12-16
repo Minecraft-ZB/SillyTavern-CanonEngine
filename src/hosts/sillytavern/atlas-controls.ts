@@ -1,4 +1,6 @@
-import {allowance,type Policy} from './atlas-run';
+import {defaultChannel,modes,reviewOverhead,type Channels,type Effort} from './atlas-channel';
+import {clean} from './monitor-model';
+import {stageName,type Stage,allowance,type Policy} from './atlas-run';
 
 const parameters={
   parallel:['提取同时几组',3,'同时让几组原文去提取资料。越大越快，也更容易遇到接口限流。先试 3 组。'],
@@ -8,9 +10,9 @@ const parameters={
   workers:['粗读同时几组',3,'只影响 AI 粗读，建议先用 3 组。有些接口会拒绝同时发来的大量请求。'],
   limit:['这轮最多处理几组',12,'这里算原始提取组，合审不会减少选中的组数。16 组每批合审 4 组，放得下时只需 4 次终审。'],
   round:['这轮最多粗读几组',12,'只读没有确定时间的资料，一组通常发一次。选择全部也要遵守请求上限。'],
-  output:['提取输出上限',16384,'一个请求最多让模型写多少个词元（Token）。人物档案太长时可增大。不是字数，调大可能更慢、更贵。'],
-  reviewOutput:['终审输出上限',8192,'终审写核对意见的空间。建议先用 8192，仍被截断时再加。'],
-  scoutOutput:['粗读输出上限',8192,'每次粗读能返回的分析长度。单位是模型计量文字用的 Token。'],
+  output:['提取输出上限',0,'留空或填 0 不指定上限。接口仍可能限制长度，内部推理也可能占用输出。'],
+  reviewOutput:['终审输出上限',0,'留空或填 0 由连接决定。多组一起审核时需留出核对意见的空间。'],
+  scoutOutput:['粗读输出上限',0,'留空或填 0 不指定上限。手填时单位是模型计量文字的 Token。'],
   timeout:['等待秒数',300,'每次请求单独计时。到时会尝试中止，已发出的请求仍可能收费。最长 86400 秒。'],
   retries:['临时故障重试次数',2,'接口限流、连接中断或超时后再试，最多 5 次。填 0 不重试。截断另用拆分处理。'],
   rpm:['每分钟最多请求',0,'提取和终审共享这一额度。填 0 不额外限速。若接口规定每分钟 60 次，可先填 50。'],
@@ -21,7 +23,7 @@ type Key=keyof typeof parameters;
 function number(k:Key){
   const [title,value,text]=parameters[k];
   const min=['output','reviewOutput','scoutOutput','retries','rpm','calls','usd'].includes(k)?0:1;
-  return `<label>${title}<input id="at-${k}" type="number" inputmode="${k==='usd'?'decimal':'numeric'}" min="${min}" step="${k==='usd'?'any':'1'}" value="${value}" data-hint="${text}" aria-label="${title}"></label>`;
+  return `<label>${title}<input id="at-${k}" type="number" inputmode="${k==='usd'?'decimal':'numeric'}" min="${min}" step="${k==='usd'?'any':'1'}" value="${/output/i.test(k)?'':value}" placeholder="随连接" data-hint="${text}" aria-label="${title}"></label>`;
 }
 const pair=(a:Key,b:Key)=>`<div class="ws-pair">${number(a)}${number(b)}</div>`;
 export function limits(scout=false){
@@ -29,12 +31,40 @@ export function limits(scout=false){
   return `<div class="at-group">
     <strong>${scout?'AI 粗读 · 速度与范围':'精读与终审 · 速度与范围'}</strong>
     ${scout?pair('workers','scoutOutput'):pair('parallel','audit')+pair('merge','reviewChars')}
-    <small>${scout?'只影响 AI 粗读。输出填 0 跟随连接。':'合并管一次看多少组，同时发几批管速度。优先合审相关资料，放不下就少装。填 1 可逐组审。共用连接时，提取和终审的并发会相加。'}</small>
+    <small>${scout?'仅影响粗读。输出留空或填 0，不额外限定。':'合并管一次看多少组，同时发几批管速度。优先合审相关资料，放不下就少装。填 1 可逐组审。共用连接时，提取和终审的并发会相加。'}</small>
     <div class="ws-pair at-round">${number(k)}<label class="at-tick"><input type="checkbox" id="at-${k}All">全部待处理组</label></div>
     <small>组数管这次总量，同时几组管速度。第一次建议只跑 1 组。</small>
-    ${scout?'':pair('output','reviewOutput')+'<small>单位为 Token，模型计量文字的单位。0 跟随连接。请核对接口支持的最大输出，调大可能增加时间和费用。</small>'}
+    ${scout?'':pair('output','reviewOutput')+'<small>留空或填 0 不额外限定。手动填写时单位为 Token，可能包含内部推理。接口仍有默认上限，调大可能增加费用。</small>'}
     <div class="ws-audit" id="${scout?'at-coverage':'at-cost'}"></div>
     </div>`;
+}
+const stages:Stage[]=['extract','review','scout'];
+export const channelPanel=`<div class="at-group at-channel">
+  <strong>仅用于世界解析</strong>
+  <label class="at-tick"><input id="at-isolate" type="checkbox" checked data-hint="只用所选连接的模型和凭据编号，通过本机酒馆单独发送。不会关闭其他插件。">优先使用 DeepSeek 解析专线</label>
+  <small>普通 DeepSeek 预设默认请求关闭推理。跟随正文、代理、限速或特殊连接仍走酒馆，实际方式在发送前显示。</small>
+  <label class="at-tick"><input id="at-fill" type="checkbox" checked data-hint="写满资料项时最多再查一轮，保留第一份结果。会额外计次计费。">提取写满时再查一次遗漏</label>
+  <small>只补查已写满的片段，包括待终审的旧结果。已确认的资料不变。</small>
+  <details><summary>推理强度、前置提示词与工具</summary>
+  <small>按环节分别设置。可粘贴文字或导入 TXT、MD、酒馆 JSON 预设。只读系统提示词，不运行宏或脚本。请检查后再发给模型。工具可提交资料，也可直接返回 JSON。请勿填写凭据。</small>
+  ${stages.map(k=>`<div class="at-channel-stage"><label>${stageName[k]} · 推理强度<select id="at-effort-${k}" data-hint="模型和酒馆须支持这种推理方式。跟随正文会沿用正文连接。">${Object.entries(modes).map(([v,name])=>'<option value="'+v+'">'+name+'</option>').join('')}</select></label>
+    <label>${stageName[k]} · 前置提示词<textarea id="at-prefix-${k}" rows="3" placeholder="选填，粘贴纯文本预设" data-hint="仅在本环节系统提示前附加文字，不会写进聊天。"></textarea></label>
+    <label class="at-file">导入${stageName[k]}预设（可选）<input type="file" accept=".txt,.md,.json" data-import="${k}" data-hint="只在本机读取，追加到上方输入框。JSON 仅选已启用的系统提示词，请检查后再发送。"></label>
+    <label class="at-tick"><input id="at-tools-${k}" type="checkbox" data-hint="仅注册一次性结果提交工具。不会调用其他插件工具，也不能操作存档或网络。">允许${stageName[k]}模型调用提交工具</label></div>`).join('')}
+  <button data-do="saveChannel" data-hint="保存专线、补查、推理、提示词和工具选择。只存在此浏览器当前账户的本卡设置中。">保存本卡解析预设</button>
+  </details></div>`;
+export type ChannelPrefs={channels:Channels;fill:boolean};
+export function restoreChannels(d:HTMLDialogElement,p?:ChannelPrefs){
+  if(!p?.channels)return;
+  const get=(k:string)=>d.querySelector<HTMLInputElement>('#at-'+k)!;
+  get('isolate').checked=p.channels.extract?.isolated!==false;
+  get('fill').checked=p.fill!==false;
+  for(const k of stages){
+    const c=p.channels[k]??defaultChannel;
+    get('prefix-'+k).value=typeof c.prefix==='string'?c.prefix:'';
+    get('tools-'+k).checked=c.tools===true;
+    get('effort-'+k).value=Object.hasOwn(modes,c.effort)?c.effort:'default';
+  }
 }
 export const safeguards=`<details class="at-safety"><summary>费用、重试与限速 · 粗读和精读共用</summary>
   <small>每次点开始，单独计算本轮的次数和金额。连续 5 次同类错误会暂停。被限流时先减速，稳定后逐渐提速。</small>
@@ -48,6 +78,7 @@ export function options(d:HTMLDialogElement){
   const field=(key:string)=>d.querySelector<HTMLInputElement>('#at-'+key)!;
   const count=(k:Key)=>{
     const e=field(k),n=e.valueAsNumber;
+    if(/output/i.test(k)&&e.value===''&&!e.validity.badInput)return 0;
     if(!e.checkValidity()||!Number.isFinite(n)||k!=='usd'&&!Number.isSafeInteger(n)||k==='retries'&&n>5||k==='timeout'&&n>86400)
       throw Error('请检查「'+parameters[k][0]+'」。'+parameters[k][2]);
     return n;
@@ -56,24 +87,37 @@ export function options(d:HTMLDialogElement){
     if(field(k+'All').checked)return Infinity;
     return strict?count(k):Math.max(1,Math.floor(Number(field(k).value)||1));
   }
-  function config(base:number,scout:boolean,unmerged=base){
+  function preferences():ChannelPrefs{
+    const channels={} as Channels;
+    for(const k of stages){
+      const prefix=field('prefix-'+k).value.trim();
+      if(/\[redacted\]|\[凭据已隐藏\]/i.test(clean(prefix)))throw Error('前置提示词中疑似含凭据，请移除后再试。');
+      channels[k]={effort:field('effort-'+k).value as Effort,prefix,tools:field('tools-'+k).checked,isolated:field('isolate').checked};
+    }
+    return {channels,fill:field('fill').checked};
+  }
+  function config(base:number,scout:boolean,unmerged=base,extra=0){
+    const {channels,fill}=preferences(),reserve=!scout&&fill?extra:0;
     const split=field('split').checked,retries=count('retries');
     const merge=scout?1:count('merge'),reviewChars=scout?0:count('reviewChars');
-    const policy:Policy={rpm:count('rpm'),usd:count('usd'),calls:count('calls')||Math.max(unmerged,allowance(base,0,split||retries>0)),split,timeout:count('timeout'),retries};
+    const overhead=scout?0:reviewOverhead(channels.review);
+    if(!scout&&reviewChars<=overhead)throw Error('终审前置文字和工具已占满输入预算，请缩短或调大预算。');
+    const policy:Policy={rpm:count('rpm'),usd:count('usd'),calls:count('calls')||Math.max(unmerged,allowance(base,0,split||retries>0))+reserve,split,timeout:count('timeout'),retries};
     const counts={extract:scout?1:count('parallel'),review:scout?1:count('audit'),scout:scout?count('workers'):1};
     const output=scout?count('scoutOutput'):count('output'),audit=scout?0:count('reviewOutput');
     const length=(n:number)=>n?n+' Token':'跟随连接';
     const summary=[
       scout?'粗读同时最多 '+counts.scout+' 组 · 输出 '+length(output):
-        '提取同时 '+counts.extract+' 组 · 输出 '+length(output)+'\n终审同时 '+counts.review+' 组 · 输出 '+length(audit)+'。两边可同时工作。',
+        '提取同时 '+counts.extract+' 组 · 输出 '+length(output)+'\n终审同时 '+counts.review+' 批 · 输出 '+length(audit)+'。两边可同时工作。',
       ...(scout?[]:['每批最多合审 '+merge+' 组，输入预算 '+reviewChars+' 字符。资料长时会分成更多批。']),
+      ...(reserve?['写满后补查已开启，可能额外增加 '+reserve+' 次请求。拆分后仍受本轮总次数限制。']:[]),
       '预计 '+base+' 次请求，含补救最多 '+policy.calls+' 次。'+(base>policy.calls?'额度不够跑完本轮，到上限后暂停。':''),
       (split?'截断自动拆小，最多 3 层':'不拆分')+' · 临时故障最多重试 '+retries+' 次 · 每次等 '+policy.timeout+' 秒'+(policy.rpm?' · 每分钟最多 '+policy.rpm+' 次':''),
       policy.usd?'费用累计到 $'+policy.usd+' 或无法核价即暂停。已发请求仍可能计费，实际金额可能超出。':'按连接用量计费。未设置费用暂停线。',
     ].join('\n');
-    return {policy,counts,output,audit,summary,merge,reviewChars};
+    return {policy,counts,output,audit,summary,merge,reviewChars:reviewChars-overhead,channels,fill};
   }
-  return {limit,config,merge:()=>Math.max(1,Math.floor(Number(field('merge').value)||1))};
+  return {limit,config,preferences,merge:()=>Math.max(1,Math.floor(Number(field('merge').value)||1))};
 }
 
 const hints:Record<string,string>={

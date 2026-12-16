@@ -37090,7 +37090,7 @@ var WorldIndex = class _WorldIndex {
 
 // src/core/runtime/types.ts
 var STORAGE_VERSION = 1;
-var ENGINE_RELEASE = "1.72.0";
+var ENGINE_RELEASE = "1.73.0";
 
 // src/core/runtime/worldset.ts
 var WORLD_MARK_RE = /[(（]\s*(?:本局设定|world change)\s*[)）]/i;
@@ -38533,12 +38533,12 @@ function relationsView(idx, spoilers, player, origin = null, canonOnly = false) 
   for (const [k, [a, b]] of keys2) {
     const base2 = { a: idx.entityName(a), b: idx.entityName(b), ids: [a, b], ...a === player || b === player ? { player: true } : {} };
     if (canonOnly) {
-      const stages2 = idx.pack.relations.get(k).stages;
+      const stages3 = idx.pack.relations.get(k).stages;
       let current = -1;
-      stages2.forEach((st, i) => {
+      stages3.forEach((st, i) => {
         if (st.from_event === null ? i === 0 : s.dispositions.get(st.from_event)?.disposition === "occurred") current = i;
       });
-      stages2.forEach((st, i) => {
+      stages3.forEach((st, i) => {
         if (i < current) return;
         if (i > current && !spoilers) {
           hidden2++;
@@ -40491,13 +40491,13 @@ function add(m, k, t2) {
   m.get(k).add(t2);
 }
 var CAUSE_DEPTH = 2;
-function retrieve(index, spec) {
+function retrieve(index, spec2) {
   const occurrences = /* @__PURE__ */ new Map();
   const entities = /* @__PURE__ */ new Map();
   const canonEvents = /* @__PURE__ */ new Set();
   const entries = [];
   const ambiguous = [];
-  const cp = { tick: spec.checkpointTick };
+  const cp = { tick: spec2.checkpointTick };
   const pullEntity = (id2, trigger, quote) => {
     add(entities, id2, trigger);
     for (const o of index.supportingOccurrences(id2, cp)) {
@@ -40514,7 +40514,7 @@ function retrieve(index, spec) {
       for (const h of index.semanticSearch(quote, 6, 1)) if (own.has(h.occurrenceId)) add(occurrences, h.occurrenceId, "mentioned");
     }
   };
-  for (const r of spec.refs) {
+  for (const r of spec2.refs) {
     const entry2 = {
       refId: r.id,
       quote: r.quote,
@@ -40530,7 +40530,7 @@ function retrieve(index, spec) {
     const entityIds = new Set(candIds.filter((c) => index.entityExists(c)));
     const occIds = new Set(candIds.filter((c) => index.state.occurrences.has(c)));
     const packIds = new Set(candIds.filter((c) => index.pack.events.has(c)));
-    const ent = index.whoIs(r.phrase, { text: `${r.quote} ${spec.freeText.join(" ")}` });
+    const ent = index.whoIs(r.phrase, { text: `${r.quote} ${spec2.freeText.join(" ")}` });
     if (r.kind !== "event") ent.forEach((x) => entityIds.add(x));
     if (r.kind === "event" || r.temporal === "past" || r.temporal === "flashback" || r.kind === "other") {
       const ev = index.resolveEventPhrase(r.phrase + " " + r.quote);
@@ -40560,9 +40560,9 @@ function retrieve(index, spec) {
     for (const id2 of entityIds) for (const u of index.entityState(id2, cp).unknown) entry2.lookups.unknowns.push(`${id2}.${u}`);
     entries.push(entry2);
   }
-  for (const id2 of spec.sceneEntityIds) if (index.entityExists(id2)) pullEntity(id2, "scene");
-  for (const id2 of spec.causalSeedEntityIds) if (index.entityExists(id2)) pullEntity(id2, "causal");
-  for (const t2 of spec.freeText) {
+  for (const id2 of spec2.sceneEntityIds) if (index.entityExists(id2)) pullEntity(id2, "scene");
+  for (const id2 of spec2.causalSeedEntityIds) if (index.entityExists(id2)) pullEntity(id2, "causal");
+  for (const t2 of spec2.freeText) {
     if (!t2) continue;
     for (const h of index.semanticSearch(t2, 4, 2.5)) {
       add(occurrences, h.occurrenceId, "causal");
@@ -40570,11 +40570,11 @@ function retrieve(index, spec) {
     }
     for (const m of index.scanEntities(t2)) pullEntity(m.id, "mentioned", t2.slice(0, 400));
   }
-  for (const c of spec.claims) {
-    for (const ph of c.entityPhrases) for (const id2 of index.whoIs(ph, { text: `${c.quote} ${spec.freeText.join(" ")}` })) pullEntity(id2, "scene", c.quote);
+  for (const c of spec2.claims) {
+    for (const ph of c.entityPhrases) for (const id2 of index.whoIs(ph, { text: `${c.quote} ${spec2.freeText.join(" ")}` })) pullEntity(id2, "scene", c.quote);
     if (c.expected && index.entityExists(c.expected.entity_id)) pullEntity(c.expected.entity_id, "scene", c.quote);
   }
-  return { entries, occurrences, entities, canonEvents, claims: spec.claims, ambiguous };
+  return { entries, occurrences, entities, canonEvents, claims: spec2.claims, ambiguous };
 }
 var clip = (s) => s.length > 160 ? s.slice(0, 157) + "\u2026" : s;
 var START_SOON_MINUTES = 120;
@@ -55029,8 +55029,8 @@ var MonitorCenter = class {
       b.title = this.buttonLabel();
       b.dataset.state = !this.latest?.ended && this.latest ? "running" : this.needsAttention ? "issue" : "idle";
       const track = document.querySelector("#canon-engine-status .canon-track");
-      const stages2 = this.stages();
-      if (track && track.innerHTML !== stages2) track.innerHTML = stages2;
+      const stages3 = this.stages();
+      if (track && track.innerHTML !== stages3) track.innerHTML = stages3;
       const stage = document.querySelector("#canon-engine-status [data-stage]");
       if (stage) stage.textContent = this.liveLabel();
     }
@@ -57067,8 +57067,8 @@ function mountOverview(engine2, assets, read, openBridge) {
     run2.dataset.state = !e ? "idle" : live ? "busy" : stopped(e) ? "failed" : m.needsAttention ? "issue" : "done";
     const title3 = !e ? "\u7B49\u5F85\u672C\u5C40\u8BF7\u6C42" : live ? m.liveLabel() || opName(e.op) : opName(e.op) + " \xB7 " + outcome(e);
     if (el("[role=status]").textContent !== title3) el("[role=status]").textContent = title3;
-    const stages2 = m.stages();
-    if (el(".co-phases").innerHTML !== stages2) el(".co-phases").innerHTML = stages2;
+    const stages3 = m.stages();
+    if (el(".co-phases").innerHTML !== stages3) el(".co-phases").innerHTML = stages3;
     const calls2 = e?.calls ?? [], pending2 = live ? calls2.filter((c) => c.ms == null) : [];
     const rows = [...new Set(pending2.map((c) => label2(c.key)))];
     const info = calls2.length ? (pending2.length ? pending2.length + " \u8DEF\u8FDB\u884C\u4E2D \xB7 " : "") + "\u5DF2\u53D1\u51FA " + calls2.length + " \u6B21\u8BF7\u6C42" : live ? "\u6682\u672A\u53D1\u51FA\u8BF7\u6C42" : "\u672C\u6B21\u672A\u8BB0\u5F55\u6A21\u578B\u8BF7\u6C42";
@@ -58079,6 +58079,123 @@ function notifyDone(info, opts) {
   return done;
 }
 
+// src/hosts/sillytavern/atlas-channel.ts
+var defaultChannel = { isolated: true, effort: "default", prefix: "", tools: false };
+var modes = { default: "DeepSeek \u5173\u95ED\uFF0C\u5176\u4ED6\u8DDF\u968F\u8FDE\u63A5", auto: "\u8DDF\u968F\u8FDE\u63A5", off: "\u5173\u95ED\u63A8\u7406", low: "\u4F4E", high: "\u9AD8", max: "\u6700\u9AD8" };
+function presetText(raw2, json) {
+  if (!json) return raw2.trim();
+  let p;
+  try {
+    p = JSON.parse(raw2);
+  } catch {
+    throw Error("\u9884\u8BBE\u6587\u4EF6\u4E0D\u662F\u6709\u6548\u7684 JSON\uFF0C\u8BF7\u6539\u7528\u7EAF\u6587\u672C\u3002");
+  }
+  if (typeof p === "string") return p.trim();
+  const rows = Array.isArray(p?.prompts) ? p.prompts : Array.isArray(p) ? p : [];
+  if (!rows.length && typeof p?.system_prompt === "string") return p.system_prompt.trim();
+  const order = Array.isArray(p?.prompt_order) ? p.prompt_order.find((x) => Number(x?.character_id) === 100001) ?? p.prompt_order.at(-1) : null;
+  const active2 = Array.isArray(order?.order) ? order.order.filter((x) => x?.enabled === true).map((x) => rows.find((r) => r?.identifier === x.identifier)) : rows.filter((r) => r?.enabled !== false);
+  const result = active2.filter((r) => r?.role === "system" && !r.marker && typeof r.content === "string").map((r) => r.content.trim()).filter(Boolean).join("\n\n");
+  if (!result) throw Error("\u6CA1\u6709\u627E\u5230\u542F\u7528\u7684\u7CFB\u7EDF\u63D0\u793A\u8BCD\uFF0C\u8BF7\u628A\u9700\u8981\u7684\u6587\u5B57\u76F4\u63A5\u7C98\u8D34\u8FDB\u524D\u7F6E\u63D0\u793A\u8BCD\u3002");
+  return result;
+}
+function routeInfo(c, id2, options2) {
+  const profile2 = id2.startsWith("profile:") ? c.ConnectionManagerRequestService?.getProfile?.(id2.slice(8)) : void 0;
+  const story = id2 === "story" && c.mainApi === "openai" ? c.chatCompletionSettings : void 0;
+  const ds = id2 === "flash" || profile2?.api === "deepseek" || story?.chat_completion_source === "deepseek";
+  const name3 = String(profile2?.model ?? (story ? c.getChatCompletionModel?.() : "") ?? "");
+  const thinkingOnly = ds && /^deepseek-reasoner\b/i.test(name3);
+  const plain = profile2 && profile2.mode !== "tc" && profile2["secret-id"] && name3 && (!profile2.proxy || ["None", "<None>", "\u65E0"].includes(profile2.proxy)) && !Object.entries(profile2).some(([k, v]) => v && v !== "0" && /^(?:base-url|proxy-url|proxy-password|network-proxy.*|rpm-limit|request-timeout.*|custom-(?:include|exclude).*|include-body|exclude-body)$/i.test(k));
+  const direct = !!(ds && options2.isolated && (id2 === "flash" || plain));
+  const controlled = direct || id2 === "flash" || !!(profile2 && profile2.mode !== "tc");
+  const requested = options2.effort === "default" ? ds ? "off" : "auto" : options2.effort;
+  const effort = !controlled || thinkingOnly && requested === "off" ? "auto" : requested;
+  const route = direct ? "\u89E3\u6790\u4E13\u7EBF" : id2 === "flash" ? "\u534F\u4F5C\u8FDE\u63A5" : "\u9152\u9986\u8FDE\u63A5";
+  const info = route + " \xB7 " + (effort === "auto" ? "\u63A8\u7406\u8DDF\u968F\u8FDE\u63A5" : effort === "off" ? "\u8BF7\u6C42\u5173\u95ED\u63A8\u7406" : "\u8BF7\u6C42\u63A8\u7406\u300C" + modes[effort] + "\u300D") + (effort !== requested ? "\uFF08\u6B64\u8FDE\u63A5\u4E0D\u652F\u6301\u5355\u72EC\u8986\u76D6\uFF09" : "") + (options2.tools ? " \xB7 \u5141\u8BB8\u63D0\u4EA4\u5DE5\u5177" : "") + (options2.prefix ? " \xB7 \u524D\u7F6E " + options2.prefix.length + " \u5B57\u7B26" : "");
+  return { direct, effort, info, profile: profile2, ds, thinkingOnly };
+}
+var spec = { extract: ["entries", "\u63D0\u4EA4\u672C\u7EC4\u9010\u6BB5\u63D0\u53D6\u7ED3\u679C"], scout: ["rows", "\u63D0\u4EA4\u672C\u7EC4\u9010\u6BB5\u7C97\u8BFB\u7D22\u5F15"], review: ["reviews", "\u63D0\u4EA4\u672C\u6279\u9010\u6BB5\u7EC8\u5BA1\u610F\u89C1"] };
+function submission(stage) {
+  const [key2, description] = spec[stage];
+  const properties = { id: { type: "integer" } };
+  const strings2 = { type: "array", items: { type: "string" } };
+  const fields2 = (s) => Object.fromEntries(s.split(" ").map((k) => [k, { type: "string" }]));
+  if (stage === "review") properties.issues = strings2;
+  else if (stage === "scout") Object.assign(properties, fields2("kind scope confidence quote why"), {
+    core: { type: "boolean" },
+    links: { type: "array", items: { type: "object", properties: { id: { type: "integer" }, quote: { type: "string" } } } }
+  });
+  else Object.assign(properties, { skip: { type: "string" }, items: { type: "array", items: { type: "object", properties: {
+    ...fields2("kind name text quote place condition time result"),
+    people: strings2,
+    keys: strings2,
+    day: { type: "integer", nullable: true }
+  }, required: ["kind", "name", "text", "quote"] } } });
+  const rows = { type: "array", items: { type: "object", properties, required: Object.keys(properties) } };
+  return { type: "function", function: { name: "canon_atlas_" + stage, description, parameters: { type: "object", properties: { [key2]: rows }, required: [key2] } } };
+}
+function reviewOverhead(o) {
+  const plain = [{ role: "system", content: "" }];
+  const extra = JSON.stringify(applyChannel(plain, "review", o)).length - JSON.stringify(plain).length;
+  return extra + (o.tools ? JSON.stringify({ tools: [submission("review")], tool_choice: "auto" }).length : 0);
+}
+function submitResult(stage, calls2) {
+  const f = calls2?.[0]?.function;
+  if (!Array.isArray(calls2) || calls2.length !== 1 || f?.name !== "canon_atlas_" + stage) throw Error("\u53EA\u63A5\u53D7\u4E00\u6B21\u5F53\u524D\u6B65\u9AA4\u7684\u8D44\u6599\u63D0\u4EA4\uFF0C\u672A\u6267\u884C\u5176\u4ED6\u5DE5\u5177");
+  let args;
+  try {
+    args = typeof f.arguments === "string" ? JSON.parse(f.arguments) : f.arguments;
+  } catch {
+  }
+  if (!Array.isArray(args?.[spec[stage][0]])) throw Error("\u63D0\u4EA4\u5DE5\u5177\u7F3A\u5C11\u5F53\u524D\u6B65\u9AA4\u7684\u8D44\u6599\u5217\u8868");
+  return JSON.stringify(args);
+}
+function applyChannel(messages2, stage, o) {
+  return messages2.map((m, i) => i ? m : { ...m, content: (o.prefix ? o.prefix + "\n\n" : "") + (o.tools ? m.content.replace("\u4E0D\u8981\u5DE5\u5177\u3001\u6B63\u6587\u6216\u89E3\u91CA", "\u4E0D\u8981\u6B63\u6587\u6216\u89E3\u91CA") + "\n\u53EF\u8C03\u7528\u4E00\u6B21 " + submission(stage).function.name + " \u63D0\u4EA4\u4E0A\u9762\u7684 JSON \u5BF9\u8C61\uFF0C\u6216\u76F4\u63A5\u8FD4\u56DE\u8BE5\u5BF9\u8C61\u3002\u7981\u6B62\u8C03\u7528\u5176\u4ED6\u5DE5\u5177\u3002" : m.content) });
+}
+function isolatedPost(body, headers2, signal) {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/backends/chat-completions/generate", true);
+    new Headers(headers2).forEach((v, k) => xhr.setRequestHeader(k, v));
+    function abort() {
+      xhr.abort();
+      reject(signal.reason);
+    }
+    function done() {
+      signal.removeEventListener("abort", abort);
+    }
+    xhr.onloadend = done;
+    xhr.onerror = () => reject(Error("\u89E3\u6790\u4E13\u7EBF\u7F51\u7EDC\u9519\u8BEF \xB7 network error"));
+    xhr.onload = () => {
+      if (xhr.status < 200 || xhr.status >= 300) return reject(Error("\u89E3\u6790\u4E13\u7EBF HTTP " + xhr.status));
+      try {
+        resolve(JSON.parse(xhr.responseText));
+      } catch {
+        reject(Error("\u89E3\u6790\u4E13\u7EBF\u672A\u6536\u5230\u6709\u6548 JSON\uFF0C\u8BF7\u68C0\u67E5\u8FDE\u63A5\u548C\u767B\u5F55\u72B6\u6001"));
+      }
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    try {
+      xhr.send(JSON.stringify(body));
+    } catch (e) {
+      done();
+      reject(e);
+    }
+  });
+}
+function usageInfo(data) {
+  const u = data?.usage ?? data?.usageMetadata;
+  const n = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : void 0;
+  const input2 = n(u?.prompt_tokens ?? u?.input_tokens ?? u?.promptTokenCount);
+  const reasoning = n(u?.completion_tokens_details?.reasoning_tokens ?? u?.output_tokens_details?.reasoning_tokens ?? u?.thoughtsTokenCount);
+  const answer = n(u?.candidatesTokenCount);
+  const out = n(u?.completion_tokens ?? u?.output_tokens) ?? (answer == null ? void 0 : answer + (reasoning ?? 0));
+  const visible = answer ?? (out != null && reasoning != null ? Math.max(0, out - reasoning) : void 0);
+  return { input: input2, reasoning, out, visible, cached: n(u?.prompt_cache_hit_tokens ?? u?.prompt_tokens_details?.cached_tokens ?? u?.cachedContentTokenCount) };
+}
+
 // src/hosts/sillytavern/workshop-model.ts
 var defaults = { model: "story", mode: "tools" };
 function modelChoices() {
@@ -58193,10 +58310,30 @@ async function openAI(signal, rec, choice3 = defaults, init2 = false, atlas) {
       prompt[0].content += native ? '\n\u67E5\u9605\u8BF7\u7528\u63D0\u4F9B\u7684\u5DE5\u5177\uFF0C\u7ED3\u679C\u5728\u4E0B\u4E00\u6761\u8F93\u5165\u7684 chain \u4E2D\u3002\u4FEE\u6539\u63D0\u6848\u8BF7\u5355\u72EC\u8C03\u7528 canon_propose\u3002\u4EC5\u5728\u4E0D\u9700\u8981\u6539\u52A8\u65F6\u8FD4\u56DE {"answer":"\u4E2D\u6587\u7B54\u590D","edits":[]}\u3002' : "\n\u672C\u6B21\u4EC5\u7528\u6587\u5B57\u4F20\u9012\u5DE5\u5177\u8BF7\u6C42\u3002\u4E25\u683C\u8FD4\u56DE\u5355\u4E2A JSON \u5BF9\u8C61\uFF0C\u4E0D\u4F7F\u7528\u539F\u751F\u5DE5\u5177\u6216\u6B63\u6587\u683C\u5F0F\u3002\u6BCF\u6B21\u53EA\u9009\u4E00\u79CD\uFF1A\u67E5\u9605\uFF08search \u6216 read\uFF0C\u7ED3\u679C\u5728\u4E0B\u4E00\u6B21 chain \u4E2D\uFF09\u6216\u7B54\u590D\uFF08answer \u548C edits\uFF0C\u6709\u4FEE\u6539\u65F6 edits \u5FC5\u987B\u5217\u51FA\u5B9E\u9645\u6539\u52A8\uFF09\u3002";
     }
     if (mode === "read" && key2 === "work_ai") prompt[0].content += "\n\u672C\u6B21\u53EA\u8BFB\u3002\u53EF\u4EE5\u67E5\u8BE2\u548C\u8BFB\u53D6\uFF0C\u4E0D\u5F97\u63D0\u51FA\u6539\u52A8\uFF0Cedits \u5FC5\u987B\u4E3A\u7A7A\u3002";
+    const stage = key2.slice(6);
+    const channel = atlas?.channels?.[stage] ?? defaultChannel;
     let costKnown = false;
     try {
       let data;
-      if (model === "flash") {
+      const route = atlas ? routeInfo(c, model, channel) : void 0;
+      const payload2 = atlas ? applyChannel(prompt, stage, channel) : prompt;
+      const allowed = atlas && channel.tools ? [submission(stage)] : native ? tools : [];
+      const overrides = route ? {
+        ...route.effort === "auto" ? {} : { reasoning_effort: route.effort },
+        ...channel.tools ? { tools: allowed, tool_choice: "auto", function_calling_plain_text: false } : {}
+      } : native ? { tools } : {};
+      const startedAt = Date.now();
+      if (route?.direct) {
+        data = await isolatedPost({
+          chat_completion_source: "deepseek",
+          model: route.profile?.model || modelName,
+          secret_id: route.profile?.["secret-id"] || secret,
+          stream: false,
+          messages: payload2,
+          ...output ? { max_tokens: output } : {},
+          ...overrides
+        }, c.getRequestHeaders(), timer.signal);
+      } else if (model === "flash") {
         data = await post("backends/chat-completions/generate", timer.signal, {
           chat_completion_source: "deepseek",
           model: modelName,
@@ -58204,39 +58341,56 @@ async function openAI(signal, rec, choice3 = defaults, init2 = false, atlas) {
           stream: false,
           temperature: 0,
           max_tokens: output,
-          reasoning_effort: "off",
-          messages: prompt,
+          ...atlas ? overrides : { reasoning_effort: "off" },
+          messages: payload2,
           ...native ? { tools } : key2 === "work_ai" ? { json_schema: responseSchema(init2) } : {}
-        }, native);
+        }, native || !!atlas);
       } else if (model === "story") {
         if (c.mainApi === "openai" && c.generateTaskSenders?.sendOpenAIRequest) {
-          data = await c.generateTaskSenders.sendOpenAIRequest("quiet", prompt, timer.signal, {
+          data = await c.generateTaskSenders.sendOpenAIRequest("quiet", payload2, timer.signal, {
             responseLength: output,
             requestScope: "extension_internal",
             replaceTools: true,
-            tools: native ? tools : [],
+            tools: allowed,
             allowStreamingForQuiet: false
           });
         } else {
-          const opts = { prompt, responseLength: output, trimNames: false, signal: timer.signal };
+          if (atlas && channel.tools) throw Error("\u6B64\u6B63\u6587\u8FDE\u63A5\u4E0D\u652F\u6301\u72EC\u7ACB\u63D0\u4EA4\u5DE5\u5177\uFF0C\u8BF7\u5173\u95ED\u5DE5\u5177\u6216\u4F7F\u7528\u804A\u5929\u8865\u5168\u8FDE\u63A5");
+          const opts = { prompt: payload2, responseLength: output, trimNames: false, signal: timer.signal };
           data = c.generateRawData ? await c.generateRawData(opts) : await c.generateRaw(opts);
         }
       } else {
+        if (atlas && channel.tools && route?.profile?.mode === "tc") throw Error("\u6587\u672C\u8865\u5168\u8FDE\u63A5\u4E0D\u652F\u6301\u63D0\u4EA4\u5DE5\u5177");
         data = await c.ConnectionManagerRequestService.sendRequest(
           profile2,
-          prompt,
+          payload2,
           output,
           { stream: false, signal: timer.signal, extractData: false, includePreset: false },
-          native ? { tools } : {}
+          overrides
         );
       }
       timer.signal.throwIfAborted();
       if (atlas && data?.error && /429|rate.limit|too many requests/i.test(String(data.error?.code) + " " + String(data.error?.message || data.error))) throw Error("HTTP 429 \xB7 \u63A5\u53E3\u9650\u6D41");
       if (!data || data.error) throw Error("\u6240\u9009\u6A21\u578B\u6CA1\u6709\u5B8C\u6210\u8BF7\u6C42");
       const quote = costOf(data).usd, u = data.usage;
-      const estimate2 = model === "flash" && quote == null ? deepseekCost(data.model || modelName, u, started) : null;
+      const estimate2 = (model === "flash" || route?.direct) && quote == null ? deepseekCost(data.model || route?.profile?.model || modelName, u, started) : null;
+      const usage2 = usageInfo(data);
+      const finish = String(data.choices?.[0]?.finish_reason || data.stop_reason || data.candidates?.[0]?.finishReason || "");
       costKnown = true;
       atlas?.charge(quote ?? estimate2 ?? null);
+      if (atlas && route) atlas.record?.({
+        stage,
+        model: label3,
+        route: route.info,
+        ms: Date.now() - startedAt,
+        chars: JSON.stringify(payload2).length,
+        limit: output,
+        finish: /^[a-z_]{1,32}$/i.test(finish) ? finish : "\u672A\u62A5\u544A",
+        estimated: estimate2 != null,
+        usd: quote ?? estimate2 ?? void 0,
+        off: route.effort === "off",
+        ...usage2
+      });
       request?.({
         model: data.model || label3,
         input: u?.prompt_tokens,
@@ -58246,7 +58400,12 @@ async function openAI(signal, rec, choice3 = defaults, init2 = false, atlas) {
         estimated: estimate2 != null
       });
       const first = data.choices?.[0], calls2 = first?.message?.tool_calls;
-      if (first?.finish_reason === "length" || atlas && /max_tokens|^length$/i.test(first?.finish_reason || data.stop_reason || data.candidates?.[0]?.finishReason || "")) throw Error("\u6A21\u578B\u7B54\u590D\u88AB\u622A\u65AD\uFF0C\u8BF7\u7F29\u5C0F\u672C\u6279\u8303\u56F4");
+      if (first?.finish_reason === "length" || atlas && /max_tokens|^length$/i.test(first?.finish_reason || data.stop_reason || data.candidates?.[0]?.finishReason || "")) throw Error("\u6A21\u578B\u7B54\u590D\u88AB\u622A\u65AD" + (atlas ? " \xB7 " + (usage2.reasoning ? "\u63A8\u7406 " + usage2.reasoning + "\uFF0C\u7B54\u590D " + (usage2.visible ?? "\u672A\u77E5") + " \xB7 " : "") + (output ? "\u6307\u5B9A\u4E0A\u9650 " + output : "\u8FDE\u63A5\u6216\u6A21\u578B\u9ED8\u8BA4\u4E0A\u9650") : "\uFF0C\u8BF7\u7F29\u5C0F\u672C\u6279\u8303\u56F4"));
+      if (atlas && channel.tools && calls2?.length) {
+        const result = submitResult(stage, calls2);
+        done?.("ok");
+        return result;
+      }
       if (calls2?.length && !native) throw Error("\u5F53\u524D\u6A21\u5F0F\u672A\u542F\u7528\u539F\u751F\u5DE5\u5177");
       if (first?.finish_reason === "tool_calls" && !calls2?.length) throw Error("\u6A21\u578B\u8BF7\u6C42\u4E86\u5DE5\u5177\uFF0C\u4F46\u8FD4\u56DE\u4E2D\u7F3A\u5C11\u8C03\u7528\u53C2\u6570\u3002");
       const text2 = calls2?.length ? toolResult(calls2) : typeof data === "string" ? data : first?.message?.content ?? first?.text ?? data.content ?? data.results?.[0]?.text ?? c.extractMessageFromData?.(data, c.mainApi);
@@ -59957,6 +60116,45 @@ var AtlasRun = class {
   reason = "";
   log = [];
   audits = [];
+  receipts = [];
+  input = 0;
+  out = 0;
+  thinking = 0;
+  visible = 0;
+  usageCount = 0;
+  details = 0;
+  estimated = 0;
+  ignored = 0;
+  cached = 0;
+  checks = 0;
+  added = 0;
+  record = (r) => {
+    const { stage, model, route, ms, chars, limit: limit2, finish, input: input2, out, reasoning, visible, cached, usd } = r;
+    if (input2 != null || out != null) this.usageCount++;
+    if (visible != null && reasoning != null) this.details++;
+    this.input += input2 ?? 0;
+    this.out += out ?? 0;
+    this.thinking += reasoning ?? 0;
+    this.visible += visible ?? 0;
+    this.cached += cached ?? 0;
+    if (r.estimated) this.estimated++;
+    if (r.off && reasoning) this.ignored++;
+    this.receipts.push([
+      stageName[stage],
+      model,
+      route,
+      ms + "ms",
+      "\u53D1\u9001\u524D " + chars + " \u5B57\u7B26",
+      "\u4E0A\u9650 " + (limit2 || "\u968F\u8FDE\u63A5"),
+      "\u8F93\u5165 " + (input2 ?? "?") + " \xB7 \u8F93\u51FA " + (out ?? "?") + "\uFF08\u63A8\u7406 " + (reasoning ?? "?") + " \xB7 \u7B54\u590D " + (visible ?? "?") + "\uFF09",
+      finish,
+      usd == null ? "\u65E0\u62A5\u4EF7" : (r.estimated ? "\u4F30\u7B97 " : "") + "$" + usd.toFixed(6)
+    ].join(" \xB7 "));
+    this.change();
+  };
+  usage() {
+    return "\u5DF2\u62A5 Token \xB7 \u8F93\u5165 " + this.input + " \xB7 \u8F93\u51FA " + this.out + " \xB7 \u5DF2\u62A5\u7F13\u5B58\u547D\u4E2D " + this.cached + "\uFF08" + this.usageCount + " \u6B21\u6709\u7528\u91CF\uFF09\n\u5176\u4E2D " + this.details + " \u6B21\u6709\u660E\u7EC6 \xB7 \u63A8\u7406 " + this.thinking + " \xB7 \u7B54\u590D " + this.visible + (this.estimated ? " \xB7 " + this.estimated + " \u6B21\u6309\u5185\u7F6E\u4EF7\u683C\u4F30\u7B97" : "") + (this.ignored ? "\n\u6CE8\u610F \xB7 \u8BF7\u6C42\u5173\u95ED\u63A8\u7406\u540E\u4ECD\u6709 " + this.ignored + " \u6B21\u62A5\u544A\u63A8\u7406\u7528\u91CF\uFF0C\u8BF7\u68C0\u67E5\u6A21\u578B\u548C\u8FDE\u63A5\u3002" : "") + (this.checks ? "\n\u8865\u67E5 " + this.checks + " \u7EC4 \xB7 \u65B0\u589E " + this.added + " \u9879" : "");
+  }
   pause(reason) {
     if (!this.reason) this.reason = reason;
     for (const fn of this.wake) fn();
@@ -60064,9 +60262,9 @@ var parameters2 = {
   workers: ["\u7C97\u8BFB\u540C\u65F6\u51E0\u7EC4", 3, "\u53EA\u5F71\u54CD AI \u7C97\u8BFB\uFF0C\u5EFA\u8BAE\u5148\u7528 3 \u7EC4\u3002\u6709\u4E9B\u63A5\u53E3\u4F1A\u62D2\u7EDD\u540C\u65F6\u53D1\u6765\u7684\u5927\u91CF\u8BF7\u6C42\u3002"],
   limit: ["\u8FD9\u8F6E\u6700\u591A\u5904\u7406\u51E0\u7EC4", 12, "\u8FD9\u91CC\u7B97\u539F\u59CB\u63D0\u53D6\u7EC4\uFF0C\u5408\u5BA1\u4E0D\u4F1A\u51CF\u5C11\u9009\u4E2D\u7684\u7EC4\u6570\u300216 \u7EC4\u6BCF\u6279\u5408\u5BA1 4 \u7EC4\uFF0C\u653E\u5F97\u4E0B\u65F6\u53EA\u9700 4 \u6B21\u7EC8\u5BA1\u3002"],
   round: ["\u8FD9\u8F6E\u6700\u591A\u7C97\u8BFB\u51E0\u7EC4", 12, "\u53EA\u8BFB\u6CA1\u6709\u786E\u5B9A\u65F6\u95F4\u7684\u8D44\u6599\uFF0C\u4E00\u7EC4\u901A\u5E38\u53D1\u4E00\u6B21\u3002\u9009\u62E9\u5168\u90E8\u4E5F\u8981\u9075\u5B88\u8BF7\u6C42\u4E0A\u9650\u3002"],
-  output: ["\u63D0\u53D6\u8F93\u51FA\u4E0A\u9650", 16384, "\u4E00\u4E2A\u8BF7\u6C42\u6700\u591A\u8BA9\u6A21\u578B\u5199\u591A\u5C11\u4E2A\u8BCD\u5143\uFF08Token\uFF09\u3002\u4EBA\u7269\u6863\u6848\u592A\u957F\u65F6\u53EF\u589E\u5927\u3002\u4E0D\u662F\u5B57\u6570\uFF0C\u8C03\u5927\u53EF\u80FD\u66F4\u6162\u3001\u66F4\u8D35\u3002"],
-  reviewOutput: ["\u7EC8\u5BA1\u8F93\u51FA\u4E0A\u9650", 8192, "\u7EC8\u5BA1\u5199\u6838\u5BF9\u610F\u89C1\u7684\u7A7A\u95F4\u3002\u5EFA\u8BAE\u5148\u7528 8192\uFF0C\u4ECD\u88AB\u622A\u65AD\u65F6\u518D\u52A0\u3002"],
-  scoutOutput: ["\u7C97\u8BFB\u8F93\u51FA\u4E0A\u9650", 8192, "\u6BCF\u6B21\u7C97\u8BFB\u80FD\u8FD4\u56DE\u7684\u5206\u6790\u957F\u5EA6\u3002\u5355\u4F4D\u662F\u6A21\u578B\u8BA1\u91CF\u6587\u5B57\u7528\u7684 Token\u3002"],
+  output: ["\u63D0\u53D6\u8F93\u51FA\u4E0A\u9650", 0, "\u7559\u7A7A\u6216\u586B 0 \u4E0D\u6307\u5B9A\u4E0A\u9650\u3002\u63A5\u53E3\u4ECD\u53EF\u80FD\u9650\u5236\u957F\u5EA6\uFF0C\u5185\u90E8\u63A8\u7406\u4E5F\u53EF\u80FD\u5360\u7528\u8F93\u51FA\u3002"],
+  reviewOutput: ["\u7EC8\u5BA1\u8F93\u51FA\u4E0A\u9650", 0, "\u7559\u7A7A\u6216\u586B 0 \u7531\u8FDE\u63A5\u51B3\u5B9A\u3002\u591A\u7EC4\u4E00\u8D77\u5BA1\u6838\u65F6\u9700\u7559\u51FA\u6838\u5BF9\u610F\u89C1\u7684\u7A7A\u95F4\u3002"],
+  scoutOutput: ["\u7C97\u8BFB\u8F93\u51FA\u4E0A\u9650", 0, "\u7559\u7A7A\u6216\u586B 0 \u4E0D\u6307\u5B9A\u4E0A\u9650\u3002\u624B\u586B\u65F6\u5355\u4F4D\u662F\u6A21\u578B\u8BA1\u91CF\u6587\u5B57\u7684 Token\u3002"],
   timeout: ["\u7B49\u5F85\u79D2\u6570", 300, "\u6BCF\u6B21\u8BF7\u6C42\u5355\u72EC\u8BA1\u65F6\u3002\u5230\u65F6\u4F1A\u5C1D\u8BD5\u4E2D\u6B62\uFF0C\u5DF2\u53D1\u51FA\u7684\u8BF7\u6C42\u4ECD\u53EF\u80FD\u6536\u8D39\u3002\u6700\u957F 86400 \u79D2\u3002"],
   retries: ["\u4E34\u65F6\u6545\u969C\u91CD\u8BD5\u6B21\u6570", 2, "\u63A5\u53E3\u9650\u6D41\u3001\u8FDE\u63A5\u4E2D\u65AD\u6216\u8D85\u65F6\u540E\u518D\u8BD5\uFF0C\u6700\u591A 5 \u6B21\u3002\u586B 0 \u4E0D\u91CD\u8BD5\u3002\u622A\u65AD\u53E6\u7528\u62C6\u5206\u5904\u7406\u3002"],
   rpm: ["\u6BCF\u5206\u949F\u6700\u591A\u8BF7\u6C42", 0, "\u63D0\u53D6\u548C\u7EC8\u5BA1\u5171\u4EAB\u8FD9\u4E00\u989D\u5EA6\u3002\u586B 0 \u4E0D\u989D\u5916\u9650\u901F\u3002\u82E5\u63A5\u53E3\u89C4\u5B9A\u6BCF\u5206\u949F 60 \u6B21\uFF0C\u53EF\u5148\u586B 50\u3002"],
@@ -60076,7 +60274,7 @@ var parameters2 = {
 function number(k) {
   const [title3, value, text2] = parameters2[k];
   const min = ["output", "reviewOutput", "scoutOutput", "retries", "rpm", "calls", "usd"].includes(k) ? 0 : 1;
-  return `<label>${title3}<input id="at-${k}" type="number" inputmode="${k === "usd" ? "decimal" : "numeric"}" min="${min}" step="${k === "usd" ? "any" : "1"}" value="${value}" data-hint="${text2}" aria-label="${title3}"></label>`;
+  return `<label>${title3}<input id="at-${k}" type="number" inputmode="${k === "usd" ? "decimal" : "numeric"}" min="${min}" step="${k === "usd" ? "any" : "1"}" value="${/output/i.test(k) ? "" : value}" placeholder="\u968F\u8FDE\u63A5" data-hint="${text2}" aria-label="${title3}"></label>`;
 }
 var pair = (a, b) => `<div class="ws-pair">${number(a)}${number(b)}</div>`;
 function limits(scout2 = false) {
@@ -60084,12 +60282,39 @@ function limits(scout2 = false) {
   return `<div class="at-group">
     <strong>${scout2 ? "AI \u7C97\u8BFB \xB7 \u901F\u5EA6\u4E0E\u8303\u56F4" : "\u7CBE\u8BFB\u4E0E\u7EC8\u5BA1 \xB7 \u901F\u5EA6\u4E0E\u8303\u56F4"}</strong>
     ${scout2 ? pair("workers", "scoutOutput") : pair("parallel", "audit") + pair("merge", "reviewChars")}
-    <small>${scout2 ? "\u53EA\u5F71\u54CD AI \u7C97\u8BFB\u3002\u8F93\u51FA\u586B 0 \u8DDF\u968F\u8FDE\u63A5\u3002" : "\u5408\u5E76\u7BA1\u4E00\u6B21\u770B\u591A\u5C11\u7EC4\uFF0C\u540C\u65F6\u53D1\u51E0\u6279\u7BA1\u901F\u5EA6\u3002\u4F18\u5148\u5408\u5BA1\u76F8\u5173\u8D44\u6599\uFF0C\u653E\u4E0D\u4E0B\u5C31\u5C11\u88C5\u3002\u586B 1 \u53EF\u9010\u7EC4\u5BA1\u3002\u5171\u7528\u8FDE\u63A5\u65F6\uFF0C\u63D0\u53D6\u548C\u7EC8\u5BA1\u7684\u5E76\u53D1\u4F1A\u76F8\u52A0\u3002"}</small>
+    <small>${scout2 ? "\u4EC5\u5F71\u54CD\u7C97\u8BFB\u3002\u8F93\u51FA\u7559\u7A7A\u6216\u586B 0\uFF0C\u4E0D\u989D\u5916\u9650\u5B9A\u3002" : "\u5408\u5E76\u7BA1\u4E00\u6B21\u770B\u591A\u5C11\u7EC4\uFF0C\u540C\u65F6\u53D1\u51E0\u6279\u7BA1\u901F\u5EA6\u3002\u4F18\u5148\u5408\u5BA1\u76F8\u5173\u8D44\u6599\uFF0C\u653E\u4E0D\u4E0B\u5C31\u5C11\u88C5\u3002\u586B 1 \u53EF\u9010\u7EC4\u5BA1\u3002\u5171\u7528\u8FDE\u63A5\u65F6\uFF0C\u63D0\u53D6\u548C\u7EC8\u5BA1\u7684\u5E76\u53D1\u4F1A\u76F8\u52A0\u3002"}</small>
     <div class="ws-pair at-round">${number(k)}<label class="at-tick"><input type="checkbox" id="at-${k}All">\u5168\u90E8\u5F85\u5904\u7406\u7EC4</label></div>
     <small>\u7EC4\u6570\u7BA1\u8FD9\u6B21\u603B\u91CF\uFF0C\u540C\u65F6\u51E0\u7EC4\u7BA1\u901F\u5EA6\u3002\u7B2C\u4E00\u6B21\u5EFA\u8BAE\u53EA\u8DD1 1 \u7EC4\u3002</small>
-    ${scout2 ? "" : pair("output", "reviewOutput") + "<small>\u5355\u4F4D\u4E3A Token\uFF0C\u6A21\u578B\u8BA1\u91CF\u6587\u5B57\u7684\u5355\u4F4D\u30020 \u8DDF\u968F\u8FDE\u63A5\u3002\u8BF7\u6838\u5BF9\u63A5\u53E3\u652F\u6301\u7684\u6700\u5927\u8F93\u51FA\uFF0C\u8C03\u5927\u53EF\u80FD\u589E\u52A0\u65F6\u95F4\u548C\u8D39\u7528\u3002</small>"}
+    ${scout2 ? "" : pair("output", "reviewOutput") + "<small>\u7559\u7A7A\u6216\u586B 0 \u4E0D\u989D\u5916\u9650\u5B9A\u3002\u624B\u52A8\u586B\u5199\u65F6\u5355\u4F4D\u4E3A Token\uFF0C\u53EF\u80FD\u5305\u542B\u5185\u90E8\u63A8\u7406\u3002\u63A5\u53E3\u4ECD\u6709\u9ED8\u8BA4\u4E0A\u9650\uFF0C\u8C03\u5927\u53EF\u80FD\u589E\u52A0\u8D39\u7528\u3002</small>"}
     <div class="ws-audit" id="${scout2 ? "at-coverage" : "at-cost"}"></div>
     </div>`;
+}
+var stages2 = ["extract", "review", "scout"];
+var channelPanel = `<div class="at-group at-channel">
+  <strong>\u4EC5\u7528\u4E8E\u4E16\u754C\u89E3\u6790</strong>
+  <label class="at-tick"><input id="at-isolate" type="checkbox" checked data-hint="\u53EA\u7528\u6240\u9009\u8FDE\u63A5\u7684\u6A21\u578B\u548C\u51ED\u636E\u7F16\u53F7\uFF0C\u901A\u8FC7\u672C\u673A\u9152\u9986\u5355\u72EC\u53D1\u9001\u3002\u4E0D\u4F1A\u5173\u95ED\u5176\u4ED6\u63D2\u4EF6\u3002">\u4F18\u5148\u4F7F\u7528 DeepSeek \u89E3\u6790\u4E13\u7EBF</label>
+  <small>\u666E\u901A DeepSeek \u9884\u8BBE\u9ED8\u8BA4\u8BF7\u6C42\u5173\u95ED\u63A8\u7406\u3002\u8DDF\u968F\u6B63\u6587\u3001\u4EE3\u7406\u3001\u9650\u901F\u6216\u7279\u6B8A\u8FDE\u63A5\u4ECD\u8D70\u9152\u9986\uFF0C\u5B9E\u9645\u65B9\u5F0F\u5728\u53D1\u9001\u524D\u663E\u793A\u3002</small>
+  <label class="at-tick"><input id="at-fill" type="checkbox" checked data-hint="\u5199\u6EE1\u8D44\u6599\u9879\u65F6\u6700\u591A\u518D\u67E5\u4E00\u8F6E\uFF0C\u4FDD\u7559\u7B2C\u4E00\u4EFD\u7ED3\u679C\u3002\u4F1A\u989D\u5916\u8BA1\u6B21\u8BA1\u8D39\u3002">\u63D0\u53D6\u5199\u6EE1\u65F6\u518D\u67E5\u4E00\u6B21\u9057\u6F0F</label>
+  <small>\u53EA\u8865\u67E5\u5DF2\u5199\u6EE1\u7684\u7247\u6BB5\uFF0C\u5305\u62EC\u5F85\u7EC8\u5BA1\u7684\u65E7\u7ED3\u679C\u3002\u5DF2\u786E\u8BA4\u7684\u8D44\u6599\u4E0D\u53D8\u3002</small>
+  <details><summary>\u63A8\u7406\u5F3A\u5EA6\u3001\u524D\u7F6E\u63D0\u793A\u8BCD\u4E0E\u5DE5\u5177</summary>
+  <small>\u6309\u73AF\u8282\u5206\u522B\u8BBE\u7F6E\u3002\u53EF\u7C98\u8D34\u6587\u5B57\u6216\u5BFC\u5165 TXT\u3001MD\u3001\u9152\u9986 JSON \u9884\u8BBE\u3002\u53EA\u8BFB\u7CFB\u7EDF\u63D0\u793A\u8BCD\uFF0C\u4E0D\u8FD0\u884C\u5B8F\u6216\u811A\u672C\u3002\u8BF7\u68C0\u67E5\u540E\u518D\u53D1\u7ED9\u6A21\u578B\u3002\u5DE5\u5177\u53EF\u63D0\u4EA4\u8D44\u6599\uFF0C\u4E5F\u53EF\u76F4\u63A5\u8FD4\u56DE JSON\u3002\u8BF7\u52FF\u586B\u5199\u51ED\u636E\u3002</small>
+  ${stages2.map((k) => `<div class="at-channel-stage"><label>${stageName[k]} \xB7 \u63A8\u7406\u5F3A\u5EA6<select id="at-effort-${k}" data-hint="\u6A21\u578B\u548C\u9152\u9986\u987B\u652F\u6301\u8FD9\u79CD\u63A8\u7406\u65B9\u5F0F\u3002\u8DDF\u968F\u6B63\u6587\u4F1A\u6CBF\u7528\u6B63\u6587\u8FDE\u63A5\u3002">${Object.entries(modes).map(([v, name3]) => '<option value="' + v + '">' + name3 + "</option>").join("")}</select></label>
+    <label>${stageName[k]} \xB7 \u524D\u7F6E\u63D0\u793A\u8BCD<textarea id="at-prefix-${k}" rows="3" placeholder="\u9009\u586B\uFF0C\u7C98\u8D34\u7EAF\u6587\u672C\u9884\u8BBE" data-hint="\u4EC5\u5728\u672C\u73AF\u8282\u7CFB\u7EDF\u63D0\u793A\u524D\u9644\u52A0\u6587\u5B57\uFF0C\u4E0D\u4F1A\u5199\u8FDB\u804A\u5929\u3002"></textarea></label>
+    <label class="at-file">\u5BFC\u5165${stageName[k]}\u9884\u8BBE\uFF08\u53EF\u9009\uFF09<input type="file" accept=".txt,.md,.json" data-import="${k}" data-hint="\u53EA\u5728\u672C\u673A\u8BFB\u53D6\uFF0C\u8FFD\u52A0\u5230\u4E0A\u65B9\u8F93\u5165\u6846\u3002JSON \u4EC5\u9009\u5DF2\u542F\u7528\u7684\u7CFB\u7EDF\u63D0\u793A\u8BCD\uFF0C\u8BF7\u68C0\u67E5\u540E\u518D\u53D1\u9001\u3002"></label>
+    <label class="at-tick"><input id="at-tools-${k}" type="checkbox" data-hint="\u4EC5\u6CE8\u518C\u4E00\u6B21\u6027\u7ED3\u679C\u63D0\u4EA4\u5DE5\u5177\u3002\u4E0D\u4F1A\u8C03\u7528\u5176\u4ED6\u63D2\u4EF6\u5DE5\u5177\uFF0C\u4E5F\u4E0D\u80FD\u64CD\u4F5C\u5B58\u6863\u6216\u7F51\u7EDC\u3002">\u5141\u8BB8${stageName[k]}\u6A21\u578B\u8C03\u7528\u63D0\u4EA4\u5DE5\u5177</label></div>`).join("")}
+  <button data-do="saveChannel" data-hint="\u4FDD\u5B58\u4E13\u7EBF\u3001\u8865\u67E5\u3001\u63A8\u7406\u3001\u63D0\u793A\u8BCD\u548C\u5DE5\u5177\u9009\u62E9\u3002\u53EA\u5B58\u5728\u6B64\u6D4F\u89C8\u5668\u5F53\u524D\u8D26\u6237\u7684\u672C\u5361\u8BBE\u7F6E\u4E2D\u3002">\u4FDD\u5B58\u672C\u5361\u89E3\u6790\u9884\u8BBE</button>
+  </details></div>`;
+function restoreChannels(d, p) {
+  if (!p?.channels) return;
+  const get2 = (k) => d.querySelector("#at-" + k);
+  get2("isolate").checked = p.channels.extract?.isolated !== false;
+  get2("fill").checked = p.fill !== false;
+  for (const k of stages2) {
+    const c = p.channels[k] ?? defaultChannel;
+    get2("prefix-" + k).value = typeof c.prefix === "string" ? c.prefix : "";
+    get2("tools-" + k).checked = c.tools === true;
+    get2("effort-" + k).value = Object.hasOwn(modes, c.effort) ? c.effort : "default";
+  }
 }
 var safeguards = `<details class="at-safety"><summary>\u8D39\u7528\u3001\u91CD\u8BD5\u4E0E\u9650\u901F \xB7 \u7C97\u8BFB\u548C\u7CBE\u8BFB\u5171\u7528</summary>
   <small>\u6BCF\u6B21\u70B9\u5F00\u59CB\uFF0C\u5355\u72EC\u8BA1\u7B97\u672C\u8F6E\u7684\u6B21\u6570\u548C\u91D1\u989D\u3002\u8FDE\u7EED 5 \u6B21\u540C\u7C7B\u9519\u8BEF\u4F1A\u6682\u505C\u3002\u88AB\u9650\u6D41\u65F6\u5148\u51CF\u901F\uFF0C\u7A33\u5B9A\u540E\u9010\u6E10\u63D0\u901F\u3002</small>
@@ -60103,6 +60328,7 @@ function options(d) {
   const field3 = (key2) => d.querySelector("#at-" + key2);
   const count2 = (k) => {
     const e = field3(k), n = e.valueAsNumber;
+    if (/output/i.test(k) && e.value === "" && !e.validity.badInput) return 0;
     if (!e.checkValidity() || !Number.isFinite(n) || k !== "usd" && !Number.isSafeInteger(n) || k === "retries" && n > 5 || k === "timeout" && n > 86400)
       throw Error("\u8BF7\u68C0\u67E5\u300C" + parameters2[k][0] + "\u300D\u3002" + parameters2[k][2]);
     return n;
@@ -60111,23 +60337,36 @@ function options(d) {
     if (field3(k + "All").checked) return Infinity;
     return strict ? count2(k) : Math.max(1, Math.floor(Number(field3(k).value) || 1));
   }
-  function config(base2, scout2, unmerged = base2) {
+  function preferences2() {
+    const channels = {};
+    for (const k of stages2) {
+      const prefix2 = field3("prefix-" + k).value.trim();
+      if (/\[redacted\]|\[凭据已隐藏\]/i.test(clean(prefix2))) throw Error("\u524D\u7F6E\u63D0\u793A\u8BCD\u4E2D\u7591\u4F3C\u542B\u51ED\u636E\uFF0C\u8BF7\u79FB\u9664\u540E\u518D\u8BD5\u3002");
+      channels[k] = { effort: field3("effort-" + k).value, prefix: prefix2, tools: field3("tools-" + k).checked, isolated: field3("isolate").checked };
+    }
+    return { channels, fill: field3("fill").checked };
+  }
+  function config(base2, scout2, unmerged = base2, extra = 0) {
+    const { channels, fill } = preferences2(), reserve = !scout2 && fill ? extra : 0;
     const split = field3("split").checked, retries = count2("retries");
     const merge = scout2 ? 1 : count2("merge"), reviewChars = scout2 ? 0 : count2("reviewChars");
-    const policy = { rpm: count2("rpm"), usd: count2("usd"), calls: count2("calls") || Math.max(unmerged, allowance(base2, 0, split || retries > 0)), split, timeout: count2("timeout"), retries };
+    const overhead = scout2 ? 0 : reviewOverhead(channels.review);
+    if (!scout2 && reviewChars <= overhead) throw Error("\u7EC8\u5BA1\u524D\u7F6E\u6587\u5B57\u548C\u5DE5\u5177\u5DF2\u5360\u6EE1\u8F93\u5165\u9884\u7B97\uFF0C\u8BF7\u7F29\u77ED\u6216\u8C03\u5927\u9884\u7B97\u3002");
+    const policy = { rpm: count2("rpm"), usd: count2("usd"), calls: count2("calls") || Math.max(unmerged, allowance(base2, 0, split || retries > 0)) + reserve, split, timeout: count2("timeout"), retries };
     const counts = { extract: scout2 ? 1 : count2("parallel"), review: scout2 ? 1 : count2("audit"), scout: scout2 ? count2("workers") : 1 };
     const output = scout2 ? count2("scoutOutput") : count2("output"), audit2 = scout2 ? 0 : count2("reviewOutput");
     const length = (n) => n ? n + " Token" : "\u8DDF\u968F\u8FDE\u63A5";
     const summary = [
-      scout2 ? "\u7C97\u8BFB\u540C\u65F6\u6700\u591A " + counts.scout + " \u7EC4 \xB7 \u8F93\u51FA " + length(output) : "\u63D0\u53D6\u540C\u65F6 " + counts.extract + " \u7EC4 \xB7 \u8F93\u51FA " + length(output) + "\n\u7EC8\u5BA1\u540C\u65F6 " + counts.review + " \u7EC4 \xB7 \u8F93\u51FA " + length(audit2) + "\u3002\u4E24\u8FB9\u53EF\u540C\u65F6\u5DE5\u4F5C\u3002",
+      scout2 ? "\u7C97\u8BFB\u540C\u65F6\u6700\u591A " + counts.scout + " \u7EC4 \xB7 \u8F93\u51FA " + length(output) : "\u63D0\u53D6\u540C\u65F6 " + counts.extract + " \u7EC4 \xB7 \u8F93\u51FA " + length(output) + "\n\u7EC8\u5BA1\u540C\u65F6 " + counts.review + " \u6279 \xB7 \u8F93\u51FA " + length(audit2) + "\u3002\u4E24\u8FB9\u53EF\u540C\u65F6\u5DE5\u4F5C\u3002",
       ...scout2 ? [] : ["\u6BCF\u6279\u6700\u591A\u5408\u5BA1 " + merge + " \u7EC4\uFF0C\u8F93\u5165\u9884\u7B97 " + reviewChars + " \u5B57\u7B26\u3002\u8D44\u6599\u957F\u65F6\u4F1A\u5206\u6210\u66F4\u591A\u6279\u3002"],
+      ...reserve ? ["\u5199\u6EE1\u540E\u8865\u67E5\u5DF2\u5F00\u542F\uFF0C\u53EF\u80FD\u989D\u5916\u589E\u52A0 " + reserve + " \u6B21\u8BF7\u6C42\u3002\u62C6\u5206\u540E\u4ECD\u53D7\u672C\u8F6E\u603B\u6B21\u6570\u9650\u5236\u3002"] : [],
       "\u9884\u8BA1 " + base2 + " \u6B21\u8BF7\u6C42\uFF0C\u542B\u8865\u6551\u6700\u591A " + policy.calls + " \u6B21\u3002" + (base2 > policy.calls ? "\u989D\u5EA6\u4E0D\u591F\u8DD1\u5B8C\u672C\u8F6E\uFF0C\u5230\u4E0A\u9650\u540E\u6682\u505C\u3002" : ""),
       (split ? "\u622A\u65AD\u81EA\u52A8\u62C6\u5C0F\uFF0C\u6700\u591A 3 \u5C42" : "\u4E0D\u62C6\u5206") + " \xB7 \u4E34\u65F6\u6545\u969C\u6700\u591A\u91CD\u8BD5 " + retries + " \u6B21 \xB7 \u6BCF\u6B21\u7B49 " + policy.timeout + " \u79D2" + (policy.rpm ? " \xB7 \u6BCF\u5206\u949F\u6700\u591A " + policy.rpm + " \u6B21" : ""),
       policy.usd ? "\u8D39\u7528\u7D2F\u8BA1\u5230 $" + policy.usd + " \u6216\u65E0\u6CD5\u6838\u4EF7\u5373\u6682\u505C\u3002\u5DF2\u53D1\u8BF7\u6C42\u4ECD\u53EF\u80FD\u8BA1\u8D39\uFF0C\u5B9E\u9645\u91D1\u989D\u53EF\u80FD\u8D85\u51FA\u3002" : "\u6309\u8FDE\u63A5\u7528\u91CF\u8BA1\u8D39\u3002\u672A\u8BBE\u7F6E\u8D39\u7528\u6682\u505C\u7EBF\u3002"
     ].join("\n");
-    return { policy, counts, output, audit: audit2, summary, merge, reviewChars };
+    return { policy, counts, output, audit: audit2, summary, merge, reviewChars: reviewChars - overhead, channels, fill };
   }
-  return { limit: limit2, config, merge: () => Math.max(1, Math.floor(Number(field3("merge").value) || 1)) };
+  return { limit: limit2, config, preferences: preferences2, merge: () => Math.max(1, Math.floor(Number(field3("merge").value) || 1)) };
 }
 var hints = {
   help: "\u8FDB\u5165\u8BF4\u660E\u6A21\u5F0F\uFF0C\u518D\u70B9\u6309\u94AE\u6216\u8F93\u5165\u6846\u67E5\u770B\u7528\u9014\u3002\u70B9\u300C\u9000\u51FA\u8BF4\u660E\u300D\u6062\u590D\u64CD\u4F5C\u3002",
@@ -60251,7 +60490,7 @@ function help(d) {
 var panel = `<section id="at-dashboard" hidden>
   <div class="at-live-head"><h3>\u672C\u8F6E\u8FDB\u5EA6</h3><button data-do="copyLog">\u590D\u5236\u8BCA\u65AD</button></div>
   <p id="at-caption"></p><progress id="at-meter" value="0" max="1"></progress>
-  <div id="at-workers-live"></div><p id="at-total"></p>
+  <div id="at-workers-live"></div><p id="at-total"></p><small id="at-receipt"></small>
   <p id="at-actions">\u300C\u6682\u505C\u6D3E\u53D1\u300D\u4F1A\u7B49\u5DF2\u53D1\u8BF7\u6C42\u5B8C\u6210\u3002\u300C\u505C\u6B62\u300D\u4F1A\u5C1D\u8BD5\u4E2D\u65AD\u8BF7\u6C42\u3002\u4E24\u8005\u90FD\u4FDD\u7559\u5DF2\u7F13\u5B58\u7ED3\u679C\uFF0C\u5DF2\u53D1\u8BF7\u6C42\u4ECD\u53EF\u80FD\u6536\u8D39\u3002</p>
   <div id="at-why" hidden></div><h3>\u5904\u7406\u8BB0\u5F55</h3>
   <p id="at-last"></p><pre id="at-log"></pre><small>\u590D\u5236\u524D\u8BF7\u6838\u5BF9\uFF0C\u62A5\u9519\u4E2D\u53EF\u80FD\u6709\u5267\u60C5\u7247\u6BB5\u3002\u53EA\u5217\u6700\u8FD1 20 \u6761\uFF0C\u590D\u5236\u5305\u542B\u672C\u8F6E\u5168\u90E8\u9519\u8BEF\u3002</small>
@@ -60278,7 +60517,7 @@ function dashboard(d, valid) {
     const q = queue;
     const done = [...outcomes].filter(([i, x]) => !x.bad && x.done === sizes2[i - 1]).length;
     const bad = [...outcomes.values()].filter((x) => x.bad).length;
-    return "\u6210\u529F " + done + " \u7EC4 \xB7 \u6709\u5931\u8D25 " + bad + " \u7EC4 \xB7 \u672A\u7ED3 " + (groups2 - done - bad) + " \u7EC4" + (scouting ? "" : "\n\u5DF2\u53D1\u7EC8\u5BA1 " + q.audits.length + " \u6279" + (q.audits.length ? " \xB7 " + q.audits.at(-1) : "")) + "\n\u5DF2\u5C1D\u8BD5 " + q.attempted + " / " + q.policy.calls + " \u6B21\u8BF7\u6C42 \xB7 \u5F02\u5E38 " + q.errors + " \u6B21 \xB7 \u62C6\u5206 " + q.splits + " \u6B21 \xB7 \u91CD\u8BD5 " + q.retries + " \u6B21\n" + (q.unknown === q.attempted && q.unknown ? "\u8D39\u7528\u672A\u77E5\uFF0C\u672A\u6536\u5230\u62A5\u4EF7" : "\u5DF2\u77E5\u8D39\u7528\u6216\u4F30\u7B97 $" + q.spent.toFixed(5)) + (q.unknown ? " \xB7 " + q.unknown + " \u6B21\u65E0\u62A5\u4EF7" : "");
+    return "\u6210\u529F " + done + " \u7EC4 \xB7 \u6709\u5931\u8D25 " + bad + " \u7EC4 \xB7 \u672A\u7ED3 " + (groups2 - done - bad) + " \u7EC4" + (scouting ? "" : "\n\u5DF2\u53D1\u7EC8\u5BA1 " + q.audits.length + " \u6279" + (q.audits.length ? " \xB7 " + q.audits.at(-1) : "")) + "\n\u5DF2\u5C1D\u8BD5 " + q.attempted + " / " + q.policy.calls + " \u6B21\u8BF7\u6C42 \xB7 \u5F02\u5E38 " + q.errors + " \u6B21 \xB7 \u62C6\u5206 " + q.splits + " \u6B21 \xB7 \u91CD\u8BD5 " + q.retries + " \u6B21\n" + (q.unknown && q.unknown >= q.receipts.length && q.spent === 0 ? "\u8D39\u7528\u672A\u77E5\uFF0C\u672A\u6536\u5230\u62A5\u4EF7" : !q.receipts.length && !q.spent ? "\u7B49\u5F85\u7528\u91CF\u56DE\u62A5" : "\u5DF2\u77E5\u8D39\u7528\u6216\u4F30\u7B97 $" + q.spent.toFixed(5)) + (q.unknown ? " \xB7 " + q.unknown + " \u6B21\u65E0\u62A5\u4EF7" : "") + "\n" + q.usage();
   }
   const counts = () => scouting ? "\u7C97\u8BFB\u901A\u8FC7 " + passed + " \u6BB5 \xB7 \u5931\u8D25 " + failed + " \u6BB5" : "\u5DF2\u63D0\u53D6 " + extracted + " \u6BB5 \xB7 \u7EC8\u5BA1\u5B8C\u6210 " + passed + " \u6BB5 \xB7 \u5931\u8D25 " + failed + " \u6BB5 \xB7 \u8DF3\u8FC7\u7EC8\u5BA1 " + skipped + " \u6BB5";
   const stamp3 = () => (running ? queue?.reason ? "\u6B63\u5728\u6682\u505C" : "\u6B63\u5728\u5904\u7406" : result || "\u672C\u8F6E\u7ED3\u675F") + " \xB7 " + (passed + failed) + " / " + total + " \u6BB5";
@@ -60288,15 +60527,16 @@ function dashboard(d, valid) {
     find("#at-caption").textContent = stamp3() + "\u3002" + (running ? "\u6536\u8D77\u540E\u53EF\u7559\u5728\u5F53\u524D\u804A\u5929\u3002\u5237\u65B0\u3001\u5173\u9875\u6216\u5207\u6362\u804A\u5929\u4F1A\u4E2D\u65AD\u3002" : "\u56DE\u5230\u7ED3\u679C\u9875\u53EF\u6838\u5BF9\u539F\u6587\u3001\u8C03\u6574\u8BBE\u7F6E\u540E\u7EE7\u7EED\u3002");
     meter.value = passed + failed;
     find("#at-total").textContent = counts() + "\n" + info();
-    const stages2 = scouting ? ["scout"] : ["extract", "review"];
-    find("#at-workers-live").innerHTML = stages2.map((k) => {
+    const stages3 = scouting ? ["scout"] : ["extract", "review"];
+    find("#at-workers-live").innerHTML = stages3.map((k) => {
       const l = q.lanes[k];
       return `<div><strong>${stageName[k]}</strong><b>${l.active} / ${l.limit}</b><small>${l.limit < l.max ? "\u5DF2\u9650\u901F\uFF0C\u539F\u8BBE " + l.max + " \u7EC4" : "\u6B63\u5728\u8BF7\u6C42 / \u53EF\u540C\u65F6\u5904\u7406"}</small></div>`;
     }).join("");
     const why = find("#at-why");
     const reason = q.reason || (q.log.length ? "\u6709\u8BF7\u6C42\u51FA\u9519\uFF0C\u8BF7\u6838\u5BF9\u4E0B\u65B9\u8BB0\u5F55\u3002\u81EA\u52A8\u8865\u6551\u6210\u529F\u7684\u6BB5\u843D\u4ECD\u8BA1\u4E3A\u6210\u529F\u3002" : "");
-    const tip2 = reason && q.log.some(truncated) ? scouting ? " \u7C97\u8BFB\u6CA1\u5199\u5B8C\uFF0C\u8BF7\u6838\u5BF9\u7C97\u8BFB\u8F93\u51FA\u4E0A\u9650\u3002" : " \u6A21\u578B\u6CA1\u5199\u5B8C\u3002\u4ECD\u6709\u672A\u5B8C\u6210\u7684\u7EC4\u65F6\uFF0C\u5148\u9009\u300C\u5C0F\u7EC4\u300D\uFF0C\u518D\u6838\u5BF9\u5BF9\u5E94\u6A21\u578B\u7684\u8F93\u51FA\u4E0A\u9650\u3002\u91CD\u8BD5\u4E0D\u7528\u6E05\u7F13\u5B58\u3002" : "";
+    const tip2 = reason && q.log.some(truncated) ? scouting ? " \u7C97\u8BFB\u6CA1\u5199\u5B8C\uFF0C\u8BF7\u6838\u5BF9\u7C97\u8BFB\u8F93\u51FA\u4E0A\u9650\u3002" : " " + (q.thinking > q.visible ? "\u5185\u90E8\u63A8\u7406\u5360\u7528\u8F83\u591A\uFF0C\u8BF7\u5148\u68C0\u67E5\u63A8\u7406\u5F00\u5173\u3002" : "\u8BF7\u68C0\u67E5\u8FDE\u63A5\u9ED8\u8BA4\u8F93\u51FA\u9650\u5236\u4E0E\u7EC4\u5927\u5C0F\u3002") + "\u4FDD\u7559\u7F13\u5B58\uFF0C\u5148\u8BD5 1 \u7EC4\u3002" : "";
     find("#at-actions").hidden = !running;
+    find("#at-receipt").textContent = q.receipts.length ? clean(q.receipts.at(-1)) : "";
     why.hidden = !reason;
     why.textContent = clean(reason + tip2);
     find("#at-last").textContent = latest2 || (q.attempted ? "\u6B63\u5728\u7B49\u6A21\u578B\u8FD4\u56DE\u7B2C\u4E00\u6279\u7ED3\u679C\u2026" : "\u6B63\u5728\u51C6\u5907\u6A21\u578B\u8FDE\u63A5\u2026");
@@ -60376,7 +60616,7 @@ function dashboard(d, valid) {
   };
   async function copy() {
     if (!queue) return;
-    const report2 = clean(["Canon Engine " + ENGINE_RELEASE + " \xB7 \u4E16\u754C\u89E3\u6790\u4E2D\u5FC3 \xB7 " + (/* @__PURE__ */ new Date()).toISOString(), stamp3(), summary, counts(), info(), queue.reason, latest2, ...queue.log, ...queue.audits.length ? ["\u7EC8\u5BA1\u5206\u6279\u8BB0\u5F55", ...queue.audits] : []].filter(Boolean).join("\n"));
+    const report2 = clean(["Canon Engine " + ENGINE_RELEASE + " \xB7 \u4E16\u754C\u89E3\u6790\u4E2D\u5FC3 \xB7 " + (/* @__PURE__ */ new Date()).toISOString(), stamp3(), summary, counts(), info(), queue.reason, latest2, ...queue.log, ...queue.receipts.length ? ["\u9010\u6B21\u8FD4\u56DE\uFF08\u6309\u5B8C\u6210\u987A\u5E8F\uFF0C? \u8868\u793A\u672A\u62A5\u544A\uFF09", ...queue.receipts] : [], ...queue.audits.length ? ["\u7EC8\u5BA1\u5206\u6279\u8BB0\u5F55", ...queue.audits] : []].filter(Boolean).join("\n"));
     try {
       await navigator.clipboard.writeText(report2);
       button3("copyLog").textContent = "\u5DF2\u590D\u5236";
@@ -61161,6 +61401,9 @@ kind \u53EF\u9009 person \u4EBA\u7269\u3001relation \u5173\u7CFB\uFF08people \u6
 var audit = `\u72EC\u7ACB\u7EC8\u5BA1\u3002id \u662F\u8FD9\u6B21\u8BF7\u6C42\u4E2D\u552F\u4E00\u7684\u7247\u6BB5\u7F16\u53F7\uFF0Cgroup \u662F\u6765\u6E90\u7EC4\u3002\u9010\u4E00\u6838\u5BF9\u4E0D\u540C\u7EC4\u5BF9\u540C\u4E00\u4EBA\u7269\u3001\u5173\u7CFB\u3001\u65F6\u95F4\u7EBF\u4E0E\u8BBE\u5B9A\u7684\u63CF\u8FF0\u3002unlock \u662F\u539F\u5361\u89E3\u9501\u6761\u4EF6\uFF0C\u4E0D\u540C\u6761\u4EF6\u4E0B\u7684\u72B6\u6001\u4E0D\u53EF\u5408\u5E76\uFF0C\u4E5F\u4E0D\u8981\u628A\u672A\u89E3\u9501\u5206\u652F\u5199\u8FDB\u5E38\u9A7B\u8BBE\u5B9A\u3002\u9010\u6BB5\u5BF9\u7167\u539F\u6587\u53CA\u540C\u540D\u53C2\u8003\uFF0C\u68C0\u67E5\u662F\u5426\u6F0F\u6389\u5173\u952E\u4E8B\u5B9E\u3001\u8BEF\u5224\u65F6\u6001\u6216\u77E5\u60C5\u4EBA\u3001\u62FC\u9519\u5173\u7CFB\u3001\u5F15\u6587\u4E0D\u652F\u6301\u3001\u8BBE\u5B9A\u51B2\u7A81\u548C\u5957\u8BDD\u3002\u4E0D\u8981\u56E0\u53C2\u8003\u8D44\u6599\u589E\u52A0\u65B0\u4E8B\u5B9E\u3002\u7ED9\u5177\u4F53\u4FEE\u6B63\u5EFA\u8BAE\uFF0C\u6307\u51FA\u5BF9\u5E94\u6761\u76EE\uFF0C\u5957\u8BDD\u7ED9\u51FA\u6734\u7D20\u6539\u5199\u3002\u6BCF\u4E2A id \u90FD\u8981\u56DE\u7B54\uFF0C\u6CA1\u6709\u95EE\u9898\u7528\u7A7A\u6570\u7EC4\u3002
 {"reviews":[{"id":1,"issues":["\u5177\u4F53\u95EE\u9898\u548C\u4FEE\u6539\u5EFA\u8BAE"]}]}`;
 var itemLimit = (text2) => Math.min(48, Math.max(12, Math.ceil(text2.length * 12 / 2e3)));
+function needsCheck(u, b) {
+  return !!b && !b.reviewed && !b.approved && !b.omitted && !b.checked && b.items.length >= itemLimit(u.body);
+}
 function payload(units) {
   return units.map((u, i) => ({ id: i + 1, title: u.refs[0].title, keys: u.keys, body: u.body, maxItems: itemLimit(u.body), ...u.gate ? { unlock: gateLabel(u.gate) } : {} }));
 }
@@ -61321,7 +61564,10 @@ async function execute(opts) {
   const limits2 = { extract: positive(parallel2), review: positive(opts.reviewParallel ?? parallel2) };
   const pending2 = { extract: [], review: [] };
   const ordinal = new Map(batches.map((b, i) => [b, i + 1]));
-  for (const b of batches) pending2[b.reviewOnly ? "review" : "extract"].push({ b, root: b, depth: 0 });
+  for (const b of batches) {
+    const check2 = opts.fill && b.units.some((u) => needsCheck(u, cache[u.hash]));
+    pending2[b.reviewOnly && !check2 ? "review" : "extract"].push({ b, root: b, depth: 0 });
+  }
   const failed = /* @__PURE__ */ new Set();
   const index = crossIndex(all, cache);
   const splitOK = (e, depth) => run2?.policy.split && !run2.reason && depth < 3 && truncated(e?.message || "");
@@ -61392,6 +61638,41 @@ async function execute(opts) {
       const items3 = [...new Map([...a.items, ...c.items].map((x) => [JSON.stringify(x), x])).values()];
       return { ...a, items: items3, skip: items3.length ? "" : [a.skip, c.skip].filter(Boolean).join(" / "), split: true };
     }
+    async function supplement() {
+      const targets = b.units.filter((u) => needsCheck(u, cache[u.hash]));
+      if (!targets.length) return;
+      const rows = payload(targets).map((r, i) => ({ ...r, known: cache[targets[i].hash].items.map((x) => [x.kind, x.name, x.quote]), maxItems: 6 }));
+      try {
+        const additions = await call(async () => {
+          if (run2) run2.checks++;
+          const raw2 = await send("atlas_extract", b.lane, messages(focus[b.lane] + instructions2 + "\u8FD9\u662F\u552F\u4E00\u4E00\u6B21\u8865\u67E5\u3002known \u662F\u672C\u6BB5\u5DF2\u6709\u7684\u7C7B\u522B\u3001\u540D\u79F0\u548C\u5F15\u6587\u3002\u53EA\u67E5\u9057\u6F0F\u7684\u5173\u952E\u4E8B\u5B9E\u6216\u6761\u4EF6\uFF0C\u4E0D\u6539\u5199\u5DF2\u5217\u4E8B\u5B9E\uFF0C\u4E0D\u5F15\u7528\u5176\u4ED6\u6BB5\u3002\u6CA1\u6709\u9057\u6F0F\u5C31\u8FD4\u56DE\u7A7A items \u5E76\u586B\u5199 skip\u3002", rows));
+          signal.throwIfAborted();
+          return extract(raw2, rows, opts.model(b.lane));
+        });
+        for (const [i, u] of targets.entries()) {
+          const saved = cache[u.hash];
+          let added = 0;
+          delete saved.checkError;
+          for (const extra of additions[i].items) {
+            if (saved.items.some((x) => x.quote === extra.quote || x.kind === extra.kind && x.text === extra.text)) continue;
+            if (problems(extra, u).length) {
+              saved.checkError = "\u8865\u67E5\u7ED3\u679C\u6709\u65E0\u6548\u9879\u76EE\uFF0C\u5DF2\u8DF3\u8FC7\uFF0C\u8BF7\u6838\u5BF9\u539F\u6587\u3002";
+              continue;
+            }
+            saved.items.push(extra);
+            added++;
+          }
+          saved.extra = added;
+          saved.checked = true;
+          if (run2) run2.added += added;
+        }
+      } catch (e) {
+        signal.throwIfAborted();
+        if (e instanceof Pause) return;
+        for (const u of targets) cache[u.hash].checkError = "\u8865\u67E5\u672A\u5B8C\u6210\uFF0C\u4FDD\u7559\u9996\u6B21\u63D0\u53D6\u3002\u8BF7\u6838\u5BF9\u539F\u6587\u3002";
+      }
+      await opts.checkpoint?.();
+    }
     const review = async (rows, n) => {
       const msg = messages(audit, rows);
       const size = JSON.stringify(msg).length;
@@ -61412,20 +61693,27 @@ async function execute(opts) {
         return [a[0] && z[0] ? [.../* @__PURE__ */ new Set([...a[0], ...z[0], "\u672C\u6BB5\u7EC8\u5BA1\u6309\u8D44\u6599\u62C6\u5206\uFF0C\u8BF7\u6838\u5BF9\u8DE8\u9879\u5173\u8054\u3002"])] : void 0];
       }
     };
+    let persisting = false;
     try {
       if (phase === "extract") {
-        let rows;
-        try {
-          rows = await read(payload(b.units));
-        } catch (e) {
-          if (!splitOK(e, depth) || b.units.length !== 1 || b.units[0].body.length < 160) throw e;
-          rows = [await halves(b.units[0].body, depth)];
+        if (!b.reviewOnly) {
+          let rows;
+          try {
+            rows = await read(payload(b.units));
+          } catch (e) {
+            if (!splitOK(e, depth) || b.units.length !== 1 || b.units[0].body.length < 160) throw e;
+            rows = [await halves(b.units[0].body, depth)];
+          }
+          signal.throwIfAborted();
+          b.units.forEach((u, i) => cache[u.hash] = rows[i]);
+          persisting = true;
+          await progress(b, "extract", void 0, root);
         }
-        signal.throwIfAborted();
-        b.units.forEach((u, i) => cache[u.hash] = rows[i]);
+        persisting = true;
+        if (opts.fill) await supplement();
         for (const [key2, values] of crossIndex(b.units, cache)) {
           const list2 = index.get(key2) || [];
-          list2.push(...values);
+          for (const value of values) if (!list2.some((p) => p.hash === value.hash && p.text === value.text)) list2.push(value);
           index.set(key2, list2);
         }
       } else {
@@ -61448,7 +61736,10 @@ async function execute(opts) {
           const cited = marks(evidence);
           const missing = [...new Set(marks(u.body).filter((m) => !cited.some((c) => c.axis === m.axis && c.lo === m.lo && c.hi === m.hi)).map((m) => m.label))];
           if (missing.length) issues.push("\u5F15\u6587\u672A\u8986\u76D6\u7684\u65F6\u95F4\u7EBF\u7D22\uFF0C\u8BF7\u68C0\u67E5\u662F\u5426\u6F0F\u9879 \xB7 " + missing.slice(0, 8).join("\u3001") + (missing.length > 8 ? " \u7B49\u5171 " + missing.length + " \u5904" : ""));
-          if (block.items.length >= itemLimit(u.body)) issues.push("\u672C\u6BB5\u5DF2\u8FBE\u5230 " + itemLimit(u.body) + " \u9879\uFF0C\u8BF7\u68C0\u67E5\u662F\u5426\u9700\u8981\u624B\u52A8\u8865\u5145\u3002");
+          if (block.checked) issues.push("\u9996\u6B21\u63D0\u53D6\u5DF2\u5199\u6EE1\uFF0C\u8865\u67E5\u65B0\u589E " + (block.extra || 0) + " \u9879\uFF0C\u8BF7\u6838\u5BF9\u539F\u6587\u3002");
+          else if (block.items.length >= itemLimit(u.body)) issues.push("\u672C\u6BB5\u5DF2\u8FBE\u5230 " + itemLimit(u.body) + " \u9879\uFF0C\u8BF7\u68C0\u67E5\u662F\u5426\u9700\u8981\u624B\u52A8\u8865\u5145\u3002");
+          if (block.checkError) issues.push(block.checkError);
+          if (block.items.some((x) => x.kind === "secret" && !x.people.length)) issues.push("\u79D8\u5BC6\u672A\u5217\u77E5\u60C5\u4EBA\uFF0C\u6E38\u73A9\u65F6\u4E0D\u4F1A\u89E6\u53D1\u3002\u539F\u6587\u672A\u8BF4\u660E\u65F6\u8BF7\u4FDD\u7559\u7A7A\u767D\u3002");
           if (block.split) issues.push("\u66FE\u6309\u539F\u6587\u62C6\u5206\u63D0\u53D6\uFF0C\u8BF7\u6838\u5BF9\u5206\u754C\u5904\u7684\u4E8B\u5B9E\u548C\u6307\u4EE3\u3002");
           Object.assign(block, { reviewed: true, issues, reviewer: opts.reviewer });
         });
@@ -61456,6 +61747,7 @@ async function execute(opts) {
     } catch (e) {
       signal.throwIfAborted();
       if (e instanceof Pause) return;
+      if (persisting) throw e;
       if (jobs.length > 1 && splitOK(e, depth)) {
         run2.split();
         pending2.review.splice(cursor.review, 0, ...jobs.map((j) => ({ ...j, depth: 1 })));
@@ -61474,6 +61766,10 @@ async function execute(opts) {
       }
       return;
     }
+    if (phase === "extract") {
+      pending2.review.push({ b, root, depth: 0 });
+      return;
+    }
     for (const j of jobs) {
       const ok = j.b.units.filter((u) => !invalid2.has(u)), bad = j.b.units.filter((u) => invalid2.has(u));
       if (ok.length) await progress({ ...j.b, units: ok }, phase, void 0, j.root);
@@ -61482,7 +61778,6 @@ async function execute(opts) {
         await progress({ ...j.b, units: bad }, phase, "\u90E8\u5206\u7EC8\u5BA1\u7F16\u53F7\u7F3A\u5931\u3001\u91CD\u590D\u6216\u683C\u5F0F\u9519\u8BEF\uFF0C\u4EC5\u9700\u8865\u5BA1\u8FD9\u4E9B\u7247\u6BB5", j.root);
       }
     }
-    if (phase === "extract") pending2.review.push({ b, root, depth: 0 });
   }
   const active2 = { extract: 0, review: 0 }, cursor = { extract: 0, review: 0 };
   await new Promise((resolve, reject) => {
@@ -62014,6 +62309,8 @@ async function openAtlas(host2, engine2, receive, supplement) {
   const scoutKey = "scout-v1:" + key2;
   const notes = await localRecord(owner, scoutKey, "read") || {};
   const prefKey = "periods:" + key2;
+  const channelKey = "atlas-channels:" + key2;
+  const channels = await localRecord(owner, channelKey, "read");
   const prefs = await localRecord(owner, prefKey, "read");
   let focus2 = supplement ? { ...emptyFocus(), enabled: true } : prefs?.focus ?? emptyFocus();
   const existing = included(supplement?.base);
@@ -62047,6 +62344,7 @@ async function openAtlas(host2, engine2, receive, supplement) {
     <p>\u5E26 MVU \u7684\u5361\u8BF7\u4FDD\u7559\u53D8\u91CF\u521D\u59CB\u5316\u3001\u66F4\u65B0\u89C4\u5219\u3001\u811A\u672C\u548C\u72B6\u6001\u680F\u6B63\u5219\u3002\u53EF\u5728\u300C\u53D8\u91CF\u6865\u63A5\u4E2D\u5FC3\u300D\u8BFB\u53D6\u9009\u5B9A\u7684\u53D8\u91CF\uFF0C\u5E76\u628A\u539F\u5361\u5DF2\u7BA1\u7406\u7684\u8D44\u4EA7\u4EA4\u7ED9\u539F\u5361\u7EF4\u62A4\uFF0C\u907F\u514D\u91CD\u590D\u8BB0\u8D26\u3002\u53EA\u6709\u5728\u526F\u672C\u9A8C\u8BC1\u8FC7\u540E\uFF0C\u518D\u8003\u8651\u505C\u7528\u91CD\u590D\u7684\u7EAF\u5267\u60C5\u6761\u76EE\u3002</p>
     <small>\u5728\u300C\u6709\u89E3\u9501\u6761\u4EF6\u300D\u68C0\u67E5\u52A8\u6001\u8BBE\u5B9A\u3002\u672A\u8BC6\u522B\u7684\u6761\u4EF6\u8BF7\u5230\u300C\u672C\u673A\u6838\u5BF9\u300D\u9010\u6761\u67E5\u770B\u3002\u539F\u5361\u81EA\u5DF1\u7684\u4E16\u754C\u4E66\u6CE8\u5165\u4ECD\u7531\u539F\u5361\u63A7\u5236\u3002</small>
   </details>
+  ${channelPanel}
   ${safeguards}
   <h3>\u7CBE\u8BFB\u8303\u56F4</h3>
   <div class="ws-pair"><button data-do="full">\u5168\u4E66\u7CBE\u8BFB</button><button data-do="rough">\u7C97\u8BFB\u4E16\u754C\u4E66</button></div>
@@ -62110,6 +62408,7 @@ async function openAtlas(host2, engine2, receive, supplement) {
   const btn6 = (name3) => find('[data-do="' + name3 + '"]');
   const layer = find(".ws-layer"), editor = find(".ws-edit"), list2 = find("#at-list"), bar = find("footer progress");
   const config = options(dialog);
+  restoreChannels(dialog, channels);
   help(dialog);
   let scan, units = [], index = crossIndex([], cache), page = 0, selected;
   let outline = readOutline([]), groups2 = periods(outline), reasons = /* @__PURE__ */ new Map(), brief = overviewRows([], outline, reasons, cache);
@@ -62197,7 +62496,7 @@ async function openAtlas(host2, engine2, receive, supplement) {
     const pending2 = plan2(units, cache, size(), errors);
     const merge = config.merge(), total = requestCount(pending2, merge), current = pending2.slice(0, config.limit("limit")), now = requestCount(current, merge);
     const fresh = current.filter((b) => !b.reviewOnly).length;
-    find("#at-cost").textContent = "\u5269\u4F59\u7EA6 " + total + " \u6B21\u8BF7\u6C42 \xB7 \u672C\u8F6E " + current.length + " \u7EC4\n\u63D0\u53D6 " + fresh + " \u6B21 + \u7EC8\u5BA1\u7EA6 " + (now - fresh) + " \u6279\uFF0C\u9884\u8BA1 " + now + " \u6B21\u3002\u6309\u6BCF\u6279\u88C5\u6EE1\u4F30\u7B97\uFF0C\u957F\u8D44\u6599\u3001\u62C6\u5206\u548C\u91CD\u8BD5\u4F1A\u589E\u52A0\u6B21\u6570\u3002" + (errors.size ? "\u5931\u8D25\u7247\u6BB5\u4F1A\u6539\u7528\u5C0F\u7EC4\u3002" : "");
+    find("#at-cost").textContent = "\u5269\u4F59\u7EA6 " + total + " \u6B21\u8BF7\u6C42 \xB7 \u672C\u8F6E " + current.length + " \u7EC4\n\u63D0\u53D6 " + fresh + " \u6B21 + \u7EC8\u5BA1\u7EA6 " + (now - fresh) + " \u6279\uFF0C\u9884\u8BA1 " + now + " \u6B21\u3002\u6309\u6BCF\u6279\u88C5\u6EE1\u4F30\u7B97\uFF0C\u957F\u8D44\u6599\u3001\u62C6\u5206\u548C\u91CD\u8BD5\u4F1A\u589E\u52A0\u6B21\u6570\u3002" + (tick2("fill").checked ? "\u5199\u6EE1\u540E\u8865\u67E5\u53E6\u8BA1\u3002" : "") + (errors.size ? "\u5931\u8D25\u7247\u6BB5\u4F1A\u6539\u7528\u5C0F\u7EC4\u3002" : "");
     return pending2;
   }
   function showRange() {
@@ -62475,6 +62774,7 @@ async function openAtlas(host2, engine2, receive, supplement) {
     const rows = batches.flat(), refs = rows.reduce((n, c) => n + c.anchors.length, 0);
     ask("\u786E\u8BA4 AI \u7C97\u8BFB\u8303\u56F4", [
       name3 + " \xB7 " + batches.length + " \u7EC4\u3002",
+      routeInfo(ctx(), model, settings.channels.scout).info,
       settings.summary,
       ...rows.some((c) => c.unit.gate) ? ["\u542B\u89E3\u9501\u6761\u4EF6\u53CA\u5BF9\u5E94\u5267\u60C5\uFF0C\u4EC5\u4EA4\u7ED9\u7C97\u8BFB\u6A21\u578B\u5206\u6790\uFF0C\u4E0D\u542B\u5F53\u524D\u53D8\u91CF\u503C\u3002"] : [],
       "\u53D1\u9001 " + rows.length + " \u6BB5\u672A\u5B9A\u539F\u6587\uFF08" + rows.reduce((n, c) => n + c.unit.body.length, 0) + " \u5B57\u7B26\uFF09\u3001\u6807\u9898\u3001\u5173\u952E\u8BCD\u53CA " + refs + " \u6761\u5019\u9009\u5267\u60C5\u77ED\u6458\uFF08\u542B\u91CD\u590D\uFF09\u3002",
@@ -62493,7 +62793,7 @@ async function openAtlas(host2, engine2, receive, supplement) {
       bar.value = 0;
       status("\u6B63\u5728\u51C6\u5907 AI \u7C97\u8BFB\u2026");
       try {
-        const send = await openAI(signal, rec, { model, mode: "json" }, false, { timeout: settings.policy.timeout, charge: run3.charge });
+        const send = await openAI(signal, rec, { model, mode: "json" }, false, { timeout: settings.policy.timeout, charge: run3.charge, record: run3.record, channels: settings.channels });
         await scout({
           batches,
           parallel: parallel2,
@@ -62571,18 +62871,20 @@ async function openAtlas(host2, engine2, receive, supplement) {
     const batches = plan2(one ? [one] : units, cache, size(), errors).slice(0, config.limit("limit", true));
     if (!batches.length || scan?.errors.length) return;
     const fresh = batches.filter((b) => !b.reviewOnly), review = value("review");
-    const routes = new Map(fresh.map((b) => [b.lane, route(b.lane)]));
+    const fill = tick2("fill").checked;
+    const work = batches.filter((b) => !b.reviewOnly || fill && b.units.some((u) => needsCheck(u, cache[u.hash])));
+    const routes = new Map(work.map((b) => [b.lane, route(b.lane)]));
     const models = new Map([...routes.values(), review].map((m) => [m, label3(m)]));
     if ([...models.values()].includes("")) throw Error("\u8BF7\u91CD\u65B0\u9009\u62E9\u6709\u6548\u8FDE\u63A5\u3002");
     const count2 = batches.reduce((n, b) => n + b.units.length, 0), chars = batches.flatMap((b) => b.units).reduce((n, u) => n + u.body.length, 0);
-    const settings = config.config(requestCount(batches, config.merge()), false, requestCount(batches));
+    const settings = config.config(requestCount(batches, config.merge()), false, requestCount(batches), work.length);
     ask("\u786E\u8BA4\u53D1\u9001\u7ED9\u6240\u9009\u6A21\u578B", [
       focus2.enabled ? "\u672C\u8F6E\u53EA\u53D1\u7CBE\u8BFB\u8303\u56F4\u5185\u7684\u7247\u6BB5\u3002\u8303\u56F4\u5916\u7B80\u7EBF\u4E0D\u4F1A\u63D0\u4F9B\u7ED9\u6A21\u578B\u3002" : "\u5168\u4E66\u7CBE\u8BFB \xB7 \u6309\u672C\u8F6E\u7EC4\u6570\u4E0A\u9650\u53D1\u9001\u3002",
       count2 + " \u6BB5\u539F\u6587\uFF0C\u5171 " + chars + " \u5B57\u7B26\u3002\u63D0\u53D6 " + fresh.length + " \u7EC4\uFF0C\u7EC8\u5BA1 " + batches.length + " \u7EC4\uFF0C\u9884\u8BA1 " + Math.ceil(batches.length / settings.merge) + " \u6279\u3002",
       settings.summary,
       ...batches.some((b) => b.units.some((u) => u.gate)) ? ["\u5305\u542B\u5C1A\u672A\u89E3\u9501\u7684\u4F5C\u8005\u8D44\u6599\u53CA\u6761\u4EF6\uFF0C\u786E\u8BA4\u540E\u4F1A\u53D1\u7ED9\u89E3\u6790\u6A21\u578B\u3002\u4E0D\u4F1A\u53D1\u9001\u5F53\u524D\u53D8\u91CF\u503C\u3002"] : [],
-      ...[...routes].map(([l, m]) => l + " \xB7 " + models.get(m)),
-      "\u7EC8\u5BA1 \xB7 " + models.get(review),
+      ...[...routes].map(([l, m]) => l + " \xB7 " + models.get(m) + " \xB7 " + routeInfo(ctx(), m, settings.channels.extract).info),
+      "\u7EC8\u5BA1 \xB7 " + models.get(review) + " \xB7 " + routeInfo(ctx(), review, settings.channels.review).info,
       "\u63D0\u53D6\u6A21\u578B\u4F1A\u6536\u5230\u5BF9\u5E94\u7247\u6BB5\u3001\u6807\u9898\u548C\u5173\u952E\u8BCD\u3002\u7EC8\u5BA1\u8FD8\u4F1A\u6536\u5230\u5019\u9009\u8D44\u6599\u548C\u6240\u9009\u6765\u6E90\u4E2D\u7684\u540C\u540D\u6458\u8981\u3002\u7ED3\u679C\u4E0E\u5F15\u6587\u7F13\u5B58\u5728\u672C\u673A\uFF0C\u672A\u786E\u8BA4\u7684\u5185\u5BB9\u4E0D\u4F1A\u5B58\u5165\u6570\u636E\u5E93\u3002"
     ].join("\n"), "\u5F00\u59CB\u89E3\u6790", () => analyze(batches, models, settings));
   }
@@ -62595,7 +62897,7 @@ async function openAtlas(host2, engine2, receive, supplement) {
     let done = 0, first = "";
     const reviewer = value("review");
     const total = batches.reduce((n, b) => n + b.units.length, 0);
-    const modelInfo = [...new Set(batches.filter((b) => !b.reviewOnly).map((b) => b.lane + " \xB7 " + models.get(route(b.lane))))];
+    const modelInfo = [...new Set(batches.filter((b) => !b.reviewOnly || settings.fill && b.units.some((u) => needsCheck(u, cache[u.hash]))).map((b) => b.lane + " \xB7 " + models.get(route(b.lane))))];
     const summary2 = [...modelInfo, "\u7EC8\u5BA1 \xB7 " + models.get(reviewer), settings.summary].join("\n");
     const run3 = task.start({ ...settings, summary: summary2 }, signal, batches.map((b) => b.units.length), false, batches.filter((b) => b.reviewOnly).reduce((n, b) => n + b.units.length, 0));
     bar.hidden = false;
@@ -62608,6 +62910,14 @@ async function openAtlas(host2, engine2, receive, supplement) {
         batches,
         cache,
         all: units,
+        fill: settings.fill,
+        checkpoint: async () => {
+          check2();
+          saving = saving.then(async () => {
+            await persist();
+          });
+          await saving;
+        },
         parallel: settings.counts.extract,
         reviewParallel: settings.counts.review,
         merge: settings.merge,
@@ -62620,7 +62930,7 @@ async function openAtlas(host2, engine2, receive, supplement) {
           check2();
           const m = stage === "atlas_extract" ? route(lane2) : reviewer;
           if (models.get(m) !== label3(m)) throw Error("\u6A21\u578B\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u786E\u8BA4\u3002");
-          if (!senders.has(m)) senders.set(m, openAI(signal, rec, { model: m, mode: "json" }, false, { timeout: settings.policy.timeout, charge: run3.charge }));
+          if (!senders.has(m)) senders.set(m, openAI(signal, rec, { model: m, mode: "json" }, false, { timeout: settings.policy.timeout, charge: run3.charge, record: run3.record, channels: settings.channels }));
           const send = await senders.get(m);
           check2();
           const raw2 = await send(stage, messages2, stage === "atlas_extract" ? settings.output : settings.audit);
@@ -62825,6 +63135,10 @@ async function openAtlas(host2, engine2, receive, supplement) {
       draw();
       status("\u672C\u6BB5\u5DF2\u91CD\u65B0\u6392\u961F\u3002");
     }),
+    saveChannel: async () => {
+      await localRecord(owner, channelKey, "write", config.preferences());
+      status("\u5DF2\u5728\u672C\u673A\u4FDD\u5B58\u672C\u5361\u89E3\u6790\u9884\u8BBE\u3002\u6CA1\u6709\u66F4\u6539\u6B63\u6587\u6216\u6E05\u9664\u89E3\u6790\u7ED3\u679C\u3002");
+    },
     clear: () => ask("\u6E05\u9664\u672C\u5361\u7684\u672C\u673A\u7F13\u5B58", "\u5C06\u5220\u9664\u8FD9\u5F20\u5361\u5728\u672C\u8D26\u6237\u7684\u5168\u90E8\u7C97\u8BFB\u5EFA\u8BAE\u3001\u91C7\u7EB3\u8BB0\u5F55\u3001\u89E3\u6790\u7ED3\u679C\u548C\u4EBA\u5DE5\u4FEE\u8BA2\u3002\u4E0D\u4F1A\u5220\u9664\u6570\u636E\u5E93\u3001\u4E16\u754C\u4E66\u3001\u5DE5\u4F5C\u53F0\u8349\u7A3F\u548C\u804A\u5929\u3002", "\u6E05\u9664\u672C\u673A\u7F13\u5B58", async () => {
       await localRecord(owner, scoutKey, "delete");
       for (const k of Object.keys(notes)) delete notes[k];
@@ -62861,6 +63175,20 @@ async function openAtlas(host2, engine2, receive, supplement) {
   };
   dialog.onchange = (e) => {
     const el = e.target;
+    if (el.dataset.import) {
+      const file = el.files?.[0], target = tick2("prefix-" + el.dataset.import);
+      el.value = "";
+      if (file) void run2(async () => {
+        const raw2 = await file.text();
+        check2();
+        const text2 = presetText(raw2, /\.json$/i.test(file.name));
+        if (!text2) throw Error("\u9884\u8BBE\u6587\u4EF6\u4E3A\u7A7A\u3002");
+        if (/\[redacted\]|\[凭据已隐藏\]/i.test(clean(text2))) throw Error("\u6587\u4EF6\u7591\u4F3C\u542B\u51ED\u636E\uFF0C\u8BF7\u6539\u7528\u4E0D\u542B\u51ED\u636E\u7684\u63D0\u793A\u8BCD\u3002");
+        target.value = [target.value.trim(), text2].filter(Boolean).join("\n\n");
+        status("\u5DF2\u8FFD\u52A0 " + text2.length + " \u5B57\u7B26\uFF0C\u8BF7\u5148\u6838\u5BF9\u3002\u5C1A\u672A\u4FDD\u5B58\u6216\u53D1\u9001\u3002");
+      });
+      return;
+    }
     if (el.id === "at-axis") {
       const [a, b2] = el.value === "date" ? ["2020-08-01", "2020-08-31"] : el.value === "month" ? ["08-01", "08-31"] : ["1", "10"];
       tick2("start").placeholder = a;
@@ -62879,7 +63207,7 @@ async function openAtlas(host2, engine2, receive, supplement) {
       coverage();
       return;
     }
-    if (el.id === "at-merge") {
+    if (el.id === "at-merge" || el.id === "at-fill") {
       schedule();
       return;
     }

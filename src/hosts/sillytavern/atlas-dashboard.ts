@@ -6,7 +6,7 @@ type Config=ReturnType<ReturnType<typeof options>['config']>;
 export const panel=`<section id="at-dashboard" hidden>
   <div class="at-live-head"><h3>本轮进度</h3><button data-do="copyLog">复制诊断</button></div>
   <p id="at-caption"></p><progress id="at-meter" value="0" max="1"></progress>
-  <div id="at-workers-live"></div><p id="at-total"></p>
+  <div id="at-workers-live"></div><p id="at-total"></p><small id="at-receipt"></small>
   <p id="at-actions">「暂停派发」会等已发请求完成。「停止」会尝试中断请求。两者都保留已缓存结果，已发请求仍可能收费。</p>
   <div id="at-why" hidden></div><h3>处理记录</h3>
   <p id="at-last"></p><pre id="at-log"></pre><small>复制前请核对，报错中可能有剧情片段。只列最近 20 条，复制包含本轮全部错误。</small>
@@ -34,7 +34,7 @@ export function dashboard(d:HTMLDialogElement,valid:()=>boolean){
     return '成功 '+done+' 组 · 有失败 '+bad+' 组 · 未结 '+(groups-done-bad)+' 组'+
       (scouting?'':'\n已发终审 '+q.audits.length+' 批'+(q.audits.length?' · '+q.audits.at(-1):''))+
       '\n已尝试 '+q.attempted+' / '+q.policy.calls+' 次请求 · 异常 '+q.errors+' 次 · 拆分 '+q.splits+' 次 · 重试 '+q.retries+' 次'+
-      '\n'+(q.unknown===q.attempted&&q.unknown?'费用未知，未收到报价':'已知费用或估算 $'+q.spent.toFixed(5))+(q.unknown?' · '+q.unknown+' 次无报价':'');
+      '\n'+(q.unknown&&q.unknown>=q.receipts.length&&q.spent===0?'费用未知，未收到报价':!q.receipts.length&&!q.spent?'等待用量回报':'已知费用或估算 $'+q.spent.toFixed(5))+(q.unknown?' · '+q.unknown+' 次无报价':'')+'\n'+q.usage();
   }
   const counts=()=>scouting?'粗读通过 '+passed+' 段 · 失败 '+failed+' 段':
     '已提取 '+extracted+' 段 · 终审完成 '+passed+' 段 · 失败 '+failed+' 段 · 跳过终审 '+skipped+' 段';
@@ -52,8 +52,9 @@ export function dashboard(d:HTMLDialogElement,valid:()=>boolean){
     }).join('');
     const why=find('#at-why');
     const reason=q.reason||(q.log.length?'有请求出错，请核对下方记录。自动补救成功的段落仍计为成功。':'');
-    const tip=reason&&q.log.some(truncated)?(scouting?' 粗读没写完，请核对粗读输出上限。':' 模型没写完。仍有未完成的组时，先选「小组」，再核对对应模型的输出上限。重试不用清缓存。'):'';
+    const tip=reason&&q.log.some(truncated)?(scouting?' 粗读没写完，请核对粗读输出上限。':' '+(q.thinking>q.visible?'内部推理占用较多，请先检查推理开关。':'请检查连接默认输出限制与组大小。')+'保留缓存，先试 1 组。'):'';
     find('#at-actions').hidden=!running;
+    find('#at-receipt').textContent=q.receipts.length?clean(q.receipts.at(-1)!):'';
     why.hidden=!reason;why.textContent=clean(reason+tip);
     find('#at-last').textContent=latest||(q.attempted?'正在等模型返回第一批结果…':'正在准备模型连接…');
     find('#at-log').textContent=clean(q.log.slice(-20).reverse().join('\n'))||'目前没有错误。';
@@ -101,7 +102,7 @@ export function dashboard(d:HTMLDialogElement,valid:()=>boolean){
   };
   async function copy(){
     if(!queue)return;
-    const report=clean(['Canon Engine '+ENGINE_RELEASE+' · 世界解析中心 · '+new Date().toISOString(),stamp(),summary,counts(),info(),queue.reason,latest,...queue.log,...(queue.audits.length?['终审分批记录',...queue.audits]:[])].filter(Boolean).join('\n'));
+    const report=clean(['Canon Engine '+ENGINE_RELEASE+' · 世界解析中心 · '+new Date().toISOString(),stamp(),summary,counts(),info(),queue.reason,latest,...queue.log,...(queue.receipts.length?['逐次返回（按完成顺序，? 表示未报告）',...queue.receipts]:[]),...(queue.audits.length?['终审分批记录',...queue.audits]:[])].filter(Boolean).join('\n'));
     try{await navigator.clipboard.writeText(report);button('copyLog').textContent='已复制';}
     catch{find('#at-log').textContent=report;button('copyLog').textContent='请选中记录复制';}
   }

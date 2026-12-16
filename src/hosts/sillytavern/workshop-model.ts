@@ -1,4 +1,6 @@
 import {ctx,costOf,deepseekCost} from './st';
+import {applyChannel,defaultChannel,routeInfo,submission,submitResult,isolatedPost,usageInfo,type Channels} from './atlas-channel';
+import type {Stage,Usage} from './atlas-run';
 import {post} from './checkpoint';
 import {credentialLabel,modelName} from './live-recall';
 import {clean,type Recording} from './monitor-model';
@@ -73,7 +75,7 @@ export function toolResult(calls:unknown){
 
 type Msg={role:string;content:string};
 export async function openAI(signal:AbortSignal,rec?:Recording,choice:ModelChoice=defaults,init=false,
-  atlas?:{timeout:number;charge:(usd:number|null)=>void}){
+  atlas?:{timeout:number;charge:(usd:number|null)=>void;channels?:Channels;record?:(u:Usage)=>void}){
   const {model,mode}=choice;
   const label=modelChoices().find(o=>o.id===model)?.label;
   if(!label)throw Error('所选连接已不存在，请重新选择工作台模型');
@@ -103,37 +105,61 @@ export async function openAI(signal:AbortSignal,rec?:Recording,choice:ModelChoic
         '\n本次仅用文字传递工具请求。严格返回单个 JSON 对象，不使用原生工具或正文格式。每次只选一种：查阅（search 或 read，结果在下一次 chain 中）或答复（answer 和 edits，有修改时 edits 必须列出实际改动）。';
     }
     if(mode==='read'&&key==='work_ai')prompt[0].content+='\n本次只读。可以查询和读取，不得提出改动，edits 必须为空。';
+    const stage=key.slice(6) as Stage;
+    const channel=atlas?.channels?.[stage]??defaultChannel;
     let costKnown=false;
     try{
       let data;
-      if(model==='flash'){
+      const route=atlas?routeInfo(c,model,channel):undefined;
+      const payload=atlas?applyChannel(prompt,stage,channel):prompt;
+      const allowed=atlas&&channel.tools?[submission(stage)]:native?tools:[];
+      const overrides=route?{
+        ...(route.effort==='auto'?{}:{reasoning_effort:route.effort}),
+        ...(channel.tools?{tools:allowed,tool_choice:'auto',function_calling_plain_text:false}:{})
+      }:native?{tools}:{};
+      const startedAt=Date.now();
+      if(route?.direct){
+        data=await isolatedPost({chat_completion_source:'deepseek',model:route.profile?.model||modelName,
+          secret_id:route.profile?.['secret-id']||secret,stream:false,messages:payload,
+          ...(output?{max_tokens:output}:{}),...overrides},c.getRequestHeaders(),timer.signal);
+      }else if(model==='flash'){
         data=await post('backends/chat-completions/generate',timer.signal,{
-          chat_completion_source:'deepseek',model:modelName,secret_id:secret,stream:false,temperature:0,max_tokens:output,reasoning_effort:'off',
-          messages:prompt,...(native?{tools}:key==='work_ai'?{json_schema:responseSchema(init)}:{}),
-        },native);
+          chat_completion_source:'deepseek',model:modelName,secret_id:secret,stream:false,temperature:0,max_tokens:output,...(atlas?overrides:{reasoning_effort:'off'}),
+          messages:payload,...(native?{tools}:key==='work_ai'?{json_schema:responseSchema(init)}:{}),
+        },native||!!atlas);
       }else if(model==='story'){
         if(c.mainApi==='openai'&&c.generateTaskSenders?.sendOpenAIRequest){
-          data=await c.generateTaskSenders.sendOpenAIRequest('quiet',prompt,timer.signal,{
-            responseLength:output,requestScope:'extension_internal',replaceTools:true,tools:native?tools:[],allowStreamingForQuiet:false,
+          data=await c.generateTaskSenders.sendOpenAIRequest('quiet',payload,timer.signal,{
+            responseLength:output,requestScope:'extension_internal',replaceTools:true,tools:allowed,allowStreamingForQuiet:false,
           });
         }else{
-          const opts={prompt,responseLength:output,trimNames:false,signal:timer.signal};
+          if(atlas&&channel.tools)throw Error('此正文连接不支持独立提交工具，请关闭工具或使用聊天补全连接');
+          const opts={prompt:payload,responseLength:output,trimNames:false,signal:timer.signal};
           data=c.generateRawData?await c.generateRawData(opts):await c.generateRaw(opts);
         }
       }else{
-        data=await c.ConnectionManagerRequestService.sendRequest(profile,prompt,output,
-          {stream:false,signal:timer.signal,extractData:false,includePreset:false},native?{tools}:{});
+        if(atlas&&channel.tools&&route?.profile?.mode==='tc')throw Error('文本补全连接不支持提交工具');
+        data=await c.ConnectionManagerRequestService.sendRequest(profile,payload,output,
+          {stream:false,signal:timer.signal,extractData:false,includePreset:false},overrides);
       }
       timer.signal.throwIfAborted();
       if(atlas&&data?.error&&/429|rate.limit|too many requests/i.test(String(data.error?.code)+' '+String(data.error?.message||data.error)))throw Error('HTTP 429 · 接口限流');
       if(!data||data.error)throw Error('所选模型没有完成请求');
       const quote=costOf(data).usd,u=data.usage;
-      const estimate=model==='flash'&&quote==null?deepseekCost(data.model||modelName,u,started):null;
+      const estimate=(model==='flash'||route?.direct)&&quote==null?deepseekCost(data.model||route?.profile?.model||modelName,u,started):null;
+      const usage=usageInfo(data);
+      const finish=String(data.choices?.[0]?.finish_reason||data.stop_reason||data.candidates?.[0]?.finishReason||'');
       costKnown=true;atlas?.charge(quote??estimate??null);
+      if(atlas&&route)atlas.record?.({stage,model:label,route:route.info,ms:Date.now()-startedAt,
+        chars:JSON.stringify(payload).length,limit:output,finish:/^[a-z_]{1,32}$/i.test(finish)?finish:'未报告',
+        estimated:estimate!=null,usd:quote??estimate??undefined,off:route.effort==='off',...usage});
       request?.({model:data.model||label,input:u?.prompt_tokens,output:u?.completion_tokens,cached:u?.prompt_cache_hit_tokens,
         usd:quote??estimate??undefined,estimated:estimate!=null});
       const first=data.choices?.[0],calls=first?.message?.tool_calls;
-      if(first?.finish_reason==='length'||atlas&&/max_tokens|^length$/i.test(first?.finish_reason||data.stop_reason||data.candidates?.[0]?.finishReason||''))throw Error('模型答复被截断，请缩小本批范围');
+      if(first?.finish_reason==='length'||atlas&&/max_tokens|^length$/i.test(first?.finish_reason||data.stop_reason||data.candidates?.[0]?.finishReason||''))throw Error('模型答复被截断'+(atlas?' · '+(usage.reasoning?'推理 '+usage.reasoning+'，答复 '+(usage.visible??'未知')+' · ':'')+(output?'指定上限 '+output:'连接或模型默认上限'):'，请缩小本批范围'));
+      if(atlas&&channel.tools&&calls?.length){
+        const result=submitResult(stage,calls);done?.('ok');return result;
+      }
       if(calls?.length&&!native)throw Error('当前模式未启用原生工具');
       if(first?.finish_reason==='tool_calls'&&!calls?.length)throw Error('模型请求了工具，但返回中缺少调用参数。');
       const text=calls?.length?toolResult(calls):typeof data==='string'?data:

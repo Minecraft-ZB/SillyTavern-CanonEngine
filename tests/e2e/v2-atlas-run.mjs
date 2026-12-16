@@ -9,6 +9,7 @@ const base='http://localhost/scripts/extensions/third-party/SillyTavern-CanonEng
 const browser=await chromium.launch();
 const page=await browser.newPage({viewport:{width:1440,height:920},hasTouch:true}),errors=[];
 let saved;
+const privateCalls=[];
 const shot=async name=>{if(process.env.STUDIO_SHOTS)await page.screenshot({path:process.env.STUDIO_SHOTS+'/'+name+'.png'});};
 try{
   page.setDefaultTimeout(5000);
@@ -20,6 +21,15 @@ try{
     if(url.endsWith('/world-info.js'))return r.fulfill({contentType:'text/javascript',body:"export const world_info={charLore:[{name:'Harbor',extraBooks:['航线图']}]},selected_world_info=['不相关全局书']"});
     if(url.endsWith('.js'))return r.fulfill({contentType:'text/javascript',body:'export {}'});
     if(url==='http://localhost/')return r.fulfill({contentType:'text/html',body:'<html><head><meta charset="utf-8"></head><body><main id="sheld"><div id="send_form"></div></main><div id="extensions_settings"></div></body></html>'});
+    if(url.endsWith('/api/backends/chat-completions/generate')){
+      const body=r.request().postDataJSON();
+      privateCalls.push(body);
+      const tool=body.tools?.[0].function.name,rows=JSON.parse(body.messages[1].content);
+      const args=tool==='canon_atlas_extract'?{entries:rows.map(({id,title,body})=>({id,items:[{kind:'person',name:title,text:body,quote:body}]}))}:
+        {reviews:rows.map(({id})=>({id,issues:[]}))};
+      return r.fulfill({json:{model:'deepseek-flash',usage:{prompt_tokens:300,completion_tokens:40,completion_tokens_details:{reasoning_tokens:0}},
+        choices:[{message:{tool_calls:[{function:{name:tool,arguments:JSON.stringify(args)}}]},finish_reason:'tool_calls'}]}});
+    }
     if(url.endsWith('/api/plugins/canon-memory/atlas')){
       const {action,card,text}=r.request().postDataJSON();
       assert.match(card,/^[0-9a-f]{64}$/);
@@ -67,7 +77,54 @@ try{
     window.mode='fail';window.waiters=[];
     Object.defineProperty(navigator,'clipboard',{value:{writeText:async s=>{window.copied=s;}}});
   });
+  await page.evaluate(()=>{
+    const p={id:'one',api:'deepseek',mode:'cc',name:'档案模型',model:'deepseek-flash','secret-id':'fake'};
+    context.characters[0].avatar='Other.png';
+    context.ConnectionManagerRequestService={getSupportedProfiles:()=>[p],getProfile:()=>p,sendRequest:()=>{throw Error('unexpected route');}};
+    const original=window.fetch;
+    window.fetch=window.otherPlugin=async(url,options)=>{
+      if(String(url).includes('/chat-completions/generate'))throw Error('entered unrelated fetch hook');
+      return original(url,options);
+    };
+  });
+  await open();
+  for(const k of ['output','reviewOutput','scoutOutput'])assert.equal(await a.locator('#at-'+k).inputValue(),'');
+  const settings=a.locator('.at-channel');
+  await settings.locator('summary').click();
+  for(const k of ['extract','review'])await a.locator('#at-tools-'+k).check();
+  await a.locator('[data-import=extract]').setInputFiles({name:'港口.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({prompts:[{role:'system',content:'按事件顺序核对，保留人物原名。'}]}))});
+  await a.locator('footer').getByText(/已追加/).waitFor();
+  await a.locator('#at-effort-review').selectOption('high');
+  await click('saveChannel');await a.locator('footer').getByText(/已在本机保存/).waitFor();
+  await click('close');await open();
+  assert.match(await a.locator('#at-prefix-extract').inputValue(),/人物原名/);
+  await a.locator('#at-model').selectOption('profile:one');
+  await a.locator('#at-review').selectOption('profile:one');
+  await a.locator('#at-limit').fill('1');
+  await settings.locator('summary').click();
+  for(const [width,height] of [[1440,940],[320,568],[390,844],[844,390]]){
+    await page.setViewportSize({width,height});await check();
+    if(width===390||width===1440){
+      await settings.evaluate(e=>e.scrollIntoView({block:'start'}));
+      await shot(width===390?'atlas-channel-mobile':'atlas-channel');
+    }
+  }
+  await page.setViewportSize({width:1440,height:920});
+  await click('run');assert.match(await a.locator('.ws-message').innerText(),/解析专线/);
+  await click('yes');await a.locator('footer').getByText(/本轮终审完成/).waitFor();
+  assert.equal(privateCalls.length,2);
+  assert.deepEqual(privateCalls.map(b=>b.reasoning_effort),['off','high']);
+  assert.deepEqual(privateCalls.map(b=>'max_tokens' in b),[false,false]);
+  assert.match(privateCalls[0].messages[0].content,/^按事件顺序/);
+  assert.doesNotMatch(privateCalls[1].messages[0].content,/按事件顺序/);
+  await click('report');await click('copyLog');
+  const receipt=await page.evaluate(()=>window.copied);
+  assert.match(receipt,/推理 0 · 答复 80/);assert.doesNotMatch(receipt,/保留人物原名|fake/);
+  await shot('atlas-token-report');
+  await click('report');await click('close');
+  await page.evaluate(()=>{if(window.fetch!==window.otherPlugin)throw Error('changed fetch');context.characters[0].avatar='Harbor.png';});
   await open();await check();assert.equal(await count(),0);
+  assert.equal(await a.locator('#at-prefix-extract').inputValue(),'');
   await a.locator('#at-merge').fill('1');
   await a.locator('#at-size').selectOption('small');
   const set=(k,v)=>a.locator('#at-'+k).fill(String(v));

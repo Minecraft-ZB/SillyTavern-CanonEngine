@@ -10,7 +10,7 @@ export interface Item {
 }
 export interface Block {
   items:Item[];skip:string;issues:string[];reviewed:boolean;approved:boolean;
-  model:string;reviewer?:string;omitted?:boolean;split?:boolean;
+  model:string;reviewer?:string;omitted?:boolean;split?:boolean;checked?:boolean;extra?:number;checkError?:string;
 }
 export type Cache=Record<string,Block>;
 export type Batch={lane:Lane;units:Unit[];reviewOnly:boolean};
@@ -30,6 +30,9 @@ kind 可选 person 人物、relation 关系（people 恰好两个人的全名）
 const audit=`独立终审。id 是这次请求中唯一的片段编号，group 是来源组。逐一核对不同组对同一人物、关系、时间线与设定的描述。unlock 是原卡解锁条件，不同条件下的状态不可合并，也不要把未解锁分支写进常驻设定。逐段对照原文及同名参考，检查是否漏掉关键事实、误判时态或知情人、拼错关系、引文不支持、设定冲突和套话。不要因参考资料增加新事实。给具体修正建议，指出对应条目，套话给出朴素改写。每个 id 都要回答，没有问题用空数组。
 {"reviews":[{"id":1,"issues":["具体问题和修改建议"]}]}`;
 const itemLimit=(text:string)=>Math.min(48,Math.max(12,Math.ceil(text.length*12/2000)));
+export function needsCheck(u:Unit,b:Block|undefined){
+  return !!b&&!b.reviewed&&!b.approved&&!b.omitted&&!b.checked&&b.items.length>=itemLimit(u.body);
+}
 function payload(units:Unit[]){
   return units.map((u,i)=>({id:i+1,title:u.refs[0].title,keys:u.keys,body:u.body,maxItems:itemLimit(u.body),...(u.gate?{unlock:gateLabel(u.gate)}:{})}));
 }
@@ -164,7 +167,7 @@ function reviewRows(raw:string,n:number){
 }
 export async function execute(opts:{
   batches:Batch[];all:Unit[];cache:Cache;signal:AbortSignal;parallel:number;reviewParallel?:number;merge?:number;reviewChars?:number;send:Send;run?:AtlasRun;
-  model:(lane:Lane)=>string;reviewer:string;
+  model:(lane:Lane)=>string;reviewer:string;fill?:boolean;checkpoint?:()=>Promise<void>;
   progress:(b:Batch,phase:'extract'|'review',error?:string,root?:Batch)=>Promise<void>;
 }){
   const {batches,all,cache,signal,parallel,send,progress,run}=opts;
@@ -173,7 +176,10 @@ export async function execute(opts:{
   type Job={b:Batch;root:Batch;depth:number};
   const pending:{extract:Job[];review:Job[]}={extract:[],review:[]};
   const ordinal=new Map(batches.map((b,i)=>[b,i+1]));
-  for(const b of batches)pending[b.reviewOnly?'review':'extract'].push({b,root:b,depth:0});
+  for(const b of batches){
+    const check=opts.fill&&b.units.some(u=>needsCheck(u,cache[u.hash]));
+    pending[b.reviewOnly&&!check?'review':'extract'].push({b,root:b,depth:0});
+  }
   const failed=new Set<Batch>();
   // A review sees all results available at dispatch. The final local pass
   // rebuilds this index from the complete cache, including later arrivals.
@@ -243,6 +249,39 @@ export async function execute(opts:{
       const items=[...new Map([...a.items,...c.items].map(x=>[JSON.stringify(x),x])).values()];
       return {...a,items,skip:items.length?'':[a.skip,c.skip].filter(Boolean).join(' / '),split:true};
     }
+    // One extra pass over saturated fragments only. First-pass results stay
+    // usable even if the supplement fails or the request allowance runs out.
+    async function supplement(){
+      const targets=b.units.filter(u=>needsCheck(u,cache[u.hash]));
+      if(!targets.length)return;
+      const rows=payload(targets).map((r,i)=>({...r,known:cache[targets[i].hash].items.map(x=>[x.kind,x.name,x.quote]),maxItems:6}));
+      try{
+        const additions=await call(async()=>{
+          if(run)run.checks++;
+          const raw=await send('atlas_extract',b.lane,messages(focus[b.lane]+instructions+
+            '这是唯一一次补查。known 是本段已有的类别、名称和引文。只查遗漏的关键事实或条件，不改写已列事实，不引用其他段。没有遗漏就返回空 items 并填写 skip。',rows));
+          signal.throwIfAborted();
+          return extract(raw,rows,opts.model(b.lane));
+        });
+        for(const [i,u] of targets.entries()){
+          const saved=cache[u.hash];
+          let added=0;
+          delete saved.checkError;
+          for(const extra of additions[i].items){
+            if(saved.items.some(x=>x.quote===extra.quote||x.kind===extra.kind&&x.text===extra.text))continue;
+            if(problems(extra,u).length){saved.checkError='补查结果有无效项目，已跳过，请核对原文。';continue;}
+            saved.items.push(extra);added++;
+          }
+          saved.extra=added;saved.checked=true;
+          if(run)run.added+=added;
+        }
+      }catch(e){
+        signal.throwIfAborted();
+        if(e instanceof Pause)return;
+        for(const u of targets)cache[u.hash].checkError='补查未完成，保留首次提取。请核对原文。';
+      }
+      await opts.checkpoint?.();
+    }
     const review=async(rows:ReturnType<typeof row>[],n:number):Promise<(string[]|undefined)[]>=>{
       const msg=messages(audit,rows);
       const size=JSON.stringify(msg).length;
@@ -263,18 +302,27 @@ export async function execute(opts:{
         return [a[0]&&z[0]?[...new Set([...a[0],...z[0],'本段终审按资料拆分，请核对跨项关联。'])]:undefined];
       }
     };
+    let persisting=false;
     try{
       if(phase==='extract'){
-        let rows:Block[];
-        try{rows=await read(payload(b.units));}
-        catch(e){
-          if(!splitOK(e,depth)||b.units.length!==1||b.units[0].body.length<160)throw e;
-          rows=[await halves(b.units[0].body,depth)];
+        if(!b.reviewOnly){
+          let rows:Block[];
+          try{rows=await read(payload(b.units));}
+          catch(e){
+            if(!splitOK(e,depth)||b.units.length!==1||b.units[0].body.length<160)throw e;
+            rows=[await halves(b.units[0].body,depth)];
+          }
+          signal.throwIfAborted();
+          b.units.forEach((u,i)=>cache[u.hash]=rows[i]);
+          persisting=true;
+          await progress(b,'extract',undefined,root);
         }
-        signal.throwIfAborted();
-        b.units.forEach((u,i)=>cache[u.hash]=rows[i]);
+        persisting=true;
+        if(opts.fill)await supplement();
         for(const [key,values] of crossIndex(b.units,cache)){
-          const list=index.get(key)||[];list.push(...values);index.set(key,list);
+          const list=index.get(key)||[];
+          for(const value of values)if(!list.some(p=>p.hash===value.hash&&p.text===value.text))list.push(value);
+          index.set(key,list);
         }
       }else{
         let seq=0;
@@ -293,7 +341,10 @@ export async function execute(opts:{
           const cited=marks(evidence);
           const missing=[...new Set(marks(u.body).filter(m=>!cited.some(c=>c.axis===m.axis&&c.lo===m.lo&&c.hi===m.hi)).map(m=>m.label))];
           if(missing.length)issues.push('引文未覆盖的时间线索，请检查是否漏项 · '+missing.slice(0,8).join('、')+(missing.length>8?' 等共 '+missing.length+' 处':''));
-          if(block.items.length>=itemLimit(u.body))issues.push('本段已达到 '+itemLimit(u.body)+' 项，请检查是否需要手动补充。');
+          if(block.checked)issues.push('首次提取已写满，补查新增 '+(block.extra||0)+' 项，请核对原文。');
+          else if(block.items.length>=itemLimit(u.body))issues.push('本段已达到 '+itemLimit(u.body)+' 项，请检查是否需要手动补充。');
+          if(block.checkError)issues.push(block.checkError);
+          if(block.items.some(x=>x.kind==='secret'&&!x.people.length))issues.push('秘密未列知情人，游玩时不会触发。原文未说明时请保留空白。');
           if(block.split)issues.push('曾按原文拆分提取，请核对分界处的事实和指代。');
           Object.assign(block,{reviewed:true,issues,reviewer:opts.reviewer});
         });
@@ -301,6 +352,7 @@ export async function execute(opts:{
     }catch(e){
       signal.throwIfAborted();
       if(e instanceof Pause)return;
+      if(persisting)throw e;
       if(jobs.length>1&&splitOK(e,depth)){
         run!.split();
         pending.review.splice(cursor.review,0,...jobs.map(j=>({...j,depth:1})));
@@ -320,6 +372,7 @@ export async function execute(opts:{
       }
       return;
     }
+    if(phase==='extract'){pending.review.push({b,root,depth:0});return;}
     for(const j of jobs){
       const ok=j.b.units.filter(u=>!invalid.has(u)),bad=j.b.units.filter(u=>invalid.has(u));
       if(ok.length)await progress({...j.b,units:ok},phase,undefined,j.root);
@@ -328,7 +381,7 @@ export async function execute(opts:{
         await progress({...j.b,units:bad},phase,'部分终审编号缺失、重复或格式错误，仅需补审这些片段',j.root);
       }
     }
-    if(phase==='extract')pending.review.push({b,root,depth:0});
+
   }
   // A slow extraction cannot block the other groups' reviews. Stop admitting
   // work on a storage failure but wait for all live tasks before unlocking.

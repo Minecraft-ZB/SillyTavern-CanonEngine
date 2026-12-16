@@ -1372,3 +1372,11 @@ details.canon-card[open] > summary.canon-card-title { margin-bottom:4px; }
   #ce-atlas #at-workers-live>div{padding:10px}
 }
 @media(max-height:500px){#ce-atlas.at-live footer span{display:none}}
+
+#ce-atlas .at-channel-stage{display:grid;gap:9px;padding-block:12px;border-top:1px solid var(--ce-line);margin-top:8px;min-width:0}
+#ce-atlas .at-channel-stage textarea{min-height:78px;resize:vertical;max-width:100%;width:100%;box-sizing:border-box}
+#ce-atlas .at-channel summary{cursor:pointer;color:var(--ce-accent);padding-block:6px}
+#ce-atlas .at-channel details,#ce-atlas .at-channel label,#ce-atlas .at-channel select{min-width:0;max-width:100%}
+#ce-atlas #at-receipt{display:block;overflow-wrap:anywhere;line-height:1.6}
+#ce-atlas .at-file input{max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+#ce-atlas .at-file input::file-selector-button{background:var(--ce-card);color:var(--ce-accent);padding:5px 8px;border:1px solid var(--ce-line);border-radius:6px;cursor:pointer}
