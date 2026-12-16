@@ -1,4 +1,4 @@
-import {AtlasRun,Pause,positive,truncated} from './atlas-run';
+import {AtlasRun,Pause,positive,truncated,type Status} from './atlas-run';
 import {sha256,gateLabel} from '../../core';
 import {matches,possible,type Focus,type Mark,type Outline} from './atlas-outline';
 import {kinds,type Cache} from './atlas-pipeline';
@@ -128,7 +128,7 @@ function decode(raw:string,batch:ScoutBatch,model:string){
 }
 export async function scout(opts:{
   batches:ScoutBatch[];parallel:number;model:string;signal:AbortSignal;run?:AtlasRun;
-  send:(messages:{role:string;content:string}[])=>Promise<string>;
+  send:(messages:{role:string;content:string}[],status?:Status)=>Promise<string>;
   record:(batch:ScoutBatch,results:(Hint|undefined)[],error:string,group:number)=>Promise<void>;
 }){
   const {batches,parallel,signal,model,send,record,run}=opts;
@@ -138,8 +138,8 @@ export async function scout(opts:{
     if(halt||run?.reason)return;
     let results:(Hint|undefined)[]=[],error='';
     try{
-      const parse=async()=>{
-        const raw=await send([{role:'system',content:instruction},{role:'user',content:JSON.stringify(batch.map(input))}]);
+      const parse=async(status?:Status)=>{
+        const raw=await send([{role:'system',content:instruction},{role:'user',content:JSON.stringify(batch.map(input))}],status);
         const rows=decode(raw,batch,model);
         if(!rows.some(Boolean))throw Error('粗读结果缺行、重复、格式错误或引文与原文不符');
         return rows;

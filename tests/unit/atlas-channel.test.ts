@@ -121,6 +121,53 @@ describe('scoped world book requests',()=>{
     expect(usageInfo({usage:{completion_tokens:13}}).visible).toBeUndefined();
     expect(usageInfo({usageMetadata:{thoughtsTokenCount:35,candidatesTokenCount:6}})).toMatchObject({out:41,reasoning:35,visible:6});
   });
+  it('uses a private custom story request, including native Gemini tools, without changing the story settings',async()=>{
+    const {c,q,ac,settings,p}=setup();
+    const story={chat_completion_source:'custom',custom_url:'https://example.invalid/custom',stream_openai:true,
+      enable_web_search:true,request_images:true,openai_max_tokens:10};
+    c.chatCompletionSettings=Object.freeze({...story});
+    c.getChatCompletionModel=()=>'gemini-example';
+    const native={reviews:[{id:1,issues:[]}]};
+    const replies=[{choices:[{message:{tool_calls:[],content:''}}],candidates:[{content:{parts:[
+      {thought:true,text:'ignore'},{functionCall:{name:'canon_atlas_review',args:native}}]}}]},
+      {candidates:[{content:{parts:[{thought:true,text:'ignore'},{text:JSON.stringify(native.reviews)}]}}]},
+      {choices:[{message:{content:'<tool_call>'+JSON.stringify({name:'canon_atlas_review',arguments:native})+'</tool_call>'}}]},
+      {choices:[{message:{content:'全部通过'}}]},
+      {choices:[{finish_reason:'tool_calls',message:{content:''}}]}];
+    const bodies:any[]=[];
+    vi.stubGlobal('XMLHttpRequest',class{
+      status=200;responseText='';onload!:()=>void;onloadend!:()=>void;
+      open(){}setRequestHeader(){}getResponseHeader(){return null;}
+      send(raw:string){bodies.push(JSON.parse(raw));this.responseText=JSON.stringify(replies.shift());this.onload();this.onloadend();}
+    });
+    const sender=await openAI(ac.signal,undefined,{model:'story',mode:'json'},false,settings);
+    for(let i=0;i<3;i++)expect(JSON.parse(await sender('atlas_review',prompt,0))).toEqual(native);
+    await expect(sender('atlas_review',prompt,0)).rejects.toThrow(/普通文字/);
+    await expect(sender('atlas_review',prompt,0)).rejects.toThrow(/没有返回参数/);
+    expect([q.toolReplies,q.structured,q.plain,q.emptyReplies]).toEqual([1,2,1,1]);
+    expect(c.generateTaskSenders.sendOpenAIRequest).not.toHaveBeenCalled();
+    expect(c.chatCompletionSettings).toEqual(story);
+    expect(bodies[0]).toMatchObject({chat_completion_source:'custom',custom_url:story.custom_url,model:'gemini-example',stream:false});
+    expect(bodies[0].tools.map((t:any)=>t.function.name)).toEqual(['canon_atlas_review']);
+    for(const k of ['max_tokens','enable_web_search','request_images','secret_id'])expect(bodies[0]).not.toHaveProperty(k);
+    expect(q.estimated).toBe(0);
+    expect(routeInfo({...c,extensionSettings:{connectionManager:{selectedProfile:p.id,profiles:[{...p,'rpm-limit':4}]}}},'story',defaultChannel).direct).toBe(false);
+    expect(routeInfo({...c,chatCompletionSettings:{...story,reverse_proxy:'proxy'}},'story',defaultChannel).direct).toBe(false);
+    expect(routeInfo({...c,chatCompletionSettings:{chat_completion_source:'makersuite'}},'story',defaultChannel).direct).toBe(true);
+  });
+  it('releases the lane at the deadline even if a legacy sender ignores abort',async()=>{
+    vi.useFakeTimers();
+    try{
+      const {q,send,c}=setup({'rpm-limit':60});
+      c.ConnectionManagerRequestService.sendRequest.mockReturnValue(new Promise(()=>{}));
+      const fn=await send();
+      const wait=q.call('review','组一',status=>fn('atlas_review',prompt,0,undefined,status));
+      expect(q.activity().join('')).toMatch(/等待返回/);
+      const check=expect(wait).rejects.toThrow(/超时/);
+      await vi.advanceTimersByTimeAsync(15001);await check;
+      expect(q.active.size).toBe(0);expect(q.lanes.review.active).toBe(0);
+    }finally{vi.useRealTimers();}
+  });
   it('records a length stop even if there is no visible reply',async()=>{
     const {c,q,send}=setup({'rpm-limit':20});
     c.ConnectionManagerRequestService.sendRequest.mockResolvedValue({choices:[{finish_reason:'length'}],usage:{completion_tokens:500,completion_tokens_details:{reasoning_tokens:500}}});

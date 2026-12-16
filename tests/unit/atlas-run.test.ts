@@ -110,7 +110,7 @@ describe('world parsing scheduler',()=>{
     for(const u of o.all)expect(o.cache[u.hash].issues).toEqual([u.body]);
   });
   it('retains valid rows from a partial joint audit and replans only duplicate and missing ids',async()=>{
-    const o=setup(20);const problems:number[]=[];
+    const o=setup(20,{retries:0});const problems:number[]=[];
     const failed=await execute({...o,merge:4,progress:async(b,p,e)=>{if(e)problems.push(b.units.length);},send:async(k,l,m)=>{
       if(k==='atlas_extract')return mock(k,l,m);
       const result=JSON.parse(await mock(k,l,m));
@@ -123,6 +123,63 @@ describe('world parsing scheduler',()=>{
     expect(todo.every(b=>b.reviewOnly)).toBe(true);
     await execute({...o,batches:todo,merge:4});
     expect(o.run.attempted).toBe(6);
+  });
+  it('drains 720 sources at 32 workers and one review lane, separating extraction errors from audit errors',async()=>{
+    const o=setup(720,{},32);
+    const badExtract=new Set<string>(),badReview=new Set<string>(),pending=new Set<string>();
+    let attempts=0,maxActive=0,waited=false;
+    const failed=await execute({...o,merge:16,reviewParallel:1,reviewChars:256000,
+      send:async(k,l,m)=>{
+        const rows=JSON.parse(m[1].content);
+        if(k==='atlas_extract'){
+          maxActive=Math.max(maxActive,o.run.lanes.extract.active);
+          await new Promise(r=>setTimeout(r,Number(rows[0].body.match(/\d+/)[0])%4));
+          waited ||= !!o.run.merging;
+          const entries=JSON.parse(await mock(k,l,m)).entries;
+          entries.forEach((e:any,i:number)=>{if(Number(rows[i].body.match(/\d+/)[0])%25===0)e.items=null;});
+          return JSON.stringify({entries});
+        }
+        expect(o.run.lanes.review.active).toBe(1);
+        const result=JSON.parse(await mock(k,l,m));
+        if(++attempts===1)result.reviews.pop();
+        return JSON.stringify(result);
+      },progress:async(b,phase,error)=>{
+        for(const u of b.units){
+          if(error)(phase==='extract'?badExtract:badReview).add(u.hash);
+          if(phase==='review'&&!error){expect(pending.has(u.hash)).toBe(false);pending.add(u.hash);}
+        }
+      }});
+    expect(maxActive).toBe(32);expect(waited).toBe(true);expect(failed).toBe(29);
+    expect(badExtract.size).toBe(29);expect(badReview.size).toBe(0);expect(pending.size).toBe(691);
+    expect(o.run.active.size).toBe(0);expect(o.run.partial).toBe(1);
+    expect(plan(o.all,o.cache).flatMap(b=>b.units)).toHaveLength(29);
+  });
+  it('saves matched ids first and retries only the invalid fragments once, even with foreign ids',async()=>{
+    const o=setup(5);const persisted:string[]=[],sent:string[][]=[];
+    const failed=await execute({...o,progress:async(b,p,e)=>{
+      if(p==='review'&&!e)persisted.push(...b.units.map(u=>u.hash));
+    },send:async(k,l,m)=>{
+      if(k==='atlas_extract')return mock(k,l,m);
+      const rows=JSON.parse(m[1].content);
+      sent.push(rows.map((x:any)=>x.body));
+      if(sent.length===1)return JSON.stringify({reviews:[null,{id:6,issues:[]},{id:'1',issues:[]},
+        {id:2,issues:[]},{id:2,issues:[]},{id:3,issues:[null]},{id:5,issues:['核对码头']}]});
+      expect(persisted).toEqual(['hash0','hash4']);
+      return mock(k,l,m);
+    }});
+    expect(failed).toBe(0);expect(o.run.partial).toBe(3);expect(o.run.retries).toBe(1);
+    expect(sent).toEqual([o.all.map(u=>u.body),o.all.slice(1,4).map(u=>u.body)]);
+    expect(o.run.attempted).toBe(3);expect(plan(o.all,o.cache)).toEqual([]);
+  });
+  it('keeps an incomplete audit bounded, respecting the call cap and never resending good rows',async()=>{
+    for(const calls of [2,3,10]){
+      const o=setup(4,{calls});
+      const failed=await execute({...o,send:async(k,l,m)=>k==='atlas_extract'?mock(k,l,m):
+        JSON.stringify({reviews:[{id:1,issues:[]}]})});
+      expect(failed).toBe(1);expect(o.run.attempted).toBe(Math.min(calls,3));
+      expect(plan(o.all,o.cache).flatMap(b=>b.units)).toEqual(o.all.slice(calls===2?1:2));
+      expect(o.run.active.size).toBe(0);
+    }
   });
   it('splits truncated merged reviews back into original work without re-extracting',async()=>{
     const o=setup(20);let extract=0;
@@ -197,6 +254,7 @@ describe('world parsing scheduler',()=>{
       }
       return JSON.stringify({entries:[{id:1,items:Array.from({length:12},(_,i)=>({kind:'person',name:'旅人'+i,text:'段落'+i,quote:'码头'}))}]});
     }});
+    expect(o.run).toMatchObject({checkTotal:1,checkDone:1,checkFailed:1});
     expect(checked).toBe(1);expect(o.cache.hash0).toMatchObject({checked:true,extra:1,reviewed:true});
     expect(o.run.added).toBe(1);expect(o.cache.hash0.issues.join('')).toMatch(/无效项目/);
   });

@@ -1,6 +1,6 @@
 import {gateLabel} from '../../core';
 import {lanes,type Unit,type Lane} from './atlas-source';
-import {AtlasRun,Pause,positive,truncated} from './atlas-run';
+import {AtlasRun,Pause,positive,truncated,type Status} from './atlas-run';
 import {marks} from './atlas-outline';
 
 export const kinds={person:'人物',relation:'关系',place:'地点',org:'组织',history:'历史',quest:'条件事件',rule:'规则',item:'物品',secret:'秘密'};
@@ -15,7 +15,7 @@ export interface Block {
 export type Cache=Record<string,Block>;
 export type Batch={lane:Lane;units:Unit[];reviewOnly:boolean};
 type Messages={role:'system'|'user';content:string}[];
-export type Send=(stage:'atlas_extract'|'atlas_review',lane:Lane,messages:Messages)=>Promise<string>;
+export type Send=(stage:'atlas_extract'|'atlas_review',lane:Lane,messages:Messages,status?:Status)=>Promise<string>;
 const focus:Record<Lane,string>={
   人物关系:'辨认人物、称谓和双方关系，保留有证据的态度差异。不要把单方猜测当事实。',
   地理组织:'保留地理边界、地点归属、组织成员和准入限制。',
@@ -181,16 +181,21 @@ function divide(body:string){
   if(/[\uDC00-\uDFFF]/.test(body[cut]))cut++;
   return [body.slice(0,cut),body.slice(cut)];
 }
-function reviewRows(raw:string,n:number){
+function reviewRows(raw:string,n:number,extra:()=>void){
   let rows:any;
   try{rows=JSON.parse(raw.trim().replace(/^\x60{3}(?:json)?\s*/i,'').replace(/\s*\x60{3}$/,''))?.reviews;}catch{/* handled below */}
-  if(!Array.isArray(rows)||rows.some(r=>!Number.isInteger(r?.id)||r.id<1||r.id>n))throw Error('终审格式错误或编号越界，已保留提取结果');
+  if(!Array.isArray(rows))throw Error('终审格式错误，已保留提取结果');
   const values=new Map<number,string[]|undefined>();
+  let foreign=false;
   for(const r of rows){
+    const id=typeof r?.id==='string'&&/^[1-9]\d*$/.test(r.id)?Number(r.id):r?.id;
+    if(!Number.isSafeInteger(id)||id<1||id>n){foreign=true;continue;}
     let issues;
-    if(!values.has(r.id)&&Array.isArray(r.issues))try{issues=strings(r.issues,500);}catch{/* keep this id pending */}
-    values.set(r.id,issues);
+    if(!values.has(id)&&Array.isArray(r.issues)&&r.issues.every((v:unknown)=>typeof v==='string'&&v.trim()))
+      try{issues=strings(r.issues,500);}catch{/* keep this id pending */}
+    values.set(id,issues);
   }
+  if(foreign)extra();
   if(![...values.values()].some(Boolean))throw Error('终审编号缺失、重复或没有有效意见清单');
   return Array.from({length:n},(_,i)=>values.get(i+1));
 }
@@ -202,7 +207,7 @@ export async function execute(opts:{
   const {batches,all,cache,signal,parallel,send,progress,run}=opts;
   const limits={extract:positive(parallel),review:positive(opts.reviewParallel??parallel)};
   type Phase=keyof typeof limits;
-  type Job={b:Batch;root:Batch;depth:number};
+  type Job={b:Batch;root:Batch;depth:number;recheck?:boolean};
   const pending:{extract:Job[];review:Job[]}={extract:[],review:[]};
   const ordinal=new Map(batches.map((b,i)=>[b,i+1]));
   for(const b of batches){
@@ -254,12 +259,12 @@ export async function execute(opts:{
   async function process(jobs:Job[],phase:Phase){
     const {root,depth}=jobs[0];
     let b=jobs.length===1?jobs[0].b:{...jobs[0].b,units:jobs.flatMap(j=>j.b.units)};
-    const label=(jobs.length===1?b.lane:'联合终审')+' · 第 '+jobs.map(j=>ordinal.get(j.root)).join('、')+' 组 · '+b.units.length+' 段'+(depth?'（拆分第 '+depth+' 层）':'');
+    const label=(jobs.length===1?b.lane:'联合终审')+' · 第 '+jobs.map(j=>ordinal.get(j.root)).join('、')+' 组 · '+b.units.length+' 段'+(jobs[0].recheck?'（仅补审异常编号）':depth?'（拆分第 '+depth+' 层）':'');
     const invalid=new Set<Unit>();
-    const call=<T>(fn:()=>Promise<T>)=>run?run.call(phase,label,fn):fn();
-    const read=(rows:ReturnType<typeof payload>,context='',rejected?:Map<number,string>)=>call(async()=>{
+    const call=<T>(fn:(status:Status)=>Promise<T>,title=label)=>run?run.call(phase,title,fn):fn(()=>{});
+    const read=(rows:ReturnType<typeof payload>,context='',rejected?:Map<number,string>)=>call(async status=>{
       const raw=await send('atlas_extract',b.lane,messages(focus[b.lane]+instructions+'逐段覆盖不同日期、人物和因果。保持每条事件的原文日期在 quote 内，不得为压缩篇幅合并不同日期的事件。'+
-        (context?'邻近原文仅用于理解指代，不提取、不引用邻近原文。':''),context?rows.map(x=>({...x,context})):rows));
+        (context?'邻近原文仅用于理解指代，不提取、不引用邻近原文。':''),context?rows.map(x=>({...x,context})):rows),status);
       signal.throwIfAborted();
       return extract(raw,rows,opts.model(b.lane),rejected);
     });
@@ -283,15 +288,16 @@ export async function execute(opts:{
     async function supplement(){
       const targets=b.units.filter(u=>needsCheck(u,cache[u.hash]));
       if(!targets.length)return;
+      if(run){run.checkTotal+=targets.length;run.change();}
       const rows=payload(targets).map((r,i)=>({...r,known:cache[targets[i].hash].items.map(x=>[x.kind,x.name,x.quote]),maxItems:6}));
       try{
-        const additions=await call(async()=>{
+        const additions=await call(async status=>{
           if(run)run.checks++;
           const raw=await send('atlas_extract',b.lane,messages(focus[b.lane]+instructions+
-            '这是唯一一次补查。known 是本段已有的类别、名称和引文。只查遗漏的关键事实或条件，不改写已列事实，不引用其他段。没有遗漏就返回空 items 并填写 skip。',rows));
+            '这是唯一一次补查。known 是本段已有的类别、名称和引文。只查遗漏的关键事实或条件，不改写已列事实，不引用其他段。没有遗漏就返回空 items 并填写 skip。',rows),status);
           signal.throwIfAborted();
           return extract(raw,rows,opts.model(b.lane));
-        });
+        },'补查 · 第 '+ordinal.get(root)+' 组 · '+targets.length+' 段');
         for(const [i,u] of targets.entries()){
           const saved=cache[u.hash];
           if(additions[i].warnings?.length)(saved.warnings??=[]).push(...additions[i].warnings!.map(w=>'补查 · '+w));
@@ -310,6 +316,11 @@ export async function execute(opts:{
         if(e instanceof Pause)return;
         for(const u of targets)cache[u.hash].checkError='补查未完成，保留首次提取。请核对原文。';
       }
+      if(run){
+        run.checkDone+=targets.length;
+        run.checkFailed+=targets.filter(u=>cache[u.hash].checkError).length;
+        run.change();
+      }
       await opts.checkpoint?.();
     }
     const review=async(rows:ReturnType<typeof row>[],n:number):Promise<(string[]|undefined)[]>=>{
@@ -318,10 +329,10 @@ export async function execute(opts:{
       if(size>budget&&rows.length===1&&rows[0].references.length)return review([{...rows[0],references:[]}],n);
       try{
         if(size>budget)throw Error('单段终审材料超过输入预算，请调大终审输入预算后补审');
-        return await call(async()=>{
-          const raw=await send('atlas_review',b.lane,msg);
+        return await call(async status=>{
+          const raw=await send('atlas_review',b.lane,msg,status);
           signal.throwIfAborted();
-          return reviewRows(raw,rows.length);
+          return reviewRows(raw,rows.length,()=>run?.log.push(label+' · 忽略无法对应的额外编号，已逐段核对其余编号。'));
         });
       }catch(e){
         if(rows.length!==1||rows[0].items.length<2||!(size>budget||splitOK(e,n)))throw e;
@@ -366,7 +377,7 @@ export async function execute(opts:{
         const data=jobs.flatMap(j=>j.b.units.map(u=>row(u,++seq,ordinal.get(j.root)!)));
         if(jobs.length===1&&data.length>1&&JSON.stringify(messages(audit,data)).length>budget){
           const cut=Math.ceil(data.length/2);
-          pending.review.splice(cursor.review,0,...[b.units.slice(0,cut),b.units.slice(cut)].map(units=>({b:{...b,units},root,depth:depth||1})));
+          pending.review.splice(cursor.review,0,...[b.units.slice(0,cut),b.units.slice(cut)].map(units=>({...jobs[0],b:{...b,units},root,depth:depth||1})));
           return;
         }
         const rows=await review(data,depth);
@@ -401,7 +412,7 @@ export async function execute(opts:{
         const cut=Math.ceil(b.units.length/2);
         // Try the smaller payloads before dispatching more full-sized groups.
         const halves=[b.units.slice(0,cut),b.units.slice(cut)];
-        pending[phase].splice(cursor[phase],0,...halves.map(units=>({b:{...b,units},root,depth:depth+1})));
+        pending[phase].splice(cursor[phase],0,...halves.map(units=>({...jobs[0],b:{...b,units},root,depth:depth+1})));
         return;
       }
       for(const j of jobs){
@@ -411,12 +422,25 @@ export async function execute(opts:{
       return;
     }
     if(phase==='extract'){pending.review.push({b,root,depth:0});return;}
+    // Commit every valid sibling before the scheduler can dispatch a retry.
     for(const j of jobs){
-      const ok=j.b.units.filter(u=>!invalid.has(u)),bad=j.b.units.filter(u=>invalid.has(u));
+      const ok=j.b.units.filter(u=>!invalid.has(u));
       if(ok.length)await progress({...j.b,units:ok},phase,undefined,j.root);
-      if(bad.length){
+    }
+    if(invalid.size&&run){
+      run.partial+=invalid.size;
+      run.log.push(label+' · 验证失败 '+invalid.size+' 段，已保留其余结果。');
+    }
+    for(const j of jobs){
+      const bad=j.b.units.filter(u=>invalid.has(u));
+      if(!bad.length)continue;
+      const retry={...j.b,reviewOnly:true,units:bad};
+      if(!j.recheck&&run?.policy.retries&&!run.reason&&run.attempted<run.policy.calls){
+        // One targeted pass. Its ids start at one; original batch ownership is retained.
+        pending.review.splice(cursor.review,0,{b:retry,root:j.root,depth:j.depth||1,recheck:true});
+      }else{
         failed.add(j.root);
-        await progress({...j.b,units:bad},phase,'部分终审编号缺失、重复或格式错误，仅需补审这些片段',j.root);
+        await progress(retry,phase,'部分终审编号缺失、重复或格式错误，仅需补审这些片段',j.root);
       }
     }
 
@@ -427,15 +451,21 @@ export async function execute(opts:{
   await new Promise<void>((resolve,reject)=>{
     let fatal:unknown;
     function pump(){
+      if(run)run.merging='';
       for(const phase of ['review','extract'] as const){
         while(!fatal&&!signal.aborted&&!run?.reason&&active[phase]<limits[phase]&&cursor[phase]<pending[phase].length){
           if(phase==='review'&&!pending.review[cursor.review].depth&&pending.review.length-cursor.review<merge&&
-            (active.extract||cursor.extract<pending.extract.length))break;
+            (active.extract||cursor.extract<pending.extract.length)){
+            if(run)run.merging='正在等更多组一起终审 · 已就绪 '+(pending.review.length-cursor.review)+' / '+merge+' 组，提取结束后不足一批也会送审。';
+            break;
+          }
           const jobs=phase==='review'?takeReviews():[pending.extract[cursor.extract++]];
+          if(run&&jobs[0].recheck)run.retries++;
           active[phase]++;
           void process(jobs,phase).catch(e=>{fatal=e;}).finally(()=>{active[phase]--;pump();});
         }
       }
+      run?.change();
       if(!active.extract&&!active.review)fatal?reject(fatal):resolve();
     }
     pump();

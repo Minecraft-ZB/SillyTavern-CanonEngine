@@ -1,3 +1,4 @@
+import {connection} from './atlas-route';
 import type {Stage} from './atlas-run';
 
 export type Effort='default'|'auto'|'off'|'low'|'high'|'max';
@@ -27,22 +28,17 @@ export function routeInfo(c:any,id:string,options:Channel){
   const ds=id==='flash'||profile?.api==='deepseek'||story?.chat_completion_source==='deepseek';
   const name=String(profile?.model??(story?c.getChatCompletionModel?.():'')??'');
   const thinkingOnly=ds&&/^deepseek-reasoner\b/i.test(name);
-  // A scoped sender is only suitable when it can honour the original route in full.
-  // Keep proxy, RPM, custom body/header and timeout policies on the host service.
-  const plain=profile&&profile.mode!=='tc'&&profile['secret-id']&&name&&
-    (!profile.proxy||['None','<None>','无'].includes(profile.proxy))&&
-    !Object.entries(profile).some(([k,v])=>v&&v!=='0'&&
-      /^(?:base-url|proxy-url|proxy-password|network-proxy.*|rpm-limit|request-timeout.*|custom-(?:include|exclude).*|include-body|exclude-body)$/i.test(k));
-  const direct=!!(ds&&options.isolated&&(id==='flash'||plain));
+  const endpoint=options.isolated?connection(c,profile,story,name):undefined;
+  const direct=!!endpoint||options.isolated&&id==='flash';
   const controlled=direct||id==='flash'||!!(profile&&profile.mode!=='tc');
   const requested=options.effort==='default'?(ds?'off':'auto'):options.effort;
   const effort=!controlled||thinkingOnly&&requested==='off'?'auto':requested;
   const route=direct?'解析专线':id==='flash'?'协作连接':'酒馆连接';
-  const tools=options.tools&&(id==='story'?c.mainApi==='openai'&&!!c.generateTaskSenders?.sendOpenAIRequest:profile?.mode!=='tc');
+  const tools=options.tools&&(direct|| (id==='story'?c.mainApi==='openai'&&!!c.generateTaskSenders?.sendOpenAIRequest:profile?.mode!=='tc'));
   const info=route+' · '+(effort==='auto'?'推理跟随连接':effort==='off'?'请求关闭推理':'请求推理「'+modes[effort]+'」')+
     (effort!==requested?'（此连接不支持单独覆盖）':'')+
     (tools?' · 允许提交工具':options.tools?' · 此连接只收 JSON 文字':'')+(options.prefix?' · 前置 '+options.prefix.length+' 字符':'');
-  return {direct,effort,tools,info,profile,ds,thinkingOnly};
+  return {endpoint,direct,effort,tools,info,profile,ds,thinkingOnly};
 }
 
 const spec={extract:['entries','提交本组逐段提取结果'],scout:['rows','提交本组逐段粗读索引'],review:['reviews','提交本批逐段终审意见']} as const;
@@ -69,12 +65,14 @@ export function reviewOverhead(o:Channel){
 // instead, or alongside the same normalized call. Never execute a host tool.
 export function atlasCalls(data:any){
   const first=data?.choices?.[0]?.message;
-  const calls=first?.tool_calls??data?.tool_calls;
-  if(calls?.length)return calls;
-  if(first?.function_call)return [{function:first.function_call}];
+  const calls=[first?.tool_calls,data?.tool_calls,data?.message?.tool_calls].find(v=>Array.isArray(v)&&v.length);
+  if(calls)return calls;
+  const legacy=first?.function_call??data?.function_call;
+  if(legacy)return [{function:legacy}];
   const parts=data?.candidates?.[0]?.content?.parts;
-  if(Array.isArray(parts))return parts.filter(v=>v?.functionCall).map(({functionCall:f})=>({function:{name:f.name,arguments:f.args}}));
-  if(Array.isArray(data?.content))return data.content.filter((v:any)=>v?.type==='tool_use')
+  if(Array.isArray(parts)&&parts.some(v=>v?.functionCall))return parts.filter(v=>v?.functionCall).map(({functionCall:f})=>({function:{name:f.name,arguments:f.args}}));
+  const blocks=first?.content??data?.content;
+  if(Array.isArray(blocks)&&blocks.some(v=>v?.type==='tool_use'))return blocks.filter((v:any)=>v?.type==='tool_use')
     .map((v:any)=>({function:{name:v.name,arguments:v.input}}));
   if(Array.isArray(data?.output))return data.output.filter((v:any)=>v?.type==='function_call').map((v:any)=>({function:v}));
   return [];
@@ -109,6 +107,31 @@ export function submitResult(stage:Stage,calls:any){
   const args=typeof f.arguments==='string'?parseSubmission(f.arguments,stage):f.arguments;
   if(!Array.isArray(args?.[spec[stage][0]]))throw Error('提交工具缺少当前步骤的资料列表');
   return JSON.stringify(args);
+}
+// Accept a single unambiguous submission. Never infer a pass from free text,
+// hidden reasoning, a missing argument, or a tool outside the current stage.
+export function atlasText(data:any){
+  const first=data?.choices?.[0];
+  const parts=(xs:any)=>Array.isArray(xs)?xs.filter(v=>!v?.thought&&
+    (!v?.type||v.type==='text'||v.type==='output_text')&&typeof v?.text==='string').map(v=>v.text).join(''):'';
+  for(const v of [data,first?.message?.content,first?.text,data?.content,data?.message?.content,
+    data?.results?.[0]?.text,data?.candidates?.[0]?.content?.parts,data?.output_text,
+    data?.output?.find?.((v:any)=>v?.type==='message')?.content]){
+    const text=typeof v==='string'?v:parts(v);
+    if(text.trim())return text.trim();
+  }
+  return '';
+}
+export function decodeAtlasText(text:string,stage:Stage,tools:boolean){
+  const key=spec[stage][0];
+  if(!tools&&/^<(?:function|tool_call)/.test(text))throw Error('当前步骤没有开启工具提交');
+  const wrapper=text.match(/^<tool_call>\s*([\s\S]*?)\s*<\/tool_call>$/);
+  const parsed=parseSubmission(wrapper?.[1]??text,stage);
+  if(parsed?.tool_calls||parsed?.function||parsed?.name&&parsed.arguments!==undefined){
+    if(!tools)throw Error('当前步骤没有开启工具提交');
+    return submitResult(stage,parsed.tool_calls??[parsed.function?parsed:{function:parsed}]);
+  }
+  return JSON.stringify(Array.isArray(parsed)?{[key]:parsed}:parsed);
 }
 export function applyChannel(messages:{role:string;content:string}[],stage:Stage,o:Channel){
   return messages.map((m,i)=>i?m:{...m,content:(o.prefix?o.prefix+'\n\n':'')+

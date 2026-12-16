@@ -8,7 +8,7 @@ const bundle=readFileSync(process.argv[2]||'dist/index.js','utf8');
 const base='http://localhost/scripts/extensions/third-party/SillyTavern-CanonEngine/dist/';
 const browser=await chromium.launch();
 const page=await browser.newPage({viewport:{width:1440,height:920},hasTouch:true}),errors=[];
-let saved;
+let saved,plainReview=false;
 const privateCalls=[], replies=new Map();
 const delivery=process.env.LUKER_DELIVERY_PATH?readFileSync(process.env.LUKER_DELIVERY_PATH,'utf8'):null;
 const shot=async name=>{if(process.env.STUDIO_SHOTS)await page.screenshot({path:process.env.STUDIO_SHOTS+'/'+name+'.png'});};
@@ -34,6 +34,7 @@ try{
         {reviews:rows.map(({id})=>({id,issues:[]}))};
       const reply={model:'deepseek-flash',usage:{prompt_tokens:300,completion_tokens:40,completion_tokens_details:{reasoning_tokens:0}},
         choices:[{message:{tool_calls:[{function:{name:tool,arguments:JSON.stringify(args)}}]},finish_reason:'tool_calls'}]};
+      if(plainReview&&tool==='canon_atlas_review')reply.choices=[{message:{content:'仅返回了普通文字'},finish_reason:'stop'}];
       if(!delivery)return r.fulfill({json:reply});
       assert.ok(r.request().headers()['x-luker-request-id']);
       const id='server-'+privateCalls.length;
@@ -90,6 +91,8 @@ try{
   await page.evaluate(()=>{
     const p={id:'one',api:'deepseek',mode:'cc',name:'档案模型',model:'deepseek-flash','secret-id':'fake'};
     context.characters[0].avatar='Other.png';
+    context.chatCompletionSettings=Object.freeze({chat_completion_source:'custom',custom_url:'https://example.invalid/gemini',stream_openai:true});
+    context.getChatCompletionModel=()=>'gemini-example';
     context.ConnectionManagerRequestService={getSupportedProfiles:()=>[p],getProfile:()=>p,sendRequest:()=>{throw Error('unexpected route');}};
     const original=window.fetch;
     window.fetch=window.otherPlugin=async(url,options)=>{
@@ -120,7 +123,7 @@ try{
   assert.equal(await a.locator('#at-tools-scout').isChecked(),false);
   assert.match(await a.locator('#at-prefix-extract').inputValue(),/人物原名/);
   await a.locator('#at-model').selectOption('profile:one');
-  await a.locator('#at-review').selectOption('profile:one');
+  await a.locator('#at-review').selectOption('story');
   await a.locator('#at-limit').fill('1');
   await settings.locator('summary').click();
   for(const [width,height] of [[2560,1320],[1440,940],[320,568],[390,844],[844,390]]){
@@ -135,6 +138,9 @@ try{
   await click('run');assert.match(await a.locator('.ws-message').innerText(),/解析专线/);
   await click('yes');await a.locator('footer').getByText(/本轮终审完成/).waitFor();
   assert.equal(privateCalls.length,2);assert.equal(replies.size,0);
+  assert.deepEqual(privateCalls.map(b=>b.chat_completion_source),['deepseek','custom']);
+  assert.equal(privateCalls[1].model,'gemini-example');assert.equal(await count(),0);
+  assert.equal(await a.locator('#at-stages progress').count(),3);
   assert.deepEqual(privateCalls.map(b=>b.reasoning_effort),['off','high']);
   assert.deepEqual(privateCalls.map(b=>'max_tokens' in b),[false,false]);
   assert.match(privateCalls[0].messages[0].content,/^按事件顺序/);
@@ -142,10 +148,28 @@ try{
   await click('report');await click('copyLog');
   const receipt=await page.evaluate(()=>window.copied);
   assert.match(receipt,/收到工具参数 2 次 · 文字答复 0 次 · 未识别到内容 0 次/);
+  assert.match(receipt,/请求 #2 · 终审 · 人物关系 · 第 1 组/);
   assert.match(receipt,/推理 0 · 答复 80/);assert.doesNotMatch(receipt,/保留人物原名|fake/);
   await shot('atlas-token-report');
-  await click('report');await click('close');
-  await page.evaluate(()=>{if(window.fetch!==window.otherPlugin)throw Error('changed fetch');context.characters[0].avatar='Harbor.png';});
+  await click('report');
+  plainReview=true;
+  await click('run');await click('yes');await a.locator('footer').getByText(/普通文字/).waitFor();
+  await click('report');
+  assert.match(await a.locator('#at-total').innerText(),/提取失败 0 段[\s\S]*终审失败 [1-9]/);
+  assert.match(await a.locator('#at-log').innerText(),/验证失败/);
+  await click('report');await click('close');await open();
+  plainReview=false;
+  assert.equal(await a.locator('[data-do=failedOnly]').isEnabled(),true);
+  await click('failedOnly');assert.match(await a.locator('.ws-message').innerText(),/提取 0 组/);
+  await click('yes');await a.locator('footer').getByText(/本轮终审完成/).waitFor();
+  assert.equal(privateCalls.length,5);assert.equal(privateCalls.at(-1).tools[0].function.name,'canon_atlas_review');
+  assert.equal(await a.locator('[data-do=failedOnly]').isDisabled(),true);
+  await click('clear');await click('yes');await a.locator('footer').getByText(/缓存已清除/).waitFor();
+  assert.equal(await a.locator('[data-do=reviewOnly]').isDisabled(),true);
+  assert.equal(await a.locator('[data-do=failedOnly]').isDisabled(),true);
+  assert.equal(await count(),0);
+  await click('close');
+  await page.evaluate(()=>{delete context.chatCompletionSettings;delete context.getChatCompletionModel;if(window.fetch!==window.otherPlugin)throw Error('changed fetch');context.characters[0].avatar='Harbor.png';});
   await open();await check();assert.equal(await count(),0);
   assert.equal(await a.locator('#at-prefix-extract').inputValue(),'');
   await a.locator('#at-merge').fill('1');
@@ -178,7 +202,7 @@ try{
     await a.locator('#at-dashboard').waitFor();await page.waitForFunction(n=>waiters.length===n,n);
   };
   const release=()=>page.evaluate(()=>waiters.splice(0).forEach(fn=>fn()));
-  await start(2);await check();await shot('atlas-running');
+  await start(2);await check();await a.locator('#at-active').filter({hasText:'等待返回'}).waitFor();await shot('atlas-running');
   for(const [width,height] of [[320,610],[390,844],[740,360]]){
     await page.setViewportSize({width,height});await check();
     if(width===390)await shot('atlas-running-mobile');
@@ -203,8 +227,8 @@ try{
   await a.locator('footer').getByText(/已暂停/).waitFor();
   assert.equal(await count(),6);
   await page.setViewportSize({width:1440,height:920});
-  await click('run');
-  assert.match(await a.locator('.ws-message').innerText(),/提取 0 组/);
+  await click('reviewOnly');
+  assert.match(await a.locator('.ws-message').innerText(),/仅补做终审[\s\S]*提取 0 组/);
   await click('yes');await a.locator('footer').getByText(/本轮终审完成/).waitFor();
   await start(2);await click('stop');await a.locator('footer').getByText(/已停止/).waitFor();
   assert.equal(await page.evaluate(()=>window.interrupted),true);

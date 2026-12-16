@@ -44,6 +44,8 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   const owner=account(),chat=host.chatId(),set=await booksForCard();
   const key='atlas-v1:'+owner+':'+set.card;
   const cache=await localRecord<Cache>(owner,key,'read')||{};
+  const failedKey='atlas-failed:'+key;
+  const prior=await localRecord<string[]>(owner,failedKey,'read');
   const scoutKey='scout-v1:'+key;
   const notes=await localRecord<Notebook>(owner,scoutKey,'read')||{};
   const prefKey='periods:'+key;
@@ -123,6 +125,11 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   <small>提取负责把原文变成资料。终审负责对照引文、找遗漏和矛盾。</small>
   ${limits()}
   <button class="ws-primary" data-do="run">解析并终审</button>
+  <div class="at-recover">
+    <button data-do="reviewOnly" data-hint="只发已有提取结果、尚未终审的片段。不重新提取，也不补查。">仅补做终审</button>
+    <button data-do="failedOnly" data-hint="只重试精读范围内失败的片段。已有提取结果的直接补审。未开始或已有核对意见的不会重跑。">仅重试失败片段</button>
+  </div>
+  <small id="at-recovery"></small>
   <small>结果与引文自动保存在本机当前账户。切换模型只影响后续请求。可以逐段重做。</small>
   <button data-do="clear">清除此卡解析缓存</button></section>
   <section class="ws-timeline">
@@ -163,6 +170,8 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   const inside=(u:Unit)=>!focus.enabled||reasons.has(u.hash);
   let ac:AbortController|undefined,dirty=false,action:(()=>unknown)|undefined;
   const errors=new Map<string,string>();
+  if(Array.isArray(prior))for(const hash of prior)if(typeof hash==='string'&&!cache[hash]?.reviewed)
+    errors.set(hash,cache[hash]?'上次终审失败，已保留提取结果。':'上次提取失败，可以单独重试。');
   const scoutErrors=new Map<string,string>();
   let pool:Map<string,Candidate>|undefined;
   let queue:Candidate[]=[];
@@ -173,7 +182,10 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   const task=dashboard(dialog,valid);
   const live=()=>valid()&&(dialog.open||task.folded);
   const status=(s:string,bad=false)=>{const msg=find('footer span');msg.textContent=s;msg.classList.toggle('ws-error',bad);};
-  const persist=()=>localRecord(owner,key,'write',cache);
+  const persist=async(results=true)=>{
+    if(results)await localRecord(owner,key,'write',cache);
+    await localRecord(owner,failedKey,'write',[...errors.keys()]);
+  };
   function lock(){
     for(const el of dialog.querySelectorAll<HTMLElement>('header,nav,main'))el.inert=!!ac||!layer.hidden;
     btn('stop').hidden=!ac;layer.inert=!!ac;
@@ -208,7 +220,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     const pending=plan(units,cache,size(),errors);
     const merge=config.merge(),total=requestCount(pending,merge),current=pending.slice(0,config.limit('limit')),now=requestCount(current,merge);
     const fresh=current.filter(b=>!b.reviewOnly).length;
-    find('#at-cost').textContent='剩余约 '+total+' 次请求 · 本轮 '+current.length+' 组\n提取 '+fresh+' 次 + 终审约 '+(now-fresh)+' 批，预计 '+now+' 次。按每批装满估算，长资料、拆分和重试会增加次数。'+(tick('fill').checked?'写满后补查另计。':'')+(errors.size?'失败片段会改用小组。':'');
+    find('#at-cost').textContent='剩余约 '+total+' 次请求 · 本轮 '+current.length+' 组\n提取 '+fresh+' 次 + 终审约 '+(now-fresh)+' 批，预计 '+now+' 次。按每批装满估算，长资料、拆分和重试会增加次数。'+(tick('fill').checked?'写满后补查另计。':'')+(pending.some(b=>b.units.some(u=>errors.has(u.hash)))?'失败片段会改用小组。':'');
     return pending;
   }
   function showRange(){
@@ -369,6 +381,11 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     const blocks=units.map(u=>cache[u.hash]),pending=schedule(),ok=blocks.filter(b=>b?.approved).length;
     const ready=!!units.length&&!scan?.errors.length&&!expand;
     btn('run').disabled=!ready||!pending.length;
+    const todo=pending.flatMap(b=>b.units),bad=todo.filter(u=>errors.has(u.hash)).length;
+    const readyForReview=todo.filter(u=>cache[u.hash]).length;
+    btn('reviewOnly').disabled=!ready||!readyForReview;
+    btn('failedOnly').disabled=!ready||!bad;
+    find('#at-recovery').textContent='待终审 '+readyForReview+' 段，含终审失败。仅重试可选 '+bad+' 段，含提取失败。都按本轮组数上限处理。';
     btn('bulk').disabled=!blocks.some(b=>b?.reviewed&&!b.approved);
     btn('draft').disabled=btn('save').disabled=!ready||ok!==units.length||!blocks.some(b=>b?.items.some(r=>!r.exclude));
     find('#at-stats').textContent=scan?[
@@ -384,7 +401,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   }
   function reset(){
     find('#at-isolated').hidden=true;find('#at-held').replaceChildren();find('#at-warnings').textContent='';
-    scan=undefined;selected=undefined;units=[];errors.clear();page=0;pool=undefined;scoutErrors.clear();
+    scan=undefined;selected=undefined;units=[];page=0;pool=undefined;scoutErrors.clear();
     outline.clear();groups=[];origin=undefined;find('#at-period').innerHTML='';showRange();
     find<HTMLInputElement>('#at-find').value=find<HTMLSelectElement>('#at-filter').value='';
     draw();
@@ -443,7 +460,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       try{
         const send=await openAI(signal,rec,{model,mode:'json'},false,{timeout:settings.policy.timeout,charge:run.charge,record:run.record,channels:settings.channels});
         await scout({batches,parallel,model:name,signal,run,
-          send:async messages=>{check();const raw=await send('atlas_scout',messages,settings.output);check();return raw;},
+          send:async(messages,notify)=>{check();const raw=await send('atlas_scout',messages,settings.output,undefined,notify);check();return raw;},
           record:async(batch,hints,error,group)=>{
             check();
             const stage='AI 粗读 · 第 '+group+' 组';
@@ -499,25 +516,31 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       await applyFocus();status('已加入 '+added.length+' 段 · 请选择解析并终审。');
     });
   }
-  function prepare(one?:Unit){
+  function prepare(one?:Unit,mode:'normal'|'review'|'failed'='normal'){
     if(expand)throw Error('请先找到原片段，再进行补全。');
-    const batches=plan(one?[one]:units,cache,size(),errors).slice(0,config.limit('limit',true));
+    const source=one?[one]:mode==='review'?units.filter(u=>cache[u.hash]):mode==='failed'?units.filter(u=>errors.has(u.hash)):units;
+    const batches=plan(source,cache,size(),errors).slice(0,config.limit('limit',true));
     if(!batches.length||scan?.errors.length)return;
     const fresh=batches.filter(b=>!b.reviewOnly),review=value('review');
-    const fill=tick('fill').checked;
+    const fill=mode==='normal'&&tick('fill').checked;
     const work=batches.filter(b=>!b.reviewOnly||fill&&b.units.some(u=>needsCheck(u,cache[u.hash])));
     const routes=new Map(work.map(b=>[b.lane,route(b.lane)]));
     const models=new Map([...routes.values(),review].map(m=>[m,label(m)]));
     if([...models.values()].includes(''))throw Error('请重新选择有效连接。');
     const count=batches.reduce((n,b)=>n+b.units.length,0),chars=batches.flatMap(b=>b.units).reduce((n,u)=>n+u.body.length,0);
     const settings=config.config(requestCount(batches,config.merge()),false,requestCount(batches),work.length);
+    settings.fill=fill;
+    const purpose=mode==='review'?'仅补做终审 · 不提取，不补查。':mode==='failed'?'仅重试失败片段 · 已提取的直接补审，不补查。':'';
+    const details=settings.summary;
+    if(purpose)settings.summary=purpose+'\n'+details;
     ask('确认发送给所选模型',[
+      ...(purpose?[purpose]:[]),
       focus.enabled?'本轮只发精读范围内的片段。范围外简线不会提供给模型。':'全书精读 · 按本轮组数上限发送。',
-      count+' 段原文，共 '+chars+' 字符。提取 '+fresh.length+' 组，终审 '+batches.length+' 组，预计 '+Math.ceil(batches.length/settings.merge)+' 批。',settings.summary,
+      count+' 段原文，共 '+chars+' 字符。提取 '+fresh.length+' 组，终审 '+batches.length+' 组，预计 '+Math.ceil(batches.length/settings.merge)+' 批。',details,
       ...(batches.some(b=>b.units.some(u=>u.gate))?['包含尚未解锁的作者资料及条件，确认后会发给解析模型。不会发送当前变量值。']:[]),
       ...[...routes].map(([l,m])=>l+' · '+models.get(m)+' · '+routeInfo(ctx(),m,settings.channels.extract).info),
       '终审 · '+models.get(review)+' · '+routeInfo(ctx(),review,settings.channels.review).info,
-      '提取模型会收到对应片段、标题和关键词。终审还会收到候选资料和所选来源中的同名摘要。结果与引文缓存在本机，未确认的内容不会存入数据库。'
+      (work.length?'提取模型会收到对应片段、标题和关键词。终审还会收到':'终审会收到对应片段、标题、关键词、')+'候选资料和所选来源中的同名摘要。结果与引文缓存在本机，未确认的内容不会存入数据库。'
     ].join('\n'),'开始解析',()=>analyze(batches,models,settings));
   }
   async function analyze(batches:Batch[],models:Map<string,string>,settings:ReturnType<typeof config.config>){
@@ -532,21 +555,21 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     const modelInfo=[...new Set(batches.filter(b=>!b.reviewOnly||settings.fill&&b.units.some(u=>needsCheck(u,cache[u.hash]))).map(b=>b.lane+' · '+models.get(route(b.lane))))];
     const summary=[...modelInfo,'终审 · '+models.get(reviewer),settings.summary].join('\n');
     const run=task.start({...settings,summary},signal,batches.map(b=>b.units.length),false,batches.filter(b=>b.reviewOnly).reduce((n,b)=>n+b.units.length,0));
-    bar.hidden=false;bar.max=total;bar.value=0;status('准备模型连接…');
+    bar.hidden=false;bar.max=total;bar.value=0;status('已开始处理，可收起查看进度。');
     let saving=Promise.resolve();
     try{
       const failed=await execute({batches,cache,all:units,fill:settings.fill,
         checkpoint:async()=>{check();saving=saving.then(async()=>{await persist();});await saving;},
         parallel:settings.counts.extract,reviewParallel:settings.counts.review,merge:settings.merge,reviewChars:settings.reviewChars,signal,run,
         model:l=>models.get(route(l))!,reviewer:models.get(reviewer)!,
-        send:async(stage,lane,messages)=>{
+        send:async(stage,lane,messages,notify)=>{
           check();
           const m=stage==='atlas_extract'?route(lane):reviewer;
           if(models.get(m)!==label(m))throw Error('模型已切换，请重新确认。');
           if(!senders.has(m))senders.set(m,openAI(signal,rec,{model:m,mode:'json'},false,{timeout:settings.policy.timeout,charge:run.charge,record:run.record,channels:settings.channels}));
           const send=await senders.get(m)!;
           check();
-          const raw=await send(stage,messages,stage==='atlas_extract'?settings.output:settings.audit);
+          const raw=await send(stage,messages,stage==='atlas_extract'?settings.output:settings.audit,undefined,notify);
           check();return raw;
         },
         progress:async(b,phase,error,root)=>{
@@ -556,16 +579,14 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
           if(error&&!first)first=stage+' · '+error;
           for(const u of b.units)if(error)errors.set(u.hash,clean(error));else errors.delete(u.hash);
           rec?.add('atlas_check',error?'failed':'ok',stage+(error?' · '+clean(error):''));
-          if(!error){
-            saving=saving.then(async()=>{await persist();});await saving;
-          }
+          saving=saving.then(async()=>{await persist(!error);});await saving;
           task.record(group,phase,b.units.length,error?b.units.length:0,stage,error);
           if(error||phase==='review')done+=b.units.length;
           bar.value=done;status(stage+' · '+(error?'失败':'完成')+' '+b.units.length+' 段');
         }
       });
       rec?.finish({outcome:failed?'failed':'committed',where:failed?'atlas_check':undefined,reason:first||undefined,notes:['世界书解析 · 未改动聊天'],revision});
-      status(failed?'失败 '+failed+' 组 · '+clean(first)+'。可重新解析待处理组。':'本轮终审完成 · 请查看解析结果并确认。',!!failed);
+      status(failed?'失败 '+failed+' 组 · '+clean(first)+'。可选「仅重试失败片段」。':'本轮终审完成 · 请查看解析结果并确认。',!!failed);
     }catch(e){
       rec?.finish({outcome:signal.aborted?'cancelled':'failed',where:'atlas_check',reason:clean((e as Error).message),notes:[],revision});throw e;
     }finally{
@@ -646,7 +667,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     scout:prepareScout,suggest:()=>showFilter('suggest'),doubt:()=>showFilter('doubt'),core:()=>showFilter('core'),adopt,
     unadopt:()=>{focus.adopted=[];return applyFocus();},
     pin:()=>selected&&pin(selected),unpin:()=>{focus.pins=[];return applyFocus();},
-    close,scan:rescan,run:prepare,single:()=>prepare(selected),bulk,approve,draft:()=>compile(false),save:()=>compile(true),
+    close,scan:rescan,run:prepare,reviewOnly:()=>prepare(undefined,'review'),failedOnly:()=>prepare(undefined,'failed'),single:()=>prepare(selected),bulk,approve,draft:()=>compile(false),save:()=>compile(true),
     omit:()=>ask('排除当前片段','本段不会参加后续提取或终审，也不会写入资料包。可清除此段结果重新排队。','排除此段',async()=>{
       const hash=selected!.hash;
       cache[hash]={items:[],skip:'已由你手动排除',reviewed:true,approved:true,issues:[],model:'跳过',reviewer:'跳过',omitted:true};
@@ -668,6 +689,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     clear:()=>ask('清除本卡的本机缓存','将删除这张卡在本账户的全部粗读建议、采纳记录、解析结果和人工修订。不会删除数据库、世界书、工作台草稿和聊天。','清除本机缓存',async()=>{
       await localRecord(owner,scoutKey,'delete');for(const k of Object.keys(notes))delete notes[k];
       scoutErrors.clear();pool=undefined;focus.adopted=[];
+      await localRecord(owner,failedKey,'delete');
       await localRecord(owner,key,'delete');for(const k of Object.keys(cache))delete cache[k];errors.clear();await applyFocus();status('本机解析缓存已清除。');
     }),
     read:async()=>{

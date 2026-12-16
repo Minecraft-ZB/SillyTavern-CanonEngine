@@ -2,6 +2,7 @@
 // fragments. No unbounded retries. Draining a queue never cancels an in-flight save.
 export type Stage='extract'|'review'|'scout';
 export const stageName={extract:'提取',review:'终审',scout:'粗读'};
+export type Status=((phase:'等待返回'|'模型处理中'|'解析结果'|'验证结果')=>void)&{request?:number;group?:string};
 export type Policy={calls:number;rpm:number;usd:number;retries:number;split:boolean;timeout:number};
 export type LaneState={active:number;max:number;limit:number;good:number;last:string;consecutive:number;cool:number};
 export const truncated=(s:string)=>/答复被截断|输出被截断|finish_reason.{0,5}length/i.test(s);
@@ -15,7 +16,7 @@ export function positive(n:number){
 export function allowance(base:number,limit:number,extra:boolean){
   return limit||base+(extra?Math.max(6,Math.ceil(base/2)):0);
 }
-export type Usage={stage:Stage;model:string;route:string;ms:number;chars:number;limit?:number;finish:string;format?:'工具参数'|'文字答复'|'未识别到内容';estimated:boolean;usd?:number;
+export type Usage={request?:number;group?:string;stage:Stage;model:string;route:string;ms:number;chars:number;limit?:number;finish:string;format?:'工具参数'|'文字答复'|'结构化文字'|'普通文字'|'未识别到内容';estimated:boolean;usd?:number;
   input?:number;out?:number;reasoning?:number;visible?:number;cached?:number;off:boolean};
 export class AtlasRun{
   readonly lanes:Record<Stage,LaneState>;
@@ -25,25 +26,37 @@ export class AtlasRun{
   readonly log:string[]=[];
   readonly audits:string[]=[];
   readonly receipts:string[]=[];
+  readonly active=new Map<number,{label:string;start:number;phase:string}>();
+  checkTotal=0;checkDone=0;checkFailed=0;
+  merging='';
+  partial=0;plain=0;structured=0;
+  activity(){
+    const now=Date.now();
+    return [...this.active].map(([id,x])=>'#'+id+' · '+x.label+' · '+x.phase+' · '+Math.floor((now-x.start)/1000)+' 秒');
+  }
   toolReplies=0;textReplies=0;emptyReplies=0;
   input=0;out=0;thinking=0;visible=0;usageCount=0;details=0;estimated=0;ignored=0;cached=0;checks=0;added=0;
   record=(r:Usage)=>{
     const {stage,model,route,ms,chars,limit,finish,input,out,reasoning,visible,cached,usd}=r;
     if(r.format==='工具参数')this.toolReplies++;
-    else if(r.format==='文字答复')this.textReplies++;
+    else if(r.format==='普通文字'||r.format==='结构化文字'||r.format==='文字答复'){
+      this.textReplies++;
+      if(r.format==='普通文字')this.plain++;
+      if(r.format==='结构化文字')this.structured++;
+    }
     else if(r.format)this.emptyReplies++;
     if(input!=null||out!=null)this.usageCount++;
     if(visible!=null&&reasoning!=null)this.details++;
     this.input+=input??0;this.out+=out??0;this.thinking+=reasoning??0;this.visible+=visible??0;this.cached+=cached??0;
     if(r.estimated)this.estimated++;
     if(r.off&&reasoning)this.ignored++;
-    this.receipts.push([stageName[stage],model,route,ms+'ms','发送前 '+chars+' 字符','上限 '+(limit||'随连接'),
+    this.receipts.push([r.request?'请求 #'+r.request+' · '+stageName[stage]+' · '+r.group:stageName[stage],model,route,ms+'ms','发送前 '+chars+' 字符','上限 '+(limit||'随连接'),
       '输入 '+(input??'?')+' · 输出 '+(out??'?')+'（推理 '+(reasoning??'?')+' · 答复 '+(visible??'?')+'）',
       r.format?finish+' · '+r.format:finish,usd==null?'无报价':(r.estimated?'估算 ':'')+'$'+usd.toFixed(6)].join(' · '));
     this.change();
   };
   usage(){
-    return (this.receipts.length?'收到工具参数 '+this.toolReplies+' 次 · 文字答复 '+this.textReplies+' 次 · 未识别到内容 '+this.emptyReplies+' 次\n':'')+
+    return (this.receipts.length?'收到工具参数 '+this.toolReplies+' 次 · 文字答复 '+this.textReplies+' 次 · 未识别到内容 '+this.emptyReplies+' 次\n其中结构化文字 '+this.structured+' 次 · 普通文字 '+this.plain+' 次\n':'')+
       '已报 Token · 输入 '+this.input+' · 输出 '+this.out+' · 已报缓存命中 '+this.cached+'（'+this.usageCount+' 次有用量）'+
       '\n其中 '+this.details+' 次有明细 · 推理 '+this.thinking+' · 答复 '+this.visible+
       (this.estimated?' · '+this.estimated+' 次按内置价格估算':'')+(this.ignored?'\n注意 · 请求关闭推理后仍有 '+this.ignored+' 次报告推理用量，请检查模型和连接。':'')+
@@ -94,17 +107,22 @@ export class AtlasRun{
     lane.active++;this.attempted++;this.change();return;
   }
   split(){this.splits++;this.change();}
-  async call<T>(stage:Stage,group:string,fn:()=>Promise<T>):Promise<T>{
+  async call<T>(stage:Stage,group:string,fn:(status:Status)=>Promise<T>):Promise<T>{
     const lane=this.lanes[stage];
     for(let attempt=0;;attempt++){
       // Dispatch in the same turn as the reservation. A competing job can
       // hit the cap, but must not cancel the last already-counted request.
       for(let wait=this.enter(lane);wait;wait=this.enter(lane))await wait;
       const number=this.attempted;
+      const item={label:stageName[stage]+' · '+group,start:Date.now(),phase:'等待返回'};
+      this.active.set(number,item);
+      const status:Status=phase=>{if(this.active.has(number)&&item.phase!==phase){item.phase=phase;this.change();}};
+      status.request=number;status.group=group;
+      this.change();
       if(stage==='review'){this.audits.push('请求 #'+number+' · '+group);this.change();}
       try{
         this.check();
-        const result=await fn();
+        const result=await fn(status);
         this.signal.throwIfAborted();
         lane.last='';lane.consecutive=0;
         if(++lane.good>=4){lane.limit=Math.min(lane.limit+1,lane.max);lane.good=0;}
@@ -116,7 +134,7 @@ export class AtlasRun{
         const kind=truncated(msg)?'输出截断':limited(msg)?'接口限流':msg.replace(/\d+/g,'#').slice(0,80);
         this.errors++;lane.good=0;
         lane.consecutive=lane.last===kind?lane.consecutive+1:1;lane.last=kind;
-        this.log.push('请求 #'+number+' · '+stageName[stage]+' · '+group+(attempt?' · 重试 '+attempt:'')+' · '+msg.slice(0,500));
+        this.log.push('请求 #'+number+' · '+stageName[stage]+' · '+group+(attempt?' · 重试 '+attempt:'')+' · '+(/解析|验证/.test(item.phase)?'验证失败':item.phase)+' · '+msg.slice(0,500));
         if(limited(msg)){
           lane.limit=Math.max(1,Math.floor(lane.limit/2));
           lane.cool=Date.now()+Math.min(30000,1000*2**attempt);
@@ -125,7 +143,7 @@ export class AtlasRun{
         if(lane.consecutive>=5)this.pause(stageName[stage]+'连续 5 次出现同类错误 · '+kind);
         if(this.reason||!transient(msg)||attempt>=this.policy.retries)throw e;
         this.retries++;
-      }finally{lane.active--;this.change();}
+      }finally{this.active.delete(number);lane.active--;this.change();}
       await this.wait(Math.min(15000,1000*2**attempt));
     }
   }

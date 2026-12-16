@@ -1,7 +1,7 @@
-import {isolatedPost} from './atlas-transport';
+import {isolatedPost,untilAbort} from './atlas-transport';
 import {ctx,costOf,deepseekCost} from './st';
-import {applyChannel,defaultChannel,routeInfo,submission,submitResult,atlasCalls,parseSubmission,usageInfo,type Channels} from './atlas-channel';
-import type {Stage,Usage} from './atlas-run';
+import {applyChannel,defaultChannel,routeInfo,submission,submitResult,atlasCalls,atlasText,decodeAtlasText,usageInfo,type Channels} from './atlas-channel';
+import type {Stage,Usage,Status} from './atlas-run';
 import {post} from './checkpoint';
 import {credentialLabel,modelName} from './live-recall';
 import {clean,type Recording} from './monitor-model';
@@ -87,7 +87,7 @@ export async function openAI(signal:AbortSignal,rec?:Recording,choice:ModelChoic
     if(keys?.length!==1||!keys[0].id)throw Error('未找到唯一的工作台协作连接');
     secret=keys[0].id;
   }
-  return async(key:string,messages:Msg[],max:number,stop?:AbortSignal)=>{
+  return async(key:string,messages:Msg[],max:number,stop?:AbortSignal,status?:Status)=>{
     signal.throwIfAborted();stop?.throwIfAborted();
     if(modelChoices().find(o=>o.id===model)?.label!==label)throw Error('模型已切换，本次已停止。请重新发送。');
     const timer=new AbortController(),cancel=()=>timer.abort(),clock=setTimeout(cancel,(atlas?.timeout??180)*1000);
@@ -120,61 +120,66 @@ export async function openAI(signal:AbortSignal,rec?:Recording,choice:ModelChoic
         ...(channel.tools?{tools:allowed,tool_choice:'auto',function_calling_plain_text:false}:{})
       }:native?{tools}:{};
       const startedAt=Date.now();
+      const wait=<T>(p:Promise<T>)=>atlas?untilAbort(timer.signal,p):p;
       if(route?.direct){
-        data=await isolatedPost({chat_completion_source:'deepseek',model:route.profile?.model||modelName,
-          secret_id:route.profile?.['secret-id']||secret,stream:false,messages:payload,
-          ...(output?{max_tokens:output}:{}),...overrides},c.getRequestHeaders(),timer.signal);
+        const endpoint=route.endpoint??{chat_completion_source:'deepseek',model:modelName,secret_id:secret};
+        data=await wait(isolatedPost({...endpoint,type:'quiet',stream:false,messages:payload,
+          ...(output?{max_tokens:output}:{}),...overrides},c.getRequestHeaders(),timer.signal,status));
       }else if(model==='flash'){
-        data=await post('backends/chat-completions/generate',timer.signal,{
+        data=await wait(post('backends/chat-completions/generate',timer.signal,{
           chat_completion_source:'deepseek',model:modelName,secret_id:secret,stream:false,temperature:0,max_tokens:output,...(atlas?overrides:{reasoning_effort:'off'}),
           messages:payload,...(native?{tools}:key==='work_ai'?{json_schema:responseSchema(init)}:{}),
-        },native||!!atlas);
+        },native||!!atlas));
       }else if(model==='story'){
         if(c.mainApi==='openai'&&c.generateTaskSenders?.sendOpenAIRequest){
-          data=await c.generateTaskSenders.sendOpenAIRequest('quiet',payload,timer.signal,{
+          data=await wait<any>(c.generateTaskSenders.sendOpenAIRequest('quiet',payload,timer.signal,{
             responseLength:output,requestScope:'extension_internal',replaceTools:true,tools:allowed,allowStreamingForQuiet:false,
             ...(atlas&&channel.tools?{functionCallMode:'native'}:{}),
-          });
+          }));
         }else{
           const opts={prompt:payload,responseLength:output,trimNames:false,signal:timer.signal};
-          data=c.generateRawData?await c.generateRawData(opts):await c.generateRaw(opts);
+          data=await wait<any>(c.generateRawData?c.generateRawData(opts):c.generateRaw(opts));
         }
       }else{
-        data=await c.ConnectionManagerRequestService.sendRequest(profile,payload,output,
-          {stream:false,signal:timer.signal,extractData:false,includePreset:false},overrides);
+        data=await wait<any>(c.ConnectionManagerRequestService.sendRequest(profile,payload,output,
+          {stream:false,signal:timer.signal,extractData:false,includePreset:false},overrides));
       }
       timer.signal.throwIfAborted();
       if(atlas&&data?.error&&/429|rate.limit|too many requests/i.test(String(data.error?.code)+' '+String(data.error?.message||data.error)))throw Error('HTTP 429 · 接口限流');
       if(!data||data.error)throw Error('所选模型没有完成请求');
+      status?.('解析结果');
       const quote=costOf(data).usd,u=data.usage;
-      const estimate=(model==='flash'||route?.direct)&&quote==null?deepseekCost(data.model||route?.profile?.model||modelName,u,started):null;
+      const estimate=(model==='flash'||route?.direct&&route.ds)&&quote==null?deepseekCost(data.model||route?.profile?.model||modelName,u,started):null;
       const usage=usageInfo(data);
       const finish=String(data.choices?.[0]?.finish_reason||data.stop_reason||data.candidates?.[0]?.finishReason||'');
       const first=data.choices?.[0],calls=atlas?atlasCalls(data):first?.message?.tool_calls;
       const reply=first?.message?.content??first?.text??data.content??data.results?.[0]?.text;
-      const hasText=typeof data==='string'?data.trim():typeof reply==='string'?reply.trim():
-        Array.isArray(reply)?reply.some((v:any)=>v?.text):data.candidates?.[0]?.content?.parts?.some?.((v:any)=>v?.text);
+      const readable=atlas?atlasText(data):'';
+      const structured=/^(?:[\[{\x60]|<function[=:]|<tool_call>)/.test(readable);
       costKnown=true;atlas?.charge(quote??estimate??null);
-      if(atlas&&route)atlas.record?.({stage,model:label,route:route.info,ms:Date.now()-startedAt,
-        format:calls?.length?'工具参数':hasText?'文字答复':'未识别到内容',
+      if(atlas&&route)atlas.record?.({request:status?.request,group:status?.group,stage,model:label,route:route.info,ms:Date.now()-startedAt,
+        format:calls?.length?'工具参数':structured?'结构化文字':readable?'普通文字':'未识别到内容',
         chars:JSON.stringify(payload).length,limit:output,finish:/^[a-z_]{1,32}$/i.test(finish)?finish:'未报告',
         estimated:estimate!=null,usd:quote??estimate??undefined,off:route.effort==='off',...usage});
       request?.({model:data.model||label,input:u?.prompt_tokens,output:u?.completion_tokens,cached:u?.prompt_cache_hit_tokens,
         usd:quote??estimate??undefined,estimated:estimate!=null});
       if(first?.finish_reason==='length'||atlas&&/max_tokens|^length$/i.test(first?.finish_reason||data.stop_reason||data.candidates?.[0]?.finishReason||''))throw Error('模型答复被截断'+(atlas?' · '+(usage.reasoning?'推理 '+usage.reasoning+'，答复 '+(usage.visible??'未知')+' · ':'')+(output?'指定上限 '+output:'连接或模型默认上限'):'，请缩小本批范围'));
-      if(atlas&&channel.tools&&calls?.length){
-        const result=submitResult(stage,calls);done?.('ok');return result;
+      if(atlas){
+        let result:string;
+        if(calls?.length){
+          if(!channel.tools)throw Error('当前模式未启用原生工具');
+          result=submitResult(stage,calls);
+        }else if(structured)result=decodeAtlasText(readable,stage,channel.tools);
+        else if(readable)throw Error('只收到普通文字，缺少逐段编号和结构化结果，未自动判为通过。请检查该步骤的预设或工具设置。');
+        else if(finish==='tool_calls')throw Error('模型标记了工具调用，但没有返回参数或可读的 JSON。请检查连接的工具设置。');
+        else throw Error('模型没有返回可读取的文字或工具参数');
+        status?.('验证结果');
+        done?.('ok');return result;
       }
       if(calls?.length&&!native)throw Error('当前模式未启用原生工具');
       if(!atlas&&first?.finish_reason==='tool_calls'&&!calls?.length)throw Error('模型请求了工具，但返回中缺少调用参数。');
       const text=calls?.length?toolResult(calls):typeof data==='string'?data:
-        atlas&&Array.isArray(reply)?reply.filter(v=>v?.type==='text').map(v=>v.text).join(''):
         reply??c.extractMessageFromData?.(data,c.mainApi);
-      if(atlas&&typeof text==='string'&&text.trim()){
-        const result=JSON.stringify(parseSubmission(text,stage));
-        done?.('ok');return result;
-      }
-      if(atlas&&finish==='tool_calls')throw Error('模型标记了工具调用，但没有返回参数或可读的 JSON。请检查连接的工具设置。');
       if(typeof text!=='string'||!text.trim())throw Error('模型没有返回有效文字');
       if(key==='work_ai'&&!/^\s*(?:\{|```)/.test(text))throw Error(native?'原生工具只返回了普通文字，可能被预设转换。':'模型未按约定返回 JSON，未生成提案。');
       if(calls?.length)rec?.add('work_tools','ok','收到 '+calls.length+' 个工具请求');

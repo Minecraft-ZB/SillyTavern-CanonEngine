@@ -14,7 +14,7 @@ const parameters={
   reviewOutput:['终审输出上限',0,'留空或填 0 由连接决定。多组一起审核时需留出核对意见的空间。'],
   scoutOutput:['粗读输出上限',0,'留空或填 0 不指定上限。手填时单位是模型计量文字的 Token。'],
   timeout:['等待秒数',300,'每次请求单独计时。到时会尝试中止，已发出的请求仍可能收费。最长 86400 秒。'],
-  retries:['临时故障重试次数',2,'接口限流、连接中断或超时后再试，最多 5 次。填 0 不重试。截断另用拆分处理。'],
+  retries:['临时故障重试次数',2,'接口限流、连接中断或超时后再试，最多 5 次。开启后，终审漏答或编号有误的片段还会单独补审一次。填 0 不重试。截断另用拆分处理。'],
   rpm:['每分钟最多请求',0,'提取和终审共享这一额度。填 0 不额外限速。若接口规定每分钟 60 次，可先填 50。'],
   calls:['本轮请求次数上限',0,'提取、终审、拆分和重试都算一次。填 0 自动计算，发送前会列出最多几次。达到上限就暂停。'],
   usd:['费用暂停线（美元）',0,'填 0 不检查金额。按已收到的报价或估算暂停。开着时遇到不报金额的连接也会暂停。已发请求可能让总额超出。'],
@@ -41,8 +41,8 @@ export function limits(scout=false){
 const stages:Stage[]=['extract','review','scout'];
 export const channelPanel=`<div class="at-group at-channel">
   <strong>仅用于世界解析</strong>
-  <label class="at-tick"><input id="at-isolate" type="checkbox" checked data-hint="只用所选连接的模型和凭据编号，通过本机酒馆单独发送。不会关闭其他插件。">优先使用 DeepSeek 解析专线</label>
-  <small>普通 DeepSeek 预设默认请求关闭推理。跟随正文、代理、限速或特殊连接仍走酒馆，实际方式在发送前显示。</small>
+  <label class="at-tick"><input id="at-isolate" type="checkbox" checked data-hint="只用所选连接的模型和凭据编号，通过本机酒馆单独发送。不会关闭其他插件。">优先使用解析专线</label>
+  <small>跟随正文也可单独接收解析结果，包括自定义 Gemini 连接。DeepSeek 默认请求关闭推理。需要酒馆处理代理、限速或特殊参数时仍走酒馆连接。发送前请核对。</small>
   <label class="at-tick"><input id="at-fill" type="checkbox" checked data-hint="写满资料项时最多再查一轮，保留第一份结果。会额外计次计费。">提取写满时再查一次遗漏</label>
   <small>只补查已写满的片段，包括待终审的旧结果。已确认的资料不变。</small>
   <details><summary>推理强度、前置提示词与工具</summary>
