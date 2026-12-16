@@ -258,6 +258,8 @@ async function init() {
     document.getElementById('ce-prompts')?.remove();
     document.querySelector<HTMLDialogElement>('#ce-bridge')?.close();
     const atlas=document.querySelector<HTMLDialogElement>('#ce-atlas');
+    atlas?.dispatchEvent(new Event('ce-leave'));
+    document.getElementById('ce-atlas-resume')?.remove();
     atlas?.close();atlas?.remove();
     const studio=document.querySelector<HTMLDialogElement>('#ce-studio');
     studio?.close();studio?.remove();

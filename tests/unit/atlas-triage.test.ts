@@ -94,10 +94,12 @@ describe('AI assisted reading of undated lore',()=>{
     await scout(options);
     expect(send).toHaveBeenCalledTimes(batches.length);
     expect(count).toBe(776);expect(peak).toBe(3);expect(max).toBeLessThanOrEqual(20000);
-    await expect(scout({...options,parallel:7})).rejects.toThrow();
-    await expect(scout({...options,batches:retried})).rejects.toThrow();
+    await scout({...options,parallel:9,batches:retried});
+    expect(peak).toBe(9);expect(count).toBe(1552);
+    await expect(scout({...options,parallel:0})).rejects.toThrow();
+    await expect(scout({...options,parallel:2.5})).rejects.toThrow();
     await expect(scout({...options,signal:AbortSignal.abort()})).rejects.toThrow();
-    expect(send).toHaveBeenCalledTimes(batches.length);
+    expect(send).toHaveBeenCalledTimes(batches.length+retried.length);
   });
   it('does not persist interrupted replies or launch extra work after a failed save',async()=>{
     const {all}=await sample();

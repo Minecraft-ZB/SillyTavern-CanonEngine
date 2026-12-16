@@ -54,6 +54,8 @@ const shell=()=>`<header><b>${symbol('graph')} 世界线工作台</b>
 
 interface Actions {refresh():void;configured():boolean;preview(pack:LoadedPack,back:()=>void):void;start(text:string):void}
 export function openWorldStudio(host:StHost,engine:CanonEngine,actions:Actions){
+  const folded=document.getElementById('ce-atlas-resume');
+  if(folded){folded.click();return;}
   if(document.getElementById('ce-studio'))return;
   const owner=account(),chat=host.chatId(),dialog=document.createElement('dialog');
   dialog.id='ce-studio';dialog.setAttribute('aria-label','世界线工作台');dialog.innerHTML=shell();

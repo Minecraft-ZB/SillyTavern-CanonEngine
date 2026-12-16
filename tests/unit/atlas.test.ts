@@ -54,7 +54,7 @@ describe('world book atlas',()=>{
     expect(send).toHaveBeenCalledTimes(24);
     expect(plan(all,cache,'small')).toHaveLength(1988);
   });
-  it('bounds concurrency, audits after the last extraction, retries only a failed review',async()=>{
+  it('overlaps review with independent extraction, retries only a failed review',async()=>{
     let running=0,peak=0,finished=0,fail=true,calls=0;
     const cache:Cache={};
     const send:Send=async(k,l,m)=>{
@@ -62,13 +62,12 @@ describe('world book atlas',()=>{
       await new Promise(r=>setTimeout(r,5));running--;
       if(k==='atlas_extract')finished++;
       else{
-        expect(finished).toBe(5);
-        if(fail){fail=false;return '{"reviews":[]}';}
+        if(fail){expect(finished).toBeLessThan(5);fail=false;return '{"reviews":[]}';}
       }
       return response(k,JSON.parse(m[1].content));
     };
     expect(await execute(options(cache,send))).toBe(1);
-    expect(peak).toBe(3);expect(calls).toBe(10);
+    expect(peak).toBeGreaterThan(3);expect(peak).toBeLessThanOrEqual(6);expect(calls).toBe(10);
     expect(plan(many,cache).map(b=>b.reviewOnly)).toEqual([true]);
     expect(await execute(options(cache,send))).toBe(0);expect(calls).toBe(11);
     expect(Object.values(cache).every(b=>b.reviewer==='independent'&&!b.approved)).toBe(true);

@@ -1,4 +1,5 @@
 import {lanes,type Unit,type Lane} from './atlas-source';
+import {AtlasRun,Pause,positive,truncated} from './atlas-run';
 import {marks} from './atlas-outline';
 
 export const kinds={person:'人物',relation:'关系',place:'地点',org:'组织',history:'历史',quest:'条件事件',rule:'规则',item:'物品',secret:'秘密'};
@@ -8,7 +9,7 @@ export interface Item {
 }
 export interface Block {
   items:Item[];skip:string;issues:string[];reviewed:boolean;approved:boolean;
-  model:string;reviewer?:string;omitted?:boolean;
+  model:string;reviewer?:string;omitted?:boolean;split?:boolean;
 }
 export type Cache=Record<string,Block>;
 export type Batch={lane:Lane;units:Unit[];reviewOnly:boolean};
@@ -122,7 +123,7 @@ export function peers(u:Unit,b:Block,index:ReturnType<typeof crossIndex>){
   for(const r of b.items){
     if(r.exclude)continue;
     const key=r.kind+'-'+(r.kind==='relation'?[...r.people].sort().join('/') : r.name);
-    for(const p of (index.get(key)||[]).slice(0,20)){
+    for(const p of index.get(key)||[]){
       if(p.hash!==u.hash)out.add(r.name+' · '+p.text.slice(0,160));
       if(out.size===4)break;
     }
@@ -130,57 +131,139 @@ export function peers(u:Unit,b:Block,index:ReturnType<typeof crossIndex>){
   }
   return [...out];
 }
+// Preserve the original source id throughout a split. Quotes still have to
+// match that source, even if the model was given a short piece of neighbouring text.
+function divide(body:string){
+  const mid=Math.floor(body.length/2),radius=Math.floor(mid/2);
+  let cut=mid;
+  for(let n=0;n<radius;n++){
+    const pos=[mid-n,mid+n].find(i=>/[\n。！？；]/.test(body[i-1]));
+    if(pos!==undefined){cut=pos;break;}
+  }
+  if(/[\uDC00-\uDFFF]/.test(body[cut]))cut++;
+  return [body.slice(0,cut),body.slice(cut)];
+}
 export async function execute(opts:{
-  batches:Batch[];all:Unit[];cache:Cache;signal:AbortSignal;parallel:number;send:Send;
+  batches:Batch[];all:Unit[];cache:Cache;signal:AbortSignal;parallel:number;reviewParallel?:number;send:Send;run?:AtlasRun;
   model:(lane:Lane)=>string;reviewer:string;
-  progress:(b:Batch,phase:'extract'|'review',error?:string)=>Promise<void>;
+  progress:(b:Batch,phase:'extract'|'review',error?:string,root?:Batch)=>Promise<void>;
 }){
-  const {batches,all,cache,signal,parallel,send,progress}=opts;
-  if(!Number.isInteger(parallel)||parallel<1||parallel>6||batches.length>64)throw Error('单轮最多 64 组、6 路并发');
-  let failed=0;
-  const ready=new Set(batches.filter(b=>b.reviewOnly));
-  async function pool(queue:Batch[],phase:'extract'|'review',fn:(b:Batch)=>Promise<void>){
-    let cursor=0,halt=false;
-    async function worker(){
-      while(!halt&&cursor<queue.length){
-        signal.throwIfAborted();
-        const b=queue[cursor++];
-        let error:string|undefined;
-        try{await fn(b);}
-        catch(e){signal.throwIfAborted();failed++;error=(e as Error).message||'解析失败';}
-        try{await progress(b,phase,error);}catch(e){halt=true;throw e;}
+  const {batches,all,cache,signal,parallel,send,progress,run}=opts;
+  const limits={extract:positive(parallel),review:positive(opts.reviewParallel??parallel)};
+  type Phase=keyof typeof limits;
+  type Job={b:Batch;root:Batch;depth:number};
+  const pending:{extract:Job[];review:Job[]}={extract:[],review:[]};
+  const ordinal=new Map(batches.map((b,i)=>[b,i+1]));
+  for(const b of batches)pending[b.reviewOnly?'review':'extract'].push({b,root:b,depth:0});
+  const failed=new Set<Batch>();
+  // A review sees all results available at dispatch. The final local pass
+  // rebuilds this index from the complete cache, including later arrivals.
+  const index=crossIndex(all,cache);
+  const splitOK=(e:unknown,depth:number)=>run?.policy.split&&!run.reason&&depth<3&&truncated((e as Error)?.message||'');
+  async function process({b,root,depth}:Job,phase:Phase){
+    const label=b.lane+' · 第 '+ordinal.get(root)+' 组 · '+b.units.length+' 段'+(depth?'（拆分第 '+depth+' 层）':'');
+    const call=<T>(fn:()=>Promise<T>)=>run?run.call(phase,label,fn):fn();
+    const read=(rows:ReturnType<typeof payload>,context='')=>call(async()=>{
+      const raw=await send('atlas_extract',b.lane,messages(focus[b.lane]+instructions+'逐段覆盖不同日期、人物和因果。保持每条事件的原文日期在 quote 内，不得为压缩篇幅合并不同日期的事件。'+
+        (context?'邻近原文仅用于理解指代，不提取、不引用邻近原文。':''),context?rows.map(x=>({...x,context})):rows));
+      signal.throwIfAborted();
+      return extract(raw,b.units,opts.model(b.lane));
+    });
+    async function fragment(body:string,context:string,n:number):Promise<Block>{
+      try{return (await read([{...payload(b.units)[0],body}],context))[0];}
+      catch(e){
+        if(!splitOK(e,n)||body.length<160)throw e;
+        return halves(body,n);
       }
     }
-    const settled=await Promise.allSettled(Array.from({length:Math.min(parallel,queue.length)},worker));
-    signal.throwIfAborted();
-    for(const x of settled)if(x.status==='rejected')throw x.reason;
+    async function halves(body:string,n:number):Promise<Block>{
+      run!.split();
+      const [left,right]=divide(body);
+      const a=await fragment(left,'后文 '+right.slice(0,80),n+1);
+      const c=await fragment(right,'前文 '+left.slice(-80),n+1);
+      const items=[...new Map([...a.items,...c.items].map(x=>[JSON.stringify(x),x])).values()];
+      return {...a,items,skip:items.length?'':[a.skip,c.skip].filter(Boolean).join(' / '),split:true};
+    }
+    const review=(rows:(ReturnType<typeof payload>[number]&{items:Item[];skip:string;references:string[]})[],n:number):Promise<string[][]>=>
+      call(async()=>{
+        const raw=await send('atlas_review',b.lane,messages(audit,rows));
+        signal.throwIfAborted();
+        return decode(raw,'reviews',rows.length).map(x=>{
+          if(!Array.isArray(x.issues))throw Error('审查缺少问题清单');
+          return strings(x.issues,500);
+        });
+      }).catch(async e=>{
+        if(!splitOK(e,n)||rows.length!==1||rows[0].items.length<2)throw e;
+        run!.split();
+        const row=rows[0],cut=Math.ceil(row.items.length/2);
+        const a=await review([{...row,items:row.items.slice(0,cut)}],n+1);
+        const z=await review([{...row,items:row.items.slice(cut)}],n+1);
+        return [[...new Set([...a[0],...z[0],'本段终审按资料拆分，请核对跨项关联。'])]];
+      });
+    try{
+      if(phase==='extract'){
+        let rows:Block[];
+        try{rows=await read(payload(b.units));}
+        catch(e){
+          if(!splitOK(e,depth)||b.units.length!==1||b.units[0].body.length<160)throw e;
+          rows=[await halves(b.units[0].body,depth)];
+        }
+        signal.throwIfAborted();
+        b.units.forEach((u,i)=>cache[u.hash]=rows[i]);
+        for(const [key,values] of crossIndex(b.units,cache)){
+          const list=index.get(key)||[];list.push(...values);index.set(key,list);
+        }
+      }else{
+        const data=payload(b.units).map((input,i)=>{
+          const u=b.units[i],block=cache[u.hash];
+          return {...input,items:block.items,skip:block.skip,references:peers(u,block,index)};
+        });
+        const rows=await review(data,depth);
+        signal.throwIfAborted();
+        b.units.forEach((u,i)=>{
+          const block=cache[u.hash],evidence=block.items.map(r=>r.quote).join('\n');
+          const cited=marks(evidence);
+          const missing=[...new Set(marks(u.body).filter(m=>!cited.some(c=>c.axis===m.axis&&c.lo===m.lo&&c.hi===m.hi)).map(m=>m.label))];
+          if(missing.length)rows[i].push('引文未覆盖的时间线索，请检查是否漏项 · '+missing.slice(0,8).join('、')+(missing.length>8?' 等共 '+missing.length+' 处':''));
+          if(block.items.length>=12)rows[i].push('本段已达到 12 项，请检查是否需要手动补充。');
+          if(block.split)rows[i].push('曾按原文拆分提取，请核对分界处的事实和指代。');
+          Object.assign(block,{reviewed:true,issues:rows[i],reviewer:opts.reviewer});
+        });
+      }
+    }catch(e){
+      signal.throwIfAborted();
+      if(e instanceof Pause)return;
+      if(splitOK(e,depth)&&b.units.length>1){
+        run!.split();
+        const cut=Math.ceil(b.units.length/2);
+        // Try the smaller payloads before dispatching more full-sized groups.
+        const halves=[b.units.slice(0,cut),b.units.slice(cut)];
+        pending[phase].splice(cursor[phase],0,...halves.map(units=>({b:{...b,units},root,depth:depth+1})));
+        return;
+      }
+      failed.add(root);
+      await progress(b,phase,(e as Error).message||'解析失败',root);
+      return;
+    }
+    await progress(b,phase,undefined,root);
+    if(phase==='extract')pending.review.push({b,root,depth:0});
   }
-  await pool(batches.filter(b=>!b.reviewOnly),'extract',async b=>{
-    const raw=await send('atlas_extract',b.lane,messages(focus[b.lane]+instructions+'逐段覆盖不同日期、人物和因果。保持每条事件的原文日期在 quote 内，不得为压缩篇幅合并不同日期的事件。',payload(b.units)));
-    signal.throwIfAborted();
-    const rows=extract(raw,b.units,opts.model(b.lane));
-    b.units.forEach((u,i)=>cache[u.hash]=rows[i]);ready.add(b);
+  // A slow extraction cannot block the other groups' reviews. Stop admitting
+  // work on a storage failure but wait for all live tasks before unlocking.
+  const active={extract:0,review:0},cursor={extract:0,review:0};
+  await new Promise<void>((resolve,reject)=>{
+    let fatal:unknown;
+    function pump(){
+      for(const phase of ['review','extract'] as const){
+        while(!fatal&&!signal.aborted&&!run?.reason&&active[phase]<limits[phase]&&cursor[phase]<pending[phase].length){
+          const job=pending[phase][cursor[phase]++];active[phase]++;
+          void process(job,phase).catch(e=>{fatal=e;}).finally(()=>{active[phase]--;pump();});
+        }
+      }
+      if(!active.extract&&!active.review)fatal?reject(fatal):resolve();
+    }
+    pump();
   });
-  const index=crossIndex(all,cache);
-  await pool(batches.filter(b=>ready.has(b)),'review',async b=>{
-    const data=payload(b.units).map((input,i)=>{
-      const u=b.units[i],block=cache[u.hash];
-      return {...input,items:block.items,skip:block.skip,references:peers(u,block,index)};
-    });
-    const raw=await send('atlas_review',b.lane,messages(audit,data));
-    signal.throwIfAborted();
-    const rows=decode(raw,'reviews',b.units.length).map(x=>{
-      if(!Array.isArray(x.issues))throw Error('审查缺少问题清单');
-      return strings(x.issues,500);
-    });
-    b.units.forEach((u,i)=>{
-      const block=cache[u.hash],evidence=block.items.map(r=>r.quote).join('\n');
-      const cited=marks(evidence);
-      const missing=[...new Set(marks(u.body).filter(m=>!cited.some(c=>c.axis===m.axis&&c.lo===m.lo&&c.hi===m.hi)).map(m=>m.label))];
-      if(missing.length)rows[i].push('引文未覆盖的时间线索，请检查是否漏项 · '+missing.slice(0,8).join('、')+(missing.length>8?' 等共 '+missing.length+' 处':''));
-      if(block.items.length===12)rows[i].push('本段已达到 12 项上限，请检查是否需要手动补充。');
-      Object.assign(block,{reviewed:true,issues:rows[i],reviewer:opts.reviewer});
-    });
-  });
-  return failed;
+  signal.throwIfAborted();run?.check();
+  return failed.size;
 }

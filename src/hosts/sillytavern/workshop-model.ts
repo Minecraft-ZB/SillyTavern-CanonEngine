@@ -72,7 +72,8 @@ export function toolResult(calls:unknown){
 }
 
 type Msg={role:string;content:string};
-export async function openAI(signal:AbortSignal,rec?:Recording,choice:ModelChoice=defaults,init=false){
+export async function openAI(signal:AbortSignal,rec?:Recording,choice:ModelChoice=defaults,init=false,
+  atlas?:{timeout:number;charge:(usd:number|null)=>void}){
   const {model,mode}=choice;
   const label=modelChoices().find(o=>o.id===model)?.label;
   if(!label)throw Error('所选连接已不存在，请重新选择工作台模型');
@@ -86,9 +87,10 @@ export async function openAI(signal:AbortSignal,rec?:Recording,choice:ModelChoic
   return async(key:string,messages:Msg[],max:number,stop?:AbortSignal)=>{
     signal.throwIfAborted();stop?.throwIfAborted();
     if(modelChoices().find(o=>o.id===model)?.label!==label)throw Error('模型已切换，本次已停止。请重新发送。');
-    const timer=new AbortController(),cancel=()=>timer.abort(),clock=setTimeout(cancel,180000);
+    const timer=new AbortController(),cancel=()=>timer.abort(),clock=setTimeout(cancel,(atlas?.timeout??180)*1000);
+    const output=atlas&&max===0?undefined:max;
     signal.addEventListener('abort',cancel);stop?.addEventListener('abort',cancel);
-    const request=rec?.request(key,label),done=rec?.begin(key,undefined,max);
+    const request=rec?.request(key,label),done=rec?.begin(key,undefined,output);
     const started=new Date(), c=ctx(), profile=model.slice(8);
     // The same response hooks can affect both the story and dedicated transports.
     const native=mode==='native'&&key==='work_ai'&&(model==='flash'||
@@ -101,34 +103,37 @@ export async function openAI(signal:AbortSignal,rec?:Recording,choice:ModelChoic
         '\n本次仅用文字传递工具请求。严格返回单个 JSON 对象，不使用原生工具或正文格式。每次只选一种：查阅（search 或 read，结果在下一次 chain 中）或答复（answer 和 edits，有修改时 edits 必须列出实际改动）。';
     }
     if(mode==='read'&&key==='work_ai')prompt[0].content+='\n本次只读。可以查询和读取，不得提出改动，edits 必须为空。';
+    let costKnown=false;
     try{
       let data;
       if(model==='flash'){
         data=await post('backends/chat-completions/generate',timer.signal,{
-          chat_completion_source:'deepseek',model:modelName,secret_id:secret,stream:false,temperature:0,max_tokens:max,reasoning_effort:'off',
+          chat_completion_source:'deepseek',model:modelName,secret_id:secret,stream:false,temperature:0,max_tokens:output,reasoning_effort:'off',
           messages:prompt,...(native?{tools}:key==='work_ai'?{json_schema:responseSchema(init)}:{}),
         },native);
       }else if(model==='story'){
         if(c.mainApi==='openai'&&c.generateTaskSenders?.sendOpenAIRequest){
           data=await c.generateTaskSenders.sendOpenAIRequest('quiet',prompt,timer.signal,{
-            responseLength:max,requestScope:'extension_internal',replaceTools:true,tools:native?tools:[],allowStreamingForQuiet:false,
+            responseLength:output,requestScope:'extension_internal',replaceTools:true,tools:native?tools:[],allowStreamingForQuiet:false,
           });
         }else{
-          const opts={prompt,responseLength:max,trimNames:false,signal:timer.signal};
+          const opts={prompt,responseLength:output,trimNames:false,signal:timer.signal};
           data=c.generateRawData?await c.generateRawData(opts):await c.generateRaw(opts);
         }
       }else{
-        data=await c.ConnectionManagerRequestService.sendRequest(profile,prompt,max,
+        data=await c.ConnectionManagerRequestService.sendRequest(profile,prompt,output,
           {stream:false,signal:timer.signal,extractData:false,includePreset:false},native?{tools}:{});
       }
       timer.signal.throwIfAborted();
+      if(atlas&&data?.error&&/429|rate.limit|too many requests/i.test(String(data.error?.code)+' '+String(data.error?.message||data.error)))throw Error('HTTP 429 · 接口限流');
       if(!data||data.error)throw Error('所选模型没有完成请求');
       const quote=costOf(data).usd,u=data.usage;
       const estimate=model==='flash'&&quote==null?deepseekCost(data.model||modelName,u,started):null;
+      costKnown=true;atlas?.charge(quote??estimate??null);
       request?.({model:data.model||label,input:u?.prompt_tokens,output:u?.completion_tokens,cached:u?.prompt_cache_hit_tokens,
         usd:quote??estimate??undefined,estimated:estimate!=null});
       const first=data.choices?.[0],calls=first?.message?.tool_calls;
-      if(first?.finish_reason==='length')throw Error('模型答复被截断，请缩小本批范围');
+      if(first?.finish_reason==='length'||atlas&&/max_tokens|^length$/i.test(first?.finish_reason||data.stop_reason||data.candidates?.[0]?.finishReason||''))throw Error('模型答复被截断，请缩小本批范围');
       if(calls?.length&&!native)throw Error('当前模式未启用原生工具');
       if(first?.finish_reason==='tool_calls'&&!calls?.length)throw Error('模型请求了工具，但返回中缺少调用参数。');
       const text=calls?.length?toolResult(calls):typeof data==='string'?data:
@@ -138,6 +143,7 @@ export async function openAI(signal:AbortSignal,rec?:Recording,choice:ModelChoic
       if(calls?.length)rec?.add('work_tools','ok','收到 '+calls.length+' 个工具请求');
       done?.('ok');return text;
     }catch(e){
+      if(!costKnown)atlas?.charge(null);
       const reason=clean(String((e as Error)?.message||'模型请求失败'));
       const error=timer.signal.aborted?'请求取消或超时':native?reason.replace(/[。！]+$/,'')+'。可切换到「兼容工具」后重试。':reason;
       request?.({error});done?.('failed',error);throw Error(error);

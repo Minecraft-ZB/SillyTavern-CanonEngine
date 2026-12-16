@@ -1,3 +1,5 @@
+import {options,help,limits,safeguards} from './atlas-controls';
+import {dashboard,panel} from './atlas-dashboard';
 import {newId,sha256,type CanonEngine} from '../../core';
 import type {StHost} from './st';
 import {symbol} from './symbol';
@@ -50,9 +52,10 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   const dialog=document.createElement('dialog');
   dialog.id='ce-atlas';dialog.setAttribute('aria-label','世界解析中心');
   dialog.innerHTML=`<header><b>${symbol('graph')} 世界解析中心</b>
-  <button data-do="read">载入资料库</button><button data-do="save">保存到数据库</button>
+  <button data-do="help" aria-pressed="false">用法说明</button><button data-do="read">载入资料库</button><button data-do="save">保存到数据库</button>
   <button data-do="draft" class="ws-primary">生成世界线草稿</button>
   <button data-do="close" aria-label="关闭">${symbol('close')}</button></header>
+  <div id="at-help-text" hidden role="status"></div>
   <nav>${['来源与模型','解析结果','核对原文'].map((s,i)=>`<button data-pane="${i}">${s}</button>`).join('')}</nav>
   <main><section class="ws-input">
   <h3>${esc(set.title)}</h3>
@@ -69,6 +72,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     <p>带 MVU 的卡请保留变量初始化、更新规则、脚本和状态栏正则。可在「变量桥接中心」读取选定的变量，并把原卡已管理的资产交给原卡维护，避免重复记账。只有在副本验证过后，再考虑停用重复的纯剧情条目。</p>
     <small>扫描只识别常见标记，无法确定所有脚本是否运行。混有变量指令的设定可单独整理为纯文字再导入。</small>
   </details>
+  ${safeguards}
   <h3>精读范围</h3>
   <div class="ws-pair"><button data-do="full">全书精读</button><button data-do="rough">粗读世界书</button></div>
   <div id="at-range" hidden>
@@ -90,25 +94,24 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     <div id="at-scout" class="ws-audit">
       <strong>AI 粗读未定资料 · 可选</strong>
       <small>只查尚未进入精读的无日期资料，结合书内剧情短摘推测关联。建议仅供核对，采纳后才加入精读。</small>
-      <div id="at-coverage"></div>
+      ${limits(true)}
       ${selectModel('粗读模型','scout-model')}
-      <div class="ws-pair"><label>并发路数<select id="at-workers">${[1,2,3,4,5,6].map(n=>opt(String(n),String(n),'3')).join('')}</select></label>
-      <label>本轮最多<select id="at-round">${[1,4,12,32,64].map(n=>opt(String(n),n+' 组','12')).join('')}</select></label></div>
       <button data-do="scout">AI 粗读未定资料</button>
       <div class="ws-pair"><button data-do="suggest">看精读建议</button><button data-do="doubt">看存疑资料</button></div>
       <button data-do="core">核对未入选的关键资料</button>
       <button data-do="adopt" class="ws-primary">采纳精读建议</button>
     </div>
   </div>
-  <h3>并行解析</h3>
+  <h3>每次交给模型多少原文</h3>
   <label>每组处理量<select id="at-size">
   <option value="small">小组 · 最多 5 段</option><option value="balanced" selected>均衡 · 最多 14 段</option><option value="wide">大组 · 最多 20 段</option></select></label>
-  <div id="at-cost" class="ws-audit"></div>
+  <small>一组会装进同一次请求。人物多、档案长时先选小组，容易截断时不用改总组数。</small>
+  <h3>谁来提取和核对</h3>
   ${selectModel('提取模型','model')}
   <details><summary>按专项指定模型</summary>${lanes.map((l,i)=>selectModel(l,'lane'+i,true)).join('')}</details>
   ${selectModel('独立终审模型','review')}
-  <div class="ws-pair"><label>并发路数<select id="at-parallel">${[1,2,3,4,5,6].map(n=>opt(String(n),String(n),'3')).join('')}</select></label>
-  <label>本轮最多<select id="at-limit">${[1,4,12,32,64].map(n=>opt(String(n),n+' 组','12')).join('')}</select></label></div>
+  <small>提取负责把原文变成资料。终审负责对照引文、找遗漏和矛盾。</small>
+  ${limits()}
   <button class="ws-primary" data-do="run">解析并终审</button>
   <small>结果与引文自动保存在本机当前账户。切换模型只影响后续请求。可以逐段重做。</small>
   <button data-do="clear">清除此卡解析缓存</button></section>
@@ -122,12 +125,17 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   <small id="at-result"></small><div id="at-list"></div>
   <div class="ws-row at-pages"><button data-do="prev">上一页</button><small id="at-page"></small><button data-do="next">下一页</button></div>
   </section><section class="ws-edit"></section></main>
-  <footer><progress max="1" value="0" hidden></progress><span role="status"></span><button data-do="stop" hidden>停止</button></footer>
+  ${panel}
+  <footer><progress max="1" value="0" hidden></progress><span role="status"></span>
+    <button data-do="report" hidden>本轮报告</button><button class="ws-primary" data-do="fold" hidden>收起继续跑</button>
+    <button data-do="pause" hidden>暂停派发</button><button data-do="stop" hidden>停止</button></footer>
   <div class="ws-layer" hidden><article><h3></h3><div class="ws-message"></div><div class="ws-options"><button data-do="back">返回</button><button class="ws-primary" data-do="yes"></button></div></article></div>`;
   const find=<T extends HTMLElement=HTMLElement>(sel:string)=>dialog.querySelector<T>(sel)!;
   const value=(name:string)=>find<HTMLInputElement>('#at-'+name).value;
   const btn=(name:string)=>find<HTMLButtonElement>('[data-do="'+name+'"]');
-  const layer=find('.ws-layer'),editor=find('.ws-edit'),list=find('#at-list'),bar=find<HTMLProgressElement>('progress');
+  const layer=find('.ws-layer'),editor=find('.ws-edit'),list=find('#at-list'),bar=find<HTMLProgressElement>('footer progress');
+  const config=options(dialog);
+  help(dialog);
   let scan:Scan|undefined,units:Unit[]=[],index=crossIndex([],cache),page=0,selected:Unit|undefined;
   let outline=readOutline([]),groups=periods(outline),reasons=new Map<string,string>(),brief=overviewRows([],outline,reasons,cache);
   let origin:number|undefined;
@@ -150,7 +158,9 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   const suggested=new Set<string>(),doubt=new Set<string>(),core=new Set<string>();
   const scoutFilters=['suggest','doubt','core','read','pending'];
   const note=(u:Unit)=>hintFor(pool?.get(u.hash),notes);
-  const live=()=>dialog.isConnected&&dialog.open&&account()===owner&&host.chatId()===chat&&cardKey()===set.card;
+  const valid=()=>dialog.isConnected&&account()===owner&&host.chatId()===chat&&cardKey()===set.card;
+  const task=dashboard(dialog,valid);
+  const live=()=>valid()&&(dialog.open||task.folded);
   const status=(s:string,bad=false)=>{const msg=find('footer span');msg.textContent=s;msg.classList.toggle('ws-error',bad);};
   const persist=()=>localRecord(owner,key,'write',cache);
   function lock(){
@@ -177,7 +187,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       ac=new AbortController();lock();await fn();
     }catch(e){
       status(ac?.signal.aborted?'已停止 · 已完成的进度保留，可继续解析。':clean((e as Error)?.message||'操作失败'),true);
-    }finally{ac=undefined;bar.hidden=true;lock();}
+    }finally{task.finish(find('footer span').textContent||'');ac=undefined;bar.hidden=true;lock();}
   }
   function check(){
     ac!.signal.throwIfAborted();
@@ -185,8 +195,8 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   }
   function schedule(){
     const pending=plan(units,cache,size(),errors);
-    const total=requestCount(pending),now=requestCount(pending.slice(0,Number(value('limit'))));
-    find('#at-cost').textContent='剩余约 '+total+' 次请求 · 本轮最多 '+now+' 次（含终审）'+(errors.size?'。失败的片段下轮改用小组。':'');
+    const total=requestCount(pending),current=pending.slice(0,config.limit('limit')),now=requestCount(current);
+    find('#at-cost').textContent='剩余约 '+total+' 次请求 · 本轮 '+current.length+' 组\n提取 '+(now-current.length)+' 次 + 终审 '+current.length+' 次，正常共 '+now+' 次。拆分或重试会额外计次。'+(errors.size?'失败片段会改用小组。':'');
     return pending;
   }
   function showRange(){
@@ -230,12 +240,12 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       }
     }
     const remaining=scoutPlan(queue,scoutErrors).length;
-    const next=Math.min(remaining,+value('round'));
+    const next=Math.min(remaining,config.limit('round'));
     find('#at-coverage').textContent=[
       '范围外已粗读 '+read+' 段 · 待查 '+queue.length+' 段'+(failed?'（含失败 '+failed+' 段）':''),
       '建议精读 '+suggested.size+' 段（同期 '+(suggested.size-global)+' · 跨期关键 '+global+'）',
       '存疑或失败 '+doubt.size+' 段 · 其他 '+(read-suggested.size-doubt.size+failed)+' 段',
-      '剩余约 '+remaining+' 次请求 · 本轮最多 '+next+' 次'
+      '剩余约 '+remaining+' 次请求 · 这轮 '+next+' 组，拆分与重试另计'
     ].join('\n');
     btn('scout').disabled=!next||!!scan?.errors.length||!!expand;
     btn('adopt').disabled=btn('suggest').disabled=!suggested.size;
@@ -352,7 +362,8 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       scan.units.length+' 段 · 精读剩余 '+pending.length+' 组 · 范围外缓存 '+(Object.keys(cache).length-blocks.filter(Boolean).length)+' 段',
       scan.errors.length?'未读到 '+scan.errors.join('、')+'。请重试或取消勾选后再扫描。':''
     ].filter(Boolean).join('\n'):'请勾选来源后重新扫描。';
-    detailStatus='终审 '+blocks.filter(b=>b?.reviewed&&!b.omitted).length+' / '+units.length+' · 排除 '+blocks.filter(b=>b?.omitted).length+' 段 · 疑点或失败 '+units.filter(flagged).length+' · 已确认 '+ok+' · 保留 '+blocks.reduce((n,b)=>n+(b?.items.filter(r=>!r.exclude).length||0),0)+' 项';
+    const repeats=[...index.values()].filter(matches=>matches.some(v=>v.hash!==matches[0].hash)).length;
+    detailStatus='终审 '+blocks.filter(b=>b?.reviewed&&!b.omitted).length+' / '+units.length+' · 排除 '+blocks.filter(b=>b?.omitted).length+' 段 · 疑点或失败 '+units.filter(flagged).length+' · 已确认 '+ok+' · 保留 '+blocks.reduce((n,b)=>n+(b?.items.filter(r=>!r.exclude).length||0),0)+' 项'+(repeats?' · 本机查到 '+repeats+' 处跨段同名或同一关系，请核对':'');
     drawList();drawEditor();
   }
   function reset(){
@@ -384,15 +395,15 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   const route=(lane:Lane)=>value('lane'+lanes.indexOf(lane))||value('model');
   const label=(model:string)=>modelChoices().find(o=>o.id===model)?.label||'';
   function prepareScout(){
-    const batches=scoutPlan(queue,scoutErrors).slice(0,+value('round'));
+    const batches=scoutPlan(queue,scoutErrors).slice(0,config.limit('round',true));
     if(!batches.length||scan?.errors.length||expand||!focus.enabled)return;
-    const model=value('scout-model'),name=label(model),parallel=+value('workers');
+    const model=value('scout-model'),name=label(model),settings=config.config(batches.length,true),parallel=settings.counts.scout;
     if(!name)throw Error('请重新选择粗读模型。');
     const rows=batches.flat(),refs=rows.reduce((n,c)=>n+c.anchors.length,0);
     ask('确认 AI 粗读范围',[
-      name+' · '+parallel+' 路并行 · 最多 '+batches.length+' 次请求，按连接用量计费。',
+      name+' · '+batches.length+' 组。',settings.summary,
       '发送 '+rows.length+' 段未定原文（'+rows.reduce((n,c)=>n+c.unit.body.length,0)+' 字符）、标题、关键词及 '+refs+' 条候选剧情短摘（含重复）。',
-      '短摘来自勾选的来源，可能包含精读范围外的剧情与剧透。仅根据原文找线索，不追查更多资料，不会自动发起精读或重试。',
+      '短摘来自勾选的来源，可能包含精读范围外的剧情与剧透。只找时间线索，不会自动发起精读。',
       '建议只缓存在当前浏览器。请核对引文，采纳后仍需单独精读、审查和确认。'
     ].join('\n'),'开始 AI 粗读',async()=>{
       const center=monitorCenter(host),camp=host.getCampaign(),signal=ac!.signal;
@@ -401,14 +412,15 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       const revision=camp?.revision??0;
       const rec=center?.begin({id:newId('atlas'),op:'studio',started:Date.now(),messages:camp?.manifest.length??0,revision,pack:camp?.packVersion??''});
       let done=0,failed=0,reason='',saving=Promise.resolve();
-      bar.hidden=false;bar.max=batches.length;bar.value=0;status('正在准备 AI 粗读…');
+      const run=task.start({...settings,summary:'粗读模型 · '+name+'\n'+settings.summary},signal,batches.map(b=>b.length),true);
+      bar.hidden=false;bar.max=rows.length;bar.value=0;status('正在准备 AI 粗读…');
       try{
-        const send=await openAI(signal,rec,{model,mode:'json'});
-        await scout({batches,parallel,model:name,signal,
-          send:async messages=>{check();const raw=await send('atlas_scout',messages,6144);check();return raw;},
-          record:async(batch,hints,error)=>{
+        const send=await openAI(signal,rec,{model,mode:'json'},false,{timeout:settings.policy.timeout,charge:run.charge});
+        await scout({batches,parallel,model:name,signal,run,
+          send:async messages=>{check();const raw=await send('atlas_scout',messages,settings.output);check();return raw;},
+          record:async(batch,hints,error,group)=>{
             check();
-            const stage='AI 粗读 · 第 '+(batches.indexOf(batch)+1)+' 组';
+            const stage='AI 粗读 · 第 '+group+' 组';
             const issue=error?stage+' · '+clean(error):'';
             if(issue&&!reason)reason=issue;
             rec?.add('atlas_check',issue?'failed':'ok',issue||stage);
@@ -416,7 +428,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
             batch.forEach(({unit},i)=>{
               const h=hints[i];
               if(h)valid[unit.hash]=h;
-              else{failed++;scoutErrors.set(unit.hash,issue);}
+              else scoutErrors.set(unit.hash,issue);
             });
             saving=saving.then(async()=>{
               if(Object.keys(valid).length){
@@ -425,8 +437,10 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
                 Object.assign(notes,valid);
                 for(const k of Object.keys(valid))scoutErrors.delete(k);
               }
-              bar.value=++done;
-              status('AI 粗读 · 已完成 '+done+' / '+batches.length+' 组 · 失败 '+failed+' 段');
+              const lost=batch.length-Object.keys(valid).length;
+              task.record(group,'scout',batch.length,lost,stage,error);
+              done+=batch.length;failed+=lost;bar.value=done;
+              status('粗读通过 '+(done-failed)+' 段 · 失败 '+failed+' 段');
             });
             await saving;
           }
@@ -461,21 +475,22 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   }
   function prepare(one?:Unit){
     if(expand)throw Error('请先找到原片段，再进行补全。');
-    const batches=plan(one?[one]:units,cache,size(),errors).slice(0,Number(value('limit')));
+    const batches=plan(one?[one]:units,cache,size(),errors).slice(0,config.limit('limit',true));
     if(!batches.length||scan?.errors.length)return;
     const fresh=batches.filter(b=>!b.reviewOnly),review=value('review');
     const routes=new Map(fresh.map(b=>[b.lane,route(b.lane)]));
     const models=new Map([...routes.values(),review].map(m=>[m,label(m)]));
     if([...models.values()].includes(''))throw Error('请重新选择有效连接。');
     const count=batches.reduce((n,b)=>n+b.units.length,0),chars=batches.flatMap(b=>b.units).reduce((n,u)=>n+u.body.length,0);
+    const settings=config.config(requestCount(batches),false);
     ask('确认发送给所选模型',[
       focus.enabled?'本轮只发精读范围内的片段。范围外简线不会提供给模型。':'全书精读 · 按本轮组数上限发送。',
-      count+' 段原文，共 '+chars+' 字符。提取 '+fresh.length+' 组，独立终审 '+batches.length+' 组。最多 '+(fresh.length+batches.length)+' 次请求，按各连接用量计费。',
+      count+' 段原文，共 '+chars+' 字符。提取 '+fresh.length+' 组，独立终审 '+batches.length+' 组。',settings.summary,
       ...[...routes].map(([l,m])=>l+' · '+models.get(m)),'终审 · '+models.get(review),
       '提取模型会收到对应片段、标题和关键词。终审还会收到候选资料和所选来源中的同名摘要。结果与引文缓存在本机，未确认的内容不会存入数据库。'
-    ].join('\n'),'开始解析',()=>analyze(batches,models));
+    ].join('\n'),'开始解析',()=>analyze(batches,models,settings));
   }
-  async function analyze(batches:Batch[],models:Map<string,string>){
+  async function analyze(batches:Batch[],models:Map<string,string>,settings:ReturnType<typeof config.config>){
     const center=monitorCenter(host),camp=host.getCampaign(),signal=ac!.signal;
     if(engine.isBusy()||engine.status.phase==='reconciling'||center?.current&&!center.current.entry.ended)throw Error('请等待当前任务结束。');
     const rec=center?.begin({id:newId('atlas'),op:'studio',started:Date.now(),messages:camp?.manifest.length??0,revision:camp?.revision??0,pack:camp?.packVersion??''});
@@ -483,33 +498,38 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     const senders=new Map<string,ReturnType<typeof openAI>>();
     let done=0,first='';
     const reviewer=value('review');
-    const total=batches.reduce((n,b)=>n+(b.reviewOnly?1:2),0);
+    const total=batches.reduce((n,b)=>n+b.units.length,0);
+    const modelInfo=[...new Set(batches.filter(b=>!b.reviewOnly).map(b=>b.lane+' · '+models.get(route(b.lane))))];
+    const summary=[...modelInfo,'终审 · '+models.get(reviewer),settings.summary].join('\n');
+    const run=task.start({...settings,summary},signal,batches.map(b=>b.units.length),false,batches.filter(b=>b.reviewOnly).reduce((n,b)=>n+b.units.length,0));
     bar.hidden=false;bar.max=total;bar.value=0;status('准备模型连接…');
     let saving=Promise.resolve();
     try{
-      const failed=await execute({batches,cache,all:units,parallel:Number(value('parallel')),signal,
+      const failed=await execute({batches,cache,all:units,parallel:settings.counts.extract,reviewParallel:settings.counts.review,signal,run,
         model:l=>models.get(route(l))!,reviewer:models.get(reviewer)!,
         send:async(stage,lane,messages)=>{
           check();
           const m=stage==='atlas_extract'?route(lane):reviewer;
           if(models.get(m)!==label(m))throw Error('模型已切换，请重新确认。');
-          if(!senders.has(m))senders.set(m,openAI(signal,rec,{model:m,mode:'json'}));
+          if(!senders.has(m))senders.set(m,openAI(signal,rec,{model:m,mode:'json'},false,{timeout:settings.policy.timeout,charge:run.charge}));
           const send=await senders.get(m)!;
           check();
-          const raw=await send(stage,messages,stage==='atlas_extract'?(size()==='small'?6144:8192):4096);
+          const raw=await send(stage,messages,stage==='atlas_extract'?settings.output:settings.audit);
           check();return raw;
         },
-        progress:async(b,phase,error)=>{
+        progress:async(b,phase,error,root)=>{
           check();
-          const stage=(phase==='extract'?'专项提取':'独立终审')+' · '+b.lane+' · 第 '+(batches.indexOf(b)+1)+' 组';
+          const group=batches.indexOf(root||b)+1;
+          const stage=(phase==='extract'?'专项提取':'独立终审')+' · '+b.lane+' · 第 '+group+' 组';
           if(error&&!first)first=stage+' · '+error;
           for(const u of b.units)if(error)errors.set(u.hash,clean(error));else errors.delete(u.hash);
           rec?.add('atlas_check',error?'failed':'ok',stage+(error?' · '+clean(error):''));
-          done+=error&&phase==='extract'?2:1;bar.value=done;
-          status(stage+' · 已处理 '+done+' / '+total+' 步（含跳过）');
           if(!error){
             saving=saving.then(async()=>{await persist();});await saving;
           }
+          task.record(group,phase,b.units.length,error?b.units.length:0,stage,error);
+          if(error||phase==='review')done+=b.units.length;
+          bar.value=done;status(stage+' · '+(error?'失败':'完成')+' '+b.units.length+' 段');
         }
       });
       rec?.finish({outcome:failed?'failed':'committed',where:failed?'atlas_check':undefined,reason:first||undefined,notes:['世界书解析 · 未改动聊天'],revision});
@@ -633,8 +653,13 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       const [a,b]=el.value==='date'?['2020-08-01','2020-08-31']:el.value==='month'?['08-01','08-31']:['1','10'];
       tick('start').placeholder=a;tick('end').placeholder=b;tick('start').value=tick('end').value='';return;
     }
+    if(el.id==='at-roundAll'||el.id==='at-limitAll'){
+      const name=el.id==='at-roundAll'?'round':'limit';
+      tick(name).disabled=el.checked;
+      if(name==='limit')schedule();else coverage();return;
+    }
     if(el.id==='at-round'){coverage();return;}
-    if(el.id==='at-size'||el.id==='at-limit'){schedule();void run(remember);return;}
+    if(el.id==='at-size'||el.id==='at-limit'){schedule();if(el.id==='at-size')void run(remember);return;}
     if(el.id==='at-important'||el.id==='at-linked'||el.id==='at-uncertain'){
       const k=el.id==='at-linked'?'linked':el.id==='at-important'?'important':'uncertain',checked=el.checked;
       el.checked=focus[k];
@@ -648,7 +673,8 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     const el=(e.target as HTMLElement).closest<HTMLButtonElement>('button');
     if(!el)return;
     const {do:op,pane:n,unit}=el.dataset;
-    if(op==='stop'){ac?.abort();return;}
+    if(op==='stop'){ac?.abort();status('正在停止，等待已完成的结果保存…');return;}
+    if(op==='help'||task.handle(op))return;
     if(op==='back'){dismiss();return;}
     if(op==='yes'){const fn=action;dismiss();if(fn)void run(fn);return;}
     if(n!==undefined){pane(+n);return;}
@@ -656,7 +682,8 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     if(unit){void run(()=>guard(()=>{selected=scan?.units.find(u=>u.hash===unit);drawList();drawEditor();pane(2);}));return;}
     if(op&&actions[op])void run(()=>['approve','add','next','prev'].includes(op)?actions[op]():guard(actions[op]));
   };
-  dialog.oncancel=e=>{e.preventDefault();if(ac)ac.abort();else if(!layer.hidden)dismiss();else void run(()=>guard(close));};
-  dialog.onclose=()=>ac?.abort();
+  dialog.oncancel=e=>{e.preventDefault();if(task.running)task.fold();else if(ac)ac.abort();else if(!layer.hidden)dismiss();else void run(()=>guard(close));};
+  dialog.onclose=()=>{if(!task.folded&&!dialog.open)ac?.abort();};
+  dialog.addEventListener('ce-leave',()=>ac?.abort());
   document.body.append(dialog);dialog.showModal();pane(0);await run(rescan);
 }

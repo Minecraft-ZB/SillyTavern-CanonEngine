@@ -1,0 +1,168 @@
+import {allowance,type Policy} from './atlas-run';
+
+const parameters={
+  parallel:['提取同时几组',3,'同时让几组原文去提取资料。越大越快，也更容易遇到接口限流。先试 3 组。'],
+  audit:['终审同时几组',2,'每组提取完就能送审。建议先试 2 组。若共用一个连接，两边的并发量会相加。'],
+  workers:['粗读同时几组',3,'只影响 AI 粗读，建议先用 3 组。有些接口会拒绝同时发来的大量请求。'],
+  limit:['这轮最多处理几组',12,'一组是几段合在一起处理的新资料或待审资料。先用 1 组试效果。默认 12 组，可自己填或选全部。'],
+  round:['这轮最多粗读几组',12,'只读没有确定时间的资料，一组通常发一次。选择全部也要遵守请求上限。'],
+  output:['提取输出上限',16384,'一个请求最多让模型写多少个词元（Token）。人物档案太长时可增大。不是字数，调大可能更慢、更贵。'],
+  reviewOutput:['终审输出上限',8192,'终审写核对意见的空间。建议先用 8192，仍被截断时再加。'],
+  scoutOutput:['粗读输出上限',8192,'每次粗读能返回的分析长度。单位是模型计量文字用的 Token。'],
+  timeout:['等待秒数',300,'每次请求单独计时。到时会尝试中止，已发出的请求仍可能收费。最长 86400 秒。'],
+  retries:['临时故障重试次数',2,'接口限流、连接中断或超时后再试，最多 5 次。填 0 不重试。截断另用拆分处理。'],
+  rpm:['每分钟最多请求',0,'提取和终审共享这一额度。填 0 不额外限速。若接口规定每分钟 60 次，可先填 50。'],
+  calls:['本轮请求次数上限',0,'提取、终审、拆分和重试都算一次。填 0 自动计算，发送前会列出最多几次。达到上限就暂停。'],
+  usd:['费用暂停线（美元）',0,'填 0 不检查金额。按已收到的报价或估算暂停。开着时遇到不报金额的连接也会暂停。已发请求可能让总额超出。'],
+} as const;
+type Key=keyof typeof parameters;
+function number(k:Key){
+  const [title,value,text]=parameters[k];
+  const min=['output','reviewOutput','scoutOutput','retries','rpm','calls','usd'].includes(k)?0:1;
+  return `<label>${title}<input id="at-${k}" type="number" inputmode="${k==='usd'?'decimal':'numeric'}" min="${min}" step="${k==='usd'?'any':'1'}" value="${value}" data-hint="${text}" aria-label="${title}"></label>`;
+}
+const pair=(a:Key,b:Key)=>`<div class="ws-pair">${number(a)}${number(b)}</div>`;
+export function limits(scout=false){
+  const k=scout?'round':'limit';
+  return `<div class="at-group">
+    <strong>${scout?'AI 粗读 · 速度与范围':'精读与终审 · 速度与范围'}</strong>
+    ${scout?pair('workers','scoutOutput'):pair('parallel','audit')}
+    <small>${scout?'只影响 AI 粗读。输出填 0 跟随连接。':'提取一组就送审一组。共用接口时，两边同时发出的请求会叠加。'}</small>
+    <div class="ws-pair at-round">${number(k)}<label class="at-tick"><input type="checkbox" id="at-${k}All">全部待处理组</label></div>
+    <small>组数管这次总量，同时几组管速度。第一次建议只跑 1 组。</small>
+    ${scout?'':pair('output','reviewOutput')+'<small>单位为 Token，模型计量文字的单位。0 跟随连接。请核对接口支持的最大输出，调大可能增加时间和费用。</small>'}
+    <div class="ws-audit" id="${scout?'at-coverage':'at-cost'}"></div>
+    </div>`;
+}
+export const safeguards=`<details class="at-safety"><summary>费用、重试与限速 · 粗读和精读共用</summary>
+  <small>每次点开始，单独计算本轮的次数和金额。连续 5 次同类错误会暂停。被限流时先减速，稳定后逐渐提速。</small>
+  ${pair('rpm','calls')}${pair('usd','timeout')}
+  <small>次数填 0 自动计算，金额和每分钟限速填 0 不启用。费用暂停线不能保证最终账单，已发送的请求仍可能计费。</small>
+  ${number('retries')}
+  <label class="at-tick"><input type="checkbox" id="at-split" checked>答复被截断时拆小再试</label>
+  <small>拆分最多 3 层，临时故障重试最多 5 次。每次尝试都会占用请求额度，可能收费。停下后保留已缓存结果。</small>
+  </details>`;
+export function options(d:HTMLDialogElement){
+  const field=(key:string)=>d.querySelector<HTMLInputElement>('#at-'+key)!;
+  const count=(k:Key)=>{
+    const e=field(k),n=e.valueAsNumber;
+    if(!e.checkValidity()||!Number.isFinite(n)||k!=='usd'&&!Number.isSafeInteger(n)||k==='retries'&&n>5||k==='timeout'&&n>86400)
+      throw Error('请检查「'+parameters[k][0]+'」。'+parameters[k][2]);
+    return n;
+  };
+  function limit(k:'round'|'limit',strict=false){
+    if(field(k+'All').checked)return Infinity;
+    return strict?count(k):Math.max(1,Math.floor(Number(field(k).value)||1));
+  }
+  function config(base:number,scout:boolean){
+    const split=field('split').checked,retries=count('retries');
+    const policy:Policy={rpm:count('rpm'),usd:count('usd'),calls:allowance(base,count('calls'),split||retries>0),split,timeout:count('timeout'),retries};
+    const counts={extract:scout?1:count('parallel'),review:scout?1:count('audit'),scout:scout?count('workers'):1};
+    const output=scout?count('scoutOutput'):count('output'),audit=scout?0:count('reviewOutput');
+    const length=(n:number)=>n?n+' Token':'跟随连接';
+    const summary=[
+      scout?'粗读同时最多 '+counts.scout+' 组 · 输出 '+length(output):
+        '提取同时 '+counts.extract+' 组 · 输出 '+length(output)+'\n终审同时 '+counts.review+' 组 · 输出 '+length(audit)+'。两边可同时工作。',
+      '正常需要 '+base+' 次请求，含补救最多 '+policy.calls+' 次。'+(base>policy.calls?'额度不够跑完本轮，到上限后暂停。':''),
+      (split?'截断自动拆小，最多 3 层':'不拆分')+' · 临时故障最多重试 '+retries+' 次 · 每次等 '+policy.timeout+' 秒'+(policy.rpm?' · 每分钟最多 '+policy.rpm+' 次':''),
+      policy.usd?'费用累计到 $'+policy.usd+' 或无法核价即暂停。已发请求仍可能计费，实际金额可能超出。':'按连接用量计费。未设置费用暂停线。',
+    ].join('\n');
+    return {policy,counts,output,audit,summary};
+  }
+  return {limit,config};
+}
+
+const hints:Record<string,string>={
+  help:'进入说明模式，再点按钮或输入框查看用途。点「退出说明」恢复操作。',
+  copyLog:'复制本轮设置、进度、费用和报错。不会复制整本原文，分享前仍请核对。',
+  back:'取消这次确认，返回刚才的页面。',yes:'执行这里列出的操作，请先核对内容、费用和影响。',
+  axis:'要用哪种时间找剧情。例如按年月日，或故事开始后的第几天。',start:'从这里开始选。格式照着框里的例子填。',
+  end:'填到哪一天，包含这一天。不填只选开始那一天。',
+  uncertain:'一些条目只有月和日。打开后会带上月日对得上的内容，可能跨年，记得核对。',
+  important:'把没写日期的常驻设定和本机识别到的关键资料一起送去精读，可能增加组数。',
+  linked:'把所选剧情点名提到、却没有日期的资料一起选进来，减少漏掉人物背景的机会。',
+  brief:'在生成的资料里保留其他时段的简短线索。不会因此多发精读请求。',
+  pin:'单独决定这一段是否需要精读。改变选择后，还要确认模型请求才会开始。',unpin:'取消你逐段加入的选择。按时间选中的部分仍会保留。',
+  unadopt:'撤回采纳的粗读建议。其他方式选中的片段和已缓存的结果会保留。',
+  exclude:'不把这一条资料放入成品。原文和同段其他资料仍保留。',
+  kind:'告诉插件这是人物、事件还是规则。选好后再核对需要填写的栏目。',
+  name:'填原文中的人名、地名或一眼能认出的标题。',text:'用自己的话写清发生了什么，或这个设定有什么作用。',
+  quote:'从上方原文中连续复制一小段，证明这条资料有依据。',people:'用顿号分开人名。关系写双方，秘密只写已经知道的人。',
+  keys:'以后聊天提到这些词时，插件可以找出相关资料。用顿号分开。',condition:'什么情况下这件事才会发生。已经发生的历史请留空。',
+  result:'这件事带来了什么实际变化。',place:'这件事发生在哪里。',day:'按故事的第几天填写，不确定可以留空。',time:'按 24 小时制填写，如 09:30。不确定可以留空。',
+  scan:'重新读取打勾的书。只在本机整理，不调用模型。改了来源后要重新扫描。',
+  read:'从数据库取回上次明确保存的资料，需已接入后端。不会直接改聊天。',
+  save:'把核对过的资料存进本卡的数据库。所有选中段都要先确认或排除。不会把整本原文上传。',
+  draft:'将已确认的资料送到世界线工作台继续编辑。需要完成所有选中片段，不会直接开启引擎。',
+  full:'把书中可用段落都选为精读范围。每次处理多少组由下方另设。点这个按钮不会发请求。',
+  rough:'先在本机按日期给整本书分段，不收费。之后可挑自己要玩的时间段。',
+  period:'把选中时间的原文加入精读队列。可以继续加入其他时间段。',
+  custom:'按你填写的开始和结束时间增加范围，留空结束时间只选起点。',
+  outside:'看看范围外会保留哪些简略剧情，之后还能补全。',
+  unknown:'查看缺少时间的资料，重要的设定可手动加入精读。',
+  scout:'把待查原文和相关短摘交给模型猜测时间。确认才发送，可能收费。',
+  suggest:'查看建议一起精读的线索，采纳前不改变精读范围。',doubt:'检查时间不确定、证据较弱或调用失败的资料。',
+  core:'专门核对没有进入精读的人物和重要设定。',adopt:'把建议的片段全部加入精读。此步不会请求模型。',
+  run:'先显示范围、模型和次数。确认后开始提取和终审，可能收费。会复用成功的缓存。',
+  clear:'删除本机当前卡的解析结果、粗读建议和人工修改。重试失败组不用点这里。',
+  bulk:'批量确认所有页中没有发现问题的片段。模型仍可能看错，请先抽查。',
+  single:'只解析当前这一段。已完成提取时只补终审，需要模型额度。',
+  omit:'将当前段落从成品中排除，适合纯排版或无关内容。',
+  retry:'清掉这一段的结果和人工修改，下次重新提取。普通重试不必清除。',
+  approve:'保存你的修改并确认这一段可以写进成品。','add':'手动补一条资料，记得核对原文再确认。',
+  prev:'显示上一页结果。',next:'显示下一页结果。',stop:'中止正在请求的任务。已缓存结果保留，服务商可能仍然收费。',
+  pause:'停止安排新请求，等已发出的请求完成并保存。之后可调整参数，再次开始。',
+  fold:'收起窗口，留在这页继续处理。请勿刷新、关闭网页或切换聊天。',
+  report:'查看这轮成功、失败、费用和自动补救记录。',close:'运行时收起并继续处理，空闲时退出解析中心。',
+  size:'一组最多合并多少段原文。组越大，请求越少，但更容易写不完。密集人物档案先选小组。',
+  model:'负责读原文、提取人物和事件的模型。专项没有另选时都用它。',
+  review:'负责核对提取结果的模型。它可以和提取模型不同，也可以使用同一连接。',
+  'scout-model':'只用于猜测未定资料的时间和关联，不影响精读。',filter:'按处理状态、范围或类别筛选，下拉选择「需要核对」可找失败的段落。',
+  find:'输入关键词查找标题、人物和原文，不会发给模型。',split:'答复过长时把这份材料切成更小份再发，达到拆分层数或次数上限就停止。',
+  limitAll:'本轮选择全部待处理组，仍受请求次数和费用暂停线约束。',roundAll:'一次选取所有待粗读的组，费用按实际请求计算。',
+};
+export function help(d:HTMLDialogElement){
+  let explain=false;
+  const message=d.querySelector<HTMLElement>('#at-help-text')!;
+  const toggle=d.querySelector<HTMLButtonElement>('[data-do=help]')!;
+  function hint(target:EventTarget|null){
+    const el=target as HTMLElement;
+    const node=el.closest<HTMLElement>('button,select,input,summary,textarea')||el.closest('label')?.control;
+    if(!node)return '';
+    const name=node.id.replace(/^at-/,'');
+    return node.dataset.hint||hints[node.dataset.do||node.dataset.key||name]||
+      (node.dataset.drop!==undefined?'移除这个精读时间段。已完成的缓存仍会保留。':'')||
+      (node.dataset.book!==undefined?'选中就允许这本书参加扫描，确认模型请求后相关片段才会发出。':
+       name.startsWith('lane')?'只给这个专项换模型，其他分类继续用默认提取模型。':
+       node.dataset.unit?'打开原文和处理结果，核对 AI 有没有漏掉或写错重要内容。':
+       node.dataset.pane!==undefined?'切换查看这部分内容，不发送模型请求。':
+       node.tagName==='SUMMARY'?'点开查看更多选项，再点一次即可收起。':'');
+  }
+  function show(s:string){message.textContent=s;message.hidden=!s;}
+  toggle.onclick=()=>{
+    explain=!explain;toggle.setAttribute('aria-pressed',String(explain));
+    toggle.textContent=explain?'退出说明':'用法说明';
+    show(explain?'点一个按钮或选项看用途，不会执行操作。再次点「退出说明」恢复操作。':'');
+  };
+  d.addEventListener('click',e=>{
+    if(!explain||(e.target as HTMLElement).closest('[data-do=help],[data-do=close]'))return;
+    e.preventDefault();e.stopPropagation();
+    show(hint(e.target)||'正在查看说明，点「退出说明」后可操作。');
+  },true);
+  function describe(e:Event){
+    if(!explain||(e.target as HTMLElement).closest('[data-do=help],[data-do=close]'))return;
+    e.preventDefault();e.stopPropagation();
+    const text=hint(e.target);if(text)show(text);
+  }
+  d.addEventListener('pointerdown',describe,true);
+  d.addEventListener('mousedown',describe,true);
+  d.addEventListener('beforeinput',describe,true);
+  d.addEventListener('keydown',e=>{if(!['Tab','Escape'].includes(e.key))describe(e);},true);
+  d.addEventListener('pointerover',e=>{
+    if(!explain&&e.pointerType!=='touch'){
+      const node=(e.target as HTMLElement).closest<HTMLElement>('button,select,input,summary,textarea,label');
+      if(node&&hint(node))node.title=hint(node);
+    }
+  });
+  return ()=>{if(explain)toggle.click();};
+}

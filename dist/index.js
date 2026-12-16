@@ -36342,20 +36342,20 @@ function namesAt(list2, tick2) {
   for (const n of sorted) {
     const key2 = nameKey(n.words);
     if (!key2) continue;
-    const pair = `${key2}|${n.id}`;
+    const pair2 = `${key2}|${n.id}`;
     if (n.removed) {
       if (ui.get(key2)?.id === n.id) ui.delete(key2);
       if (text2.get(key2)?.id === n.id) text2.delete(key2);
-      denied.set(pair, { words: n.words.trim(), id: n.id, recordId: n.recordId, since: n.tick });
+      denied.set(pair2, { words: n.words.trim(), id: n.id, recordId: n.recordId, since: n.tick });
       continue;
     }
     const entry2 = { key: key2, words: n.words.trim(), id: n.id, source: n.source, quote: n.quote || "", ...n.why ? { why: n.why } : {}, since: n.tick, last: n.tick, recordId: n.recordId };
     if (n.source === "ui") {
       ui.set(key2, entry2);
-      denied.delete(pair);
+      denied.delete(pair2);
       continue;
     }
-    if (denied.has(pair)) continue;
+    if (denied.has(pair2)) continue;
     const had = text2.get(key2);
     if (had && had.id === n.id) {
       had.last = n.tick;
@@ -37090,7 +37090,7 @@ var WorldIndex = class _WorldIndex {
 
 // src/core/runtime/types.ts
 var STORAGE_VERSION = 1;
-var ENGINE_RELEASE = "1.70.0";
+var ENGINE_RELEASE = "1.71.0";
 
 // src/core/runtime/worldset.ts
 var WORLD_MARK_RE = /[(（]\s*(?:本局设定|world change)\s*[)）]/i;
@@ -38656,10 +38656,10 @@ function relationshipMap(idx, scope, spoilers, player, origin = null, snapshot3)
       if (id2 === player || !normalizeName(name3)) continue;
       const key2 = pairKey(player, id2);
       if (changes.get(key2)?.removed) continue;
-      const panel = { name: name3, affinity, trust, bond, floor: snapshot3.floor };
+      const panel2 = { name: name3, affinity, trust, bond, floor: snapshot3.floor };
       const current = rows.get(key2);
       if (current) {
-        current.panel = panel;
+        current.panel = panel2;
         if (current.source === "panel") current.bond = bond;
       } else {
         rows.set(key2, {
@@ -38667,7 +38667,7 @@ function relationshipMap(idx, scope, spoilers, player, origin = null, snapshot3)
           b: idx.entityExists(id2) ? idx.entityName(id2) : name3,
           source: "panel",
           bond,
-          panel,
+          panel: panel2,
           shared: shared.get(key2)?.evidence
         });
       }
@@ -38675,12 +38675,12 @@ function relationshipMap(idx, scope, spoilers, player, origin = null, snapshot3)
   }
   return { rows: [...rows.values()].sort((a, b) => Number(!a.player) - Number(!b.player) || Number(neutralBond(a.bond)) - Number(neutralBond(b.bond)) || (b.shared?.count || 0) - (a.shared?.count || 0)), hidden: 0 };
 }
-function recordPanelRelations(idx, interp, player, panel) {
-  if (!panel.length || interp.flashback || interp.origin !== "engine_commit") return;
+function recordPanelRelations(idx, interp, player, panel2) {
+  if (!panel2.length || interp.flashback || interp.origin !== "engine_commit") return;
   const changes = lastChanges(idx);
   const explicit = new Set(interp.records.flatMap((r) => r.relations || []).map((r) => pairKey(...r.people)));
   const here = /* @__PURE__ */ new Set([...interp.present || [], ...interp.records.flatMap((r) => r.occurrences || []).filter((o) => o.origin === "gm" && o.actors.concat(o.affected).includes(player)).flatMap((o) => [...o.actors, ...o.affected])]);
-  for (const r of panel) {
+  for (const r of panel2) {
     const id2 = idx.whoOne(r.name, { exact: true, kind: "person" });
     if (!id2 || id2 === player || !here.has(id2)) continue;
     const key2 = pairKey(player, id2), last2 = changes.get(key2);
@@ -40194,7 +40194,7 @@ function leapSection(a) {
   const span = days >= 730 ? `about ${Math.round(days / 365)} years` : days >= 60 ? `about ${Math.round(days / 30)} months` : days >= 2 ? `${days} days` : `${Math.round((a.to - a.from) / 60)} hours`;
   const own = [...plan3.decisions].sort((x, y) => at(x[0]).lo - at(y[0]).lo).map(([id2, d]) => `- ${line2(id2)} \u2014 ${d.decision === "occurred" ? "happens" : d.decision === "diverged" ? "happens differently" : "does not happen"}: ${d.account}${d.part ? ` (the player character: ${d.part})` : ""}`);
   const mention = plan3.mention.slice().sort((x, y) => at(x).lo - at(y).lo).map((id2) => `- ${line2(id2)}: ${causeOf(pack2.events.get(id2))}`);
-  const limits = VOICE_KINDS.filter((k) => !a.voice[k]);
+  const limits2 = VOICE_KINDS.filter((k) => !a.voice[k]);
   const chapter = a.final && a.final > a.to;
   return [
     `TIME LEAP (this reply): the player's message leaps story time from ${formatTick(a.from, origin)} to ${formatTick(a.to, origin)} (${span})${chapter ? `; this reply is one chapter of their leap to ${formatTick(a.final, origin)}, and the next chapter is a later reply (what their message says about the time after ${formatTick(a.to, origin)} belongs to it)` : ""}. Write this reply as a time skip with the length of a full reply: tell the time in between in time order \u2014 the player character's life as the player's message describes it, and the world's main events \u2014 with its main episodes as short scenes (a few exchanges of dialogue where they matter), not a bare list of happenings; ${chapter ? `then end at ${formatTick(a.to, origin)} with a short moment that leads on into the next chapter (it does not wait for a decision of the player).` : `then land in one concrete scene at ${formatTick(a.to, origin)} and end there, leaving the next move to the player.`}`,
@@ -40204,7 +40204,7 @@ function leapSection(a) {
 ${own.join("\n")}` : "- The player's description changes no canon event.",
     `- All other canon events of the span (${a.settled}) happened as in the original story, offscreen; never contradict them.${mention.length ? " Worth mentioning as the world's background (only what the player character would know of):\n" + mention.join("\n") : ""}`,
     ...plan3.landing ? [`- Landing at ${formatTick(a.to, origin)}: ${plan3.landing}`] : [],
-    `- The landing scene follows the player's usual limits again${limits.length ? `: leave these to the player there \u2014 ${limits.map((k) => VOICE_TEXT[k]).join("; ")}` : ""}.`
+    `- The landing scene follows the player's usual limits again${limits2.length ? `: leave these to the player there \u2014 ${limits2.map((k) => VOICE_TEXT[k]).join("; ")}` : ""}.`
   ].join("\n");
 }
 function leapNotes(index, plan3, list2, records, origin) {
@@ -40767,8 +40767,8 @@ function projectHistory(inp, text2, groups2, hist, section2) {
   return text2;
 }
 function sandboxHints(inp) {
-  const hints = inp.pack.pack.sandbox?.hints;
-  if (!hints?.length) return [];
+  const hints2 = inp.pack.pack.sandbox?.hints;
+  if (!hints2?.length) return [];
   const fold3 = (s) => s.normalize("NFKC").toLowerCase().trim();
   const present = new Set((inp.present || []).map((id2) => fold3(inp.index.entityName(id2))));
   const context = fold3([
@@ -40779,7 +40779,7 @@ function sandboxHints(inp) {
   ].join(" "));
   const happened = /* @__PURE__ */ new Set();
   for (const o of inp.index.state.occurrences.values()) happened.add(fold3(o.title));
-  const candidates3 = hints.flatMap((h) => {
+  const candidates3 = hints2.flatMap((h) => {
     const score = h.keys.reduce((n, k) => n + (k.trim() && context.includes(fold3(k)) ? 1 : 0), 0);
     if (!score || h.kind === "quest" && happened.has(fold3(h.title))) return [];
     if (h.kind === "secret" && !h.knowers.some((n) => present.has(fold3(n)))) return [];
@@ -40903,10 +40903,10 @@ function buildPacket(inp, compact = false) {
   optional.unshift(...sandboxHints(inp));
   const reqText = required.join("\n\n");
   let text2 = reqText;
-  let truncated = false;
+  let truncated2 = false;
   for (const o of optional) {
     if (text2.length + o.length + 2 <= inp.budgetChars) text2 += "\n\n" + o;
-    else truncated = true;
+    else truncated2 = true;
   }
   if (reqText.length > inp.budgetChars) {
     if (!compact) return buildPacket(inp, true);
@@ -40916,7 +40916,7 @@ function buildPacket(inp, compact = false) {
   const facts = [hist.join("\n"), states2.join("\n")].filter(Boolean).join("\n");
   const optionalSize = text2.length - reqText.length;
   if (inp.historyPlan && !compact) text2 = projectHistory(inp, text2, groups2, hist, historySection);
-  return { text: text2, facts, hash: sha256(text2), required: text2.length - optionalSize, optional: optionalSize, truncatedOptional: truncated };
+  return { text: text2, facts, hash: sha256(text2), required: text2.length - optionalSize, optional: optionalSize, truncatedOptional: truncated2 };
 }
 
 // src/core/combat/record.ts
@@ -47802,8 +47802,8 @@ ${lines2.join("\n")}`;
     const c = this.campaign(), cur = this.current;
     if (!c || !cur || c.chatId !== this.host.chatId()) return null;
     const player = this.playerProfile()?.profile.playerId;
-    const panel = scope === "story" && player ? latestPanel(this.host, cur.replay) : void 0;
-    return relationshipMap(cur.index, scope, spoilers, player, c.binding.originDate, panel);
+    const panel2 = scope === "story" && player ? latestPanel(this.host, cur.replay) : void 0;
+    return relationshipMap(cur.index, scope, spoilers, player, c.binding.originDate, panel2);
   }
   inspector(spoilers) {
     const c = this.campaign();
@@ -49623,7 +49623,7 @@ var person = (r, i) => "entity:" + (r.ids?.[i] ?? (i ? r.b : r.a));
 var label = (k) => t(k.startsWith("g_rel_") ? k : "net" + k);
 var arcID = (id2) => "arc:" + id2;
 var eventID = (id2) => "event:" + id2;
-function makeNetwork(g, pairs, options, w, h) {
+function makeNetwork(g, pairs, options2, w, h) {
   const narrow = w <= 760;
   const size = narrow ? 8 : w < 1250 ? 16 : 24;
   const pool = /* @__PURE__ */ new Map(), types2 = /* @__PURE__ */ new Map(), kinds2 = /* @__PURE__ */ new Map();
@@ -49632,27 +49632,27 @@ function makeNetwork(g, pairs, options, w, h) {
     if (!pool.has(id2)) pool.set(id2, { id: id2, title: title3, kind, event, degree: 0, x: 0, y: 0, radius: 0 });
     return pool.get(id2);
   };
-  const connect2 = (a, b, key2, directed, pair) => {
+  const connect2 = (a, b, key2, directed, pair2) => {
     if (a.id === b.id) return;
-    links.push({ a, b, key: key2, directed, pair });
+    links.push({ a, b, key: key2, directed, pair: pair2 });
     increment(kinds2, key2);
   };
   let total = 0;
   const slice = (items3) => {
     total = items3.length;
-    options.page = Math.max(0, Math.min(options.page, Math.ceil(total / size) - 1));
-    return items3.slice(options.page * size, (options.page + 1) * size);
+    options2.page = Math.max(0, Math.min(options2.page, Math.ceil(total / size) - 1));
+    return items3.slice(options2.page * size, (options2.page + 1) * size);
   };
   if (g) {
     const { nodes: nodes2, nowIndex } = orderedEvents(g);
     const order = nowIndex < 0 ? nodes2 : nodes2.slice(0, nowIndex + 1).reverse().concat(nodes2.slice(nowIndex + 1));
     const connected = /* @__PURE__ */ new Set();
-    if (options.anchor) {
+    if (options2.anchor) {
       for (const e of g.edges) {
-        if (eventID(e.from) === options.anchor) connected.add(e.to);
-        if (eventID(e.to) === options.anchor) connected.add(e.from);
+        if (eventID(e.from) === options2.anchor) connected.add(e.to);
+        if (eventID(e.to) === options2.anchor) connected.add(e.from);
       }
-      const rank = (n) => eventID(n.id) === options.anchor ? 0 : connected.has(n.id) || !n.masked && (n.refs?.some((r) => "entity:" + r.id === options.anchor) || n.arc && arcID(n.arc) === options.anchor) ? 1 : 2;
+      const rank = (n) => eventID(n.id) === options2.anchor ? 0 : connected.has(n.id) || !n.masked && (n.refs?.some((r) => "entity:" + r.id === options2.anchor) || n.arc && arcID(n.arc) === options2.anchor) ? 1 : 2;
       order.sort((a, b) => rank(a) - rank(b));
     }
     const arcs = new Map(g.arcs.map((a) => [a.id, a.title]));
@@ -49676,7 +49676,7 @@ function makeNetwork(g, pairs, options, w, h) {
       increment(degree, person(r, 0));
       increment(degree, person(r, 1));
     }
-    const score = (r) => (options.anchor && [person(r, 0), person(r, 1)].includes(options.anchor) ? 1e7 : 0) + (r.player ? 1e6 : 0) + (r.state === "now" && !r.ended ? 1e5 : 0) + (r.source === "panel" && neutralBond(r.bond) ? -1e4 : 0) + Math.min(r.shared?.count || 0, 500) * 10 + Math.min(500, Math.max(degree.get(person(r, 0)), degree.get(person(r, 1))));
+    const score = (r) => (options2.anchor && [person(r, 0), person(r, 1)].includes(options2.anchor) ? 1e7 : 0) + (r.player ? 1e6 : 0) + (r.state === "now" && !r.ended ? 1e5 : 0) + (r.source === "panel" && neutralBond(r.bond) ? -1e4 : 0) + Math.min(r.shared?.count || 0, 500) * 10 + Math.min(500, Math.max(degree.get(person(r, 0)), degree.get(person(r, 1))));
     for (const r of slice([...pairs].sort((a, b) => score(b) - score(a)))) {
       const a = add2(person(r, 0), r.a, "Person"), b = add2(person(r, 1), r.b, "Person");
       const key2 = r.source === "shared" ? "Shared" : r.ended ? "Ended" : r.state === "later" ? "Future" : r.source === "panel" ? neutralBond(r.bond) ? "Neutral" : "Panel" : "Bond";
@@ -49689,15 +49689,15 @@ function makeNetwork(g, pairs, options, w, h) {
     }
   }
   for (const n of pool.values()) increment(types2, n.kind);
-  const edges = links.filter((e) => !options.hidden.has(e.key) && !options.hidden.has(e.a.kind) && !options.hidden.has(e.b.kind));
+  const edges = links.filter((e) => !options2.hidden.has(e.key) && !options2.hidden.has(e.a.kind) && !options2.hidden.has(e.b.kind));
   for (const e of edges) {
     e.a.degree++;
     e.b.degree++;
   }
-  const nodes = [...pool.values()].filter((n) => !options.hidden.has(n.kind) && (g || n.degree > 0));
-  nodes.sort((a, b) => Number(b.id === options.anchor) - Number(a.id === options.anchor) || b.degree - a.degree);
-  const result = { nodes, edges, types: types2, kinds: kinds2, width: 0, height: 0, compact: narrow, page: options.page, pages: Math.max(1, Math.ceil(total / size)), total, size };
-  layoutNetwork(result, options.anchor, w, h);
+  const nodes = [...pool.values()].filter((n) => !options2.hidden.has(n.kind) && (g || n.degree > 0));
+  nodes.sort((a, b) => Number(b.id === options2.anchor) - Number(a.id === options2.anchor) || b.degree - a.degree);
+  const result = { nodes, edges, types: types2, kinds: kinds2, width: 0, height: 0, compact: narrow, page: options2.page, pages: Math.max(1, Math.ceil(total / size)), total, size };
+  layoutNetwork(result, options2.anchor, w, h);
   return result;
 }
 function layoutNetwork(net, anchor, w, h, svg) {
@@ -49808,10 +49808,10 @@ function shape(v) {
   if (v.kind === "Organization") return `<path d="M0 ${-r} L${r} ${-r * 0.35} L${r * 0.65} ${r * 0.85} H${-r * 0.65} L${-r} ${-r * 0.35}Z"/>`;
   return `<rect x="${-r * 0.8}" y="${-r * 0.8}" width="${r * 1.6}" height="${r * 1.6}" rx="5" ${v.kind === "Place" ? 'transform="rotate(45)"' : ""}/>`;
 }
-function networkHtml(net, options, people) {
+function networkHtml(net, options2, people) {
   const { nodes, edges, types: types2, kinds: kinds2, width, height, page, pages, total, size } = net;
   const check2 = (key2, text2, on, extra = "") => `<label><input type="checkbox" data-layer="${esc(key2)}" ${on ? "checked" : ""}>${extra}${esc(text2)}</label>`;
-  const list2 = (all, type) => [...all].map(([k, n]) => check2(k, label(k), !options.hidden.has(k), `<i class="cn-${type ? "dot" : "line"} cn-${esc(k)}"></i>`).replace("</label>", `<small>${n}</small></label>`)).join("");
+  const list2 = (all, type) => [...all].map(([k, n]) => check2(k, label(k), !options2.hidden.has(k), `<i class="cn-${type ? "dot" : "line"} cn-${esc(k)}"></i>`).replace("</label>", `<small>${n}</small></label>`)).join("");
   const buttons = (act, key2, icon, disabled = false) => `<button data-act="${act}" title="${t(key2)}" aria-label="${t(key2)}" ${disabled ? "disabled" : ""}>${icon}</button>`;
   const stats = [[nodes.length, "netNodes"], [edges.length, "netEdges"], [total, people ? kinds2.has("Shared") ? "relPairs" : "wlPeople" : "netEvent"]];
   const labels3 = nodes.map((v, i) => {
@@ -49824,14 +49824,14 @@ function networkHtml(net, options, people) {
       <text y="${v.radius + 18}" text-anchor="middle">${esc(title3)}</text>${caption2}</g>`;
   }).join("");
   const range = t("netWindow").replace("{first}", String(page * size + 1)).replace("{last}", String(Math.min(total, (page + 1) * size))).replace("{n}", String(total));
-  return `<div class="cn-work" data-fold="${options.fold}" data-light="${options.light}" data-labels="${options.labels}">
+  return `<div class="cn-work" data-fold="${options2.fold}" data-light="${options2.light}" data-labels="${options2.labels}">
     <aside class="cn-sidebar">
       <div class="cn-count">${stats.map(([n, k]) => `<div><b>${n}</b>${t(String(k))}</div>`).join("")}</div>
       ${pages > 1 ? `<div class="cn-range">${esc(range)}</div>` : ""}
       <section><b>${t("netType")}</b>${list2(types2, true)}</section>
       ${kinds2.size ? `<section><b>${t("netKind")}</b>${list2(kinds2, false)}</section>` : ""}
-      <section>${check2("labels", t("netLabels"), options.labels)}${check2("light", t("netLight"), options.light)}</section>
-      ${options.hidden.size ? `<button data-act="all-layers">${t("netAll")}</button>` : ""}
+      <section>${check2("labels", t("netLabels"), options2.labels)}${check2("light", t("netLight"), options2.light)}</section>
+      ${options2.hidden.size ? `<button data-act="all-layers">${t("netAll")}</button>` : ""}
     </aside>
     <div class="cn-stage">
       <svg class="cg-svg cn-svg" xmlns="http://www.w3.org/2000/svg" data-w="${width}" data-h="${height}" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMinYMin meet">
@@ -50930,11 +50930,11 @@ var GraphPanel = class {
     if (btn6) btn6.textContent = t(on ? "netExit" : "netFocus");
   }
   toggleLayers() {
-    const options = this.netSettings;
-    options.fold = !options.fold;
+    const options2 = this.netSettings;
+    options2.fold = !options2.fold;
     const work = this.el.querySelector(".cn-work");
-    if (work) work.dataset.fold = String(options.fold);
-    this.el.querySelector('[data-act="layers"]')?.setAttribute("aria-expanded", String(!options.fold));
+    if (work) work.dataset.fold = String(options2.fold);
+    this.el.querySelector('[data-act="layers"]')?.setAttribute("aria-expanded", String(!options2.fold));
   }
   onClick(ev) {
     const tg = ev.target;
@@ -52032,8 +52032,8 @@ function createInspector(d) {
     ];
     const ids = groups2.flatMap((g) => g.items.map((x) => x[0]));
     const chooser = `<select class="ci-chooser text_pole" aria-label="${esc6(t("wlNav"))}">${groups2.map((g) => {
-      const options = g.items.map(([id2, label3, b]) => `<option value="${id2}" ${id2 === tab ? "selected" : ""}>${esc6(label3)}${b ? " \xB7 " + b.replace(/<[^>]+>/g, "") : ""}</option>`).join("");
-      return g.label ? `<optgroup label="${esc6(g.label)}">${options}</optgroup>` : options;
+      const options2 = g.items.map(([id2, label3, b]) => `<option value="${id2}" ${id2 === tab ? "selected" : ""}>${esc6(label3)}${b ? " \xB7 " + b.replace(/<[^>]+>/g, "") : ""}</option>`).join("");
+      return g.label ? `<optgroup label="${esc6(g.label)}">${options2}</optgroup>` : options2;
     }).join("")}</select>`;
     return { ids, html: chooser + groups2.map((g) => `<div class="ci-nav-g">${g.label ? `<div class="ci-nav-l">${esc6(g.label)}</div>` : ""}${g.items.map(([id2, label3, b]) => `<button class="ci-nav-i${id2 === tab ? " ci-on" : ""}" data-tab="${id2}"><span>${esc6(label3)}</span>${b}</button>`).join("")}</div>`).join("") };
   }
@@ -54548,7 +54548,7 @@ function directParents(results, lookup3) {
   const { index, indexed } = lookup3, events = index.state.occurrences, now = index.state.clock.lo;
   const seen = new Set(results.filter((r) => !r.actor).flatMap((r) => r.selected.map((x) => x.id)));
   const roots = /* @__PURE__ */ new Set(), rows = [];
-  let dropped = 0, examined = 0, limited = false;
+  let dropped = 0, examined = 0, limited2 = false;
   for (const lane2 of results) {
     if (lane2.actor || lane2.error || lane2.skipped) continue;
     for (const row2 of lane2.requested || []) {
@@ -54557,7 +54557,7 @@ function directParents(results, lookup3) {
         continue;
       }
       if (roots.size >= MAX_SOURCES) {
-        limited = true;
+        limited2 = true;
         break;
       }
       const root = events.get(row2.id);
@@ -54568,7 +54568,7 @@ function directParents(results, lookup3) {
       roots.add(row2.id);
       for (const id2 of root.causes || []) {
         if (examined >= 48 || rows.length >= MAX_PARENTS) {
-          limited = true;
+          limited2 = true;
           break;
         }
         examined++;
@@ -54595,7 +54595,7 @@ function directParents(results, lookup3) {
       }
     }
   }
-  return { rows, roots: roots.size, dropped, limited };
+  return { rows, roots: roots.size, dropped, limited: limited2 };
 }
 function shortlist(lanes3, limit2) {
   const active2 = lanes3.filter((l) => l.rows.length);
@@ -54612,15 +54612,15 @@ function overlapMs(results) {
   }
   return ms;
 }
-async function parallel(run2, lanes3, query, secretId, signal, send, observe, options = {}) {
+async function parallel(run2, lanes3, query, secretId, signal, send, observe, options2 = {}) {
   const start2 = performance.now();
   const elapsed = () => Math.round(performance.now() - start2);
   const check2 = () => {
     signal.throwIfAborted();
-    if (options.valid && !options.valid()) throw Error("stale");
+    if (options2.valid && !options2.valid()) throw Error("stale");
   };
   check2();
-  const { chosen, deferred, cap: cap2 } = shortlist(lanes3, options.limit || 2);
+  const { chosen, deferred, cap: cap2 } = shortlist(lanes3, options2.limit || 2);
   run2.calls = 0;
   run2.cap = cap2;
   run2.note = "";
@@ -54631,14 +54631,14 @@ async function parallel(run2, lanes3, query, secretId, signal, send, observe, op
     while (next < chosen.length && !stop) {
       check2();
       const i = next++, lane2 = chosen[i], r = run2.lanes[i];
-      const canRead = !!options.lookup && !lane2.actor;
+      const canRead = !!options2.lookup && !lane2.actor;
       r.wait = r.started = elapsed();
       r.skipped = void 0;
       run2.calls++;
       const done = observe?.(lane2);
-      options.notify?.();
+      options2.notify?.();
       try {
-        const data = await abortable(signal, () => send(requestFor(lane2, query, secretId, canRead, options.policy), signal));
+        const data = await abortable(signal, () => send(requestFor(lane2, query, secretId, canRead, options2.policy), signal));
         check2();
         r.model = data.model;
         r.input = data.usage?.prompt_tokens;
@@ -54654,7 +54654,7 @@ async function parallel(run2, lanes3, query, secretId, signal, send, observe, op
       } finally {
         r.ended = elapsed();
         done?.(r);
-        options.notify?.();
+        options2.notify?.();
       }
     }
   }
@@ -54663,17 +54663,17 @@ async function parallel(run2, lanes3, query, secretId, signal, send, observe, op
     const statuses = await Promise.allSettled(workers);
     check2();
     for (const status of statuses) if (status.status === "rejected") throw status.reason;
-    if (options.lookup && run2.lanes.some((r) => r.requested?.length)) {
-      const finish = options.followStart?.();
-      const { rows, roots, dropped, limited } = directParents(run2.lanes, options.lookup);
+    if (options2.lookup && run2.lanes.some((r) => r.requested?.length)) {
+      const finish = options2.followStart?.();
+      const { rows, roots, dropped, limited: limited2 } = directParents(run2.lanes, options2.lookup);
       try {
         if (rows.length) {
           check2();
-          await abortable(signal, () => options.lookup.read(rows.map((r) => r.id), signal));
+          await abortable(signal, () => options2.lookup.read(rows.map((r) => r.id), signal));
           check2();
         }
         run2.parents = rows;
-        run2.follow = "\u4E00\u6B21\u8865\u67E5 \xB7 \u6839\u4E8B\u4EF6 " + roots + " \xB7 \u76F4\u63A5\u524D\u56E0 " + rows.length + " \xB7 \u91CD\u590D\u6216\u4E0D\u7B26 " + dropped + (limited ? " \xB7 \u5DF2\u5230\u6570\u91CF\u4E0A\u9650" : "") + " \xB7 \u5230\u7B2C 1 \u5C42\u505C\u6B62\uFF0C\u4E0D\u518D\u4E0A\u67E5";
+        run2.follow = "\u4E00\u6B21\u8865\u67E5 \xB7 \u6839\u4E8B\u4EF6 " + roots + " \xB7 \u76F4\u63A5\u524D\u56E0 " + rows.length + " \xB7 \u91CD\u590D\u6216\u4E0D\u7B26 " + dropped + (limited2 ? " \xB7 \u5DF2\u5230\u6570\u91CF\u4E0A\u9650" : "") + " \xB7 \u5230\u7B2C 1 \u5C42\u505C\u6B62\uFF0C\u4E0D\u518D\u4E0A\u67E5";
         finish?.(true, run2.follow);
       } catch {
         run2.follow = "\u8865\u67E5\u5931\u8D25\u6216\u5DF2\u505C\u6B62\uFF0C\u4FDD\u7559\u539F\u4E0A\u4E0B\u6587\uFF0C\u4E0D\u91CD\u8BD5";
@@ -55830,7 +55830,7 @@ var invalid = (msg) => {
 };
 var words = (text2) => [...new Set(text2.split(/[,，、\n]/).map((v) => v.trim()).filter(Boolean))];
 var show2 = (value) => typeof value === "string" ? value : JSON.stringify(value) ?? "";
-var choice = (s, options) => options.includes(s) ? s : invalid("\u53EF\u9009\u503C\u4E3A " + options.join("\u3001"));
+var choice = (s, options2) => options2.includes(s) ? s : invalid("\u53EF\u9009\u503C\u4E3A " + options2.join("\u3001"));
 function option(k, text2) {
   if (!Object.hasOwn(DEFAULT_SETTINGS, k) || k === "debug") return invalid("\u8BE5\u8BBE\u7F6E\u4E0D\u5141\u8BB8\u5728\u672C\u5C40\u66F4\u6539");
   const d = DEFAULT_SETTINGS[k];
@@ -55939,20 +55939,20 @@ function library(engine2, entries, lore = [], bridge) {
     field(settings, k, engine2.settings[k], (v) => Object.assign(c.workshopSettings ??= {}, { [k]: option(k, v) }));
   }
   field(settings, "\u8BBE\u7F6E\u8BF4\u660E", "true / false \u8868\u793A\u5F00\u5173\u3002\u65F6\u95F4\u5355\u4F4D\u6309\u5B57\u6BB5\u540D\uFF0CMs \u4E3A\u6BEB\u79D2\uFF0CMinutes \u4E3A\u5206\u949F\u3002budgetChars \u662F\u5B57\u7B26\u3002");
-  const panel = sheet(sheets, "panel", "\u8BBE\u7F6E", "\u72B6\u6001\u680F\u3001\u5173\u7CFB\u8BB0\u5F55\u548C\u8BB0\u5FC6\u68C0\u7D22");
+  const panel2 = sheet(sheets, "panel", "\u8BBE\u7F6E", "\u72B6\u6001\u680F\u3001\u5173\u7CFB\u8BB0\u5F55\u548C\u8BB0\u5FC6\u68C0\u7D22");
   const hostSettings = engine2.settings;
-  text(panel, "\u72B6\u6001\u680F\u5173\u7CFB\u6807\u7B7E", c.workshopPanel?.affinityTags ?? hostSettings.affinityTags, (v) => {
+  text(panel2, "\u72B6\u6001\u680F\u5173\u7CFB\u6807\u7B7E", c.workshopPanel?.affinityTags ?? hostSettings.affinityTags, (v) => {
     if (v.length > 400 || /[<>]/.test(v)) invalid("\u53EA\u586B\u5199\u6807\u7B7E\u540D\u79F0\uFF0C\u4E0D\u8981\u5E26\u5C16\u62EC\u53F7");
     (c.workshopPanel ??= {}).affinityTags = v;
   });
   field(
-    panel,
+    panel2,
     "\u8BB0\u5F55\u72B6\u6001\u680F\u5173\u7CFB",
     c.workshopPanel?.recordPanelTies ?? hostSettings.recordPanelTies ?? true,
     (v) => (c.workshopPanel ??= {}).recordPanelTies = choice(v, ["true", "false"]) === "true"
   );
   field(
-    panel,
+    panel2,
     "\u5141\u8BB8\u672C\u5C40\u81EA\u52A8\u68C0\u7D22",
     c.workshopPanel?.autoRecall ?? true,
     (v) => (c.workshopPanel ??= {}).autoRecall = choice(v, ["true", "false"]) === "true"
@@ -55963,8 +55963,8 @@ function library(engine2, entries, lore = [], bridge) {
     field(item3, "\u8BF4\u660E", "\u53EA\u80FD\u4FEE\u6539\u672C\u5C40\u8865\u5145\u3002\u539F\u7248\u6A21\u5F0F\u4E0D\u5E94\u7528\u8865\u5145\u3002\u9884\u6F14\u786E\u8BA4\u540E\u751F\u6548\uFF0C\u64A4\u9500\u6CBF\u7528\u672C\u5C40\u7F16\u8F91\u8BB0\u5F55\u3002");
     text(item3, "\u672C\u5C40\u8865\u5145", c.workshopPanel?.promptNotes?.[key2], (v) => {
       if (!validNote(v)) invalid("\u63D0\u793A\u8BCD\u9650 2000 \u5B57\uFF0C\u4E0D\u80FD\u5305\u542B\u5B8F\u6216\u5F15\u64CE\u6807\u8BB0");
-      const panel2 = c.workshopPanel ??= {};
-      (panel2.promptNotes ??= {})[key2] = v.trim();
+      const panel3 = c.workshopPanel ??= {};
+      (panel3.promptNotes ??= {})[key2] = v.trim();
     });
     field(item3, "\u89C4\u5219\u9884\u89C8", promptExample({ ...policy, local: void 0 }, key2, playerVoice(engine2.settings.playerVoice)) || "\u6CBF\u7528\u5185\u7F6E\u534F\u8BAE");
   }
@@ -56023,10 +56023,10 @@ function library(engine2, entries, lore = [], bridge) {
     const anchor = clone.filter((e) => e.role !== "system").at(-1);
     (c.manualRecords ??= []).push({ at: Date.now(), afterMessageId: anchor?.messageId ?? null, afterVariantId: anchor?.variantId, record });
   }
-  function relation(pair, bond) {
-    const [a, b] = pair;
-    if (pair.length !== 2 || a === b || !bond.trim()) invalid("\u9700\u8981\u4E24\u4F4D\u4E0D\u540C\u7684\u4EBA\u7269\u548C\u5173\u7CFB\u8BF4\u660E");
-    ids(pair.join(","), true);
+  function relation(pair2, bond) {
+    const [a, b] = pair2;
+    if (pair2.length !== 2 || a === b || !bond.trim()) invalid("\u9700\u8981\u4E24\u4F4D\u4E0D\u540C\u7684\u4EBA\u7269\u548C\u5173\u7CFB\u8BF4\u660E");
+    ids(pair2.join(","), true);
     manual2({
       kind: "relation",
       recordId: newId("rec"),
@@ -56046,8 +56046,8 @@ function library(engine2, entries, lore = [], bridge) {
     field(item3, "\u5173\u7CFB\u4F9D\u636E", row2.source);
     if (row2.panel) field(item3, "\u72B6\u6001\u680F", { ...row2.panel, \u5BF9\u5E94\u539F\u6587: "m" + (row2.panel.floor - 1) });
     if (row2.shared) field(item3, "\u5171\u540C\u7ECF\u5386", row2.shared);
-    const pair = row2.ids;
-    field(item3, "\u672C\u5C40\u5173\u7CFB", row2.bond, pair?.every((id2) => projection.index.entityExists(id2)) ? (v) => relation(pair, v) : void 0);
+    const pair2 = row2.ids;
+    field(item3, "\u672C\u5C40\u5173\u7CFB", row2.bond, pair2?.every((id2) => projection.index.entityExists(id2)) ? (v) => relation(pair2, v) : void 0);
   }
   const sources2 = /* @__PURE__ */ new Map();
   for (const row2 of c.bootstrapRecords) sources2.set(row2.recordId, { row: row2 });
@@ -57238,7 +57238,7 @@ function frame(c, entries) {
     if (/status|stats|panel|状态|属性|角色信息|人物信息|仪表盘/i.test(m2[1]) && validTag(m2[1])) tags.add(m2[1].toLowerCase());
   }
   const panels = /* @__PURE__ */ new Map();
-  function panel(tag) {
+  function panel2(tag) {
     if (!validTag(tag)) return;
     if (!panels.has(tag)) panels.set(tag, parsePanel(text2, tag));
     return panels.get(tag);
@@ -57252,7 +57252,7 @@ function frame(c, entries) {
     tags: [...tags],
     data,
     mvu,
-    panel
+    panel: panel2
   };
 }
 function parsePanel(text2, tag) {
@@ -57796,7 +57796,7 @@ function createGuide(host2, engine2, a) {
           <div class="cg-actions">${button("apply", "\u4FDD\u5B58\u5206\u6790\u8FDE\u63A5")}</div>` + note("\u4FDD\u5B58\u4F1A\u5F71\u54CD\u672C\u8D26\u6237\u4E0B\u4F7F\u7528\u8BE5\u5206\u6790\u8FDE\u63A5\u7684\u6240\u6709\u804A\u5929\u3002\u4FDD\u5B58\u672C\u8EAB\u4E0D\u8C03\u7528\u6A21\u578B\u3002" + (settings.taskProfileId ? "\u5DF2\u8BBE\u7F6E\u8FDE\u63A5\u3002\u8BF7\u6838\u5BF9\u4E0A\u65B9\u9009\u62E9\uFF0C\u5C1A\u672A\u6D4B\u8BD5\u80FD\u5426\u8FDE\u901A\u3002" : "\u8FD8\u6CA1\u6709\u9009\u62E9\u5206\u6790\u8FDE\u63A5\u3002")) + steps("\u6709\u4FBF\u5B9C\u3001\u7A33\u5B9A\u7684\u6A21\u578B\u5C31\u9009\u5B83\u3002\u53EA\u60F3\u5148\u8BD5\u7528\uFF0C\u53EF\u9009\u300C\u4E0E\u5F53\u524D\u5BF9\u8BDD\u76F8\u540C\u300D\u3002\u5927\u6A21\u578B\u5206\u6790\u957F\u804A\u5929\u53EF\u80FD\u5F88\u8D35\u3002", "\u5982\u679C\u9152\u9986\u672C\u8EAB\u8FD8\u4E0D\u80FD\u6B63\u5E38\u56DE\u590D\uFF0C\u5148\u5173\u95ED\u6559\u7A0B\uFF0C\u5728\u9876\u90E8\u63D2\u5934\u56FE\u6807\u91CC\u914D\u7F6E\u5E76\u6D4B\u8BD5\u8FDE\u63A5\u3002");
       } else if (step2 === 2) {
         heading = camp ? "\u8FD9\u5C40\u5DF2\u7ECF\u6709\u5386\u53F2\u5305" : "\u8D44\u6599\u5F88\u591A\uFF0C\u5148\u8BD5\u4E00\u5C0F\u6BB5";
-        body = `<p>\u5386\u53F2\u5305\u662F\u7F16\u5E74\u53F2\u80FD\u8BFB\u61C2\u7684\u4EBA\u7269\u3001\u4E8B\u4EF6\u548C\u65F6\u95F4\u8868\u3002${camp ? "\u67E5\u770B\u8349\u7A3F\u4E0D\u4F1A\u66FF\u6362\u672C\u5C40\u8D44\u6599\u3002" : "\u5DF2\u7ECF\u6709\u8FD9\u5F20\u5361\u7684\u5386\u53F2\u5305\uFF0C\u53EF\u4EE5\u76F4\u63A5\u53BB\u7B2C 4 \u6B65\u3002"}</p>` + steps("\u70B9\u4E0B\u65B9\u300C\u6253\u5F00\u4E16\u754C\u7EBF\u5DE5\u4F5C\u53F0\u300D\uFF0C\u5728\u300C\u7D20\u6750\u300D\u91CC\u70B9 <b>\u4E16\u754C\u89E3\u6790\u4E2D\u5FC3</b>\u3002\u5B83\u4F1A\u5728\u672C\u673A\u626B\u63CF\u4E16\u754C\u4E66\uFF0C\u4E5F\u5C31\u662F\u5361\u4F5C\u8005\u5199\u7684\u8BBE\u5B9A\u96C6\u3002", "\u70B9 <b>\u7C97\u8BFB\u4E16\u754C\u4E66</b>\uFF0C\u9009\u4F60\u60F3\u73A9\u7684\u65F6\u95F4\uFF0C\u70B9\u300C\u52A0\u5165\u7CBE\u8BFB\u8303\u56F4\u300D\u3002\u6CA1\u6709\u65E5\u671F\u5C31\u70B9\u300C\u770B\u672A\u5B9A\u65F6\u95F4\u300D\uFF0C\u4E5F\u53EF\u56DE\u5230\u300C\u5168\u4E66\u7CBE\u8BFB\u300D\u9009\u5355\u6BB5\u3002", "\u5728\u300C\u89E3\u6790\u7ED3\u679C\u300D\u9009\u4E00\u6BB5\u6709\u5267\u60C5\u7684\u539F\u6587\uFF0C\u70B9 <b>\u4EC5\u5904\u7406\u6B64\u6BB5</b>\u3002\u5148\u770B\u7528\u54EA\u4E2A\u6A21\u578B\u3001\u53D1\u54EA\u4E9B\u5185\u5BB9\u3001\u8981\u53D1\u51E0\u6B21\uFF0C\u518D\u51B3\u5B9A\u662F\u5426\u786E\u8BA4\u3002") + note("\u672C\u673A\u7C97\u8BFB\u4E0D\u82B1\u6A21\u578B\u989D\u5EA6\u3002\u300CAI \u7C97\u8BFB\u672A\u5B9A\u8D44\u6599\u300D\u548C\u300C\u89E3\u6790\u5E76\u7EC8\u5BA1\u300D\u4F1A\u53D1\u7ED9\u6A21\u578B\uFF0C\u53EF\u80FD\u6536\u8D39\u3002\u5206\u6279\u65F6\u53EF\u5148\u628A\u300C\u5E76\u884C\u89E3\u6790\u300D\u4E0B\u7684\u300C\u672C\u8F6E\u6700\u591A\u300D\u8C03\u6210 1 \u7EC4\u3002", true) + `<div class="cg-actions">${button("studio", "\u6253\u5F00\u4E16\u754C\u7EBF\u5DE5\u4F5C\u53F0")}</div>
+        body = `<p>\u5386\u53F2\u5305\u662F\u7F16\u5E74\u53F2\u80FD\u8BFB\u61C2\u7684\u4EBA\u7269\u3001\u4E8B\u4EF6\u548C\u65F6\u95F4\u8868\u3002${camp ? "\u67E5\u770B\u8349\u7A3F\u4E0D\u4F1A\u66FF\u6362\u672C\u5C40\u8D44\u6599\u3002" : "\u5DF2\u7ECF\u6709\u8FD9\u5F20\u5361\u7684\u5386\u53F2\u5305\uFF0C\u53EF\u4EE5\u76F4\u63A5\u53BB\u7B2C 4 \u6B65\u3002"}</p>` + steps("\u70B9\u4E0B\u65B9\u300C\u6253\u5F00\u4E16\u754C\u7EBF\u5DE5\u4F5C\u53F0\u300D\uFF0C\u5728\u300C\u7D20\u6750\u300D\u91CC\u70B9 <b>\u4E16\u754C\u89E3\u6790\u4E2D\u5FC3</b>\u3002\u5B83\u4F1A\u5728\u672C\u673A\u626B\u63CF\u4E16\u754C\u4E66\uFF0C\u4E5F\u5C31\u662F\u5361\u4F5C\u8005\u5199\u7684\u8BBE\u5B9A\u96C6\u3002", "\u70B9 <b>\u7C97\u8BFB\u4E16\u754C\u4E66</b>\uFF0C\u9009\u4F60\u60F3\u73A9\u7684\u65F6\u95F4\uFF0C\u70B9\u300C\u52A0\u5165\u7CBE\u8BFB\u8303\u56F4\u300D\u3002\u6CA1\u6709\u65E5\u671F\u5C31\u70B9\u300C\u770B\u672A\u5B9A\u65F6\u95F4\u300D\uFF0C\u4E5F\u53EF\u56DE\u5230\u300C\u5168\u4E66\u7CBE\u8BFB\u300D\u9009\u5355\u6BB5\u3002", "\u5728\u300C\u89E3\u6790\u7ED3\u679C\u300D\u9009\u4E00\u6BB5\u6709\u5267\u60C5\u7684\u539F\u6587\uFF0C\u70B9 <b>\u4EC5\u5904\u7406\u6B64\u6BB5</b>\u3002\u5148\u770B\u7528\u54EA\u4E2A\u6A21\u578B\u3001\u53D1\u54EA\u4E9B\u5185\u5BB9\u3001\u8981\u53D1\u51E0\u6B21\uFF0C\u518D\u51B3\u5B9A\u662F\u5426\u786E\u8BA4\u3002") + note("\u672C\u673A\u7C97\u8BFB\u514D\u8D39\u3002\u300CAI \u7C97\u8BFB\u672A\u5B9A\u8D44\u6599\u300D\u548C\u300C\u89E3\u6790\u5E76\u7EC8\u5BA1\u300D\u4F1A\u628A\u8D44\u6599\u53D1\u7ED9\u6A21\u578B\uFF0C\u53EF\u80FD\u6536\u8D39\u3002\u5148\u628A\u300C\u8FD9\u8F6E\u6700\u591A\u5904\u7406\u51E0\u7EC4\u300D\u586B 1\u3002\u770B\u4E0D\u61C2\u7684\u9009\u9879\uFF0C\u70B9\u300C\u7528\u6CD5\u8BF4\u660E\u300D\u518D\u70B9\u5B83\u3002", true) + `<div class="cg-actions">${button("studio", "\u6253\u5F00\u4E16\u754C\u7EBF\u5DE5\u4F5C\u53F0")}</div>
           <details><summary>\u8BD5\u8BFB\u4E4B\u540E\u600E\u4E48\u505A\u6210\u5386\u53F2\u5305\uFF1F</summary><p>\u628A\u7ED3\u679C\u548C\u539F\u6587\u5BF9\u7167\uFF0C\u70B9\u300C\u4FDD\u5B58\u5E76\u786E\u8BA4\u672C\u6BB5\u300D\u3002\u7EE7\u7EED\u5904\u7406\u6240\u9009\u8303\u56F4\u91CC\u7684\u5F85\u529E\uFF0C\u6838\u5BF9\u300C\u9700\u8981\u6838\u5BF9\u300D\u7684\u7247\u6BB5\uFF0C\u6700\u540E\u70B9\u300C\u751F\u6210\u4E16\u754C\u7EBF\u8349\u7A3F\u300D\u3002\u518D\u5230\u5DE5\u4F5C\u53F0\u68C0\u67E5\u63A8\u5B9A\u65F6\u95F4\u548C\u4EBA\u7269\uFF0C\u70B9\u300C\u68C0\u67E5\u4E0E\u5BFC\u51FA \u2192 \u5B58\u5165\u5386\u53F2\u5305\u5E93\u300D\u3002\u53EF\u76F4\u63A5\u8FDB\u5165\u542F\u7528\u5411\u5BFC\uFF0C\u6216\u5173\u95ED\u5DE5\u4F5C\u53F0\u56DE\u5230\u6559\u7A0B\u3002</p></details>
           <details><summary>\u6CA1\u6709\u627E\u5230\u4E16\u754C\u4E66\u600E\u4E48\u529E\uFF1F</summary><p>\u68C0\u67E5\u89D2\u8272\u5361\u6709\u6CA1\u6709\u7ED1\u5B9A\u4E16\u754C\u4E66\u3002\u4E5F\u53EF\u4EE5\u56DE\u5230\u300C\u7D20\u6750\u300D\uFF0C\u7C98\u8D34\u6545\u4E8B\u6897\u6982\u5E76\u70B9\u300C\u6DFB\u52A0\u6587\u5B57\u7D20\u6750\u300D\uFF0C\u6216\u5728\u300C\u65F6\u95F4\u7EBF\u300D\u70B9\u300C\uFF0B \u65B0\u4E8B\u4EF6\u300D\u624B\u52A8\u586B\u5199\u3002\u5148\u4FDD\u5B58\u8349\u7A3F\u518D\u5173\u95ED\u5DE5\u4F5C\u53F0\u3002</p></details>`;
       } else if (step2 === 3) {
@@ -58022,14 +58022,14 @@ function modelChoices() {
     if (c.mainApi === "openai") name3 = c.getChatCompletionModel?.() || name3;
   } catch {
   }
-  const options = [{ id: "story", label: "\u8DDF\u968F\u6B63\u6587 \xB7 " + clean(name3) }, { id: "flash", label: "\u534F\u4F5C\u8FDE\u63A5 \xB7 DeepSeek Flash" }];
+  const options2 = [{ id: "story", label: "\u8DDF\u968F\u6B63\u6587 \xB7 " + clean(name3) }, { id: "flash", label: "\u534F\u4F5C\u8FDE\u63A5 \xB7 DeepSeek Flash" }];
   try {
     for (const p of c.ConnectionManagerRequestService?.getSupportedProfiles?.() || []) {
-      if (typeof p.id === "string" && p.id) options.push({ id: "profile:" + p.id, label: clean(p.name + (p.model ? " \xB7 " + p.model : "")) });
+      if (typeof p.id === "string" && p.id) options2.push({ id: "profile:" + p.id, label: clean(p.name + (p.model ? " \xB7 " + p.model : "")) });
     }
   } catch {
   }
-  return options;
+  return options2;
 }
 function preferences(scope, value) {
   const key2 = "canon-workshop.model." + scope;
@@ -58044,7 +58044,7 @@ function preferences(scope, value) {
 var str = { type: "string" };
 var start = { type: "integer", minimum: 0 };
 var object2 = (properties, required) => ({ type: "object", properties, required, additionalProperties: false });
-var tool = (name3, description, parameters2) => ({ type: "function", function: { name: name3, description, parameters: parameters2 } });
+var tool = (name3, description, parameters3) => ({ type: "function", function: { name: name3, description, parameters: parameters3 } });
 var lookup2 = {
   search: { type: "array", maxItems: 3, items: object2({ q: str, group: str, start }, ["q"]) },
   read: { type: "array", maxItems: 4, items: object2({ id: str, field: str, start }, ["id"]) }
@@ -58099,7 +58099,7 @@ function toolResult(calls2) {
   }
   return JSON.stringify({ search: search2, read });
 }
-async function openAI(signal, rec, choice3 = defaults, init2 = false) {
+async function openAI(signal, rec, choice3 = defaults, init2 = false, atlas) {
   const { model, mode } = choice3;
   const label3 = modelChoices().find((o) => o.id === model)?.label;
   if (!label3) throw Error("\u6240\u9009\u8FDE\u63A5\u5DF2\u4E0D\u5B58\u5728\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u5DE5\u4F5C\u53F0\u6A21\u578B");
@@ -58114,10 +58114,11 @@ async function openAI(signal, rec, choice3 = defaults, init2 = false) {
     signal.throwIfAborted();
     stop?.throwIfAborted();
     if (modelChoices().find((o) => o.id === model)?.label !== label3) throw Error("\u6A21\u578B\u5DF2\u5207\u6362\uFF0C\u672C\u6B21\u5DF2\u505C\u6B62\u3002\u8BF7\u91CD\u65B0\u53D1\u9001\u3002");
-    const timer = new AbortController(), cancel = () => timer.abort(), clock = setTimeout(cancel, 18e4);
+    const timer = new AbortController(), cancel = () => timer.abort(), clock = setTimeout(cancel, (atlas?.timeout ?? 180) * 1e3);
+    const output = atlas && max === 0 ? void 0 : max;
     signal.addEventListener("abort", cancel);
     stop?.addEventListener("abort", cancel);
-    const request = rec?.request(key2, label3), done = rec?.begin(key2, void 0, max);
+    const request = rec?.request(key2, label3), done = rec?.begin(key2, void 0, output);
     const started = /* @__PURE__ */ new Date(), c = ctx(), profile2 = model.slice(8);
     const native = mode === "native" && key2 === "work_ai" && (model === "flash" || (model === "story" ? c.mainApi === "openai" && !!c.generateTaskSenders?.sendOpenAIRequest : c.ConnectionManagerRequestService?.getProfile(profile2)?.mode !== "tc"));
     const prompt = messages2.map((m) => ({ ...m, content: clean(m.content.replace(/\[CANON_ENGINE_TASK:[a-z_]+\]/gi, "")) }));
@@ -58126,6 +58127,7 @@ async function openAI(signal, rec, choice3 = defaults, init2 = false) {
       prompt[0].content += native ? '\n\u67E5\u9605\u8BF7\u7528\u63D0\u4F9B\u7684\u5DE5\u5177\uFF0C\u7ED3\u679C\u5728\u4E0B\u4E00\u6761\u8F93\u5165\u7684 chain \u4E2D\u3002\u4FEE\u6539\u63D0\u6848\u8BF7\u5355\u72EC\u8C03\u7528 canon_propose\u3002\u4EC5\u5728\u4E0D\u9700\u8981\u6539\u52A8\u65F6\u8FD4\u56DE {"answer":"\u4E2D\u6587\u7B54\u590D","edits":[]}\u3002' : "\n\u672C\u6B21\u4EC5\u7528\u6587\u5B57\u4F20\u9012\u5DE5\u5177\u8BF7\u6C42\u3002\u4E25\u683C\u8FD4\u56DE\u5355\u4E2A JSON \u5BF9\u8C61\uFF0C\u4E0D\u4F7F\u7528\u539F\u751F\u5DE5\u5177\u6216\u6B63\u6587\u683C\u5F0F\u3002\u6BCF\u6B21\u53EA\u9009\u4E00\u79CD\uFF1A\u67E5\u9605\uFF08search \u6216 read\uFF0C\u7ED3\u679C\u5728\u4E0B\u4E00\u6B21 chain \u4E2D\uFF09\u6216\u7B54\u590D\uFF08answer \u548C edits\uFF0C\u6709\u4FEE\u6539\u65F6 edits \u5FC5\u987B\u5217\u51FA\u5B9E\u9645\u6539\u52A8\uFF09\u3002";
     }
     if (mode === "read" && key2 === "work_ai") prompt[0].content += "\n\u672C\u6B21\u53EA\u8BFB\u3002\u53EF\u4EE5\u67E5\u8BE2\u548C\u8BFB\u53D6\uFF0C\u4E0D\u5F97\u63D0\u51FA\u6539\u52A8\uFF0Cedits \u5FC5\u987B\u4E3A\u7A7A\u3002";
+    let costKnown = false;
     try {
       let data;
       if (model === "flash") {
@@ -58135,7 +58137,7 @@ async function openAI(signal, rec, choice3 = defaults, init2 = false) {
           secret_id: secret,
           stream: false,
           temperature: 0,
-          max_tokens: max,
+          max_tokens: output,
           reasoning_effort: "off",
           messages: prompt,
           ...native ? { tools } : key2 === "work_ai" ? { json_schema: responseSchema(init2) } : {}
@@ -58143,29 +58145,32 @@ async function openAI(signal, rec, choice3 = defaults, init2 = false) {
       } else if (model === "story") {
         if (c.mainApi === "openai" && c.generateTaskSenders?.sendOpenAIRequest) {
           data = await c.generateTaskSenders.sendOpenAIRequest("quiet", prompt, timer.signal, {
-            responseLength: max,
+            responseLength: output,
             requestScope: "extension_internal",
             replaceTools: true,
             tools: native ? tools : [],
             allowStreamingForQuiet: false
           });
         } else {
-          const opts = { prompt, responseLength: max, trimNames: false, signal: timer.signal };
+          const opts = { prompt, responseLength: output, trimNames: false, signal: timer.signal };
           data = c.generateRawData ? await c.generateRawData(opts) : await c.generateRaw(opts);
         }
       } else {
         data = await c.ConnectionManagerRequestService.sendRequest(
           profile2,
           prompt,
-          max,
+          output,
           { stream: false, signal: timer.signal, extractData: false, includePreset: false },
           native ? { tools } : {}
         );
       }
       timer.signal.throwIfAborted();
+      if (atlas && data?.error && /429|rate.limit|too many requests/i.test(String(data.error?.code) + " " + String(data.error?.message || data.error))) throw Error("HTTP 429 \xB7 \u63A5\u53E3\u9650\u6D41");
       if (!data || data.error) throw Error("\u6240\u9009\u6A21\u578B\u6CA1\u6709\u5B8C\u6210\u8BF7\u6C42");
       const quote = costOf(data).usd, u = data.usage;
       const estimate2 = model === "flash" && quote == null ? deepseekCost(data.model || modelName, u, started) : null;
+      costKnown = true;
+      atlas?.charge(quote ?? estimate2 ?? null);
       request?.({
         model: data.model || label3,
         input: u?.prompt_tokens,
@@ -58175,7 +58180,7 @@ async function openAI(signal, rec, choice3 = defaults, init2 = false) {
         estimated: estimate2 != null
       });
       const first = data.choices?.[0], calls2 = first?.message?.tool_calls;
-      if (first?.finish_reason === "length") throw Error("\u6A21\u578B\u7B54\u590D\u88AB\u622A\u65AD\uFF0C\u8BF7\u7F29\u5C0F\u672C\u6279\u8303\u56F4");
+      if (first?.finish_reason === "length" || atlas && /max_tokens|^length$/i.test(first?.finish_reason || data.stop_reason || data.candidates?.[0]?.finishReason || "")) throw Error("\u6A21\u578B\u7B54\u590D\u88AB\u622A\u65AD\uFF0C\u8BF7\u7F29\u5C0F\u672C\u6279\u8303\u56F4");
       if (calls2?.length && !native) throw Error("\u5F53\u524D\u6A21\u5F0F\u672A\u542F\u7528\u539F\u751F\u5DE5\u5177");
       if (first?.finish_reason === "tool_calls" && !calls2?.length) throw Error("\u6A21\u578B\u8BF7\u6C42\u4E86\u5DE5\u5177\uFF0C\u4F46\u8FD4\u56DE\u4E2D\u7F3A\u5C11\u8C03\u7528\u53C2\u6570\u3002");
       const text2 = calls2?.length ? toolResult(calls2) : typeof data === "string" ? data : first?.message?.content ?? first?.text ?? data.content ?? data.results?.[0]?.text ?? c.extractMessageFromData?.(data, c.mainApi);
@@ -58185,6 +58190,7 @@ async function openAI(signal, rec, choice3 = defaults, init2 = false) {
       done?.("ok");
       return text2;
     } catch (e) {
+      if (!costKnown) atlas?.charge(null);
       const reason = clean(String(e?.message || "\u6A21\u578B\u8BF7\u6C42\u5931\u8D25"));
       const error = timer.signal.aborted ? "\u8BF7\u6C42\u53D6\u6D88\u6216\u8D85\u65F6" : native ? reason.replace(/[。！]+$/, "") + "\u3002\u53EF\u5207\u6362\u5230\u300C\u517C\u5BB9\u5DE5\u5177\u300D\u540E\u91CD\u8BD5\u3002" : reason;
       request?.({ error });
@@ -59517,10 +59523,10 @@ function openWorkshop(host2, engine2, global, startAssets = false, target) {
     const lore = await host2.lore.entries();
     if (!d.open || chat !== host2.chatId() || host2.getCampaign() !== id2) throw Error("\u672C\u5C40\u5DF2\u7ECF\u53D8\u5316\uFF0C\u672A\u8BFB\u53D6\u65E7\u8D44\u6599");
     const next = session = new Session(engine2, host2, lore);
-    const options = modelChoices();
+    const options2 = modelChoices();
     next.choice = preferences(next.scope);
-    if (!options.some((o) => o.id === next.choice.model)) options.push({ id: next.choice.model, label: "\u539F\u8FDE\u63A5\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u9009" });
-    model.replaceChildren(...options.map((o) => new Option(o.label, o.id)));
+    if (!options2.some((o) => o.id === next.choice.model)) options2.push({ id: next.choice.model, label: "\u539F\u8FDE\u63A5\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u9009" });
+    model.replaceChildren(...options2.map((o) => new Option(o.label, o.id)));
     model.value = next.choice.model;
     tools2.value = next.choice.mode;
     let storage = true;
@@ -59842,6 +59848,481 @@ function openWorkshop(host2, engine2, global, startAssets = false, target) {
   choose(1);
   d.showModal();
   void run2(refresh);
+}
+
+// src/hosts/sillytavern/atlas-run.ts
+var stageName = { extract: "\u63D0\u53D6", review: "\u7EC8\u5BA1", scout: "\u7C97\u8BFB" };
+var truncated = (s) => /答复被截断|输出被截断|finish_reason.{0,5}length/i.test(s);
+var limited = (s) => /429|限流|rate.limit|too many requests/i.test(s);
+var transient = (s) => limited(s) || /超时|timeout|HTTP 5\d\d|failed to fetch|network error/i.test(s);
+var Pause = class extends Error {
+};
+function positive(n) {
+  if (!Number.isSafeInteger(n) || n < 1) throw Error("\u540C\u65F6\u5904\u7406\u7684\u7EC4\u6570\u5FC5\u987B\u662F\u6B63\u6574\u6570\u3002");
+  return n;
+}
+function allowance(base2, limit2, extra) {
+  return limit2 || base2 + (extra ? Math.max(6, Math.ceil(base2 / 2)) : 0);
+}
+var AtlasRun = class {
+  constructor(policy, signal, counts, change = () => {
+  }) {
+    this.policy = policy;
+    this.signal = signal;
+    this.change = change;
+    const lane2 = (n) => ({ max: positive(n), limit: n, active: 0, good: 0, last: "", consecutive: 0, cool: 0 });
+    this.lanes = { extract: lane2(counts.extract), review: lane2(counts.review), scout: lane2(counts.scout) };
+    positive(policy.calls);
+    if (!Number.isSafeInteger(policy.rpm) || policy.rpm < 0 || !Number.isFinite(policy.usd) || policy.usd < 0 || !Number.isSafeInteger(policy.retries) || policy.retries < 0 || policy.retries > 5 || !Number.isInteger(policy.timeout) || policy.timeout < 1 || policy.timeout > 86400)
+      throw Error("\u8BF7\u68C0\u67E5\u8BF7\u6C42\u6B21\u6570\u3001\u8D39\u7528\u3001\u7B49\u5F85\u65F6\u95F4\u6216\u91CD\u8BD5\u8BBE\u7F6E\u3002");
+  }
+  policy;
+  signal;
+  change;
+  lanes;
+  stamps = [];
+  wake = /* @__PURE__ */ new Set();
+  attempted = 0;
+  errors = 0;
+  splits = 0;
+  retries = 0;
+  spent = 0;
+  unknown = 0;
+  reason = "";
+  log = [];
+  pause(reason) {
+    if (!this.reason) this.reason = reason;
+    for (const fn of this.wake) fn();
+    this.change();
+  }
+  check() {
+    this.signal.throwIfAborted();
+    if (this.reason) throw new Pause("\u5DF2\u6682\u505C \xB7 " + this.reason + "\u3002\u5DF2\u4FDD\u5B58\u7684\u7ED3\u679C\u53EF\u590D\u7528\uFF0C\u8C03\u6574\u8BBE\u7F6E\u540E\u518D\u6B21\u5F00\u59CB\u3002");
+  }
+  charge = (amount2) => {
+    if (amount2 == null || !Number.isFinite(amount2) || amount2 < 0) {
+      this.unknown++;
+      if (this.policy.usd) this.pause("\u6A21\u578B\u6CA1\u6709\u8FD4\u56DE\u53EF\u6838\u5BF9\u7684\u91D1\u989D\uFF0C\u5DF2\u505C\u6B62\u6D3E\u53D1");
+    } else {
+      this.spent += amount2;
+      if (this.policy.usd && this.spent >= this.policy.usd) this.pause("\u7D2F\u8BA1\u91D1\u989D\u5DF2\u5230\u63D0\u9192\u7EBF");
+    }
+    this.change();
+  };
+  wait(ms) {
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        this.signal.removeEventListener("abort", done);
+        this.wake.delete(done);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      this.wake.add(done);
+      this.signal.addEventListener("abort", done, { once: true });
+    });
+  }
+  enter(lane2) {
+    this.check();
+    if (this.attempted >= this.policy.calls) {
+      this.pause("\u5DF2\u5230\u672C\u8F6E\u8BF7\u6C42\u6B21\u6570\u4E0A\u9650");
+      this.check();
+    }
+    const now = Date.now(), rpm = this.policy.rpm;
+    while (this.stamps.length && now - this.stamps[0] >= 6e4) this.stamps.shift();
+    const delay = Math.max(lane2.cool - now, rpm && this.stamps.length >= rpm ? this.stamps[0] + 6e4 - now : 0);
+    if (delay > 0 || lane2.active >= lane2.limit) return this.wait(delay || 250);
+    if (rpm) this.stamps.push(now);
+    lane2.active++;
+    this.attempted++;
+    this.change();
+    return;
+  }
+  split() {
+    this.splits++;
+    this.change();
+  }
+  async call(stage, group, fn) {
+    const lane2 = this.lanes[stage];
+    for (let attempt = 0; ; attempt++) {
+      for (let wait = this.enter(lane2); wait; wait = this.enter(lane2)) await wait;
+      const number3 = this.attempted;
+      try {
+        this.check();
+        const result = await fn();
+        this.signal.throwIfAborted();
+        lane2.last = "";
+        lane2.consecutive = 0;
+        if (++lane2.good >= 4) {
+          lane2.limit = Math.min(lane2.limit + 1, lane2.max);
+          lane2.good = 0;
+        }
+        return result;
+      } catch (e) {
+        this.signal.throwIfAborted();
+        if (e instanceof Pause) throw e;
+        const msg = String(e?.message || "\u8BF7\u6C42\u5931\u8D25");
+        const kind = truncated(msg) ? "\u8F93\u51FA\u622A\u65AD" : limited(msg) ? "\u63A5\u53E3\u9650\u6D41" : msg.replace(/\d+/g, "#").slice(0, 80);
+        this.errors++;
+        lane2.good = 0;
+        lane2.consecutive = lane2.last === kind ? lane2.consecutive + 1 : 1;
+        lane2.last = kind;
+        this.log.push("\u8BF7\u6C42 #" + number3 + " \xB7 " + stageName[stage] + " \xB7 " + group + (attempt ? " \xB7 \u91CD\u8BD5 " + attempt : "") + " \xB7 " + msg.slice(0, 500));
+        if (limited(msg)) {
+          lane2.limit = Math.max(1, Math.floor(lane2.limit / 2));
+          lane2.cool = Date.now() + Math.min(3e4, 1e3 * 2 ** attempt);
+        }
+        if (lane2.consecutive >= 5) this.pause(stageName[stage] + "\u8FDE\u7EED 5 \u6B21\u51FA\u73B0\u540C\u7C7B\u9519\u8BEF \xB7 " + kind);
+        if (this.reason || !transient(msg) || attempt >= this.policy.retries) throw e;
+        this.retries++;
+      } finally {
+        lane2.active--;
+        this.change();
+      }
+      await this.wait(Math.min(15e3, 1e3 * 2 ** attempt));
+    }
+  }
+};
+
+// src/hosts/sillytavern/atlas-controls.ts
+var parameters2 = {
+  parallel: ["\u63D0\u53D6\u540C\u65F6\u51E0\u7EC4", 3, "\u540C\u65F6\u8BA9\u51E0\u7EC4\u539F\u6587\u53BB\u63D0\u53D6\u8D44\u6599\u3002\u8D8A\u5927\u8D8A\u5FEB\uFF0C\u4E5F\u66F4\u5BB9\u6613\u9047\u5230\u63A5\u53E3\u9650\u6D41\u3002\u5148\u8BD5 3 \u7EC4\u3002"],
+  audit: ["\u7EC8\u5BA1\u540C\u65F6\u51E0\u7EC4", 2, "\u6BCF\u7EC4\u63D0\u53D6\u5B8C\u5C31\u80FD\u9001\u5BA1\u3002\u5EFA\u8BAE\u5148\u8BD5 2 \u7EC4\u3002\u82E5\u5171\u7528\u4E00\u4E2A\u8FDE\u63A5\uFF0C\u4E24\u8FB9\u7684\u5E76\u53D1\u91CF\u4F1A\u76F8\u52A0\u3002"],
+  workers: ["\u7C97\u8BFB\u540C\u65F6\u51E0\u7EC4", 3, "\u53EA\u5F71\u54CD AI \u7C97\u8BFB\uFF0C\u5EFA\u8BAE\u5148\u7528 3 \u7EC4\u3002\u6709\u4E9B\u63A5\u53E3\u4F1A\u62D2\u7EDD\u540C\u65F6\u53D1\u6765\u7684\u5927\u91CF\u8BF7\u6C42\u3002"],
+  limit: ["\u8FD9\u8F6E\u6700\u591A\u5904\u7406\u51E0\u7EC4", 12, "\u4E00\u7EC4\u662F\u51E0\u6BB5\u5408\u5728\u4E00\u8D77\u5904\u7406\u7684\u65B0\u8D44\u6599\u6216\u5F85\u5BA1\u8D44\u6599\u3002\u5148\u7528 1 \u7EC4\u8BD5\u6548\u679C\u3002\u9ED8\u8BA4 12 \u7EC4\uFF0C\u53EF\u81EA\u5DF1\u586B\u6216\u9009\u5168\u90E8\u3002"],
+  round: ["\u8FD9\u8F6E\u6700\u591A\u7C97\u8BFB\u51E0\u7EC4", 12, "\u53EA\u8BFB\u6CA1\u6709\u786E\u5B9A\u65F6\u95F4\u7684\u8D44\u6599\uFF0C\u4E00\u7EC4\u901A\u5E38\u53D1\u4E00\u6B21\u3002\u9009\u62E9\u5168\u90E8\u4E5F\u8981\u9075\u5B88\u8BF7\u6C42\u4E0A\u9650\u3002"],
+  output: ["\u63D0\u53D6\u8F93\u51FA\u4E0A\u9650", 16384, "\u4E00\u4E2A\u8BF7\u6C42\u6700\u591A\u8BA9\u6A21\u578B\u5199\u591A\u5C11\u4E2A\u8BCD\u5143\uFF08Token\uFF09\u3002\u4EBA\u7269\u6863\u6848\u592A\u957F\u65F6\u53EF\u589E\u5927\u3002\u4E0D\u662F\u5B57\u6570\uFF0C\u8C03\u5927\u53EF\u80FD\u66F4\u6162\u3001\u66F4\u8D35\u3002"],
+  reviewOutput: ["\u7EC8\u5BA1\u8F93\u51FA\u4E0A\u9650", 8192, "\u7EC8\u5BA1\u5199\u6838\u5BF9\u610F\u89C1\u7684\u7A7A\u95F4\u3002\u5EFA\u8BAE\u5148\u7528 8192\uFF0C\u4ECD\u88AB\u622A\u65AD\u65F6\u518D\u52A0\u3002"],
+  scoutOutput: ["\u7C97\u8BFB\u8F93\u51FA\u4E0A\u9650", 8192, "\u6BCF\u6B21\u7C97\u8BFB\u80FD\u8FD4\u56DE\u7684\u5206\u6790\u957F\u5EA6\u3002\u5355\u4F4D\u662F\u6A21\u578B\u8BA1\u91CF\u6587\u5B57\u7528\u7684 Token\u3002"],
+  timeout: ["\u7B49\u5F85\u79D2\u6570", 300, "\u6BCF\u6B21\u8BF7\u6C42\u5355\u72EC\u8BA1\u65F6\u3002\u5230\u65F6\u4F1A\u5C1D\u8BD5\u4E2D\u6B62\uFF0C\u5DF2\u53D1\u51FA\u7684\u8BF7\u6C42\u4ECD\u53EF\u80FD\u6536\u8D39\u3002\u6700\u957F 86400 \u79D2\u3002"],
+  retries: ["\u4E34\u65F6\u6545\u969C\u91CD\u8BD5\u6B21\u6570", 2, "\u63A5\u53E3\u9650\u6D41\u3001\u8FDE\u63A5\u4E2D\u65AD\u6216\u8D85\u65F6\u540E\u518D\u8BD5\uFF0C\u6700\u591A 5 \u6B21\u3002\u586B 0 \u4E0D\u91CD\u8BD5\u3002\u622A\u65AD\u53E6\u7528\u62C6\u5206\u5904\u7406\u3002"],
+  rpm: ["\u6BCF\u5206\u949F\u6700\u591A\u8BF7\u6C42", 0, "\u63D0\u53D6\u548C\u7EC8\u5BA1\u5171\u4EAB\u8FD9\u4E00\u989D\u5EA6\u3002\u586B 0 \u4E0D\u989D\u5916\u9650\u901F\u3002\u82E5\u63A5\u53E3\u89C4\u5B9A\u6BCF\u5206\u949F 60 \u6B21\uFF0C\u53EF\u5148\u586B 50\u3002"],
+  calls: ["\u672C\u8F6E\u8BF7\u6C42\u6B21\u6570\u4E0A\u9650", 0, "\u63D0\u53D6\u3001\u7EC8\u5BA1\u3001\u62C6\u5206\u548C\u91CD\u8BD5\u90FD\u7B97\u4E00\u6B21\u3002\u586B 0 \u81EA\u52A8\u8BA1\u7B97\uFF0C\u53D1\u9001\u524D\u4F1A\u5217\u51FA\u6700\u591A\u51E0\u6B21\u3002\u8FBE\u5230\u4E0A\u9650\u5C31\u6682\u505C\u3002"],
+  usd: ["\u8D39\u7528\u6682\u505C\u7EBF\uFF08\u7F8E\u5143\uFF09", 0, "\u586B 0 \u4E0D\u68C0\u67E5\u91D1\u989D\u3002\u6309\u5DF2\u6536\u5230\u7684\u62A5\u4EF7\u6216\u4F30\u7B97\u6682\u505C\u3002\u5F00\u7740\u65F6\u9047\u5230\u4E0D\u62A5\u91D1\u989D\u7684\u8FDE\u63A5\u4E5F\u4F1A\u6682\u505C\u3002\u5DF2\u53D1\u8BF7\u6C42\u53EF\u80FD\u8BA9\u603B\u989D\u8D85\u51FA\u3002"]
+};
+function number(k) {
+  const [title3, value, text2] = parameters2[k];
+  const min = ["output", "reviewOutput", "scoutOutput", "retries", "rpm", "calls", "usd"].includes(k) ? 0 : 1;
+  return `<label>${title3}<input id="at-${k}" type="number" inputmode="${k === "usd" ? "decimal" : "numeric"}" min="${min}" step="${k === "usd" ? "any" : "1"}" value="${value}" data-hint="${text2}" aria-label="${title3}"></label>`;
+}
+var pair = (a, b) => `<div class="ws-pair">${number(a)}${number(b)}</div>`;
+function limits(scout2 = false) {
+  const k = scout2 ? "round" : "limit";
+  return `<div class="at-group">
+    <strong>${scout2 ? "AI \u7C97\u8BFB \xB7 \u901F\u5EA6\u4E0E\u8303\u56F4" : "\u7CBE\u8BFB\u4E0E\u7EC8\u5BA1 \xB7 \u901F\u5EA6\u4E0E\u8303\u56F4"}</strong>
+    ${scout2 ? pair("workers", "scoutOutput") : pair("parallel", "audit")}
+    <small>${scout2 ? "\u53EA\u5F71\u54CD AI \u7C97\u8BFB\u3002\u8F93\u51FA\u586B 0 \u8DDF\u968F\u8FDE\u63A5\u3002" : "\u63D0\u53D6\u4E00\u7EC4\u5C31\u9001\u5BA1\u4E00\u7EC4\u3002\u5171\u7528\u63A5\u53E3\u65F6\uFF0C\u4E24\u8FB9\u540C\u65F6\u53D1\u51FA\u7684\u8BF7\u6C42\u4F1A\u53E0\u52A0\u3002"}</small>
+    <div class="ws-pair at-round">${number(k)}<label class="at-tick"><input type="checkbox" id="at-${k}All">\u5168\u90E8\u5F85\u5904\u7406\u7EC4</label></div>
+    <small>\u7EC4\u6570\u7BA1\u8FD9\u6B21\u603B\u91CF\uFF0C\u540C\u65F6\u51E0\u7EC4\u7BA1\u901F\u5EA6\u3002\u7B2C\u4E00\u6B21\u5EFA\u8BAE\u53EA\u8DD1 1 \u7EC4\u3002</small>
+    ${scout2 ? "" : pair("output", "reviewOutput") + "<small>\u5355\u4F4D\u4E3A Token\uFF0C\u6A21\u578B\u8BA1\u91CF\u6587\u5B57\u7684\u5355\u4F4D\u30020 \u8DDF\u968F\u8FDE\u63A5\u3002\u8BF7\u6838\u5BF9\u63A5\u53E3\u652F\u6301\u7684\u6700\u5927\u8F93\u51FA\uFF0C\u8C03\u5927\u53EF\u80FD\u589E\u52A0\u65F6\u95F4\u548C\u8D39\u7528\u3002</small>"}
+    <div class="ws-audit" id="${scout2 ? "at-coverage" : "at-cost"}"></div>
+    </div>`;
+}
+var safeguards = `<details class="at-safety"><summary>\u8D39\u7528\u3001\u91CD\u8BD5\u4E0E\u9650\u901F \xB7 \u7C97\u8BFB\u548C\u7CBE\u8BFB\u5171\u7528</summary>
+  <small>\u6BCF\u6B21\u70B9\u5F00\u59CB\uFF0C\u5355\u72EC\u8BA1\u7B97\u672C\u8F6E\u7684\u6B21\u6570\u548C\u91D1\u989D\u3002\u8FDE\u7EED 5 \u6B21\u540C\u7C7B\u9519\u8BEF\u4F1A\u6682\u505C\u3002\u88AB\u9650\u6D41\u65F6\u5148\u51CF\u901F\uFF0C\u7A33\u5B9A\u540E\u9010\u6E10\u63D0\u901F\u3002</small>
+  ${pair("rpm", "calls")}${pair("usd", "timeout")}
+  <small>\u6B21\u6570\u586B 0 \u81EA\u52A8\u8BA1\u7B97\uFF0C\u91D1\u989D\u548C\u6BCF\u5206\u949F\u9650\u901F\u586B 0 \u4E0D\u542F\u7528\u3002\u8D39\u7528\u6682\u505C\u7EBF\u4E0D\u80FD\u4FDD\u8BC1\u6700\u7EC8\u8D26\u5355\uFF0C\u5DF2\u53D1\u9001\u7684\u8BF7\u6C42\u4ECD\u53EF\u80FD\u8BA1\u8D39\u3002</small>
+  ${number("retries")}
+  <label class="at-tick"><input type="checkbox" id="at-split" checked>\u7B54\u590D\u88AB\u622A\u65AD\u65F6\u62C6\u5C0F\u518D\u8BD5</label>
+  <small>\u62C6\u5206\u6700\u591A 3 \u5C42\uFF0C\u4E34\u65F6\u6545\u969C\u91CD\u8BD5\u6700\u591A 5 \u6B21\u3002\u6BCF\u6B21\u5C1D\u8BD5\u90FD\u4F1A\u5360\u7528\u8BF7\u6C42\u989D\u5EA6\uFF0C\u53EF\u80FD\u6536\u8D39\u3002\u505C\u4E0B\u540E\u4FDD\u7559\u5DF2\u7F13\u5B58\u7ED3\u679C\u3002</small>
+  </details>`;
+function options(d) {
+  const field3 = (key2) => d.querySelector("#at-" + key2);
+  const count2 = (k) => {
+    const e = field3(k), n = e.valueAsNumber;
+    if (!e.checkValidity() || !Number.isFinite(n) || k !== "usd" && !Number.isSafeInteger(n) || k === "retries" && n > 5 || k === "timeout" && n > 86400)
+      throw Error("\u8BF7\u68C0\u67E5\u300C" + parameters2[k][0] + "\u300D\u3002" + parameters2[k][2]);
+    return n;
+  };
+  function limit2(k, strict = false) {
+    if (field3(k + "All").checked) return Infinity;
+    return strict ? count2(k) : Math.max(1, Math.floor(Number(field3(k).value) || 1));
+  }
+  function config(base2, scout2) {
+    const split = field3("split").checked, retries = count2("retries");
+    const policy = { rpm: count2("rpm"), usd: count2("usd"), calls: allowance(base2, count2("calls"), split || retries > 0), split, timeout: count2("timeout"), retries };
+    const counts = { extract: scout2 ? 1 : count2("parallel"), review: scout2 ? 1 : count2("audit"), scout: scout2 ? count2("workers") : 1 };
+    const output = scout2 ? count2("scoutOutput") : count2("output"), audit2 = scout2 ? 0 : count2("reviewOutput");
+    const length = (n) => n ? n + " Token" : "\u8DDF\u968F\u8FDE\u63A5";
+    const summary = [
+      scout2 ? "\u7C97\u8BFB\u540C\u65F6\u6700\u591A " + counts.scout + " \u7EC4 \xB7 \u8F93\u51FA " + length(output) : "\u63D0\u53D6\u540C\u65F6 " + counts.extract + " \u7EC4 \xB7 \u8F93\u51FA " + length(output) + "\n\u7EC8\u5BA1\u540C\u65F6 " + counts.review + " \u7EC4 \xB7 \u8F93\u51FA " + length(audit2) + "\u3002\u4E24\u8FB9\u53EF\u540C\u65F6\u5DE5\u4F5C\u3002",
+      "\u6B63\u5E38\u9700\u8981 " + base2 + " \u6B21\u8BF7\u6C42\uFF0C\u542B\u8865\u6551\u6700\u591A " + policy.calls + " \u6B21\u3002" + (base2 > policy.calls ? "\u989D\u5EA6\u4E0D\u591F\u8DD1\u5B8C\u672C\u8F6E\uFF0C\u5230\u4E0A\u9650\u540E\u6682\u505C\u3002" : ""),
+      (split ? "\u622A\u65AD\u81EA\u52A8\u62C6\u5C0F\uFF0C\u6700\u591A 3 \u5C42" : "\u4E0D\u62C6\u5206") + " \xB7 \u4E34\u65F6\u6545\u969C\u6700\u591A\u91CD\u8BD5 " + retries + " \u6B21 \xB7 \u6BCF\u6B21\u7B49 " + policy.timeout + " \u79D2" + (policy.rpm ? " \xB7 \u6BCF\u5206\u949F\u6700\u591A " + policy.rpm + " \u6B21" : ""),
+      policy.usd ? "\u8D39\u7528\u7D2F\u8BA1\u5230 $" + policy.usd + " \u6216\u65E0\u6CD5\u6838\u4EF7\u5373\u6682\u505C\u3002\u5DF2\u53D1\u8BF7\u6C42\u4ECD\u53EF\u80FD\u8BA1\u8D39\uFF0C\u5B9E\u9645\u91D1\u989D\u53EF\u80FD\u8D85\u51FA\u3002" : "\u6309\u8FDE\u63A5\u7528\u91CF\u8BA1\u8D39\u3002\u672A\u8BBE\u7F6E\u8D39\u7528\u6682\u505C\u7EBF\u3002"
+    ].join("\n");
+    return { policy, counts, output, audit: audit2, summary };
+  }
+  return { limit: limit2, config };
+}
+var hints = {
+  help: "\u8FDB\u5165\u8BF4\u660E\u6A21\u5F0F\uFF0C\u518D\u70B9\u6309\u94AE\u6216\u8F93\u5165\u6846\u67E5\u770B\u7528\u9014\u3002\u70B9\u300C\u9000\u51FA\u8BF4\u660E\u300D\u6062\u590D\u64CD\u4F5C\u3002",
+  copyLog: "\u590D\u5236\u672C\u8F6E\u8BBE\u7F6E\u3001\u8FDB\u5EA6\u3001\u8D39\u7528\u548C\u62A5\u9519\u3002\u4E0D\u4F1A\u590D\u5236\u6574\u672C\u539F\u6587\uFF0C\u5206\u4EAB\u524D\u4ECD\u8BF7\u6838\u5BF9\u3002",
+  back: "\u53D6\u6D88\u8FD9\u6B21\u786E\u8BA4\uFF0C\u8FD4\u56DE\u521A\u624D\u7684\u9875\u9762\u3002",
+  yes: "\u6267\u884C\u8FD9\u91CC\u5217\u51FA\u7684\u64CD\u4F5C\uFF0C\u8BF7\u5148\u6838\u5BF9\u5185\u5BB9\u3001\u8D39\u7528\u548C\u5F71\u54CD\u3002",
+  axis: "\u8981\u7528\u54EA\u79CD\u65F6\u95F4\u627E\u5267\u60C5\u3002\u4F8B\u5982\u6309\u5E74\u6708\u65E5\uFF0C\u6216\u6545\u4E8B\u5F00\u59CB\u540E\u7684\u7B2C\u51E0\u5929\u3002",
+  start: "\u4ECE\u8FD9\u91CC\u5F00\u59CB\u9009\u3002\u683C\u5F0F\u7167\u7740\u6846\u91CC\u7684\u4F8B\u5B50\u586B\u3002",
+  end: "\u586B\u5230\u54EA\u4E00\u5929\uFF0C\u5305\u542B\u8FD9\u4E00\u5929\u3002\u4E0D\u586B\u53EA\u9009\u5F00\u59CB\u90A3\u4E00\u5929\u3002",
+  uncertain: "\u4E00\u4E9B\u6761\u76EE\u53EA\u6709\u6708\u548C\u65E5\u3002\u6253\u5F00\u540E\u4F1A\u5E26\u4E0A\u6708\u65E5\u5BF9\u5F97\u4E0A\u7684\u5185\u5BB9\uFF0C\u53EF\u80FD\u8DE8\u5E74\uFF0C\u8BB0\u5F97\u6838\u5BF9\u3002",
+  important: "\u628A\u6CA1\u5199\u65E5\u671F\u7684\u5E38\u9A7B\u8BBE\u5B9A\u548C\u672C\u673A\u8BC6\u522B\u5230\u7684\u5173\u952E\u8D44\u6599\u4E00\u8D77\u9001\u53BB\u7CBE\u8BFB\uFF0C\u53EF\u80FD\u589E\u52A0\u7EC4\u6570\u3002",
+  linked: "\u628A\u6240\u9009\u5267\u60C5\u70B9\u540D\u63D0\u5230\u3001\u5374\u6CA1\u6709\u65E5\u671F\u7684\u8D44\u6599\u4E00\u8D77\u9009\u8FDB\u6765\uFF0C\u51CF\u5C11\u6F0F\u6389\u4EBA\u7269\u80CC\u666F\u7684\u673A\u4F1A\u3002",
+  brief: "\u5728\u751F\u6210\u7684\u8D44\u6599\u91CC\u4FDD\u7559\u5176\u4ED6\u65F6\u6BB5\u7684\u7B80\u77ED\u7EBF\u7D22\u3002\u4E0D\u4F1A\u56E0\u6B64\u591A\u53D1\u7CBE\u8BFB\u8BF7\u6C42\u3002",
+  pin: "\u5355\u72EC\u51B3\u5B9A\u8FD9\u4E00\u6BB5\u662F\u5426\u9700\u8981\u7CBE\u8BFB\u3002\u6539\u53D8\u9009\u62E9\u540E\uFF0C\u8FD8\u8981\u786E\u8BA4\u6A21\u578B\u8BF7\u6C42\u624D\u4F1A\u5F00\u59CB\u3002",
+  unpin: "\u53D6\u6D88\u4F60\u9010\u6BB5\u52A0\u5165\u7684\u9009\u62E9\u3002\u6309\u65F6\u95F4\u9009\u4E2D\u7684\u90E8\u5206\u4ECD\u4F1A\u4FDD\u7559\u3002",
+  unadopt: "\u64A4\u56DE\u91C7\u7EB3\u7684\u7C97\u8BFB\u5EFA\u8BAE\u3002\u5176\u4ED6\u65B9\u5F0F\u9009\u4E2D\u7684\u7247\u6BB5\u548C\u5DF2\u7F13\u5B58\u7684\u7ED3\u679C\u4F1A\u4FDD\u7559\u3002",
+  exclude: "\u4E0D\u628A\u8FD9\u4E00\u6761\u8D44\u6599\u653E\u5165\u6210\u54C1\u3002\u539F\u6587\u548C\u540C\u6BB5\u5176\u4ED6\u8D44\u6599\u4ECD\u4FDD\u7559\u3002",
+  kind: "\u544A\u8BC9\u63D2\u4EF6\u8FD9\u662F\u4EBA\u7269\u3001\u4E8B\u4EF6\u8FD8\u662F\u89C4\u5219\u3002\u9009\u597D\u540E\u518D\u6838\u5BF9\u9700\u8981\u586B\u5199\u7684\u680F\u76EE\u3002",
+  name: "\u586B\u539F\u6587\u4E2D\u7684\u4EBA\u540D\u3001\u5730\u540D\u6216\u4E00\u773C\u80FD\u8BA4\u51FA\u7684\u6807\u9898\u3002",
+  text: "\u7528\u81EA\u5DF1\u7684\u8BDD\u5199\u6E05\u53D1\u751F\u4E86\u4EC0\u4E48\uFF0C\u6216\u8FD9\u4E2A\u8BBE\u5B9A\u6709\u4EC0\u4E48\u4F5C\u7528\u3002",
+  quote: "\u4ECE\u4E0A\u65B9\u539F\u6587\u4E2D\u8FDE\u7EED\u590D\u5236\u4E00\u5C0F\u6BB5\uFF0C\u8BC1\u660E\u8FD9\u6761\u8D44\u6599\u6709\u4F9D\u636E\u3002",
+  people: "\u7528\u987F\u53F7\u5206\u5F00\u4EBA\u540D\u3002\u5173\u7CFB\u5199\u53CC\u65B9\uFF0C\u79D8\u5BC6\u53EA\u5199\u5DF2\u7ECF\u77E5\u9053\u7684\u4EBA\u3002",
+  keys: "\u4EE5\u540E\u804A\u5929\u63D0\u5230\u8FD9\u4E9B\u8BCD\u65F6\uFF0C\u63D2\u4EF6\u53EF\u4EE5\u627E\u51FA\u76F8\u5173\u8D44\u6599\u3002\u7528\u987F\u53F7\u5206\u5F00\u3002",
+  condition: "\u4EC0\u4E48\u60C5\u51B5\u4E0B\u8FD9\u4EF6\u4E8B\u624D\u4F1A\u53D1\u751F\u3002\u5DF2\u7ECF\u53D1\u751F\u7684\u5386\u53F2\u8BF7\u7559\u7A7A\u3002",
+  result: "\u8FD9\u4EF6\u4E8B\u5E26\u6765\u4E86\u4EC0\u4E48\u5B9E\u9645\u53D8\u5316\u3002",
+  place: "\u8FD9\u4EF6\u4E8B\u53D1\u751F\u5728\u54EA\u91CC\u3002",
+  day: "\u6309\u6545\u4E8B\u7684\u7B2C\u51E0\u5929\u586B\u5199\uFF0C\u4E0D\u786E\u5B9A\u53EF\u4EE5\u7559\u7A7A\u3002",
+  time: "\u6309 24 \u5C0F\u65F6\u5236\u586B\u5199\uFF0C\u5982 09:30\u3002\u4E0D\u786E\u5B9A\u53EF\u4EE5\u7559\u7A7A\u3002",
+  scan: "\u91CD\u65B0\u8BFB\u53D6\u6253\u52FE\u7684\u4E66\u3002\u53EA\u5728\u672C\u673A\u6574\u7406\uFF0C\u4E0D\u8C03\u7528\u6A21\u578B\u3002\u6539\u4E86\u6765\u6E90\u540E\u8981\u91CD\u65B0\u626B\u63CF\u3002",
+  read: "\u4ECE\u6570\u636E\u5E93\u53D6\u56DE\u4E0A\u6B21\u660E\u786E\u4FDD\u5B58\u7684\u8D44\u6599\uFF0C\u9700\u5DF2\u63A5\u5165\u540E\u7AEF\u3002\u4E0D\u4F1A\u76F4\u63A5\u6539\u804A\u5929\u3002",
+  save: "\u628A\u6838\u5BF9\u8FC7\u7684\u8D44\u6599\u5B58\u8FDB\u672C\u5361\u7684\u6570\u636E\u5E93\u3002\u6240\u6709\u9009\u4E2D\u6BB5\u90FD\u8981\u5148\u786E\u8BA4\u6216\u6392\u9664\u3002\u4E0D\u4F1A\u628A\u6574\u672C\u539F\u6587\u4E0A\u4F20\u3002",
+  draft: "\u5C06\u5DF2\u786E\u8BA4\u7684\u8D44\u6599\u9001\u5230\u4E16\u754C\u7EBF\u5DE5\u4F5C\u53F0\u7EE7\u7EED\u7F16\u8F91\u3002\u9700\u8981\u5B8C\u6210\u6240\u6709\u9009\u4E2D\u7247\u6BB5\uFF0C\u4E0D\u4F1A\u76F4\u63A5\u5F00\u542F\u5F15\u64CE\u3002",
+  full: "\u628A\u4E66\u4E2D\u53EF\u7528\u6BB5\u843D\u90FD\u9009\u4E3A\u7CBE\u8BFB\u8303\u56F4\u3002\u6BCF\u6B21\u5904\u7406\u591A\u5C11\u7EC4\u7531\u4E0B\u65B9\u53E6\u8BBE\u3002\u70B9\u8FD9\u4E2A\u6309\u94AE\u4E0D\u4F1A\u53D1\u8BF7\u6C42\u3002",
+  rough: "\u5148\u5728\u672C\u673A\u6309\u65E5\u671F\u7ED9\u6574\u672C\u4E66\u5206\u6BB5\uFF0C\u4E0D\u6536\u8D39\u3002\u4E4B\u540E\u53EF\u6311\u81EA\u5DF1\u8981\u73A9\u7684\u65F6\u95F4\u6BB5\u3002",
+  period: "\u628A\u9009\u4E2D\u65F6\u95F4\u7684\u539F\u6587\u52A0\u5165\u7CBE\u8BFB\u961F\u5217\u3002\u53EF\u4EE5\u7EE7\u7EED\u52A0\u5165\u5176\u4ED6\u65F6\u95F4\u6BB5\u3002",
+  custom: "\u6309\u4F60\u586B\u5199\u7684\u5F00\u59CB\u548C\u7ED3\u675F\u65F6\u95F4\u589E\u52A0\u8303\u56F4\uFF0C\u7559\u7A7A\u7ED3\u675F\u65F6\u95F4\u53EA\u9009\u8D77\u70B9\u3002",
+  outside: "\u770B\u770B\u8303\u56F4\u5916\u4F1A\u4FDD\u7559\u54EA\u4E9B\u7B80\u7565\u5267\u60C5\uFF0C\u4E4B\u540E\u8FD8\u80FD\u8865\u5168\u3002",
+  unknown: "\u67E5\u770B\u7F3A\u5C11\u65F6\u95F4\u7684\u8D44\u6599\uFF0C\u91CD\u8981\u7684\u8BBE\u5B9A\u53EF\u624B\u52A8\u52A0\u5165\u7CBE\u8BFB\u3002",
+  scout: "\u628A\u5F85\u67E5\u539F\u6587\u548C\u76F8\u5173\u77ED\u6458\u4EA4\u7ED9\u6A21\u578B\u731C\u6D4B\u65F6\u95F4\u3002\u786E\u8BA4\u624D\u53D1\u9001\uFF0C\u53EF\u80FD\u6536\u8D39\u3002",
+  suggest: "\u67E5\u770B\u5EFA\u8BAE\u4E00\u8D77\u7CBE\u8BFB\u7684\u7EBF\u7D22\uFF0C\u91C7\u7EB3\u524D\u4E0D\u6539\u53D8\u7CBE\u8BFB\u8303\u56F4\u3002",
+  doubt: "\u68C0\u67E5\u65F6\u95F4\u4E0D\u786E\u5B9A\u3001\u8BC1\u636E\u8F83\u5F31\u6216\u8C03\u7528\u5931\u8D25\u7684\u8D44\u6599\u3002",
+  core: "\u4E13\u95E8\u6838\u5BF9\u6CA1\u6709\u8FDB\u5165\u7CBE\u8BFB\u7684\u4EBA\u7269\u548C\u91CD\u8981\u8BBE\u5B9A\u3002",
+  adopt: "\u628A\u5EFA\u8BAE\u7684\u7247\u6BB5\u5168\u90E8\u52A0\u5165\u7CBE\u8BFB\u3002\u6B64\u6B65\u4E0D\u4F1A\u8BF7\u6C42\u6A21\u578B\u3002",
+  run: "\u5148\u663E\u793A\u8303\u56F4\u3001\u6A21\u578B\u548C\u6B21\u6570\u3002\u786E\u8BA4\u540E\u5F00\u59CB\u63D0\u53D6\u548C\u7EC8\u5BA1\uFF0C\u53EF\u80FD\u6536\u8D39\u3002\u4F1A\u590D\u7528\u6210\u529F\u7684\u7F13\u5B58\u3002",
+  clear: "\u5220\u9664\u672C\u673A\u5F53\u524D\u5361\u7684\u89E3\u6790\u7ED3\u679C\u3001\u7C97\u8BFB\u5EFA\u8BAE\u548C\u4EBA\u5DE5\u4FEE\u6539\u3002\u91CD\u8BD5\u5931\u8D25\u7EC4\u4E0D\u7528\u70B9\u8FD9\u91CC\u3002",
+  bulk: "\u6279\u91CF\u786E\u8BA4\u6240\u6709\u9875\u4E2D\u6CA1\u6709\u53D1\u73B0\u95EE\u9898\u7684\u7247\u6BB5\u3002\u6A21\u578B\u4ECD\u53EF\u80FD\u770B\u9519\uFF0C\u8BF7\u5148\u62BD\u67E5\u3002",
+  single: "\u53EA\u89E3\u6790\u5F53\u524D\u8FD9\u4E00\u6BB5\u3002\u5DF2\u5B8C\u6210\u63D0\u53D6\u65F6\u53EA\u8865\u7EC8\u5BA1\uFF0C\u9700\u8981\u6A21\u578B\u989D\u5EA6\u3002",
+  omit: "\u5C06\u5F53\u524D\u6BB5\u843D\u4ECE\u6210\u54C1\u4E2D\u6392\u9664\uFF0C\u9002\u5408\u7EAF\u6392\u7248\u6216\u65E0\u5173\u5185\u5BB9\u3002",
+  retry: "\u6E05\u6389\u8FD9\u4E00\u6BB5\u7684\u7ED3\u679C\u548C\u4EBA\u5DE5\u4FEE\u6539\uFF0C\u4E0B\u6B21\u91CD\u65B0\u63D0\u53D6\u3002\u666E\u901A\u91CD\u8BD5\u4E0D\u5FC5\u6E05\u9664\u3002",
+  approve: "\u4FDD\u5B58\u4F60\u7684\u4FEE\u6539\u5E76\u786E\u8BA4\u8FD9\u4E00\u6BB5\u53EF\u4EE5\u5199\u8FDB\u6210\u54C1\u3002",
+  "add": "\u624B\u52A8\u8865\u4E00\u6761\u8D44\u6599\uFF0C\u8BB0\u5F97\u6838\u5BF9\u539F\u6587\u518D\u786E\u8BA4\u3002",
+  prev: "\u663E\u793A\u4E0A\u4E00\u9875\u7ED3\u679C\u3002",
+  next: "\u663E\u793A\u4E0B\u4E00\u9875\u7ED3\u679C\u3002",
+  stop: "\u4E2D\u6B62\u6B63\u5728\u8BF7\u6C42\u7684\u4EFB\u52A1\u3002\u5DF2\u7F13\u5B58\u7ED3\u679C\u4FDD\u7559\uFF0C\u670D\u52A1\u5546\u53EF\u80FD\u4ECD\u7136\u6536\u8D39\u3002",
+  pause: "\u505C\u6B62\u5B89\u6392\u65B0\u8BF7\u6C42\uFF0C\u7B49\u5DF2\u53D1\u51FA\u7684\u8BF7\u6C42\u5B8C\u6210\u5E76\u4FDD\u5B58\u3002\u4E4B\u540E\u53EF\u8C03\u6574\u53C2\u6570\uFF0C\u518D\u6B21\u5F00\u59CB\u3002",
+  fold: "\u6536\u8D77\u7A97\u53E3\uFF0C\u7559\u5728\u8FD9\u9875\u7EE7\u7EED\u5904\u7406\u3002\u8BF7\u52FF\u5237\u65B0\u3001\u5173\u95ED\u7F51\u9875\u6216\u5207\u6362\u804A\u5929\u3002",
+  report: "\u67E5\u770B\u8FD9\u8F6E\u6210\u529F\u3001\u5931\u8D25\u3001\u8D39\u7528\u548C\u81EA\u52A8\u8865\u6551\u8BB0\u5F55\u3002",
+  close: "\u8FD0\u884C\u65F6\u6536\u8D77\u5E76\u7EE7\u7EED\u5904\u7406\uFF0C\u7A7A\u95F2\u65F6\u9000\u51FA\u89E3\u6790\u4E2D\u5FC3\u3002",
+  size: "\u4E00\u7EC4\u6700\u591A\u5408\u5E76\u591A\u5C11\u6BB5\u539F\u6587\u3002\u7EC4\u8D8A\u5927\uFF0C\u8BF7\u6C42\u8D8A\u5C11\uFF0C\u4F46\u66F4\u5BB9\u6613\u5199\u4E0D\u5B8C\u3002\u5BC6\u96C6\u4EBA\u7269\u6863\u6848\u5148\u9009\u5C0F\u7EC4\u3002",
+  model: "\u8D1F\u8D23\u8BFB\u539F\u6587\u3001\u63D0\u53D6\u4EBA\u7269\u548C\u4E8B\u4EF6\u7684\u6A21\u578B\u3002\u4E13\u9879\u6CA1\u6709\u53E6\u9009\u65F6\u90FD\u7528\u5B83\u3002",
+  review: "\u8D1F\u8D23\u6838\u5BF9\u63D0\u53D6\u7ED3\u679C\u7684\u6A21\u578B\u3002\u5B83\u53EF\u4EE5\u548C\u63D0\u53D6\u6A21\u578B\u4E0D\u540C\uFF0C\u4E5F\u53EF\u4EE5\u4F7F\u7528\u540C\u4E00\u8FDE\u63A5\u3002",
+  "scout-model": "\u53EA\u7528\u4E8E\u731C\u6D4B\u672A\u5B9A\u8D44\u6599\u7684\u65F6\u95F4\u548C\u5173\u8054\uFF0C\u4E0D\u5F71\u54CD\u7CBE\u8BFB\u3002",
+  filter: "\u6309\u5904\u7406\u72B6\u6001\u3001\u8303\u56F4\u6216\u7C7B\u522B\u7B5B\u9009\uFF0C\u4E0B\u62C9\u9009\u62E9\u300C\u9700\u8981\u6838\u5BF9\u300D\u53EF\u627E\u5931\u8D25\u7684\u6BB5\u843D\u3002",
+  find: "\u8F93\u5165\u5173\u952E\u8BCD\u67E5\u627E\u6807\u9898\u3001\u4EBA\u7269\u548C\u539F\u6587\uFF0C\u4E0D\u4F1A\u53D1\u7ED9\u6A21\u578B\u3002",
+  split: "\u7B54\u590D\u8FC7\u957F\u65F6\u628A\u8FD9\u4EFD\u6750\u6599\u5207\u6210\u66F4\u5C0F\u4EFD\u518D\u53D1\uFF0C\u8FBE\u5230\u62C6\u5206\u5C42\u6570\u6216\u6B21\u6570\u4E0A\u9650\u5C31\u505C\u6B62\u3002",
+  limitAll: "\u672C\u8F6E\u9009\u62E9\u5168\u90E8\u5F85\u5904\u7406\u7EC4\uFF0C\u4ECD\u53D7\u8BF7\u6C42\u6B21\u6570\u548C\u8D39\u7528\u6682\u505C\u7EBF\u7EA6\u675F\u3002",
+  roundAll: "\u4E00\u6B21\u9009\u53D6\u6240\u6709\u5F85\u7C97\u8BFB\u7684\u7EC4\uFF0C\u8D39\u7528\u6309\u5B9E\u9645\u8BF7\u6C42\u8BA1\u7B97\u3002"
+};
+function help(d) {
+  let explain = false;
+  const message = d.querySelector("#at-help-text");
+  const toggle = d.querySelector("[data-do=help]");
+  function hint(target) {
+    const el = target;
+    const node = el.closest("button,select,input,summary,textarea") || el.closest("label")?.control;
+    if (!node) return "";
+    const name3 = node.id.replace(/^at-/, "");
+    return node.dataset.hint || hints[node.dataset.do || node.dataset.key || name3] || (node.dataset.drop !== void 0 ? "\u79FB\u9664\u8FD9\u4E2A\u7CBE\u8BFB\u65F6\u95F4\u6BB5\u3002\u5DF2\u5B8C\u6210\u7684\u7F13\u5B58\u4ECD\u4F1A\u4FDD\u7559\u3002" : "") || (node.dataset.book !== void 0 ? "\u9009\u4E2D\u5C31\u5141\u8BB8\u8FD9\u672C\u4E66\u53C2\u52A0\u626B\u63CF\uFF0C\u786E\u8BA4\u6A21\u578B\u8BF7\u6C42\u540E\u76F8\u5173\u7247\u6BB5\u624D\u4F1A\u53D1\u51FA\u3002" : name3.startsWith("lane") ? "\u53EA\u7ED9\u8FD9\u4E2A\u4E13\u9879\u6362\u6A21\u578B\uFF0C\u5176\u4ED6\u5206\u7C7B\u7EE7\u7EED\u7528\u9ED8\u8BA4\u63D0\u53D6\u6A21\u578B\u3002" : node.dataset.unit ? "\u6253\u5F00\u539F\u6587\u548C\u5904\u7406\u7ED3\u679C\uFF0C\u6838\u5BF9 AI \u6709\u6CA1\u6709\u6F0F\u6389\u6216\u5199\u9519\u91CD\u8981\u5185\u5BB9\u3002" : node.dataset.pane !== void 0 ? "\u5207\u6362\u67E5\u770B\u8FD9\u90E8\u5206\u5185\u5BB9\uFF0C\u4E0D\u53D1\u9001\u6A21\u578B\u8BF7\u6C42\u3002" : node.tagName === "SUMMARY" ? "\u70B9\u5F00\u67E5\u770B\u66F4\u591A\u9009\u9879\uFF0C\u518D\u70B9\u4E00\u6B21\u5373\u53EF\u6536\u8D77\u3002" : "");
+  }
+  function show3(s) {
+    message.textContent = s;
+    message.hidden = !s;
+  }
+  toggle.onclick = () => {
+    explain = !explain;
+    toggle.setAttribute("aria-pressed", String(explain));
+    toggle.textContent = explain ? "\u9000\u51FA\u8BF4\u660E" : "\u7528\u6CD5\u8BF4\u660E";
+    show3(explain ? "\u70B9\u4E00\u4E2A\u6309\u94AE\u6216\u9009\u9879\u770B\u7528\u9014\uFF0C\u4E0D\u4F1A\u6267\u884C\u64CD\u4F5C\u3002\u518D\u6B21\u70B9\u300C\u9000\u51FA\u8BF4\u660E\u300D\u6062\u590D\u64CD\u4F5C\u3002" : "");
+  };
+  d.addEventListener("click", (e) => {
+    if (!explain || e.target.closest("[data-do=help],[data-do=close]")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    show3(hint(e.target) || "\u6B63\u5728\u67E5\u770B\u8BF4\u660E\uFF0C\u70B9\u300C\u9000\u51FA\u8BF4\u660E\u300D\u540E\u53EF\u64CD\u4F5C\u3002");
+  }, true);
+  function describe2(e) {
+    if (!explain || e.target.closest("[data-do=help],[data-do=close]")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const text2 = hint(e.target);
+    if (text2) show3(text2);
+  }
+  d.addEventListener("pointerdown", describe2, true);
+  d.addEventListener("mousedown", describe2, true);
+  d.addEventListener("beforeinput", describe2, true);
+  d.addEventListener("keydown", (e) => {
+    if (!["Tab", "Escape"].includes(e.key)) describe2(e);
+  }, true);
+  d.addEventListener("pointerover", (e) => {
+    if (!explain && e.pointerType !== "touch") {
+      const node = e.target.closest("button,select,input,summary,textarea,label");
+      if (node && hint(node)) node.title = hint(node);
+    }
+  });
+  return () => {
+    if (explain) toggle.click();
+  };
+}
+
+// src/hosts/sillytavern/atlas-dashboard.ts
+var panel = `<section id="at-dashboard" hidden>
+  <div class="at-live-head"><h3>\u672C\u8F6E\u8FDB\u5EA6</h3><button data-do="copyLog">\u590D\u5236\u8BCA\u65AD</button></div>
+  <p id="at-caption"></p><progress id="at-meter" value="0" max="1"></progress>
+  <div id="at-workers-live"></div><p id="at-total"></p>
+  <p id="at-actions">\u300C\u6682\u505C\u6D3E\u53D1\u300D\u4F1A\u7B49\u5DF2\u53D1\u8BF7\u6C42\u5B8C\u6210\u3002\u300C\u505C\u6B62\u300D\u4F1A\u5C1D\u8BD5\u4E2D\u65AD\u8BF7\u6C42\u3002\u4E24\u8005\u90FD\u4FDD\u7559\u5DF2\u7F13\u5B58\u7ED3\u679C\uFF0C\u5DF2\u53D1\u8BF7\u6C42\u4ECD\u53EF\u80FD\u6536\u8D39\u3002</p>
+  <div id="at-why" hidden></div><h3>\u5904\u7406\u8BB0\u5F55</h3>
+  <p id="at-last"></p><pre id="at-log"></pre><small>\u590D\u5236\u524D\u8BF7\u6838\u5BF9\uFF0C\u62A5\u9519\u4E2D\u53EF\u80FD\u6709\u5267\u60C5\u7247\u6BB5\u3002\u53EA\u5217\u6700\u8FD1 20 \u6761\uFF0C\u590D\u5236\u5305\u542B\u672C\u8F6E\u5168\u90E8\u9519\u8BEF\u3002</small>
+  </section>`;
+function dashboard(d, valid) {
+  const find = (s) => d.querySelector(s);
+  const button3 = (op) => find("[data-do=" + op + "]");
+  const view = find("#at-dashboard");
+  const meter = find("#at-meter");
+  const bubble = document.createElement("button");
+  bubble.id = "ce-atlas-resume";
+  bubble.type = "button";
+  let queue, running = false, folded = false, parents = [];
+  let total = 0, passed = 0, failed = 0, extracted = 0, skipped = 0, scouting = false, latest2 = "", summary = "", result = "", groups2 = 0;
+  const outcomes = /* @__PURE__ */ new Map();
+  let sizes2 = [];
+  function show3(on) {
+    view.hidden = !on;
+    d.classList.toggle("at-view", on);
+    button3("report").textContent = on ? "\u8FD4\u56DE\u7ED3\u679C" : "\u672C\u8F6E\u62A5\u544A";
+    if (on) view.scrollTop = 0;
+  }
+  function info() {
+    const q = queue;
+    const done = [...outcomes].filter(([i, x]) => !x.bad && x.done === sizes2[i - 1]).length;
+    const bad = [...outcomes.values()].filter((x) => x.bad).length;
+    return "\u6210\u529F " + done + " \u7EC4 \xB7 \u6709\u5931\u8D25 " + bad + " \u7EC4 \xB7 \u672A\u7ED3 " + (groups2 - done - bad) + " \u7EC4\n\u5DF2\u5C1D\u8BD5 " + q.attempted + " / " + q.policy.calls + " \u6B21\u8BF7\u6C42 \xB7 \u5F02\u5E38 " + q.errors + " \u6B21 \xB7 \u62C6\u5206 " + q.splits + " \u6B21 \xB7 \u91CD\u8BD5 " + q.retries + " \u6B21\n" + (q.unknown === q.attempted && q.unknown ? "\u8D39\u7528\u672A\u77E5\uFF0C\u672A\u6536\u5230\u62A5\u4EF7" : "\u5DF2\u77E5\u8D39\u7528\u6216\u4F30\u7B97 $" + q.spent.toFixed(5)) + (q.unknown ? " \xB7 " + q.unknown + " \u6B21\u65E0\u62A5\u4EF7" : "");
+  }
+  const counts = () => scouting ? "\u7C97\u8BFB\u901A\u8FC7 " + passed + " \u6BB5 \xB7 \u5931\u8D25 " + failed + " \u6BB5" : "\u5DF2\u63D0\u53D6 " + extracted + " \u6BB5 \xB7 \u7EC8\u5BA1\u5B8C\u6210 " + passed + " \u6BB5 \xB7 \u5931\u8D25 " + failed + " \u6BB5 \xB7 \u8DF3\u8FC7\u7EC8\u5BA1 " + skipped + " \u6BB5";
+  const stamp3 = () => (running ? queue?.reason ? "\u6B63\u5728\u6682\u505C" : "\u6B63\u5728\u5904\u7406" : result || "\u672C\u8F6E\u7ED3\u675F") + " \xB7 " + (passed + failed) + " / " + total + " \u6BB5";
+  function update() {
+    if (!queue || !d.isConnected) return;
+    const q = queue;
+    find("#at-caption").textContent = stamp3() + "\u3002" + (running ? "\u6536\u8D77\u540E\u53EF\u7559\u5728\u5F53\u524D\u804A\u5929\u3002\u5237\u65B0\u3001\u5173\u9875\u6216\u5207\u6362\u804A\u5929\u4F1A\u4E2D\u65AD\u3002" : "\u56DE\u5230\u7ED3\u679C\u9875\u53EF\u6838\u5BF9\u539F\u6587\u3001\u8C03\u6574\u8BBE\u7F6E\u540E\u7EE7\u7EED\u3002");
+    meter.value = passed + failed;
+    find("#at-total").textContent = counts() + "\n" + info();
+    const stages2 = scouting ? ["scout"] : ["extract", "review"];
+    find("#at-workers-live").innerHTML = stages2.map((k) => {
+      const l = q.lanes[k];
+      return `<div><strong>${stageName[k]}</strong><b>${l.active} / ${l.limit}</b><small>${l.limit < l.max ? "\u5DF2\u9650\u901F\uFF0C\u539F\u8BBE " + l.max + " \u7EC4" : "\u6B63\u5728\u8BF7\u6C42 / \u53EF\u540C\u65F6\u5904\u7406"}</small></div>`;
+    }).join("");
+    const why = find("#at-why");
+    const reason = q.reason || (q.log.length ? "\u6709\u8BF7\u6C42\u51FA\u9519\uFF0C\u8BF7\u6838\u5BF9\u4E0B\u65B9\u8BB0\u5F55\u3002\u81EA\u52A8\u8865\u6551\u6210\u529F\u7684\u6BB5\u843D\u4ECD\u8BA1\u4E3A\u6210\u529F\u3002" : "");
+    const tip2 = reason && q.log.some(truncated) ? scouting ? " \u7C97\u8BFB\u6CA1\u5199\u5B8C\uFF0C\u8BF7\u6838\u5BF9\u7C97\u8BFB\u8F93\u51FA\u4E0A\u9650\u3002" : " \u6A21\u578B\u6CA1\u5199\u5B8C\u3002\u4ECD\u6709\u672A\u5B8C\u6210\u7684\u7EC4\u65F6\uFF0C\u5148\u9009\u300C\u5C0F\u7EC4\u300D\uFF0C\u518D\u6838\u5BF9\u5BF9\u5E94\u6A21\u578B\u7684\u8F93\u51FA\u4E0A\u9650\u3002\u91CD\u8BD5\u4E0D\u7528\u6E05\u7F13\u5B58\u3002" : "";
+    find("#at-actions").hidden = !running;
+    why.hidden = !reason;
+    why.textContent = clean(reason + tip2);
+    find("#at-last").textContent = latest2 || (q.attempted ? "\u6B63\u5728\u7B49\u6A21\u578B\u8FD4\u56DE\u7B2C\u4E00\u6279\u7ED3\u679C\u2026" : "\u6B63\u5728\u51C6\u5907\u6A21\u578B\u8FDE\u63A5\u2026");
+    find("#at-log").textContent = clean(q.log.slice(-20).reverse().join("\n")) || "\u76EE\u524D\u6CA1\u6709\u9519\u8BEF\u3002";
+    button3("pause").disabled = !!q.reason;
+    bubble.textContent = "\u4E16\u754C\u89E3\u6790 \xB7 " + stamp3().slice(0, 95) + "\u3000\u67E5\u770B";
+  }
+  function start2(c, signal, batches, scout2 = false, ready = 0) {
+    sizes2 = batches;
+    groups2 = sizes2.length;
+    total = sizes2.reduce((a, b) => a + b, 0);
+    summary = c.summary;
+    outcomes.clear();
+    scouting = scout2;
+    passed = failed = skipped = 0;
+    extracted = ready;
+    latest2 = result = "";
+    queue = new AtlasRun(c.policy, signal, c.counts, update);
+    running = true;
+    meter.max = Math.max(1, total);
+    button3("report").hidden = true;
+    button3("copyLog").textContent = "\u590D\u5236\u8BCA\u65AD";
+    for (const op of ["fold", "pause", "stop"]) button3(op).hidden = false;
+    d.querySelector("header").inert = false;
+    d.classList.add("at-live");
+    button3("close").setAttribute("aria-label", "\u6536\u8D77\u5E76\u7EE7\u7EED\u5904\u7406");
+    show3(true);
+    update();
+    return queue;
+  }
+  function record(group, phase, n, bad, stage, error = "") {
+    latest2 = stage + (bad ? " \xB7 \u5931\u8D25 " + bad + " \u6BB5" : " \xB7 \u5B8C\u6210 " + n + " \u6BB5");
+    const row2 = outcomes.get(group) || { done: 0, bad: false };
+    if (phase === "extract") {
+      extracted += n - bad;
+      skipped += bad;
+      row2.done += bad;
+    } else {
+      passed += n - bad;
+      row2.done += n;
+    }
+    if (bad) {
+      failed += bad;
+      row2.bad = true;
+      if (error && !queue.log.some((x) => x.includes("\u7B2C " + group + " \u7EC4") && x.includes(error.slice(0, 36)))) queue.log.push(stage + " \xB7 " + clean(error));
+    }
+    outcomes.set(group, row2);
+    update();
+  }
+  function finish(status) {
+    if (!running) return;
+    running = false;
+    result = queue?.reason ? "\u5DF2\u6682\u505C" : status.includes("\u5DF2\u505C\u6B62") ? "\u5DF2\u505C\u6B62" : failed ? "\u6709\u5931\u8D25" : passed === total ? "\u5DF2\u5B8C\u6210" : "\u5DF2\u4E2D\u65AD";
+    if (result !== "\u5DF2\u5B8C\u6210") latest2 = status;
+    d.classList.remove("at-live");
+    button3("close").setAttribute("aria-label", "\u5173\u95ED");
+    button3("report").hidden = false;
+    button3("fold").hidden = button3("pause").hidden = true;
+    show3(false);
+    update();
+  }
+  function fold3() {
+    if (!running || folded) return;
+    parents = ["#ce-guide", "#ce-studio"].flatMap((sel) => Array.from(document.querySelectorAll(sel + "[open]")));
+    folded = true;
+    d.close();
+    for (const p of [...parents].reverse()) p.close();
+    document.body.appendChild(bubble);
+    update();
+  }
+  bubble.onclick = () => {
+    if (!valid() || !folded) return;
+    for (const p of parents) if (p.isConnected && !p.open) p.showModal();
+    folded = false;
+    bubble.remove();
+    d.showModal();
+  };
+  async function copy() {
+    if (!queue) return;
+    const report2 = clean(["Canon Engine " + ENGINE_RELEASE + " \xB7 \u4E16\u754C\u89E3\u6790\u4E2D\u5FC3 \xB7 " + (/* @__PURE__ */ new Date()).toISOString(), stamp3(), summary, counts(), info(), queue.reason, latest2, ...queue.log].filter(Boolean).join("\n"));
+    try {
+      await navigator.clipboard.writeText(report2);
+      button3("copyLog").textContent = "\u5DF2\u590D\u5236";
+    } catch {
+      find("#at-log").textContent = report2;
+      button3("copyLog").textContent = "\u8BF7\u9009\u4E2D\u8BB0\u5F55\u590D\u5236";
+    }
+  }
+  function handle(op) {
+    if (op === "fold" || op === "close" && running) fold3();
+    else if (op === "pause") queue?.pause("\u5DF2\u6309\u8981\u6C42\u6682\u505C\uFF0C\u8C03\u6574\u53C2\u6570\u540E\u53EF\u7EE7\u7EED");
+    else if (op === "report") show3(!!view.hidden);
+    else if (op === "copyLog") void copy();
+    else return false;
+    return true;
+  }
+  return { start: start2, record, finish, handle, fold: fold3, get running() {
+    return running;
+  }, get folded() {
+    return folded;
+  } };
 }
 
 // src/hosts/sillytavern/world-draft.ts
@@ -60225,7 +60706,7 @@ function date(y, m, d) {
   if (dateText(t2) === String(y).padStart(4, "0") + "-" + pad3(m) + "-" + pad3(d)) return t2;
 }
 var num = "[\u96F6\u3007\u4E00\u4E8C\u4E09\u56DB\u4E94\u516D\u4E03\u516B\u4E5D\u5341\u767E\u5343\u4E07\u4E240-9]";
-function number(s) {
+function number2(s) {
   if (/^-?\d+$/.test(s)) return Number(s);
   const digits = "\u96F6\u4E00\u4E8C\u4E09\u56DB\u4E94\u516D\u4E03\u516B\u4E5D";
   s = s.replaceAll("\u4E24", "\u4E8C").replaceAll("\u3007", "\u96F6");
@@ -60260,15 +60741,15 @@ function marks(input2) {
     let axis, lo, hi;
     if (y) {
       axis = "date";
-      const a = number(m || mo || "1"), b = number(d || dd || "1");
+      const a = number2(m || mo || "1"), b = number2(d || dd || "1");
       lo = date(+y, a, b);
       if (!d && !dd) hi = epoch(+y, m ? a + 1 : 13, 1) - 1;
     } else if (month) {
       axis = "month";
-      lo = date(2e3, number(month), number(day));
+      lo = date(2e3, number2(month), number2(day));
     } else {
       axis = kind === "\u5377" || eng?.toLowerCase() === "volume" ? "volume" : kind === "\u7AE0" || kind === "\u56DE" || eng?.toLowerCase() === "chapter" ? "chapter" : "day";
-      lo = n ? number(n) : Number(relative ?? en);
+      lo = n ? number2(n) : Number(relative ?? en);
     }
     if (lo === void 0 || !Number.isFinite(lo) || Math.abs(lo) > 3e6) continue;
     const pos = hit.index, last2 = items3.at(-1), between = s.slice(end, pos);
@@ -60276,10 +60757,10 @@ function marks(input2) {
     if (last2 && /^\s*(?:到|至|[-–—~]{1,2})\s*$/.test(between)) {
       if (axis === "month" && last2.axis === "date") {
         const yr = new Date(last2.lo * 864e5).getUTCFullYear();
-        const x = date(yr, number(month), number(day));
+        const x = date(yr, number2(month), number2(day));
         if (x !== void 0) {
           axis = "date";
-          lo = x < last2.lo ? date(yr + 1, number(month), number(day)) ?? x : x;
+          lo = x < last2.lo ? date(yr + 1, number2(month), number2(day)) ?? x : x;
         }
       }
       if (last2.axis === axis && last2.lo <= lo) {
@@ -60556,7 +61037,7 @@ function peers(u, b, index) {
   for (const r of b.items) {
     if (r.exclude) continue;
     const key2 = r.kind + "-" + (r.kind === "relation" ? [...r.people].sort().join("/") : r.name);
-    for (const p of (index.get(key2) || []).slice(0, 20)) {
+    for (const p of index.get(key2) || []) {
       if (p.hash !== u.hash) out.add(r.name + " \xB7 " + p.text.slice(0, 160));
       if (out.size === 4) break;
     }
@@ -60564,66 +61045,140 @@ function peers(u, b, index) {
   }
   return [...out];
 }
+function divide(body) {
+  const mid = Math.floor(body.length / 2), radius = Math.floor(mid / 2);
+  let cut = mid;
+  for (let n = 0; n < radius; n++) {
+    const pos = [mid - n, mid + n].find((i) => /[\n。！？；]/.test(body[i - 1]));
+    if (pos !== void 0) {
+      cut = pos;
+      break;
+    }
+  }
+  if (/[\uDC00-\uDFFF]/.test(body[cut])) cut++;
+  return [body.slice(0, cut), body.slice(cut)];
+}
 async function execute(opts) {
-  const { batches, all, cache, signal, parallel: parallel2, send, progress } = opts;
-  if (!Number.isInteger(parallel2) || parallel2 < 1 || parallel2 > 6 || batches.length > 64) throw Error("\u5355\u8F6E\u6700\u591A 64 \u7EC4\u30016 \u8DEF\u5E76\u53D1");
-  let failed = 0;
-  const ready = new Set(batches.filter((b) => b.reviewOnly));
-  async function pool(queue, phase, fn) {
-    let cursor = 0, halt = false;
-    async function worker() {
-      while (!halt && cursor < queue.length) {
-        signal.throwIfAborted();
-        const b = queue[cursor++];
-        let error;
-        try {
-          await fn(b);
-        } catch (e) {
-          signal.throwIfAborted();
-          failed++;
-          error = e.message || "\u89E3\u6790\u5931\u8D25";
-        }
-        try {
-          await progress(b, phase, error);
-        } catch (e) {
-          halt = true;
-          throw e;
-        }
+  const { batches, all, cache, signal, parallel: parallel2, send, progress, run: run2 } = opts;
+  const limits2 = { extract: positive(parallel2), review: positive(opts.reviewParallel ?? parallel2) };
+  const pending2 = { extract: [], review: [] };
+  const ordinal = new Map(batches.map((b, i) => [b, i + 1]));
+  for (const b of batches) pending2[b.reviewOnly ? "review" : "extract"].push({ b, root: b, depth: 0 });
+  const failed = /* @__PURE__ */ new Set();
+  const index = crossIndex(all, cache);
+  const splitOK = (e, depth) => run2?.policy.split && !run2.reason && depth < 3 && truncated(e?.message || "");
+  async function process({ b, root, depth }, phase) {
+    const label3 = b.lane + " \xB7 \u7B2C " + ordinal.get(root) + " \u7EC4 \xB7 " + b.units.length + " \u6BB5" + (depth ? "\uFF08\u62C6\u5206\u7B2C " + depth + " \u5C42\uFF09" : "");
+    const call = (fn) => run2 ? run2.call(phase, label3, fn) : fn();
+    const read = (rows, context = "") => call(async () => {
+      const raw2 = await send("atlas_extract", b.lane, messages(focus[b.lane] + instructions2 + "\u9010\u6BB5\u8986\u76D6\u4E0D\u540C\u65E5\u671F\u3001\u4EBA\u7269\u548C\u56E0\u679C\u3002\u4FDD\u6301\u6BCF\u6761\u4E8B\u4EF6\u7684\u539F\u6587\u65E5\u671F\u5728 quote \u5185\uFF0C\u4E0D\u5F97\u4E3A\u538B\u7F29\u7BC7\u5E45\u5408\u5E76\u4E0D\u540C\u65E5\u671F\u7684\u4E8B\u4EF6\u3002" + (context ? "\u90BB\u8FD1\u539F\u6587\u4EC5\u7528\u4E8E\u7406\u89E3\u6307\u4EE3\uFF0C\u4E0D\u63D0\u53D6\u3001\u4E0D\u5F15\u7528\u90BB\u8FD1\u539F\u6587\u3002" : ""), context ? rows.map((x) => ({ ...x, context })) : rows));
+      signal.throwIfAborted();
+      return extract(raw2, b.units, opts.model(b.lane));
+    });
+    async function fragment(body, context, n) {
+      try {
+        return (await read([{ ...payload(b.units)[0], body }], context))[0];
+      } catch (e) {
+        if (!splitOK(e, n) || body.length < 160) throw e;
+        return halves(body, n);
       }
     }
-    const settled = await Promise.allSettled(Array.from({ length: Math.min(parallel2, queue.length) }, worker));
-    signal.throwIfAborted();
-    for (const x of settled) if (x.status === "rejected") throw x.reason;
+    async function halves(body, n) {
+      run2.split();
+      const [left, right] = divide(body);
+      const a = await fragment(left, "\u540E\u6587 " + right.slice(0, 80), n + 1);
+      const c = await fragment(right, "\u524D\u6587 " + left.slice(-80), n + 1);
+      const items3 = [...new Map([...a.items, ...c.items].map((x) => [JSON.stringify(x), x])).values()];
+      return { ...a, items: items3, skip: items3.length ? "" : [a.skip, c.skip].filter(Boolean).join(" / "), split: true };
+    }
+    const review = (rows, n) => call(async () => {
+      const raw2 = await send("atlas_review", b.lane, messages(audit, rows));
+      signal.throwIfAborted();
+      return decode(raw2, "reviews", rows.length).map((x) => {
+        if (!Array.isArray(x.issues)) throw Error("\u5BA1\u67E5\u7F3A\u5C11\u95EE\u9898\u6E05\u5355");
+        return strings(x.issues, 500);
+      });
+    }).catch(async (e) => {
+      if (!splitOK(e, n) || rows.length !== 1 || rows[0].items.length < 2) throw e;
+      run2.split();
+      const row2 = rows[0], cut = Math.ceil(row2.items.length / 2);
+      const a = await review([{ ...row2, items: row2.items.slice(0, cut) }], n + 1);
+      const z = await review([{ ...row2, items: row2.items.slice(cut) }], n + 1);
+      return [[.../* @__PURE__ */ new Set([...a[0], ...z[0], "\u672C\u6BB5\u7EC8\u5BA1\u6309\u8D44\u6599\u62C6\u5206\uFF0C\u8BF7\u6838\u5BF9\u8DE8\u9879\u5173\u8054\u3002"])]];
+    });
+    try {
+      if (phase === "extract") {
+        let rows;
+        try {
+          rows = await read(payload(b.units));
+        } catch (e) {
+          if (!splitOK(e, depth) || b.units.length !== 1 || b.units[0].body.length < 160) throw e;
+          rows = [await halves(b.units[0].body, depth)];
+        }
+        signal.throwIfAborted();
+        b.units.forEach((u, i) => cache[u.hash] = rows[i]);
+        for (const [key2, values] of crossIndex(b.units, cache)) {
+          const list2 = index.get(key2) || [];
+          list2.push(...values);
+          index.set(key2, list2);
+        }
+      } else {
+        const data = payload(b.units).map((input2, i) => {
+          const u = b.units[i], block = cache[u.hash];
+          return { ...input2, items: block.items, skip: block.skip, references: peers(u, block, index) };
+        });
+        const rows = await review(data, depth);
+        signal.throwIfAborted();
+        b.units.forEach((u, i) => {
+          const block = cache[u.hash], evidence = block.items.map((r) => r.quote).join("\n");
+          const cited = marks(evidence);
+          const missing = [...new Set(marks(u.body).filter((m) => !cited.some((c) => c.axis === m.axis && c.lo === m.lo && c.hi === m.hi)).map((m) => m.label))];
+          if (missing.length) rows[i].push("\u5F15\u6587\u672A\u8986\u76D6\u7684\u65F6\u95F4\u7EBF\u7D22\uFF0C\u8BF7\u68C0\u67E5\u662F\u5426\u6F0F\u9879 \xB7 " + missing.slice(0, 8).join("\u3001") + (missing.length > 8 ? " \u7B49\u5171 " + missing.length + " \u5904" : ""));
+          if (block.items.length >= 12) rows[i].push("\u672C\u6BB5\u5DF2\u8FBE\u5230 12 \u9879\uFF0C\u8BF7\u68C0\u67E5\u662F\u5426\u9700\u8981\u624B\u52A8\u8865\u5145\u3002");
+          if (block.split) rows[i].push("\u66FE\u6309\u539F\u6587\u62C6\u5206\u63D0\u53D6\uFF0C\u8BF7\u6838\u5BF9\u5206\u754C\u5904\u7684\u4E8B\u5B9E\u548C\u6307\u4EE3\u3002");
+          Object.assign(block, { reviewed: true, issues: rows[i], reviewer: opts.reviewer });
+        });
+      }
+    } catch (e) {
+      signal.throwIfAborted();
+      if (e instanceof Pause) return;
+      if (splitOK(e, depth) && b.units.length > 1) {
+        run2.split();
+        const cut = Math.ceil(b.units.length / 2);
+        const halves2 = [b.units.slice(0, cut), b.units.slice(cut)];
+        pending2[phase].splice(cursor[phase], 0, ...halves2.map((units) => ({ b: { ...b, units }, root, depth: depth + 1 })));
+        return;
+      }
+      failed.add(root);
+      await progress(b, phase, e.message || "\u89E3\u6790\u5931\u8D25", root);
+      return;
+    }
+    await progress(b, phase, void 0, root);
+    if (phase === "extract") pending2.review.push({ b, root, depth: 0 });
   }
-  await pool(batches.filter((b) => !b.reviewOnly), "extract", async (b) => {
-    const raw2 = await send("atlas_extract", b.lane, messages(focus[b.lane] + instructions2 + "\u9010\u6BB5\u8986\u76D6\u4E0D\u540C\u65E5\u671F\u3001\u4EBA\u7269\u548C\u56E0\u679C\u3002\u4FDD\u6301\u6BCF\u6761\u4E8B\u4EF6\u7684\u539F\u6587\u65E5\u671F\u5728 quote \u5185\uFF0C\u4E0D\u5F97\u4E3A\u538B\u7F29\u7BC7\u5E45\u5408\u5E76\u4E0D\u540C\u65E5\u671F\u7684\u4E8B\u4EF6\u3002", payload(b.units)));
-    signal.throwIfAborted();
-    const rows = extract(raw2, b.units, opts.model(b.lane));
-    b.units.forEach((u, i) => cache[u.hash] = rows[i]);
-    ready.add(b);
+  const active2 = { extract: 0, review: 0 }, cursor = { extract: 0, review: 0 };
+  await new Promise((resolve, reject) => {
+    let fatal;
+    function pump() {
+      for (const phase of ["review", "extract"]) {
+        while (!fatal && !signal.aborted && !run2?.reason && active2[phase] < limits2[phase] && cursor[phase] < pending2[phase].length) {
+          const job = pending2[phase][cursor[phase]++];
+          active2[phase]++;
+          void process(job, phase).catch((e) => {
+            fatal = e;
+          }).finally(() => {
+            active2[phase]--;
+            pump();
+          });
+        }
+      }
+      if (!active2.extract && !active2.review) fatal ? reject(fatal) : resolve();
+    }
+    pump();
   });
-  const index = crossIndex(all, cache);
-  await pool(batches.filter((b) => ready.has(b)), "review", async (b) => {
-    const data = payload(b.units).map((input2, i) => {
-      const u = b.units[i], block = cache[u.hash];
-      return { ...input2, items: block.items, skip: block.skip, references: peers(u, block, index) };
-    });
-    const raw2 = await send("atlas_review", b.lane, messages(audit, data));
-    signal.throwIfAborted();
-    const rows = decode(raw2, "reviews", b.units.length).map((x) => {
-      if (!Array.isArray(x.issues)) throw Error("\u5BA1\u67E5\u7F3A\u5C11\u95EE\u9898\u6E05\u5355");
-      return strings(x.issues, 500);
-    });
-    b.units.forEach((u, i) => {
-      const block = cache[u.hash], evidence = block.items.map((r) => r.quote).join("\n");
-      const cited = marks(evidence);
-      const missing = [...new Set(marks(u.body).filter((m) => !cited.some((c) => c.axis === m.axis && c.lo === m.lo && c.hi === m.hi)).map((m) => m.label))];
-      if (missing.length) rows[i].push("\u5F15\u6587\u672A\u8986\u76D6\u7684\u65F6\u95F4\u7EBF\u7D22\uFF0C\u8BF7\u68C0\u67E5\u662F\u5426\u6F0F\u9879 \xB7 " + missing.slice(0, 8).join("\u3001") + (missing.length > 8 ? " \u7B49\u5171 " + missing.length + " \u5904" : ""));
-      if (block.items.length === 12) rows[i].push("\u672C\u6BB5\u5DF2\u8FBE\u5230 12 \u9879\u4E0A\u9650\uFF0C\u8BF7\u68C0\u67E5\u662F\u5426\u9700\u8981\u624B\u52A8\u8865\u5145\u3002");
-      Object.assign(block, { reviewed: true, issues: rows[i], reviewer: opts.reviewer });
-    });
-  });
-  return failed;
+  signal.throwIfAborted();
+  run2?.check();
+  return failed.size;
 }
 
 // src/hosts/sillytavern/world-time.ts
@@ -60814,7 +61369,7 @@ function atlasDraft(title3, units, cache, brief = [], origin, base2) {
   const existing = included(base2);
   const entities = /* @__PURE__ */ new Map(), pairs = /* @__PURE__ */ new Map();
   for (const ent of w.entities) entities.set(ent.id, ent);
-  for (const pair of w.relations) pairs.set([...pair.people].sort().join("/"), pair);
+  for (const pair2 of w.relations) pairs.set([...pair2.people].sort().join("/"), pair2);
   function entity(kind, name3, refs, text2 = "") {
     const key2 = id(kind, name3);
     let ent = entities.get(key2);
@@ -60858,9 +61413,9 @@ function atlasDraft(title3, units, cache, brief = [], origin, base2) {
           rel.source_refs = union(rel.source_refs, refs);
           rel.stages[0].bond = join(rel.stages[0].bond, r.text);
         } else {
-          const pair = { people, source_refs: refs, stages: [{ from_event: null, bond: r.text, views: [] }] };
-          pairs.set(key3, pair);
-          w.relations.push(pair);
+          const pair2 = { people, source_refs: refs, stages: [{ from_event: null, bond: r.text, views: [] }] };
+          pairs.set(key3, pair2);
+          w.relations.push(pair2);
         }
         continue;
       }
@@ -61005,8 +61560,8 @@ quote \u5FC5\u987B\u9010\u5B57\u622A\u53D6\u672C\u6BB5 body \u7684\u8FDE\u7EED\u
 function quoted(q, ...sources2) {
   return typeof q === "string" && !!q.trim() && q.length <= 60 && sources2.some((s) => s.includes(q));
 }
-function known(options, k) {
-  return typeof k === "string" && Object.hasOwn(options, k);
+function known(options2, k) {
+  return typeof k === "string" && Object.hasOwn(options2, k);
 }
 function decode2(raw2, batch, model) {
   let rows;
@@ -61030,33 +61585,52 @@ function decode2(raw2, batch, model) {
   });
 }
 async function scout(opts) {
-  const { batches, parallel: parallel2, signal, model, send, record } = opts;
-  if (!Number.isInteger(parallel2) || parallel2 < 1 || parallel2 > 6 || batches.length > 64) throw Error("\u5355\u8F6E\u6700\u591A 64 \u7EC4\u30016 \u8DEF\u5E76\u53D1");
+  const { batches, parallel: parallel2, signal, model, send, record, run: run2 } = opts;
+  positive(parallel2);
   let next = 0, halt = false;
-  async function worker() {
-    while (!halt && next < batches.length) {
-      signal.throwIfAborted();
-      const batch = batches[next++];
-      let results = [], error = "";
-      try {
+  async function handle(batch, group, depth = 0) {
+    if (halt || run2?.reason) return;
+    let results = [], error = "";
+    try {
+      const parse = async () => {
         const raw2 = await send([{ role: "system", content: instruction }, { role: "user", content: JSON.stringify(batch.map(input)) }]);
-        results = decode2(raw2, batch, model);
-        if (results.some((h) => !h)) error = "\u7F3A\u884C\u3001\u91CD\u590D\u3001\u683C\u5F0F\u9519\u8BEF\u6216\u5F15\u6587\u4E0E\u539F\u6587\u4E0D\u7B26";
-      } catch (e) {
-        error = e.message || "\u7C97\u8BFB\u5931\u8D25";
-      }
+        const rows = decode2(raw2, batch, model);
+        if (!rows.some(Boolean)) throw Error("\u7C97\u8BFB\u7ED3\u679C\u7F3A\u884C\u3001\u91CD\u590D\u3001\u683C\u5F0F\u9519\u8BEF\u6216\u5F15\u6587\u4E0E\u539F\u6587\u4E0D\u7B26");
+        return rows;
+      };
+      const label3 = "\u7B2C " + group + " \u7EC4 \xB7 " + batch.length + " \u6BB5" + (depth ? "\uFF08\u62C6\u5206\u7B2C " + depth + " \u5C42\uFF09" : "");
+      results = await (run2 ? run2.call("scout", label3, parse) : parse());
+      if (results.some((h) => !h)) error = "\u7F3A\u884C\u3001\u91CD\u590D\u3001\u683C\u5F0F\u9519\u8BEF\u6216\u5F15\u6587\u4E0E\u539F\u6587\u4E0D\u7B26";
+    } catch (e) {
       signal.throwIfAborted();
-      try {
-        await record(batch, results, error);
-      } catch (e) {
-        halt = true;
-        throw e;
+      if (e instanceof Pause) return;
+      error = e.message || "\u7C97\u8BFB\u5931\u8D25";
+      if (run2?.policy.split && !run2.reason && truncated(error) && depth < 3 && batch.length > 1) {
+        run2.split();
+        const cut = Math.ceil(batch.length / 2);
+        await handle(batch.slice(0, cut), group, depth + 1);
+        return handle(batch.slice(cut), group, depth + 1);
       }
+    }
+    signal.throwIfAborted();
+    try {
+      await record(batch, results, error, group);
+    } catch (e) {
+      halt = true;
+      throw e;
+    }
+  }
+  async function worker() {
+    while (!halt && !run2?.reason && next < batches.length) {
+      signal.throwIfAborted();
+      const index = next++;
+      await handle(batches[index], index + 1);
     }
   }
   const workers = await Promise.allSettled(Array.from({ length: Math.min(parallel2, batches.length) }, worker));
   signal.throwIfAborted();
   for (const w of workers) if (w.status === "rejected") throw w.reason;
+  run2?.check();
 }
 
 // src/hosts/sillytavern/atlas-ui.ts
@@ -61098,9 +61672,10 @@ async function openAtlas(host2, engine2, receive, supplement) {
   dialog.id = "ce-atlas";
   dialog.setAttribute("aria-label", "\u4E16\u754C\u89E3\u6790\u4E2D\u5FC3");
   dialog.innerHTML = `<header><b>${symbol("graph")} \u4E16\u754C\u89E3\u6790\u4E2D\u5FC3</b>
-  <button data-do="read">\u8F7D\u5165\u8D44\u6599\u5E93</button><button data-do="save">\u4FDD\u5B58\u5230\u6570\u636E\u5E93</button>
+  <button data-do="help" aria-pressed="false">\u7528\u6CD5\u8BF4\u660E</button><button data-do="read">\u8F7D\u5165\u8D44\u6599\u5E93</button><button data-do="save">\u4FDD\u5B58\u5230\u6570\u636E\u5E93</button>
   <button data-do="draft" class="ws-primary">\u751F\u6210\u4E16\u754C\u7EBF\u8349\u7A3F</button>
   <button data-do="close" aria-label="\u5173\u95ED">${symbol("close")}</button></header>
+  <div id="at-help-text" hidden role="status"></div>
   <nav>${["\u6765\u6E90\u4E0E\u6A21\u578B", "\u89E3\u6790\u7ED3\u679C", "\u6838\u5BF9\u539F\u6587"].map((s, i) => `<button data-pane="${i}">${s}</button>`).join("")}</nav>
   <main><section class="ws-input">
   <h3>${esc12(set.title)}</h3>
@@ -61117,6 +61692,7 @@ async function openAtlas(host2, engine2, receive, supplement) {
     <p>\u5E26 MVU \u7684\u5361\u8BF7\u4FDD\u7559\u53D8\u91CF\u521D\u59CB\u5316\u3001\u66F4\u65B0\u89C4\u5219\u3001\u811A\u672C\u548C\u72B6\u6001\u680F\u6B63\u5219\u3002\u53EF\u5728\u300C\u53D8\u91CF\u6865\u63A5\u4E2D\u5FC3\u300D\u8BFB\u53D6\u9009\u5B9A\u7684\u53D8\u91CF\uFF0C\u5E76\u628A\u539F\u5361\u5DF2\u7BA1\u7406\u7684\u8D44\u4EA7\u4EA4\u7ED9\u539F\u5361\u7EF4\u62A4\uFF0C\u907F\u514D\u91CD\u590D\u8BB0\u8D26\u3002\u53EA\u6709\u5728\u526F\u672C\u9A8C\u8BC1\u8FC7\u540E\uFF0C\u518D\u8003\u8651\u505C\u7528\u91CD\u590D\u7684\u7EAF\u5267\u60C5\u6761\u76EE\u3002</p>
     <small>\u626B\u63CF\u53EA\u8BC6\u522B\u5E38\u89C1\u6807\u8BB0\uFF0C\u65E0\u6CD5\u786E\u5B9A\u6240\u6709\u811A\u672C\u662F\u5426\u8FD0\u884C\u3002\u6DF7\u6709\u53D8\u91CF\u6307\u4EE4\u7684\u8BBE\u5B9A\u53EF\u5355\u72EC\u6574\u7406\u4E3A\u7EAF\u6587\u5B57\u518D\u5BFC\u5165\u3002</small>
   </details>
+  ${safeguards}
   <h3>\u7CBE\u8BFB\u8303\u56F4</h3>
   <div class="ws-pair"><button data-do="full">\u5168\u4E66\u7CBE\u8BFB</button><button data-do="rough">\u7C97\u8BFB\u4E16\u754C\u4E66</button></div>
   <div id="at-range" hidden>
@@ -61138,25 +61714,24 @@ async function openAtlas(host2, engine2, receive, supplement) {
     <div id="at-scout" class="ws-audit">
       <strong>AI \u7C97\u8BFB\u672A\u5B9A\u8D44\u6599 \xB7 \u53EF\u9009</strong>
       <small>\u53EA\u67E5\u5C1A\u672A\u8FDB\u5165\u7CBE\u8BFB\u7684\u65E0\u65E5\u671F\u8D44\u6599\uFF0C\u7ED3\u5408\u4E66\u5185\u5267\u60C5\u77ED\u6458\u63A8\u6D4B\u5173\u8054\u3002\u5EFA\u8BAE\u4EC5\u4F9B\u6838\u5BF9\uFF0C\u91C7\u7EB3\u540E\u624D\u52A0\u5165\u7CBE\u8BFB\u3002</small>
-      <div id="at-coverage"></div>
+      ${limits(true)}
       ${selectModel("\u7C97\u8BFB\u6A21\u578B", "scout-model")}
-      <div class="ws-pair"><label>\u5E76\u53D1\u8DEF\u6570<select id="at-workers">${[1, 2, 3, 4, 5, 6].map((n) => opt(String(n), String(n), "3")).join("")}</select></label>
-      <label>\u672C\u8F6E\u6700\u591A<select id="at-round">${[1, 4, 12, 32, 64].map((n) => opt(String(n), n + " \u7EC4", "12")).join("")}</select></label></div>
       <button data-do="scout">AI \u7C97\u8BFB\u672A\u5B9A\u8D44\u6599</button>
       <div class="ws-pair"><button data-do="suggest">\u770B\u7CBE\u8BFB\u5EFA\u8BAE</button><button data-do="doubt">\u770B\u5B58\u7591\u8D44\u6599</button></div>
       <button data-do="core">\u6838\u5BF9\u672A\u5165\u9009\u7684\u5173\u952E\u8D44\u6599</button>
       <button data-do="adopt" class="ws-primary">\u91C7\u7EB3\u7CBE\u8BFB\u5EFA\u8BAE</button>
     </div>
   </div>
-  <h3>\u5E76\u884C\u89E3\u6790</h3>
+  <h3>\u6BCF\u6B21\u4EA4\u7ED9\u6A21\u578B\u591A\u5C11\u539F\u6587</h3>
   <label>\u6BCF\u7EC4\u5904\u7406\u91CF<select id="at-size">
   <option value="small">\u5C0F\u7EC4 \xB7 \u6700\u591A 5 \u6BB5</option><option value="balanced" selected>\u5747\u8861 \xB7 \u6700\u591A 14 \u6BB5</option><option value="wide">\u5927\u7EC4 \xB7 \u6700\u591A 20 \u6BB5</option></select></label>
-  <div id="at-cost" class="ws-audit"></div>
+  <small>\u4E00\u7EC4\u4F1A\u88C5\u8FDB\u540C\u4E00\u6B21\u8BF7\u6C42\u3002\u4EBA\u7269\u591A\u3001\u6863\u6848\u957F\u65F6\u5148\u9009\u5C0F\u7EC4\uFF0C\u5BB9\u6613\u622A\u65AD\u65F6\u4E0D\u7528\u6539\u603B\u7EC4\u6570\u3002</small>
+  <h3>\u8C01\u6765\u63D0\u53D6\u548C\u6838\u5BF9</h3>
   ${selectModel("\u63D0\u53D6\u6A21\u578B", "model")}
   <details><summary>\u6309\u4E13\u9879\u6307\u5B9A\u6A21\u578B</summary>${lanes2.map((l, i) => selectModel(l, "lane" + i, true)).join("")}</details>
   ${selectModel("\u72EC\u7ACB\u7EC8\u5BA1\u6A21\u578B", "review")}
-  <div class="ws-pair"><label>\u5E76\u53D1\u8DEF\u6570<select id="at-parallel">${[1, 2, 3, 4, 5, 6].map((n) => opt(String(n), String(n), "3")).join("")}</select></label>
-  <label>\u672C\u8F6E\u6700\u591A<select id="at-limit">${[1, 4, 12, 32, 64].map((n) => opt(String(n), n + " \u7EC4", "12")).join("")}</select></label></div>
+  <small>\u63D0\u53D6\u8D1F\u8D23\u628A\u539F\u6587\u53D8\u6210\u8D44\u6599\u3002\u7EC8\u5BA1\u8D1F\u8D23\u5BF9\u7167\u5F15\u6587\u3001\u627E\u9057\u6F0F\u548C\u77DB\u76FE\u3002</small>
+  ${limits()}
   <button class="ws-primary" data-do="run">\u89E3\u6790\u5E76\u7EC8\u5BA1</button>
   <small>\u7ED3\u679C\u4E0E\u5F15\u6587\u81EA\u52A8\u4FDD\u5B58\u5728\u672C\u673A\u5F53\u524D\u8D26\u6237\u3002\u5207\u6362\u6A21\u578B\u53EA\u5F71\u54CD\u540E\u7EED\u8BF7\u6C42\u3002\u53EF\u4EE5\u9010\u6BB5\u91CD\u505A\u3002</small>
   <button data-do="clear">\u6E05\u9664\u6B64\u5361\u89E3\u6790\u7F13\u5B58</button></section>
@@ -61170,12 +61745,17 @@ async function openAtlas(host2, engine2, receive, supplement) {
   <small id="at-result"></small><div id="at-list"></div>
   <div class="ws-row at-pages"><button data-do="prev">\u4E0A\u4E00\u9875</button><small id="at-page"></small><button data-do="next">\u4E0B\u4E00\u9875</button></div>
   </section><section class="ws-edit"></section></main>
-  <footer><progress max="1" value="0" hidden></progress><span role="status"></span><button data-do="stop" hidden>\u505C\u6B62</button></footer>
+  ${panel}
+  <footer><progress max="1" value="0" hidden></progress><span role="status"></span>
+    <button data-do="report" hidden>\u672C\u8F6E\u62A5\u544A</button><button class="ws-primary" data-do="fold" hidden>\u6536\u8D77\u7EE7\u7EED\u8DD1</button>
+    <button data-do="pause" hidden>\u6682\u505C\u6D3E\u53D1</button><button data-do="stop" hidden>\u505C\u6B62</button></footer>
   <div class="ws-layer" hidden><article><h3></h3><div class="ws-message"></div><div class="ws-options"><button data-do="back">\u8FD4\u56DE</button><button class="ws-primary" data-do="yes"></button></div></article></div>`;
   const find = (sel) => dialog.querySelector(sel);
   const value = (name3) => find("#at-" + name3).value;
   const btn6 = (name3) => find('[data-do="' + name3 + '"]');
-  const layer = find(".ws-layer"), editor = find(".ws-edit"), list2 = find("#at-list"), bar = find("progress");
+  const layer = find(".ws-layer"), editor = find(".ws-edit"), list2 = find("#at-list"), bar = find("footer progress");
+  const config = options(dialog);
+  help(dialog);
   let scan, units = [], index = crossIndex([], cache), page = 0, selected;
   let outline = readOutline([]), groups2 = periods(outline), reasons = /* @__PURE__ */ new Map(), brief = overviewRows([], outline, reasons, cache);
   let origin;
@@ -61198,7 +61778,9 @@ async function openAtlas(host2, engine2, receive, supplement) {
   const suggested = /* @__PURE__ */ new Set(), doubt = /* @__PURE__ */ new Set(), core = /* @__PURE__ */ new Set();
   const scoutFilters = ["suggest", "doubt", "core", "read", "pending"];
   const note2 = (u) => hintFor(pool?.get(u.hash), notes);
-  const live = () => dialog.isConnected && dialog.open && account() === owner && host2.chatId() === chat && cardKey() === set.card;
+  const valid = () => dialog.isConnected && account() === owner && host2.chatId() === chat && cardKey() === set.card;
+  const task = dashboard(dialog, valid);
+  const live = () => valid() && (dialog.open || task.folded);
   const status = (s, bad = false) => {
     const msg = find("footer span");
     msg.textContent = s;
@@ -61246,6 +61828,7 @@ async function openAtlas(host2, engine2, receive, supplement) {
     } catch (e) {
       status(ac?.signal.aborted ? "\u5DF2\u505C\u6B62 \xB7 \u5DF2\u5B8C\u6210\u7684\u8FDB\u5EA6\u4FDD\u7559\uFF0C\u53EF\u7EE7\u7EED\u89E3\u6790\u3002" : clean(e?.message || "\u64CD\u4F5C\u5931\u8D25"), true);
     } finally {
+      task.finish(find("footer span").textContent || "");
       ac = void 0;
       bar.hidden = true;
       lock2();
@@ -61257,8 +61840,8 @@ async function openAtlas(host2, engine2, receive, supplement) {
   }
   function schedule() {
     const pending2 = plan2(units, cache, size(), errors);
-    const total = requestCount(pending2), now = requestCount(pending2.slice(0, Number(value("limit"))));
-    find("#at-cost").textContent = "\u5269\u4F59\u7EA6 " + total + " \u6B21\u8BF7\u6C42 \xB7 \u672C\u8F6E\u6700\u591A " + now + " \u6B21\uFF08\u542B\u7EC8\u5BA1\uFF09" + (errors.size ? "\u3002\u5931\u8D25\u7684\u7247\u6BB5\u4E0B\u8F6E\u6539\u7528\u5C0F\u7EC4\u3002" : "");
+    const total = requestCount(pending2), current = pending2.slice(0, config.limit("limit")), now = requestCount(current);
+    find("#at-cost").textContent = "\u5269\u4F59\u7EA6 " + total + " \u6B21\u8BF7\u6C42 \xB7 \u672C\u8F6E " + current.length + " \u7EC4\n\u63D0\u53D6 " + (now - current.length) + " \u6B21 + \u7EC8\u5BA1 " + current.length + " \u6B21\uFF0C\u6B63\u5E38\u5171 " + now + " \u6B21\u3002\u62C6\u5206\u6216\u91CD\u8BD5\u4F1A\u989D\u5916\u8BA1\u6B21\u3002" + (errors.size ? "\u5931\u8D25\u7247\u6BB5\u4F1A\u6539\u7528\u5C0F\u7EC4\u3002" : "");
     return pending2;
   }
   function showRange() {
@@ -61310,12 +61893,12 @@ async function openAtlas(host2, engine2, receive, supplement) {
       }
     }
     const remaining = scoutPlan(queue, scoutErrors).length;
-    const next = Math.min(remaining, +value("round"));
+    const next = Math.min(remaining, config.limit("round"));
     find("#at-coverage").textContent = [
       "\u8303\u56F4\u5916\u5DF2\u7C97\u8BFB " + read + " \u6BB5 \xB7 \u5F85\u67E5 " + queue.length + " \u6BB5" + (failed ? "\uFF08\u542B\u5931\u8D25 " + failed + " \u6BB5\uFF09" : ""),
       "\u5EFA\u8BAE\u7CBE\u8BFB " + suggested.size + " \u6BB5\uFF08\u540C\u671F " + (suggested.size - global) + " \xB7 \u8DE8\u671F\u5173\u952E " + global + "\uFF09",
       "\u5B58\u7591\u6216\u5931\u8D25 " + doubt.size + " \u6BB5 \xB7 \u5176\u4ED6 " + (read - suggested.size - doubt.size + failed) + " \u6BB5",
-      "\u5269\u4F59\u7EA6 " + remaining + " \u6B21\u8BF7\u6C42 \xB7 \u672C\u8F6E\u6700\u591A " + next + " \u6B21"
+      "\u5269\u4F59\u7EA6 " + remaining + " \u6B21\u8BF7\u6C42 \xB7 \u8FD9\u8F6E " + next + " \u7EC4\uFF0C\u62C6\u5206\u4E0E\u91CD\u8BD5\u53E6\u8BA1"
     ].join("\n");
     btn6("scout").disabled = !next || !!scan?.errors.length || !!expand;
     btn6("adopt").disabled = btn6("suggest").disabled = !suggested.size;
@@ -61453,7 +62036,8 @@ async function openAtlas(host2, engine2, receive, supplement) {
       scan.units.length + " \u6BB5 \xB7 \u7CBE\u8BFB\u5269\u4F59 " + pending2.length + " \u7EC4 \xB7 \u8303\u56F4\u5916\u7F13\u5B58 " + (Object.keys(cache).length - blocks.filter(Boolean).length) + " \u6BB5",
       scan.errors.length ? "\u672A\u8BFB\u5230 " + scan.errors.join("\u3001") + "\u3002\u8BF7\u91CD\u8BD5\u6216\u53D6\u6D88\u52FE\u9009\u540E\u518D\u626B\u63CF\u3002" : ""
     ].filter(Boolean).join("\n") : "\u8BF7\u52FE\u9009\u6765\u6E90\u540E\u91CD\u65B0\u626B\u63CF\u3002";
-    detailStatus = "\u7EC8\u5BA1 " + blocks.filter((b) => b?.reviewed && !b.omitted).length + " / " + units.length + " \xB7 \u6392\u9664 " + blocks.filter((b) => b?.omitted).length + " \u6BB5 \xB7 \u7591\u70B9\u6216\u5931\u8D25 " + units.filter(flagged).length + " \xB7 \u5DF2\u786E\u8BA4 " + ok + " \xB7 \u4FDD\u7559 " + blocks.reduce((n, b) => n + (b?.items.filter((r) => !r.exclude).length || 0), 0) + " \u9879";
+    const repeats = [...index.values()].filter((matches3) => matches3.some((v) => v.hash !== matches3[0].hash)).length;
+    detailStatus = "\u7EC8\u5BA1 " + blocks.filter((b) => b?.reviewed && !b.omitted).length + " / " + units.length + " \xB7 \u6392\u9664 " + blocks.filter((b) => b?.omitted).length + " \u6BB5 \xB7 \u7591\u70B9\u6216\u5931\u8D25 " + units.filter(flagged).length + " \xB7 \u5DF2\u786E\u8BA4 " + ok + " \xB7 \u4FDD\u7559 " + blocks.reduce((n, b) => n + (b?.items.filter((r) => !r.exclude).length || 0), 0) + " \u9879" + (repeats ? " \xB7 \u672C\u673A\u67E5\u5230 " + repeats + " \u5904\u8DE8\u6BB5\u540C\u540D\u6216\u540C\u4E00\u5173\u7CFB\uFF0C\u8BF7\u6838\u5BF9" : "");
     drawList();
     drawEditor();
   }
@@ -61504,15 +62088,16 @@ async function openAtlas(host2, engine2, receive, supplement) {
   const route = (lane2) => value("lane" + lanes2.indexOf(lane2)) || value("model");
   const label3 = (model) => modelChoices().find((o) => o.id === model)?.label || "";
   function prepareScout() {
-    const batches = scoutPlan(queue, scoutErrors).slice(0, +value("round"));
+    const batches = scoutPlan(queue, scoutErrors).slice(0, config.limit("round", true));
     if (!batches.length || scan?.errors.length || expand || !focus2.enabled) return;
-    const model = value("scout-model"), name3 = label3(model), parallel2 = +value("workers");
+    const model = value("scout-model"), name3 = label3(model), settings = config.config(batches.length, true), parallel2 = settings.counts.scout;
     if (!name3) throw Error("\u8BF7\u91CD\u65B0\u9009\u62E9\u7C97\u8BFB\u6A21\u578B\u3002");
     const rows = batches.flat(), refs = rows.reduce((n, c) => n + c.anchors.length, 0);
     ask("\u786E\u8BA4 AI \u7C97\u8BFB\u8303\u56F4", [
-      name3 + " \xB7 " + parallel2 + " \u8DEF\u5E76\u884C \xB7 \u6700\u591A " + batches.length + " \u6B21\u8BF7\u6C42\uFF0C\u6309\u8FDE\u63A5\u7528\u91CF\u8BA1\u8D39\u3002",
+      name3 + " \xB7 " + batches.length + " \u7EC4\u3002",
+      settings.summary,
       "\u53D1\u9001 " + rows.length + " \u6BB5\u672A\u5B9A\u539F\u6587\uFF08" + rows.reduce((n, c) => n + c.unit.body.length, 0) + " \u5B57\u7B26\uFF09\u3001\u6807\u9898\u3001\u5173\u952E\u8BCD\u53CA " + refs + " \u6761\u5019\u9009\u5267\u60C5\u77ED\u6458\uFF08\u542B\u91CD\u590D\uFF09\u3002",
-      "\u77ED\u6458\u6765\u81EA\u52FE\u9009\u7684\u6765\u6E90\uFF0C\u53EF\u80FD\u5305\u542B\u7CBE\u8BFB\u8303\u56F4\u5916\u7684\u5267\u60C5\u4E0E\u5267\u900F\u3002\u4EC5\u6839\u636E\u539F\u6587\u627E\u7EBF\u7D22\uFF0C\u4E0D\u8FFD\u67E5\u66F4\u591A\u8D44\u6599\uFF0C\u4E0D\u4F1A\u81EA\u52A8\u53D1\u8D77\u7CBE\u8BFB\u6216\u91CD\u8BD5\u3002",
+      "\u77ED\u6458\u6765\u81EA\u52FE\u9009\u7684\u6765\u6E90\uFF0C\u53EF\u80FD\u5305\u542B\u7CBE\u8BFB\u8303\u56F4\u5916\u7684\u5267\u60C5\u4E0E\u5267\u900F\u3002\u53EA\u627E\u65F6\u95F4\u7EBF\u7D22\uFF0C\u4E0D\u4F1A\u81EA\u52A8\u53D1\u8D77\u7CBE\u8BFB\u3002",
       "\u5EFA\u8BAE\u53EA\u7F13\u5B58\u5728\u5F53\u524D\u6D4F\u89C8\u5668\u3002\u8BF7\u6838\u5BF9\u5F15\u6587\uFF0C\u91C7\u7EB3\u540E\u4ECD\u9700\u5355\u72EC\u7CBE\u8BFB\u3001\u5BA1\u67E5\u548C\u786E\u8BA4\u3002"
     ].join("\n"), "\u5F00\u59CB AI \u7C97\u8BFB", async () => {
       const center2 = monitorCenter(host2), camp = host2.getCampaign(), signal = ac.signal;
@@ -61521,47 +62106,50 @@ async function openAtlas(host2, engine2, receive, supplement) {
       const revision = camp?.revision ?? 0;
       const rec = center2?.begin({ id: newId("atlas"), op: "studio", started: Date.now(), messages: camp?.manifest.length ?? 0, revision, pack: camp?.packVersion ?? "" });
       let done = 0, failed = 0, reason = "", saving = Promise.resolve();
+      const run3 = task.start({ ...settings, summary: "\u7C97\u8BFB\u6A21\u578B \xB7 " + name3 + "\n" + settings.summary }, signal, batches.map((b) => b.length), true);
       bar.hidden = false;
-      bar.max = batches.length;
+      bar.max = rows.length;
       bar.value = 0;
       status("\u6B63\u5728\u51C6\u5907 AI \u7C97\u8BFB\u2026");
       try {
-        const send = await openAI(signal, rec, { model, mode: "json" });
+        const send = await openAI(signal, rec, { model, mode: "json" }, false, { timeout: settings.policy.timeout, charge: run3.charge });
         await scout({
           batches,
           parallel: parallel2,
           model: name3,
           signal,
+          run: run3,
           send: async (messages2) => {
             check2();
-            const raw2 = await send("atlas_scout", messages2, 6144);
+            const raw2 = await send("atlas_scout", messages2, settings.output);
             check2();
             return raw2;
           },
-          record: async (batch, hints, error) => {
+          record: async (batch, hints2, error, group) => {
             check2();
-            const stage = "AI \u7C97\u8BFB \xB7 \u7B2C " + (batches.indexOf(batch) + 1) + " \u7EC4";
+            const stage = "AI \u7C97\u8BFB \xB7 \u7B2C " + group + " \u7EC4";
             const issue2 = error ? stage + " \xB7 " + clean(error) : "";
             if (issue2 && !reason) reason = issue2;
             rec?.add("atlas_check", issue2 ? "failed" : "ok", issue2 || stage);
-            const valid = {};
+            const valid2 = {};
             batch.forEach(({ unit }, i) => {
-              const h = hints[i];
-              if (h) valid[unit.hash] = h;
-              else {
-                failed++;
-                scoutErrors.set(unit.hash, issue2);
-              }
+              const h = hints2[i];
+              if (h) valid2[unit.hash] = h;
+              else scoutErrors.set(unit.hash, issue2);
             });
             saving = saving.then(async () => {
-              if (Object.keys(valid).length) {
-                const updated = { ...notes, ...valid };
+              if (Object.keys(valid2).length) {
+                const updated = { ...notes, ...valid2 };
                 await localRecord(owner, scoutKey, "write", updated);
-                Object.assign(notes, valid);
-                for (const k of Object.keys(valid)) scoutErrors.delete(k);
+                Object.assign(notes, valid2);
+                for (const k of Object.keys(valid2)) scoutErrors.delete(k);
               }
-              bar.value = ++done;
-              status("AI \u7C97\u8BFB \xB7 \u5DF2\u5B8C\u6210 " + done + " / " + batches.length + " \u7EC4 \xB7 \u5931\u8D25 " + failed + " \u6BB5");
+              const lost = batch.length - Object.keys(valid2).length;
+              task.record(group, "scout", batch.length, lost, stage, error);
+              done += batch.length;
+              failed += lost;
+              bar.value = done;
+              status("\u7C97\u8BFB\u901A\u8FC7 " + (done - failed) + " \u6BB5 \xB7 \u5931\u8D25 " + failed + " \u6BB5");
             });
             await saving;
           }
@@ -61599,22 +62187,24 @@ async function openAtlas(host2, engine2, receive, supplement) {
   }
   function prepare(one) {
     if (expand) throw Error("\u8BF7\u5148\u627E\u5230\u539F\u7247\u6BB5\uFF0C\u518D\u8FDB\u884C\u8865\u5168\u3002");
-    const batches = plan2(one ? [one] : units, cache, size(), errors).slice(0, Number(value("limit")));
+    const batches = plan2(one ? [one] : units, cache, size(), errors).slice(0, config.limit("limit", true));
     if (!batches.length || scan?.errors.length) return;
     const fresh = batches.filter((b) => !b.reviewOnly), review = value("review");
     const routes = new Map(fresh.map((b) => [b.lane, route(b.lane)]));
     const models = new Map([...routes.values(), review].map((m) => [m, label3(m)]));
     if ([...models.values()].includes("")) throw Error("\u8BF7\u91CD\u65B0\u9009\u62E9\u6709\u6548\u8FDE\u63A5\u3002");
     const count2 = batches.reduce((n, b) => n + b.units.length, 0), chars = batches.flatMap((b) => b.units).reduce((n, u) => n + u.body.length, 0);
+    const settings = config.config(requestCount(batches), false);
     ask("\u786E\u8BA4\u53D1\u9001\u7ED9\u6240\u9009\u6A21\u578B", [
       focus2.enabled ? "\u672C\u8F6E\u53EA\u53D1\u7CBE\u8BFB\u8303\u56F4\u5185\u7684\u7247\u6BB5\u3002\u8303\u56F4\u5916\u7B80\u7EBF\u4E0D\u4F1A\u63D0\u4F9B\u7ED9\u6A21\u578B\u3002" : "\u5168\u4E66\u7CBE\u8BFB \xB7 \u6309\u672C\u8F6E\u7EC4\u6570\u4E0A\u9650\u53D1\u9001\u3002",
-      count2 + " \u6BB5\u539F\u6587\uFF0C\u5171 " + chars + " \u5B57\u7B26\u3002\u63D0\u53D6 " + fresh.length + " \u7EC4\uFF0C\u72EC\u7ACB\u7EC8\u5BA1 " + batches.length + " \u7EC4\u3002\u6700\u591A " + (fresh.length + batches.length) + " \u6B21\u8BF7\u6C42\uFF0C\u6309\u5404\u8FDE\u63A5\u7528\u91CF\u8BA1\u8D39\u3002",
+      count2 + " \u6BB5\u539F\u6587\uFF0C\u5171 " + chars + " \u5B57\u7B26\u3002\u63D0\u53D6 " + fresh.length + " \u7EC4\uFF0C\u72EC\u7ACB\u7EC8\u5BA1 " + batches.length + " \u7EC4\u3002",
+      settings.summary,
       ...[...routes].map(([l, m]) => l + " \xB7 " + models.get(m)),
       "\u7EC8\u5BA1 \xB7 " + models.get(review),
       "\u63D0\u53D6\u6A21\u578B\u4F1A\u6536\u5230\u5BF9\u5E94\u7247\u6BB5\u3001\u6807\u9898\u548C\u5173\u952E\u8BCD\u3002\u7EC8\u5BA1\u8FD8\u4F1A\u6536\u5230\u5019\u9009\u8D44\u6599\u548C\u6240\u9009\u6765\u6E90\u4E2D\u7684\u540C\u540D\u6458\u8981\u3002\u7ED3\u679C\u4E0E\u5F15\u6587\u7F13\u5B58\u5728\u672C\u673A\uFF0C\u672A\u786E\u8BA4\u7684\u5185\u5BB9\u4E0D\u4F1A\u5B58\u5165\u6570\u636E\u5E93\u3002"
-    ].join("\n"), "\u5F00\u59CB\u89E3\u6790", () => analyze(batches, models));
+    ].join("\n"), "\u5F00\u59CB\u89E3\u6790", () => analyze(batches, models, settings));
   }
-  async function analyze(batches, models) {
+  async function analyze(batches, models, settings) {
     const center2 = monitorCenter(host2), camp = host2.getCampaign(), signal = ac.signal;
     if (engine2.isBusy() || engine2.status.phase === "reconciling" || center2?.current && !center2.current.entry.ended) throw Error("\u8BF7\u7B49\u5F85\u5F53\u524D\u4EFB\u52A1\u7ED3\u675F\u3002");
     const rec = center2?.begin({ id: newId("atlas"), op: "studio", started: Date.now(), messages: camp?.manifest.length ?? 0, revision: camp?.revision ?? 0, pack: camp?.packVersion ?? "" });
@@ -61622,7 +62212,10 @@ async function openAtlas(host2, engine2, receive, supplement) {
     const senders = /* @__PURE__ */ new Map();
     let done = 0, first = "";
     const reviewer = value("review");
-    const total = batches.reduce((n, b) => n + (b.reviewOnly ? 1 : 2), 0);
+    const total = batches.reduce((n, b) => n + b.units.length, 0);
+    const modelInfo = [...new Set(batches.filter((b) => !b.reviewOnly).map((b) => b.lane + " \xB7 " + models.get(route(b.lane))))];
+    const summary2 = [...modelInfo, "\u7EC8\u5BA1 \xB7 " + models.get(reviewer), settings.summary].join("\n");
+    const run3 = task.start({ ...settings, summary: summary2 }, signal, batches.map((b) => b.units.length), false, batches.filter((b) => b.reviewOnly).reduce((n, b) => n + b.units.length, 0));
     bar.hidden = false;
     bar.max = total;
     bar.value = 0;
@@ -61633,37 +62226,41 @@ async function openAtlas(host2, engine2, receive, supplement) {
         batches,
         cache,
         all: units,
-        parallel: Number(value("parallel")),
+        parallel: settings.counts.extract,
+        reviewParallel: settings.counts.review,
         signal,
+        run: run3,
         model: (l) => models.get(route(l)),
         reviewer: models.get(reviewer),
         send: async (stage, lane2, messages2) => {
           check2();
           const m = stage === "atlas_extract" ? route(lane2) : reviewer;
           if (models.get(m) !== label3(m)) throw Error("\u6A21\u578B\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u786E\u8BA4\u3002");
-          if (!senders.has(m)) senders.set(m, openAI(signal, rec, { model: m, mode: "json" }));
+          if (!senders.has(m)) senders.set(m, openAI(signal, rec, { model: m, mode: "json" }, false, { timeout: settings.policy.timeout, charge: run3.charge }));
           const send = await senders.get(m);
           check2();
-          const raw2 = await send(stage, messages2, stage === "atlas_extract" ? size() === "small" ? 6144 : 8192 : 4096);
+          const raw2 = await send(stage, messages2, stage === "atlas_extract" ? settings.output : settings.audit);
           check2();
           return raw2;
         },
-        progress: async (b, phase, error) => {
+        progress: async (b, phase, error, root) => {
           check2();
-          const stage = (phase === "extract" ? "\u4E13\u9879\u63D0\u53D6" : "\u72EC\u7ACB\u7EC8\u5BA1") + " \xB7 " + b.lane + " \xB7 \u7B2C " + (batches.indexOf(b) + 1) + " \u7EC4";
+          const group = batches.indexOf(root || b) + 1;
+          const stage = (phase === "extract" ? "\u4E13\u9879\u63D0\u53D6" : "\u72EC\u7ACB\u7EC8\u5BA1") + " \xB7 " + b.lane + " \xB7 \u7B2C " + group + " \u7EC4";
           if (error && !first) first = stage + " \xB7 " + error;
           for (const u of b.units) if (error) errors.set(u.hash, clean(error));
           else errors.delete(u.hash);
           rec?.add("atlas_check", error ? "failed" : "ok", stage + (error ? " \xB7 " + clean(error) : ""));
-          done += error && phase === "extract" ? 2 : 1;
-          bar.value = done;
-          status(stage + " \xB7 \u5DF2\u5904\u7406 " + done + " / " + total + " \u6B65\uFF08\u542B\u8DF3\u8FC7\uFF09");
           if (!error) {
             saving = saving.then(async () => {
               await persist();
             });
             await saving;
           }
+          task.record(group, phase, b.units.length, error ? b.units.length : 0, stage, error);
+          if (error || phase === "review") done += b.units.length;
+          bar.value = done;
+          status(stage + " \xB7 " + (error ? "\u5931\u8D25" : "\u5B8C\u6210") + " " + b.units.length + " \u6BB5");
         }
       });
       rec?.finish({ outcome: failed ? "failed" : "committed", where: failed ? "atlas_check" : void 0, reason: first || void 0, notes: ["\u4E16\u754C\u4E66\u89E3\u6790 \xB7 \u672A\u6539\u52A8\u804A\u5929"], revision });
@@ -61886,13 +62483,20 @@ async function openAtlas(host2, engine2, receive, supplement) {
       tick2("start").value = tick2("end").value = "";
       return;
     }
+    if (el.id === "at-roundAll" || el.id === "at-limitAll") {
+      const name3 = el.id === "at-roundAll" ? "round" : "limit";
+      tick2(name3).disabled = el.checked;
+      if (name3 === "limit") schedule();
+      else coverage();
+      return;
+    }
     if (el.id === "at-round") {
       coverage();
       return;
     }
     if (el.id === "at-size" || el.id === "at-limit") {
       schedule();
-      void run2(remember3);
+      if (el.id === "at-size") void run2(remember3);
       return;
     }
     if (el.id === "at-important" || el.id === "at-linked" || el.id === "at-uncertain") {
@@ -61919,8 +62523,10 @@ async function openAtlas(host2, engine2, receive, supplement) {
     const { do: op, pane: n, unit } = el.dataset;
     if (op === "stop") {
       ac?.abort();
+      status("\u6B63\u5728\u505C\u6B62\uFF0C\u7B49\u5F85\u5DF2\u5B8C\u6210\u7684\u7ED3\u679C\u4FDD\u5B58\u2026");
       return;
     }
+    if (op === "help" || task.handle(op)) return;
     if (op === "back") {
       dismiss();
       return;
@@ -61955,11 +62561,15 @@ async function openAtlas(host2, engine2, receive, supplement) {
   };
   dialog.oncancel = (e) => {
     e.preventDefault();
-    if (ac) ac.abort();
+    if (task.running) task.fold();
+    else if (ac) ac.abort();
     else if (!layer.hidden) dismiss();
     else void run2(() => guard2(close));
   };
-  dialog.onclose = () => ac?.abort();
+  dialog.onclose = () => {
+    if (!task.folded && !dialog.open) ac?.abort();
+  };
+  dialog.addEventListener("ce-leave", () => ac?.abort());
   document.body.append(dialog);
   dialog.showModal();
   pane(0);
@@ -62054,9 +62664,9 @@ async function runSelection(d, items3, signal, ask, progress) {
     throw Error("\u8BF7\u9009\u62E9\u6700\u591A 64 \u6BB5\u5C1A\u672A\u5B8C\u6210\u7684\u7D20\u6750\u3002");
   let failed = 0;
   for (let i = 0; i < items3.length; i += 2) {
-    const pair = items3.slice(i, i + 2);
-    await runBatch(d, pair, signal, ask, progress);
-    for (const p of pair) failed = p.status === "failed" ? failed + 1 : 0;
+    const pair2 = items3.slice(i, i + 2);
+    await runBatch(d, pair2, signal, ask, progress);
+    for (const p of pair2) failed = p.status === "failed" ? failed + 1 : 0;
     if (failed >= 4 && i + 2 < items3.length) throw Error("\u8FDE\u7EED\u591A\u6BB5\u5931\u8D25\uFF0C\u5DF2\u505C\u6B62\u540E\u7EED\u8BF7\u6C42\u3002\u8BF7\u68C0\u67E5\u6A21\u578B\u8FDE\u63A5\u548C\u5206\u6BB5\u7ED3\u679C\u3002");
   }
 }
@@ -62065,15 +62675,15 @@ async function runBatch(d, items3, signal, ask, progress) {
   if (queue.length > 8 || queue.some((p) => !d.passages.includes(p))) throw Error("\u6BCF\u6279\u6700\u591A\u5904\u7406\u5F53\u524D\u8349\u7A3F\u7684 8 \u6BB5\u3002");
   for (let i = 0; i < queue.length; i += 2) {
     signal.throwIfAborted();
-    const pair = queue.slice(i, i + 2);
-    const responses = await Promise.allSettled(pair.map(async (p) => {
+    const pair2 = queue.slice(i, i + 2);
+    const responses = await Promise.allSettled(pair2.map(async (p) => {
       progress(p, "start");
       const prev = d.passages[d.passages.indexOf(p) - 1];
       return ask(extractMessages(p, d.world.calendar.origin_label, prev?.hash === p.hash ? prev.body : ""));
     }));
     signal.throwIfAborted();
     for (const [index, reply] of responses.entries()) {
-      const p = pair[index];
+      const p = pair2[index];
       try {
         if (reply.status === "rejected") throw reply.reason;
         appendReply(d, p, reply.value);
@@ -62127,6 +62737,11 @@ var shell = () => `<header><b>${symbol("graph")} \u4E16\u754C\u7EBF\u5DE5\u4F5C\
 <footer><span role="status"></span><button data-do="stop" hidden>\u505C\u6B62\u6574\u7406</button></footer>
 <div class="ws-layer" hidden><article><h3></h3><div class="ws-message"></div><div class="ws-options"></div></article></div>`;
 function openWorldStudio(host2, engine2, actions) {
+  const folded = document.getElementById("ce-atlas-resume");
+  if (folded) {
+    folded.click();
+    return;
+  }
   if (document.getElementById("ce-studio")) return;
   const owner = account(), chat = host2.chatId(), dialog = document.createElement("dialog");
   dialog.id = "ce-studio";
@@ -62163,11 +62778,11 @@ function openWorldStudio(host2, engine2, actions) {
     layer.inert = busy;
   }
   let choices3 = [];
-  function ask(title3, message, ...options) {
+  function ask(title3, message, ...options2) {
     find(".ws-layer h3").textContent = title3;
     find(".ws-message").textContent = message;
-    choices3 = options;
-    find(".ws-options").innerHTML = '<button data-action="back">\u8FD4\u56DE</button>' + options.map(([name3], i) => `<button data-action="${i}" class="${i === options.length - 1 ? "ws-primary" : ""}">${esc13(name3)}</button>`).join("");
+    choices3 = options2;
+    find(".ws-options").innerHTML = '<button data-action="back">\u8FD4\u56DE</button>' + options2.map(([name3], i) => `<button data-action="${i}" class="${i === options2.length - 1 ? "ws-primary" : ""}">${esc13(name3)}</button>`).join("");
     layer.hidden = false;
     lock2();
     find("article").scrollTop = 0;
@@ -62548,7 +63163,7 @@ function openWorldStudio(host2, engine2, actions) {
           ac.signal.throwIfAborted();
           const result = readTimeReview(raw2, e, d.checks[e.id]);
           const from = sceneTime(e), to = sceneTime({ ...e, when: result.when });
-          const options = from === to ? [] : [["\u91C7\u7EB3\u5230\u8349\u7A3F", () => {
+          const options2 = from === to ? [] : [["\u91C7\u7EB3\u5230\u8349\u7A3F", () => {
             e.when = result.when;
             d.checks[e.id] = result.check;
             field3("filter").value = "all";
@@ -62558,7 +63173,7 @@ function openWorldStudio(host2, engine2, actions) {
             change();
             status("\u5DF2\u91C7\u7EB3\u5230\u8349\u7A3F \xB7 \u65F6\u95F4\u6765\u6E90\u6807\u8BB0\u4FDD\u7559");
           }]];
-          ask("\u65F6\u95F4\u68C0\u4FEE\u5EFA\u8BAE", from + (from === to ? " \xB7 \u5EFA\u8BAE\u4FDD\u7559\u539F\u65F6\u95F4" : " \u2192 " + to) + "\n" + result.reason, ...options);
+          ask("\u65F6\u95F4\u68C0\u4FEE\u5EFA\u8BAE", from + (from === to ? " \xB7 \u5EFA\u8BAE\u4FDD\u7559\u539F\u65F6\u95F4" : " \u2192 " + to) + "\n" + result.reason, ...options2);
           rec?.finish({ outcome: "committed", notes: ["\u5EFA\u8BAE\u4EC5\u4F9B\u6838\u5BF9\uFF0C\u672A\u6539\u52A8\u804A\u5929"], revision: camp?.revision ?? 0 });
           status("\u68C0\u4FEE\u5B8C\u6210 \xB7 \u8349\u7A3F\u5C1A\u672A\u6539\u52A8");
         } catch (e2) {
@@ -62631,11 +63246,11 @@ function openWorldStudio(host2, engine2, actions) {
         actions.refresh();
         if (!live()) return;
         const canBind = !!host2.chatId() && !host2.getCampaign() && !host2.isGroup() && actions.configured();
-        const options = canBind ? [["\u8FDB\u5165\u542F\u7528\u5411\u5BFC", () => replace(() => {
+        const options2 = canBind ? [["\u8FDB\u5165\u542F\u7528\u5411\u5BFC", () => replace(() => {
           close();
           actions.start(text2);
         })]] : [];
-        ask("\u5DF2\u5B58\u5165\u5386\u53F2\u5305\u5E93", canBind ? "\u53EF\u5728\u5F53\u524D\u804A\u5929\u8FDB\u5165\u542F\u7528\u5411\u5BFC\uFF0C\u6216\u7A0D\u540E\u4ECE\u6269\u5C55\u8BBE\u7F6E\u9009\u62E9\u6B64\u5305\u3002" : "\u5DF2\u6709\u5BF9\u8BDD\u4FDD\u6301\u539F\u6837\u3002\u8BF7\u5728\u5355\u4EBA\u65B0\u804A\u5929\u4E2D\u914D\u7F6E\u5206\u6790\u8FDE\u63A5\uFF0C\u7136\u540E\u5728\u5386\u53F2\u5305\u5E93\u9009\u62E9\u300C\u7528\u6B64\u5305\u542F\u7528\u300D\u3002", ...options);
+        ask("\u5DF2\u5B58\u5165\u5386\u53F2\u5305\u5E93", canBind ? "\u53EF\u5728\u5F53\u524D\u804A\u5929\u8FDB\u5165\u542F\u7528\u5411\u5BFC\uFF0C\u6216\u7A0D\u540E\u4ECE\u6269\u5C55\u8BBE\u7F6E\u9009\u62E9\u6B64\u5305\u3002" : "\u5DF2\u6709\u5BF9\u8BDD\u4FDD\u6301\u539F\u6837\u3002\u8BF7\u5728\u5355\u4EBA\u65B0\u804A\u5929\u4E2D\u914D\u7F6E\u5206\u6790\u8FDE\u63A5\uFF0C\u7136\u540E\u5728\u5386\u53F2\u5305\u5E93\u9009\u62E9\u300C\u7528\u6B64\u5305\u542F\u7528\u300D\u3002", ...options2);
         status("\u5DF2\u5B58\u5165\u5386\u53F2\u5305\u5E93 \xB7 \u672C\u5C40\u672A\u6539\u52A8" + notice);
       }]
     );
@@ -64421,6 +65036,8 @@ async function init() {
     document.getElementById("ce-prompts")?.remove();
     document.querySelector("#ce-bridge")?.close();
     const atlas = document.querySelector("#ce-atlas");
+    atlas?.dispatchEvent(new Event("ce-leave"));
+    document.getElementById("ce-atlas-resume")?.remove();
     atlas?.close();
     atlas?.remove();
     const studio2 = document.querySelector("#ce-studio");

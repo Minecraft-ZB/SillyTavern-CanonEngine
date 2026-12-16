@@ -1,3 +1,4 @@
+import {AtlasRun,Pause,positive,truncated} from './atlas-run';
 import {sha256} from '../../core';
 import {matches,possible,type Focus,type Mark,type Outline} from './atlas-outline';
 import {kinds,type Cache} from './atlas-pipeline';
@@ -126,28 +127,48 @@ function decode(raw:string,batch:ScoutBatch,model:string){
   });
 }
 export async function scout(opts:{
-  batches:ScoutBatch[];parallel:number;model:string;signal:AbortSignal;
+  batches:ScoutBatch[];parallel:number;model:string;signal:AbortSignal;run?:AtlasRun;
   send:(messages:{role:string;content:string}[])=>Promise<string>;
-  record:(batch:ScoutBatch,results:(Hint|undefined)[],error:string)=>Promise<void>;
+  record:(batch:ScoutBatch,results:(Hint|undefined)[],error:string,group:number)=>Promise<void>;
 }){
-  const {batches,parallel,signal,model,send,record}=opts;
-  if(!Number.isInteger(parallel)||parallel<1||parallel>6||batches.length>64)throw Error('单轮最多 64 组、6 路并发');
+  const {batches,parallel,signal,model,send,record,run}=opts;
+  positive(parallel);
   let next=0,halt=false;
-  async function worker(){
-    while(!halt&&next<batches.length){
-      signal.throwIfAborted();
-      const batch=batches[next++];
-      let results:(Hint|undefined)[]=[],error='';
-      try{
+  async function handle(batch:ScoutBatch,group:number,depth=0):Promise<void>{
+    if(halt||run?.reason)return;
+    let results:(Hint|undefined)[]=[],error='';
+    try{
+      const parse=async()=>{
         const raw=await send([{role:'system',content:instruction},{role:'user',content:JSON.stringify(batch.map(input))}]);
-        results=decode(raw,batch,model);
-        if(results.some(h=>!h))error='缺行、重复、格式错误或引文与原文不符';
-      }catch(e){error=(e as Error).message||'粗读失败';}
+        const rows=decode(raw,batch,model);
+        if(!rows.some(Boolean))throw Error('粗读结果缺行、重复、格式错误或引文与原文不符');
+        return rows;
+      };
+      const label='第 '+group+' 组 · '+batch.length+' 段'+(depth?'（拆分第 '+depth+' 层）':'');
+      results=await (run?run.call('scout',label,parse):parse());
+      if(results.some(h=>!h))error='缺行、重复、格式错误或引文与原文不符';
+    }catch(e){
       signal.throwIfAborted();
-      try{await record(batch,results,error);}catch(e){halt=true;throw e;}
+      if(e instanceof Pause)return;
+      error=(e as Error).message||'粗读失败';
+      if(run?.policy.split&&!run.reason&&truncated(error)&&depth<3&&batch.length>1){
+        run.split();const cut=Math.ceil(batch.length/2);
+        await handle(batch.slice(0,cut),group,depth+1);
+        return handle(batch.slice(cut),group,depth+1);
+      }
+    }
+    signal.throwIfAborted();
+    try{await record(batch,results,error,group);}catch(e){halt=true;throw e;}
+  }
+  async function worker(){
+    while(!halt&&!run?.reason&&next<batches.length){
+      signal.throwIfAborted();
+      const index=next++;
+      await handle(batches[index],index+1);
     }
   }
   const workers=await Promise.allSettled(Array.from({length:Math.min(parallel,batches.length)},worker));
   signal.throwIfAborted();
   for(const w of workers)if(w.status==='rejected')throw w.reason;
+  run?.check();
 }
