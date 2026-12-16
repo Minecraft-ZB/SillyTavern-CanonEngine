@@ -1,6 +1,7 @@
 import { openPrompts, activePrompts } from './prompt-ui';
 import {mountOverview} from './overview';
 import {openCardBridge} from './card-ui';
+import {createGuide,chatSize,guideKey} from './guide';
 import {mappingKey,readCard,guardCardText} from './card-map';
 // Small persistent UI: status pill near the composer, settings drawer, binding wizard,
 // on-demand inspector (spoilers behind a toggle), per-variant banners and conflict markers.
@@ -29,6 +30,13 @@ export const CHAT_PROFILE = '__chat__';
 let getSettings: () => StSettings;
 let getLock: () => WriterLock | null;
 let overview:ReturnType<typeof mountOverview>|undefined;
+let guide:ReturnType<typeof createGuide>|undefined;
+export function leaveGuide(){
+  guide?.cancel();
+  document.getElementById('ce-binding')?.remove();
+}
+export function suggestGuide(){guide?.schedule();}
+export function stopSuggestion(){guide?.stop();}
 let inspector: ReturnType<typeof createInspector> | null = null;
 let graphPanel: GraphPanel | null = null;
 let resumeStudio: (()=>void) | undefined;
@@ -47,6 +55,22 @@ export function mountUi(engine: CanonEngine, host: StHost, settings: typeof getS
   host.guardCardText=(before,after)=>guardCardText(settings().cardBridges?.[mappingKey(ctx())],before,after);
   const s = getSettings();
   setLang(s.uiLang === 'en' ? 'en' : 'zh');
+  guide?.cancel();
+  guide=createGuide(host,engine,{
+    settings,refresh:refreshUi,studio,bind:openBindWizard,
+    bridge:()=>openCardBridge(host,engine,settings,refreshUi),
+    profiles:()=>profileOptions(settings().taskProfileId||'').opts,
+    applyProfile(id){
+      if(!id)throw Error('请先选择分析用连接。');
+      const s=settings();
+      if(engine.isBusy()||engine.status.phase==='reconciling')throw Error('请等本轮结束后再修改连接。');
+      if(id!==CHAT_PROFILE&&!profileOptions(id).profiles.some(p=>p.id===id))throw Error('找不到这个连接，请在酒馆重新选择可用的连接。');
+      const previous=s.taskProfileId;
+      s.taskProfileId=id;
+      try{ctx().saveSettingsDebounced();}catch(e){s.taskProfileId=previous;throw e;}
+      applyLocal(engine,host,s);refreshUi();
+    },
+  });
   mountSettings();
   mountStatus();
   mountTopButton();
@@ -131,6 +155,7 @@ function mountStatus() {
     if (act === 'more') { b.setAttribute('aria-expanded', String(b.getAttribute('aria-expanded') !== 'true')); return; }
     if (act === 'prompts') openPrompts(H,E,getSettings);
     if (act === 'studio') studio();
+    if (act === 'guide') guide?.open();
     if (act === 'bridge') openCardBridge(H,E,getSettings,refreshUi);
     if (act === 'graph') openGraph();
     if (act === 'recall') showRecall(H, E);
@@ -296,6 +321,7 @@ function renderStatus() {
       ${monitor ? act('assets','资产')+act('workshop','AI 工作台')+act('monitor','运行监控','title="'+esc(monitor.buttonLabel())+'" data-state="'+(monitor.latest&&!monitor.latest.ended?'running':monitor.needsAttention?'issue':'idle')+'"'):act('inspect',t('inspect'))}
       ${act('more',t('wlMore'),'aria-controls="canon-more-actions" aria-expanded="'+more+'"')}
       <div class="canon-secondary" id="canon-more-actions">
+      ${act('workshop','新手教程','','guide')}
       ${act('graph','世界线工作台','','studio')}
       ${act('graph','变量桥接','','bridge')}
       ${act('prompts','提示词管理')}
@@ -352,6 +378,8 @@ function renderSettings() {
       ${mode === 'enable' ? `<button class="menu_button canon-btn" data-act="lib-enable" data-i="${i}" ${profileOk ? '' : 'disabled'}>${t('libEnable')}</button>` : ''}
       <button class="menu_button canon-btn" data-act="lib-del" data-i="${i}" title="${t('libDelete')}">✕</button></div>`).join('');
   const chat: string[] = [];
+  chat.push(`<div class="canon-btns"><button type="button" class="menu_button canon-btn" data-act="guide" ${guideKey(H)?'':'disabled'}>新手教程</button>
+    <label><input type="checkbox" data-set="guideOff" ${s.guideOff?'checked':''}> 关闭所有聊天的教程自动提示</label></div>`);
   chat.push('<div class="canon-btns"><button type="button" class="menu_button canon-btn" data-act="studio">世界线工作台</button><button type="button" class="menu_button canon-btn" data-act="bridge">角色卡兼容与变量桥接中心</button></div>');
   if (!H.chatId()) {
     chat.push(`<div class="canon-hint">${t('noChat')}</div>`);
@@ -467,7 +495,7 @@ function num(key: string, v: number) {
   return `<div class="canon-frow"><span class="canon-lbl">${t('adv_' + key)} ${tip('adv_' + key + 'Tip')}</span><input type="number" class="text_pole canon-small" data-set="${key}" value="${v}"></div>`;
 }
 
-function profileField(current: string): string {
+function profileOptions(current:string){
   let profiles: { id: string; name: string; model?: string }[] = [];
   try { profiles = (ctx() as any).ConnectionManagerRequestService?.getSupportedProfiles?.() || []; } catch { profiles = []; }
   const missing = current && current !== CHAT_PROFILE && !profiles.some((p) => p.id === current);
@@ -475,12 +503,16 @@ function profileField(current: string): string {
     .concat(profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === current ? 'selected' : ''}>${esc(p.name)}${p.model ? ` · ${esc(p.model)}` : ''}</option>`))
     .concat(missing ? [`<option value="${esc(current)}" selected>⚠ ${esc(current)}</option>`] : [])
     .concat([`<option value="${CHAT_PROFILE}" ${current === CHAT_PROFILE ? 'selected' : ''}>${t('taskProfileSame')}</option>`]);
+  return {profiles,opts:opts.join('')};
+}
+function profileField(current: string): string {
+  const {profiles,opts}=profileOptions(current);
   const hint = !current ? `<div class="canon-hint warn">${profiles.length ? t('taskProfileMissing') : t('taskProfileNone')}</div>`
     : current === CHAT_PROFILE ? `<div class="canon-hint warn">${t('taskProfileSameWarn')}</div>` : `<div class="canon-hint">${t('taskProfileShort')}</div>`;
   const extra = String((getSettings() as any).taskExtraBody || '');
   const profileUsed = current && current !== CHAT_PROFILE;
   return `<div class="canon-field canon-profile${current ? '' : ' canon-required'}"><div class="canon-lbl">${t('taskProfile')} ${tip('taskProfileTip')}</div>
-    <select class="text_pole" data-set="taskProfileId">${opts.join('')}</select>${hint}</div>
+    <select class="text_pole" data-set="taskProfileId">${opts}</select>${hint}</div>
     ${profileUsed ? field(t('taskExtraBody'), 'taskExtraBodyTip', `<textarea class="text_pole canon-extra" rows="1" data-set="taskExtraBody" placeholder="venice_parameters: {disable_thinking: true}">${esc(extra)}</textarea>`, t('taskExtraBodyShort')) : ''}
     ${current ? backupField(profiles, current) : ''}`;
 }
@@ -552,6 +584,7 @@ async function onSettingsClick(ev: Event) {
   try {
     if (act === 'prompts') { openPrompts(H,E,getSettings); return; }
     if (act === 'studio') { studio(); return; }
+    if (act === 'guide') { guide?.open(); return; }
     if (act === 'bridge') { openCardBridge(H,E,getSettings,refreshUi); return; }
     if (act === 'copyValue') { if (await copyText(b.dataset.value || '')) b.textContent = t('copied'); return; }
     if (act === 'copilot-open') { showCopilot(); return; }
@@ -660,8 +693,10 @@ function modal(html: string): HTMLElement {
 }
 
 function openBindWizard(text: string) {
+  guide?.cancel();
+  const intendedChat=H.chatId(),intendedCard=guideKey(H);
   const p = E.previewPack(text);
-  const chatLen = H.readTranscript().filter((e) => e.role !== 'system').length;
+  const chatLen = chatSize();
   const existing = chatLen > 1;
   const horae = H.sceneTracker?.status().scene;
   if (!p.ok || !p.summary) {
@@ -682,12 +717,14 @@ function openBindWizard(text: string) {
     ${p.warnings.length ? `<details><summary>${t('warnings')} (${p.warnings.length})</summary><ul class="canon-list">${p.warnings.map((w) => `<li>${esc(w.path)} ${esc(w.message)}</li>`).join('')}</ul></details>` : ''}
     ${horae && (horae.date || horae.time) ? `<div class="canon-note">${t('horaeDetected')}: ${esc(horae.date || '')} ${esc(horae.time || '')} ${esc(horae.location || '')}</div>` : ''}
     ${existing ? `<div class="canon-note">${t('existingChat')}</div>` : ''}
+    <div class="canon-note warn">${esc(intendedChat)} · ${chatLen} 条消息。确认后会写入本局，分析已有剧情可能产生多次模型费用。开局时间按第一段剧情填写。</div>
     <label>${t('startTime')} <input class="text_pole canon-start" value="${esc(startDefault)}" placeholder="${esc(t('startPlaceholder'))}"></label>
     <label>${t('startBefore')} <select class="canon-start-ev"><option value="">—</option>${evOptions}</select></label>
     <label>${t('originDate')} <input class="text_pole canon-origin" placeholder="YYYY-MM-DD" value="${esc(originDefault)}"></label>
     ${S.originLabel ? `<div class="canon-note">${t('packOrigin')}: ${esc(S.originLabel)}</div>` : ''}
     <div class="canon-row"><button class="menu_button canon-confirm">${t('confirmBind')}</button><button class="menu_button" data-close>${t('close')}</button></div>
     <div class="canon-wizard-status"></div>`);
+  el.id='ce-binding';
   el.querySelector('.canon-start-ev')!.addEventListener('change', (ev) => {
     const v = (ev.target as HTMLSelectElement).value;
     if (!v) return;
@@ -696,6 +733,9 @@ function openBindWizard(text: string) {
     (el.querySelector('.canon-start') as HTMLInputElement).value = formatTick(Number(v), og).replace(/ \(D-?\d+\)$/, '');
   });
   el.querySelector('.canon-confirm')!.addEventListener('click', async () => {
+    if(!el.isConnected||H.chatId()!==intendedChat||guideKey(H)!==intendedCard||H.getCampaign()){
+      el.remove();toast('warning','当前聊天或绑定已变化，请重新打开启用向导。');return;
+    }
     const o = (el.querySelector('.canon-origin') as HTMLInputElement).value.trim().match(/^(\d{1,6})-(\d{1,2})-(\d{1,2})$/);
     const startRaw = (el.querySelector('.canon-start') as HTMLInputElement).value;
     if (origin0 && o && (Number(o[1]) !== origin0.y || Number(o[2]) !== origin0.m || Number(o[3]) !== origin0.d) && !confirm(t('originMismatch'))) return;
@@ -703,10 +743,13 @@ function openBindWizard(text: string) {
     const status = el.querySelector('.canon-wizard-status') as HTMLElement;
     if (startTick === null) { status.innerHTML = `<div class="canon-note err">${t('startTime')}?</div>`; return; }
     try {
+      el.querySelector<HTMLButtonElement>('.canon-confirm')!.disabled=true;
       status.textContent = t('rebuilding');
       const res = await E.bind(text, { startTick, originDate: o ? { y: Number(o[1]), m: Number(o[2]), d: Number(o[3]) } : null, mode: existing ? 'existing' : 'new' });
+      if(H.chatId()!==intendedChat||guideKey(H)!==intendedCard)return;
       getLock()?.setCampaign(E.campaign()!.sessionId);
       await E.reconcile('binding');
+      if(H.chatId()!==intendedChat||guideKey(H)!==intendedCard)return;
       const insp = E.inspector(false);
       const camp = E.campaign()!;
       el.querySelector('.canon-modal')!.innerHTML = `<h3>${t('bindingSummary')}</h3>
@@ -714,9 +757,12 @@ function openBindWizard(text: string) {
         <div>${t('examined')}: ${res.examined}</div>
         <div>${t('deviations')}: ${insp?.deviations.length ? insp.deviations.map((d) => esc(`${d.title}: ${d.disposition}`)).join('; ') : '—'}</div>
         <div>${t('unresolved')}: ${[...res.unresolved, camp.recoveryState.status !== 'ok' ? camp.recoveryState.reason : ''].filter(Boolean).map(esc).join('; ') || '—'}</div>
-        <div class="canon-row"><button class="menu_button" data-close>${t('keep')}</button><button class="menu_button canon-undo">${t('undoBind')}</button></div>`;
+        <div class="canon-row"><button class="menu_button" data-close>${t('keep')}</button><button class="menu_button canon-follow">保留并继续教程</button><button class="menu_button canon-undo">${t('undoBind')}</button></div>`;
+      el.querySelector('.canon-follow')!.addEventListener('click',()=>{el.remove();guide?.open(4);});
       el.querySelector('.canon-undo')!.addEventListener('click', async () => { H.setCampaign(null); await H.save(); el.remove(); refreshUi(); });
     } catch (e) {
+      const confirm=el.querySelector<HTMLButtonElement>('.canon-confirm');
+      if(confirm&&!H.getCampaign())confirm.disabled=false;
       status.innerHTML = `<div class="canon-note err">${esc((e as Error).message)}</div>`;
     }
     refreshUi();

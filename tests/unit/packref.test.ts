@@ -40,6 +40,12 @@ async function bound(withStore = true) {
 const turn = async (x: Awaited<ReturnType<typeof bound>>, user: string, draft: string) => { x.host.addUser(user); x.model.draft(draft); return x.engine.runOperation('normal'); };
 
 describe('pack kept by reference', () => {
+  it('does not attach an old selection if the player switches chats while storing a pack',async()=>{
+    const {host,engine}=makeEngine();
+    host.packStore={save:async()=>{engine.sourceChanged('chat_changed');return {file:'demo.json'};},load:async()=>demo};
+    await expect(engine.bind(demo,{startTick:tick(1,9,30),mode:'new'})).rejects.toThrow('聊天或存档已变化');
+    expect(host.getCampaign()).toBeNull();
+  });
   it('PR1 binding with a pack store keeps the pack in the store, only a reference in the chat', async () => {
     const x = await bound();
     const c = x.engine.campaign()!;

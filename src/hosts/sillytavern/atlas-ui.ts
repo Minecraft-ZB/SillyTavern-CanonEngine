@@ -57,11 +57,16 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   <main><section class="ws-input">
   <h3>${esc(set.title)}</h3>
   <small>只在本机扫描。额外勾选的来源也会进入本次解析。</small>
+  <details><summary>第一次用大世界卡？按这三步试读</summary>
+    <p>① 先点下方「粗读世界书」。选一个想玩的时间段，再点「加入精读范围」。如果没有合适日期，切回「全书精读」，先别点「解析并终审」。</p>
+    <p>② 在「解析结果」里选一段剧情，打开「核对原文」，点「仅处理此段」。看清发送内容、模型和请求次数再确认。这一步可能收费。</p>
+    <p>③ 对照引文，点「保存并确认本段」。满意后再逐组处理。所选范围处理完后，点「生成世界线草稿」，返回工作台检查并导出。</p>
+  </details>
   ${set.books.map((b,i)=>`<label class="at-tick"><input type="checkbox" data-book="${i}" ${b.selected?'checked':''}><span>${esc(b.name)}<small>${esc(b.role)}</small></span></label>`).join('')||'<p>没有找到可读取的世界书。请先在角色卡绑定世界书，或从资料库载入。</p>'}
   <button data-do="scan">重新扫描所选来源</button><div id="at-stats" class="ws-audit"></div>
   <details><summary>世界设定存在哪？原世界书要关吗？</summary>
     <p>建议先保持原书开启。人设、地点和组织收进实体档案，世界法则归入规则，条件剧情和秘密单独保存。核对后生成草稿或手动保存到数据库，启用资料包后才参与本局检索。规则依赖触发词和可用篇幅，必守规则请保留原卡常驻条目。</p>
-    <p>带 MVU 的卡请保留变量初始化、更新规则、脚本和状态栏正则。动态数值由原卡维护，编年史不会同步读写变量。避免两边同时记账。只有在副本验证过后，再考虑停用重复的纯剧情条目。</p>
+    <p>带 MVU 的卡请保留变量初始化、更新规则、脚本和状态栏正则。可在「变量桥接中心」读取选定的变量，并把原卡已管理的资产交给原卡维护，避免重复记账。只有在副本验证过后，再考虑停用重复的纯剧情条目。</p>
     <small>扫描只识别常见标记，无法确定所有脚本是否运行。混有变量指令的设定可单独整理为纯文字再导入。</small>
   </details>
   <h3>精读范围</h3>

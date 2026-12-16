@@ -591,9 +591,14 @@ export class CanonEngine {
 
   /** Create the chat's binding: pinned snapshot + bootstrap seed. Existing chats are interpreted afterwards by reconcile(). */
   async bind(packText: string, opts: { startTick: number; originDate?: { y: number; m: number; d: number } | null; startLabel?: string; mode: 'new' | 'existing' }): Promise<{ unresolved: string[]; pending: string[]; examined: number }> {
-    return this.change(() => this.bindNow(packText, opts));
+    const chat=this.host.chatId(),integrity=this.host.integrity(),epoch=this.epoch,original=this.campaign();
+    const verify=()=>{
+      if(this.epoch!==epoch||this.host.chatId()!==chat||this.host.integrity()!==integrity||this.campaign()!==original)
+        throw new EngineError('stale_response','聊天或存档已变化，请回到目标聊天重新确认绑定。');
+    };
+    return this.change(() => {verify();return this.bindNow(packText, opts,verify);});
   }
-  private async bindNow(packText: string, opts: { startTick: number; originDate?: { y: number; m: number; d: number } | null; startLabel?: string; mode: 'new' | 'existing' }): Promise<{ unresolved: string[]; pending: string[]; examined: number }> {
+  private async bindNow(packText: string, opts: { startTick: number; originDate?: { y: number; m: number; d: number } | null; startLabel?: string; mode: 'new' | 'existing' },verify:()=>void): Promise<{ unresolved: string[]; pending: string[]; examined: number }> {
     if (!this.host.chatId()) throw new EngineError('incompatible_adapter', 'No chat is open. Open a character chat first, then enable Canon Engine for it.');
     if (this.host.isGroup()) throw new EngineError('incompatible_adapter', 'Group chats are not supported yet (no validated designated-GM adapter). Canon Engine was not activated.');
     const r = validatePackText(packText);
@@ -636,6 +641,7 @@ export class CanonEngine {
       // the world reacts to the player: part of every chat bound from 1.4.0 (the Persona is read at the first turn)
       integration: { since: ENGINE_RELEASE },
     };
+    verify();
     this.host.setCampaign(data);
     this.packCache = { hash: L.hash, loaded: L };
     await this.host.save();

@@ -2,6 +2,8 @@
 import { DEFAULT_SETTINGS, type EngineSettings } from '../../core';
 
 export interface StSettings extends EngineSettings {
+  guideOff?:boolean;
+  guideMuted?:string[];
   cardBridges?:Record<string,import('./card-map').Profile>;
   promptBook?: import('./prompt-book').PromptBook;
   inspectorOpen: boolean;

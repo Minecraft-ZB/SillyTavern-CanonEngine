@@ -7,7 +7,7 @@ import { StHost, StModel, ctx, gen, promptReadyFirst, promptReadyLast, loadStMod
 import { publicClock, installClockEvents } from './api';
 import { HoraeAdapter } from './horae';
 import { WriterLock } from '../browser/lock';
-import { CHAT_PROFILE, mountUi, refreshUi, renderMessageDecorations, reportError, t } from './ui';
+import { CHAT_PROFILE, mountUi, refreshUi, renderMessageDecorations, reportError, t, leaveGuide, suggestGuide, stopSuggestion } from './ui';
 import { notifyDone, primeNotifications } from './notify';
 import { listLibrary, loadFromLibrary, libraryMemoStore, libraryPackStore } from './library';
 import { applyLoreScan } from './lorescan';
@@ -224,6 +224,7 @@ async function init() {
     !!liveBuild&&checkpointScope(host!,source.chatId)===liveBuild,!!et.CHAT_BRANCH_CREATED));
   const first = (ev: string, fn: (...a: any[]) => any) => (typeof es.makeFirst === 'function' ? es.makeFirst(ev, fn) : es.on(ev, fn));
   first(et.GENERATION_STARTED, captureGenerationStart);
+  es.on(et.GENERATION_STARTED,(_type:unknown,_params:unknown,dryRun?:boolean)=>{if(!dryRun)stopSuggestion();});
   first(et.MESSAGE_RECEIVED, (id: number) => host?.stampReceived(id));
   first(et.CHAT_COMPLETION_PROMPT_READY, promptReadyFirst);
   // last listener: re-append on app ready so it runs after other extensions' prompt hooks
@@ -247,6 +248,7 @@ async function init() {
   let loading=0;
   const loadChat=async () => {
     const ticket=++loading;
+    leaveGuide();
     swipeHandoff=undefined;
     lastGenStart=null;
     if(reconcileTimer)clearTimeout(reconcileTimer);
@@ -272,7 +274,9 @@ async function init() {
     else lock?.setCampaign(null);
     if(ticket!==loading)return;
     try { await engine.onChatLoaded(); } catch (e) { console.warn('[CanonEngine] chat load reconcile failed', e); }
+    if(ticket!==loading)return;
     refreshUi();
+    suggestGuide();
   };
   es.on(et.CHAT_CHANGED,loadChat);
   if(et.CHAT_RENAMED)es.on(et.CHAT_RENAMED,async({newFileName}: {newFileName?:string}={})=>{
