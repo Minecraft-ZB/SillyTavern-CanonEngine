@@ -5,8 +5,8 @@
     "optional": [],
     "js": "dist/index.js",
     "css": "style.css",
-    "author": "TaihouKai & Canon Engine contributors · Minecraft-ZB 维护版",
-    "homePage": "https://github.com/Minecraft-ZB/SillyTavern-CanonEngine",
+    "author": "Minecraft-ZB（世界织机） · 原作 SillyTavern-CanonEngine 由 TaihouKai 及贡献者开发",
+    "homePage": "https://github.com/Minecraft-ZB/SillyTavern-WorldLoom",
     "version": "1.74.0",
     "auto_update": false,
     "generate_interceptor": "canonEngineGenerateInterceptor"

@@ -65768,7 +65768,7 @@ async function installedFrom(folder2) {
     const r = await fetch("/api/extensions/version", { method: "POST", headers: headers2, body: JSON.stringify({ extensionName: folder2, global }) });
     if (!r.ok) return null;
     const v = await r.json();
-    if (/^https:\/\/github\.com\/Minecraft-ZB\/SillyTavern-CanonEngine(?:\.git)?\/?$/i.test(v.remoteUrl || "")) return null;
+    if (/^https:\/\/github\.com\/Minecraft-ZB\/SillyTavern-(?:WorldLoom|CanonEngine)(?:\.git)?\/?$/i.test(v.remoteUrl || "")) return null;
     return v?.currentBranchName ? { branch: String(v.currentBranchName), commit: String(v.currentCommitHash || "") } : null;
   } catch {
     return null;

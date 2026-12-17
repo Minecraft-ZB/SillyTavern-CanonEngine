@@ -78,8 +78,8 @@
 
 - 新分支和检查点继承创建时的提示词、写作要求、逐项规则和标签别名。各自独立保存，旧对话不批量改写。
 - 修复保存提示词时嵌套读取设置导致修改丢失的问题。
-- 通过 [Minecraft-ZB 的维护仓库](https://github.com/Minecraft-ZB/SillyTavern-CanonEngine) 订阅前端，支持在 Git 更新之外保留本机检查点绑定。已有用户请先看[升级说明](README.md#upgrade)。
-- 经原作者许可转载自 [TaihouKai/SillyTavern-CanonEngine](https://github.com/TaihouKai/SillyTavern-CanonEngine)。维护版后续变更由 Minecraft-ZB 管理。
+- 通过 [世界织机仓库](https://github.com/Minecraft-ZB/SillyTavern-WorldLoom) 订阅前端，支持在 Git 更新之外保留本机检查点绑定。已有用户请先看[升级说明](README.md#upgrade)。
+- 原作者允许 Minecraft-ZB 在注明出处的前提下，基于 [TaihouKai/SillyTavern-CanonEngine](https://github.com/TaihouKai/SillyTavern-CanonEngine) 制作并发布《世界织机》。原项目由 TaihouKai 继续更新。
 
 ## 1.64.0 — 2026-12-16 (prompt management)
 

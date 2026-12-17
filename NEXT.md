@@ -1,4 +1,4 @@
-# Canon Engine 2.0 交接
+# 世界织机 2.0 交接
 
 **2026-12-16　·　1.74.0 世界解析支持跟随正文的独立收取、逐段补审和分阶段进度。**
 
@@ -6,7 +6,7 @@
 
 1. 先读[总设计与决定](docs/v2/README.md)，再读[开发蓝图](docs/v2/BLUEPRINT.md)。本文件是唯一进度记录。1.x 使用者仍按[原使用说明](docs/USER_GUIDE_ZH.md)操作。
 2. 第一阶段同时覆盖数据库、记忆检索和多 AI 并行。个人记忆的时间衰减、过目不忘、永久核心内容及特殊例外已进入首版验收范围。
-3. 从[码头试验](docs/v2/TRIAL.md)核对已验证路径。代码位于 [维护仓库](https://github.com/Minecraft-ZB/SillyTavern-CanonEngine)，`main` 供酒馆订阅，`codex/canon-2-phase1` 用于开发。`runtimePersistentBlueprintBudget = 0`，只保留一个活动步骤。
+3. 从[码头试验](docs/v2/TRIAL.md)核对已验证路径。代码位于 [世界织机仓库](https://github.com/Minecraft-ZB/SillyTavern-WorldLoom)，`main` 供酒馆订阅，`codex/canon-2-phase1` 用于开发。`runtimePersistentBlueprintBudget = 0`，只保留一个活动步骤。
 
 ## 当前交付
 

@@ -4,11 +4,11 @@
 
 ## 一、安装（一次）
 
-1. 在「扩展 → 安装扩展」粘贴 `https://github.com/Minecraft-ZB/SillyTavern-CanonEngine`，使用默认分支 `main`。也可以把整个 `SillyTavern-CanonEngine` 文件夹放进下面任一位置。
+1. 在「扩展 → 安装扩展」粘贴 `https://github.com/Minecraft-ZB/SillyTavern-WorldLoom`，使用默认分支 `main`。也可以把整个 `SillyTavern-WorldLoom` 文件夹放进下面任一位置。
    - `SillyTavern/data/<你的用户名>/extensions/`
    - 或 `SillyTavern/public/scripts/extensions/third-party/`
 2. 刷新 SillyTavern 页面。扩展面板里会出现「世界织机」。
-   - 本维护版的订阅地址和目录名继续使用 SillyTavern-CanonEngine。已通过上面地址安装的用户直接检查更新即可。
+   - 已订阅 Minecraft-ZB 旧地址的用户请保留原安装目录，直接检查更新。若使用的是 TaihouKai 的原版，请先看[迁移说明](../README.md#在酒馆里安装或更新)，避免同时加载两个版本。
 3. 不需要数据库、后台程序或编译。更新时在扩展管理里点更新（或替换文件夹）再刷新；你的战役数据保存在聊天文件里，不会因为更新扩展而丢失。
 
 要求：SillyTavern 1.19.0（已测试），使用 Chat Completion 连接（你现有的任何模型都可以），单个 GM 角色的对话。Horae 可选（已测试 1.15.1 Metadata 分支）。

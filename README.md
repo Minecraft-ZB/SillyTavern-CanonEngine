@@ -6,18 +6,21 @@
 
 **把角色世界书、小说、书稿或故事设想整理成能在酒馆里玩的世界线。** 你可以自己编排事件，也可以让 AI 按段整理，再核对时间、人物和因果。游玩时可按当前选中的回复查事件、看人物关系、管背包和账户。
 
-**转载出处**　原作者 [TaihouKai](https://github.com/TaihouKai)，原项目 [SillyTavern-CanonEngine](https://github.com/TaihouKai/SillyTavern-CanonEngine)。经原作者许可转载，保留原作者和贡献者的提交历史。从[原版 1.56.1](https://github.com/TaihouKai/SillyTavern-CanonEngine/commit/6c41a86ea7721073379a8236c247583848d7d6b5)起由 [Minecraft-ZB](https://github.com/Minecraft-ZB) 独立维护，改动见[更新记录](CHANGELOG.md)。本仓库的版本号与原项目分别管理。
+**项目来源与授权**　《世界织机》（World Loom）由 [Minecraft-ZB](https://github.com/Minecraft-ZB) 基于 [TaihouKai](https://github.com/TaihouKai) 的 [SillyTavern-CanonEngine](https://github.com/TaihouKai/SillyTavern-CanonEngine) [1.56.1 版](https://github.com/TaihouKai/SillyTavern-CanonEngine/commit/6c41a86ea7721073379a8236c247583848d7d6b5) 开发。原作者已允许 Minecraft-ZB 在注明出处的前提下制作并发布自己的版本。
+
+TaihouKai 继续维护和更新原项目。Minecraft-ZB 负责《世界织机》的开发与发布。两个项目分别更新，版本号和订阅地址各自独立。感谢原作者及所有贡献者。本仓库保留原有提交历史，改动见[更新记录](CHANGELOG.md)。
 
 ## 在酒馆里安装或更新
 
 在酒馆的「扩展 → 安装扩展」粘贴下面的链接，保留默认分支 `main`，安装后刷新。以后在扩展管理中检查更新即可。
 
 ```text
-https://github.com/Minecraft-ZB/SillyTavern-CanonEngine
+https://github.com/Minecraft-ZB/SillyTavern-WorldLoom
 ```
 
 - **普通使用**　仓库包含编译好的前端。打开单人角色卡，按[中文手册](docs/USER_GUIDE_ZH.md)配置历史包。无需自行构建。可在扩展设置打开「提示词管理中心」。
-- **从原版或手工安装迁移**　先备份聊天、历史包和原插件目录。等待酒馆空闲，将同名旧目录移到扩展加载范围外，再用上面的链接安装一次。目录名和设置键保持不变，请勿同时加载两份。更高版本的原作存档请先用副本验证。
+- **已经订阅《世界织机》**　如果原地址属于 `Minecraft-ZB`，保留现有目录，直接在扩展管理里检查更新即可。旧目录 `SillyTavern-CanonEngine` 仍然可用。请勿重复安装，也不要删除本机绑定文件 `dist/checkpoint.local.json`。
+- **从 TaihouKai 原版或手工安装迁移**　先备份聊天、历史包和插件目录。等酒馆空闲，将旧扩展目录移到加载范围外，再用上面的地址安装。两版共用部分设置和存档标识，避免同时加载。较新原版的存档请先用副本验证。
 - **数据库和多 AI**　订阅只安装前端。首次接入请按下方第 1–6 步单独配置服务端和 PostgreSQL。已经接入的用户请先看[升级与回退](#upgrade)。本机绑定文件需要单独备份，切勿上传。
 
 | 你想做什么 | 从哪里开始 |
@@ -108,8 +111,8 @@ PostgreSQL 15 · canon_memory 库 · ce 命名空间
 
 ```powershell
 # 已经有本分支工作目录时跳过 clone，在仓库根目录开始
-git clone --branch main https://github.com/Minecraft-ZB/SillyTavern-CanonEngine.git
-Set-Location -LiteralPath .\SillyTavern-CanonEngine
+git clone --branch main https://github.com/Minecraft-ZB/SillyTavern-WorldLoom.git
+Set-Location -LiteralPath .\SillyTavern-WorldLoom
 $Repo = (Get-Location).Path
 node --version
 npm.cmd ci
@@ -128,7 +131,8 @@ $Character = 'Harbor'
 $ChatFile = 'Harbor - Checkpoint #1.jsonl'
 $Data = Join-Path $Luker "data\$Account"
 $Chat = Join-Path $Data "chats\$Character\$ChatFile"
-$Front = Join-Path $Data 'extensions\SillyTavern-CanonEngine'
+# 新装默认使用下方目录。已有安装请将 $Front 改为实际目录，旧版可能仍叫 SillyTavern-CanonEngine。
+$Front = Join-Path $Data 'extensions\SillyTavern-WorldLoom'
 $Server = Join-Path $Luker 'plugins\canon-memory'
 Set-Location -LiteralPath $Luker
 docker compose -f docker-compose.yml config --services
@@ -161,8 +165,8 @@ services:
 
 ```powershell
 Set-Location -LiteralPath $Repo
-if (Test-Path -LiteralPath $Front) { throw '已存在扩展，请先核对安装目录和备份，已有绑定请跳过本段' }
-git clone --depth 1 --branch main https://github.com/Minecraft-ZB/SillyTavern-CanonEngine.git $Front
+if ((Test-Path -LiteralPath $Front) -or (Test-Path -LiteralPath (Join-Path $Data 'extensions\SillyTavern-CanonEngine'))) { throw '找到现有安装，请核对来源、备份并确认实际目录，避免重复安装' }
+git clone --depth 1 --branch main https://github.com/Minecraft-ZB/SillyTavern-WorldLoom.git $Front
 if ($LASTEXITCODE -ne 0) { throw '安装失败，请检查 Git 和网络' }
 ```
 

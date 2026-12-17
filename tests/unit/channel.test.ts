@@ -24,6 +24,20 @@ describe('the warning for a copy installed from main', () => {
     expect(await warnIfMain(()=>({}),URL_GLOBAL)).toBe(false);
     expect(tv.popups).toEqual([]);
   });
+  it.each([
+    ['SillyTavern-WorldLoom', 'https://github.com/Minecraft-ZB/SillyTavern-WorldLoom'],
+    ['SillyTavern-CanonEngine', 'https://github.com/Minecraft-ZB/SillyTavern-WorldLoom.git'],
+    ['SillyTavern-WorldLoom', 'https://github.com/Minecraft-ZB/SillyTavern-WorldLoom.git/'],
+  ])('recognizes %s from %s after the rename', async (folder,remoteUrl)=>{
+    const tv=tavern({body:{currentBranchName:'main',currentCommitHash:'abc',remoteUrl}},'local');
+    expect(await warnIfMain(()=>({}),URL_GLOBAL.replace('SillyTavern-CanonEngine',folder))).toBe(false);
+    expect(tv.asked[0]).toEqual({extensionName:folder,global:false});
+    expect(tv.popups).toEqual([]);
+  });
+  it.each(['TaihouKai/SillyTavern-CanonEngine','Minecraft-ZB/SillyTavern-WorldLoom-copy'])('keeps the main warning for %s',async repo=>{
+    const tv=tavern({body:{currentBranchName:'main',currentCommitHash:'abc',remoteUrl:'https://github.com/'+repo}});
+    expect(await warnIfMain(()=>({}),URL_GLOBAL)).toBe(true);
+  });
   it('CH1 the folder comes from the address the bundle was loaded from', () => {
     expect(folderOf(URL_GLOBAL)).toBe('SillyTavern-CanonEngine');
     expect(folderOf('http://x/scripts/extensions/third-party/My%20Copy/dist/index.js')).toBe('My Copy');

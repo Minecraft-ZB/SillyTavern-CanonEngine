@@ -7,7 +7,8 @@ const {chromium}=createRequire(process.env.PLAYWRIGHT_PATH||import.meta.url)('pl
 const hash=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const pack=readFileSync('examples/demo/demo.canon.json','utf8');
 const bundle=readFileSync(process.argv[2]||'dist/index.js','utf8');
-const base='http://localhost/scripts/extensions/third-party/SillyTavern-CanonEngine/dist/';
+const folder=process.argv[3] || 'SillyTavern-WorldLoom';
+const base='http://localhost/scripts/extensions/third-party/'+folder+'/dist/';
 const browser=await chromium.launch();
 try{
   const page=await browser.newPage(),errors=[];
