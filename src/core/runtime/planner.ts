@@ -295,7 +295,7 @@ export function impactCandidates(pack: LoadedPack, plan: PlanRevision | null, ch
       else if ('occurred' in c) { const up = pack.events.get(c.occurred); if (up) up.outcomes.forEach((o) => keys.push(`${o.entity_id}|${o.predicate}`)); }
     };
     walk(e.canonical_preconditions);
-    for (const ed of pack.edgesTo.get(id) || []) { const up = pack.events.get(ed.from); up?.outcomes.forEach((o) => keys.push(`${o.entity_id}|${o.predicate}`)); walkUp(ed.from, keys, 3); }
+    for (const ed of pack.edgesTo.get(id) || []) { if (ed.relation === 'precedes' || ed.relation === 'related') continue; const up = pack.events.get(ed.from); up?.outcomes.forEach((o) => keys.push(`${o.entity_id}|${o.predicate}`)); walkUp(ed.from, keys, 3); }
     e.outcomes.forEach((o) => keys.push(`${o.entity_id}|${o.predicate}`));
     if (keys.some(touches) || e.entity_ids.some((x) => changedEntities.has(x))) anchors.add(id);
   }
@@ -309,7 +309,7 @@ export function impactCandidates(pack: LoadedPack, plan: PlanRevision | null, ch
     };
     walk(ev.canonical_preconditions);
     ev.outcomes.forEach((o) => keys.push(`${o.entity_id}|${o.predicate}`));
-    for (const ed of pack.edgesTo.get(id) || []) walkUp(ed.from, keys, depth - 1);
+    for (const ed of pack.edgesTo.get(id) || []) { if (ed.relation === 'precedes' || ed.relation === 'related') continue; walkUp(ed.from, keys, depth - 1); }
   }
   let relevant = anchors.size > 0;
   if (plan) for (const a of plan.assumptions) if (a.fact && touches(`${a.fact.entity_id}|${a.fact.predicate}`)) relevant = true;

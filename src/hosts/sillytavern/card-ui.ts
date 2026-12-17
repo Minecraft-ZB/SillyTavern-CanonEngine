@@ -5,7 +5,7 @@ import {symbol} from './symbol';
 import {mappedClock,catalog,emptyProfile,fieldId,frame,groupFor,groups,localValue,mappingKey,pathOf,pointer,
   readCard,sources,validTag,valueAt,verifyProfile,type Field,type Group,type Profile} from './card-map';
 
-const esc=(s:unknown)=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const esc=(s:unknown)=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const option=(k:string,t:string,v:string)=>`<option value="${k}" ${k===v?'selected':''}>${esc(t)}</option>`;
 const sourceName=(f:Field)=>f.source==='panel'?'状态栏 · '+f.tag:sources[f.source];
 const money='资金与借贷',items='物品与装备';

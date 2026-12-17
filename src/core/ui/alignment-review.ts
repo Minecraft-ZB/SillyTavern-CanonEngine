@@ -24,6 +24,7 @@ export type StoryContext = {
   causes:{from:string;to:string;note?:string}[];
   played:StoryCase[];
   sources?:Map<string,string>;
+  lookahead?:number;
 };
 export type PromptMessage = {role:string;content:string};
 export type ReviewBatch = {

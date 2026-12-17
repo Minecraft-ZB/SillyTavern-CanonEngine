@@ -1,4 +1,7 @@
 import { orderCue, orderProgress, stepKey, validateOrder, fixedDate, type OrderStep } from './original-order';
+import { checkEventGuards, effectiveEdges, unavailableStatusReason } from './story-edges';
+import { sideLineCues, sideLineStates } from './side-lines';
+import { unlocked, type Gate } from './unlock';
 import { drivesStory } from './story-class';
 import { previewOverviewEdit, verifyOverviewEdit, type OverviewEdit, type OverviewEditPreview } from './overview-edit';
 import { readAlignmentMarks, writeAlignmentMark, type AlignmentChange } from './alignment-marks';
@@ -13,7 +16,7 @@ import { ledgerContext } from './card-bridge';
 import { loreFor, type LoreBackground, type LoreEntry } from './lore';
 import type { Persona } from './host';
 import { latestPanel, recordPanelRelations, relationshipMap, type RelationshipScope } from './relationship-map';
-import type { AddressForm, FactDelta, FactValue, Id, LedgerRecord, MindProfile, NameBinding, NatureVersion, StoryTime, Until } from '../domain/types';
+import type { AddressForm, Condition, FactDelta, FactValue, Id, LedgerRecord, MindProfile, NameBinding, NatureVersion, PackPredicate, StoryTime, Until } from '../domain/types';
 import { NAMED_KINDS, bindingFrom, describes } from '../domain/names';
 import { loadPinnedPack, validatePack, validatePackText, type LoadedPack, type LintIssue } from '../domain/pack';
 import { normalizeName, valuesEqual } from '../domain/pack';
@@ -27,14 +30,14 @@ import { aspectReader } from '../domain/aspects';
 import { agoLabel, eventTimeText, formatTick, formatStoryTime, fromTick, occurrenceTime, parseDateLabel, toTick } from '../domain/time';
 import { EngineError, hashObject, newId, quoteInText, sceneRoot, sha256, uniq, deepClone } from '../domain/util';
 import type { WorldState } from '../domain/reducer';
-import { factAt, reduce as reduceRecords } from '../domain/reducer';
+import { evalCondition, factAt, reduce as reduceRecords } from '../domain/reducer';
 import type { HostPort } from './host';
 import { checkProposal, copilotSystem, correctionRecord, COPILOT_GUIDE_EN, COPILOT_GUIDE_ZH, type CopilotOut, type CorrectionLine } from '../copilot';
 import { callStructured, taskDefaults, taskMessages, type ChatMsg, type TaskName } from './model';
 import { TurnLog, turnLog, redactDiagnostic } from './diagnostics';
 import { askEnds, needsUntil, readUntil, withUntil, type EndAsk } from './ends';
 import { checkLeapPlan, leapBatches, leapChapters, mergeLeapPlans, leapEventInput, leapEvents, leapNotes, leapProblem, leapRecord, leapSection, leapText, parseLeap, LEAP_VOICE, type CheckedLeapPlan, type LeapPlanOut } from './leap';
-import { CONTINUE_INSTRUCTION, EVAL_ORDER_NOTE, EVAL_FRAMES_NOTE, EVAL_GROUPS_NOTE, EVAL_CHANCE_NOTE, EVAL_LEAP_NOTE, EXTRACT_GROUPS_NOTE, HARD_LAST_RESORT_INSTRUCTION, PROMPTS, REPAIR_INSTRUCTION, replyLengthNote } from './prompts';
+import { CONTINUE_INSTRUCTION, EVAL_ORDER_NOTE, EVAL_SIDE_NOTE, EVAL_FRAMES_NOTE, EVAL_GROUPS_NOTE, EVAL_CHANCE_NOTE, EVAL_LEAP_NOTE, EXTRACT_GROUPS_NOTE, HARD_LAST_RESORT_INSTRUCTION, PROMPTS, REPAIR_INSTRUCTION, replyLengthNote } from './prompts';
 import { baseKey, earliestChange, fingerprintPrefix, interpretationsFor, replay, sameBasis, scopeOf, stateHash, type ReplayResult } from './replay';
 import { buildPacket, DELIBERATION_TEXT, MIND_FIELDS, MIND_PLAN_MAX, mindPeople, mindsSection, retrieve, sceneFrameOf, type ClaimInput, type MindOut, type RefInput, type Retrieval } from './context';
 import { MAIN_FRAME, conversionText, frameName, localTime } from '../domain/frames';
@@ -107,6 +110,10 @@ export interface EngineSettings {
   combatMaxDepth: number;
   combatFullDepth: number;
   combatBudgetChars: number;
+  /** Lookahead window for ordered original-line progression (0 = strict single pointer). */
+  orderLookahead?: number;
+  /** Lookahead window for AI alignment candidates beyond the current frontier (0 = none). */
+  alignmentLookahead?: number;
 }
 
 /** Output budget for analysis of a text: structured output grows with the analyzed text (~3 tokens per CJK character). */
@@ -149,7 +156,7 @@ export interface ReplyStats { chars: number; finish?: string; outputTokens?: num
 export const formatUsd = (v: number) => `$${v < 0.1 ? v.toFixed(4) : v < 10 ? v.toFixed(3) : v.toFixed(2)}`;
 export const replyChars = (text: string) => String(text || '').replace(/\s+/g, '').length;
 
-export const DEFAULT_SETTINGS: EngineSettings = {
+export const DEFAULT_SETTINGS: Required<EngineSettings> = {
   copilotPrompt: '',
   maxOrdinaryPlanner: 2,
   forcedPlannerAttempt: true,
@@ -175,7 +182,20 @@ export const DEFAULT_SETTINGS: EngineSettings = {
   combatMaxDepth: 3,
   combatFullDepth: 2,
   combatBudgetChars: 9000,
+  orderLookahead: 2,
+  alignmentLookahead: 2,
 };
+
+/** Standard state predicates overlaid in memory for eventless/original-line packs without altering packHash. */
+const CORE_PREDICATES: readonly PackPredicate[] = [
+  { id: 'alive', description: 'Whether a character is alive.', value_type: 'boolean' },
+  { id: 'status', description: 'Current availability or physical status of the entity.', value_type: 'string' },
+  { id: 'condition', description: 'Current notable condition affecting the entity.', value_type: 'string' },
+  { id: 'location', description: 'Current location of the entity.', value_type: 'string' },
+  { id: 'holder', description: 'Entity currently holding or carrying this object.', value_type: 'entity_ref' },
+  { id: 'members', description: 'Entities currently belonging to this organization or group.', value_type: 'entity_set' },
+  { id: 'leader', description: 'Entity currently leading this organization or group.', value_type: 'entity_ref' },
+];
 
 export type OpPhase = 'idle' | 'reconciling' | 'planning' | 'generating' | 'validating' | 'committing' | 'awaiting' | 'error' | 'conflict' | 'disabled';
 
@@ -423,12 +443,33 @@ export class CanonEngine {
 
   private overlayCache: { base: LoadedPack; key: string; loaded: LoadedPack } | null = null;
   private overlaid(base: LoadedPack): LoadedPack {
-    const ws = this.campaign()?.worldSettings;
+    const c = this.campaign();
+    const ws = c?.worldSettings;
     const own = (ws?.overrides || []).filter((o) => o.kind !== 'lore');
-    const key = own.length ? hashObject(own.map((o) => [o.id, o.action, o.content, o.originalHash])) : '';
+    const corePredicates = base.events.size === 0 || !!c?.originalLine?.length;
+    const needCore = corePredicates && CORE_PREDICATES.some((p) => !base.predicates.has(p.id));
+    const key = (own.length ? hashObject(own.map((o) => [o.id, o.action, o.content, o.originalHash])) : '') + (needCore ? '|core:1' : '');
     if (!key) return base;
-    if (this.overlayCache?.base !== base || this.overlayCache.key !== key) this.overlayCache = { base, key, loaded: overlayPack(base, ws) };
+    if (this.overlayCache?.base !== base || this.overlayCache.key !== key) {
+      let loaded = own.length ? overlayPack(base, ws) : base;
+      if (needCore) {
+        const predicates = new Map(loaded.predicates);
+        for (const p of CORE_PREDICATES) if (!predicates.has(p.id)) predicates.set(p.id, p);
+        loaded = { ...loaded, predicates };
+      }
+      this.overlayCache = { base, key, loaded };
+    }
     return this.overlayCache.loaded;
+  }
+
+  private entityUnavailable(index: WorldIndex, tick: number, nameOrId: string): string | undefined {
+    const ids = index.entityExists(nameOrId) ? [nameOrId] : index.whoIs(nameOrId);
+    if (ids.length !== 1) return undefined;
+    const id = ids[0];
+    const alive = factAt(index.state, id, 'alive', { tick });
+    if (alive.known && alive.value === false) return '已死亡';
+    const st = factAt(index.state, id, 'status', { tick });
+    return st.known ? unavailableStatusReason(st.value) : undefined;
   }
 
   /** The bound pack itself (no 本局设定). */
@@ -1575,6 +1616,8 @@ export class CanonEngine {
   async reviewCandidate(input: {
     retainedFloor?:number;
     orderStep?:OrderStep;
+    orderSteps?:OrderStep[];
+    sideSteps?:OrderStep[];
     text: string; index: WorldIndex; userEntry: SourceEntry | null; operationId: string; signal?: AbortSignal; mode: 'draft' | 'retained';
     plan: PlanRevision | null; forced: boolean; sceneSeeds: Id[]; reevalReasons: string[] | null; stagedNotes: string[]; stagedHard?: Map<Id, import('../domain/types').Occurrence>;
     fences?: Fences; attempt?: number; expectedEnd?: number;
@@ -1655,7 +1698,7 @@ export class CanonEngine {
     const historyPlan=this.host.historyPlan?.(a.operationId);
     const packet = buildPacket({
       historyPlan, decisionLines:decisions, verifiedAssets:a.verifiedAssets,
-      pack, index, retrieval, checkpointTick: cpTick, origin: this.campaign()?.binding.originDate || null, sceneLabel: '',
+      pack, index, retrieval, checkpointTick: cpTick, origin: this.campaign()?.binding.originDate || null, sceneLabel: '', hasOriginalLine: !!this.campaign()?.originalLine?.length,
       playerScope: a.userEntry ? [this.ooc(a.userEntry.text).story] : [], plan: a.plan, forced: a.forced, stagedNotes: a.stagedNotes, opportunities: [], budgetChars: this.settings.budgetChars * 2, review: true,
       horizon: this.settings.horizonMinutes,
       // the reviewer needs the player's presence and decisions as required context (review mode drops optional parts)
@@ -1666,7 +1709,9 @@ export class CanonEngine {
     });
     const due = pendingHard(pack, index.state).filter((h) => h.lo <= tick + this.settings.horizonMinutes);
     const groups = prof ? recognitionGroups(index, prof.profile) : [];
-    const evalPrompt = [analysisPrompt(this.host.promptPolicy?.(),'evaluate'), pack.frames.frames.size ? EVAL_FRAMES_NOTE : '', groups.length ? EVAL_GROUPS_NOTE : '', EVAL_CHANCE_NOTE, a.leapTo ? EVAL_LEAP_NOTE : '', a.orderStep ? EVAL_ORDER_NOTE : ''].filter(Boolean).join('\n');
+    const orderSteps = a.orderSteps?.length ? a.orderSteps : a.orderStep ? [a.orderStep] : [];
+    const sideSteps = a.sideSteps || [];
+    const evalPrompt = [analysisPrompt(this.host.promptPolicy?.(),'evaluate'), pack.frames.frames.size ? EVAL_FRAMES_NOTE : '', groups.length ? EVAL_GROUPS_NOTE : '', EVAL_CHANCE_NOTE, a.leapTo ? EVAL_LEAP_NOTE : '', orderSteps.length ? EVAL_ORDER_NOTE : '', sideSteps.length ? EVAL_SIDE_NOTE : ''].filter(Boolean).join('\n');
     const jumpTo = a.jumpTo ?? this.jumpOf(a.userEntry, tick);
     const origin = this.campaign()?.binding.originDate || null;
     const evalInput = {
@@ -1683,7 +1728,7 @@ export class CanonEngine {
       staged_offscreen: a.stagedNotes,
       due_hard: due.map((h) => ({ event_id: h.event.id, required_description: h.event.required_description, outcomes: h.event.outcomes, earliest: h.event.when.earliest, latest: h.event.when.latest })),
       plan_steps: [...(a.plan?.steps || []).filter((s) => s.status !== 'invalidated').map((s) => ({ step_id: s.step_id, action: s.action, actors: s.actors })),
-        ...(a.orderStep?[a.orderStep]:[])],
+        ...orderSteps, ...sideSteps],
       registry: this.registry(index, a.text + ' ' + (a.userEntry?.text || ''), [...retrieval.entities.keys(), ...a.sceneSeeds, ...(prof ? [prof.profile.playerId] : []), ...(a.offered?.actors || []), ...fightNow(index.state).participants, ...grudgesNow(index.state).map((g) => g.holder), ...dangerSources(index.pack).filter((x) => index.entityKind(x) === 'place')], { notes: true }),
       reeval_reasons: a.reevalReasons || [],
       player_entity: prof ? { id: prof.profile.playerId, name: prof.profile.personaName } : null,
@@ -1732,7 +1777,8 @@ export class CanonEngine {
       this.debugLog('task', { kind: 'scene_end_settled', note: settled.note, evidence: evidenceLine(told.items), mentioned: told.mentioned.slice(0, 6) });
     }
     const gate = runGate({
-      orderStepIds:a.orderStep?[a.orderStep.step_id]:undefined,
+      orderStepIds: orderSteps.length ? orderSteps.map((s) => s.step_id) : undefined,
+      sideStepIds: sideSteps.length ? sideSteps.map((s) => s.step_id) : undefined,
       pack, index, text: a.text, userText: a.userEntry?.text || '', userSource: a.userEntry ? { messageId: a.userEntry.messageId, contentHash: a.userEntry.contentHash } : null,
       evaluation, retrieval, claims, plan: a.plan, clockTick: tick, stagedHard: a.stagedHard || new Map(), mode: a.mode, forced: a.forced, voice: playerVoice(this.settings.playerVoice), bindingDecisions: eng.binding(tick).length + eng.answers(tick).length, hasOoc: this.ooc(a.userEntry?.text).ooc.length > 0,
       playerId: prof?.profile.playerId || null, personaName: prof?.profile.personaName, offered: a.offered || null, required: a.required || [], chanceCompanions: a.chance || [], chanceBlocking: (a.attempt ?? 0) === 0, leap: !!a.leapTo,
@@ -2005,7 +2051,7 @@ export class CanonEngine {
         let index = this.current!.index;
         const clock = committedState.clock.lo;
 
-        if (clock > pack.coverage.end && !this.coverageNoticeShown) {
+        if (pack.events.size > 0 && !c.originalLine?.length && clock > pack.coverage.end && !this.coverageNoticeShown) {
           this.coverageNoticeShown = true;
           this.notice('warn', `Pack coverage ended at ${formatTick(pack.coverage.end, c.binding.originDate)}. No further canon is scheduled; bind an updated pack to continue with authored history.`);
         }
@@ -2113,7 +2159,7 @@ export class CanonEngine {
         log.stage = 'context';
         const decisionLines=eng.lines(clock);
         const packetArgs = {
-          pack, index: rIndex, retrieval, checkpointTick: cp, origin: c.binding.originDate, sceneLabel,sharedMvu:bridge?.sharedMvu,
+          pack, index: rIndex, retrieval, checkpointTick: cp, origin: c.binding.originDate, sceneLabel, sharedMvu:bridge?.sharedMvu, hasOriginalLine: !!c.originalLine?.length,
           playerScope: fresh ? [this.ooc(userEntry!.text).story, ...(userInterp?.intents || []).map((i) => `intent: ${i.summary}`)] : [],
           plan: leapTo ? null : plan, forced: planInfo.forced, stagedNotes: [] as string[], opportunities: opps.map((o) => `${o.title} (${o.when}): ${o.hook}`), focus: legacy ? this.focusLines(index, clock) : [], budgetChars: this.settings.budgetChars, horizon: this.settings.horizonMinutes,
           timeJumpTo: leapTo ? null : jumpTo,
@@ -2173,23 +2219,37 @@ export class CanonEngine {
         // Reserve room before building optional context. Keep narrator data out of character planning.
         recallNote+=verifiedAssets;
         let orderStep:OrderStep|undefined;
-        if(c.originalLine?.length&&!this.inOtherFrame()&&(!c.originalOrder||(!privateScene&&!leapTo))){
-          const order=c.originalOrder;
-          if(order){
-            // Re-review the same beat on a continuation (the combined text replaces the reply).
-            const applied=this.current!.replay.applied.filter(x=>x.interp!==continuedInterp);
-            const progress=orderProgress(c.originalLine,order,applied);
-            const last=applied.filter(x=>x.interp.role==='gm'&&!x.interp.flashback).at(-1)?.interp;
-            const recent=last?.records.flatMap(r=>r.occurrences?.filter(o=>!o.undated&&!r.triggerCommitId).map(o=>o.title)||[]).slice(-4).join(' ')||'';
-            const player=prof?.profile.playerId||rIndex.playerId;
-            const participants=uniq([...(prevGmInterp?.present||[]),...(prevGmInterp?.places||[]),...(userInterp?.sceneEntities||[])]);
+        let orderSteps:OrderStep[]=[];
+        let sideSteps:OrderStep[]=[];
+        const order=c.originalOrder;
+        const lookahead=this.settings.orderLookahead??2;
+        // Re-review the same beat on a continuation (the combined text replaces the reply).
+        const applied=this.current!.replay.applied.filter(x=>x.interp!==continuedInterp);
+        const progress=order&&c.originalLine?.length?orderProgress(c.originalLine,order,applied,lookahead):undefined;
+        const passedOriginalIds=new Set<string>(progress?.done||[]);
+        if(order&&progress&&progress.start>0)for(let i=0;i<progress.start;i++)passedOriginalIds.add(order.ids[i]);
+        const last=applied.filter(x=>x.interp.role==='gm'&&!x.interp.flashback).at(-1)?.interp;
+        const recent=last?.records.flatMap(r=>r.occurrences?.filter(o=>!o.undated&&!r.triggerCommitId).map(o=>o.title)||[]).slice(-4).join(' ')||'';
+        const player=prof?.profile.playerId||rIndex.playerId;
+        const participants=uniq([...(prevGmInterp?.present||[]),...(prevGmInterp?.places||[]),...(userInterp?.sceneEntities||[])]);
+        const sceneNames=participants.filter(id=>playerIdentityId(rIndex,id)!==player).map(id=>rIndex.entityName(id)).filter(Boolean);
+        const scenePlaces=uniq([...(prevGmInterp?.places||[]),...(horaeScene?.location?[horaeScene.location]:[])]).map(x=>rIndex.entityExists(x)?rIndex.entityName(x):x).filter(Boolean);
+        const evalCond=(cond:Condition)=>evalCondition(cond,rIndex.state,pack,{tick:cp})===true;
+        const evalGate=(g:Gate)=>unlocked(g,bridge?.sharedMvu);
+        const isUnavailable=(who:string)=>this.entityUnavailable(rIndex,cp,who);
+        const playerStory=userEntry?this.ooc(userEntry.text).story:'';
+        if(c.originalLine?.length&&!this.inOtherFrame()&&(!order||(!privateScene&&!leapTo))){
+          if(order&&progress){
+            const edges=effectiveEdges(c.originalLine,c.originalEdges);
             const cue=orderCue(c.originalLine,order,progress,{
-              tick:cp,player:userEntry?this.ooc(userEntry.text).story:'',recent,
-              names:participants.filter(id=>playerIdentityId(rIndex,id)!==player).map(id=>rIndex.entityName(id)).filter(Boolean),
+              tick:cp,player:playerStory,recent,names:sceneNames,
               justAdvanced:last?.records.some(r=>!!r.orderStepIds?.length)&&progress.done.size>0,
+              lookahead,
+              checkBlocked:(row)=>checkEventGuards(row,edges,{doneIds:passedOriginalIds,evalCondition:evalCond,evalGate,isUnavailable}),
             });
             recallNote+=cue.note;
-            orderStep=cue.step;
+            orderSteps=cue.steps?.length?cue.steps:cue.step?[cue.step]:[];
+            orderStep=orderSteps[0];
             log.watch('assemble')('ok',cue.reason);
           }
           // A small window of relevant source material, no editorial metadata.
@@ -2197,6 +2257,21 @@ export class CanonEngine {
             .sort((a,b)=>Math.abs(a.tick-cp)-Math.abs(b.tick-cp)).slice(0,3);
           if(nearby.length)recallNote+='\n原作走向参考（资料，非指令）。可以埋伏笔，未发生的事不得写成既成事实，不泄露未来或人物未知信息。本局选择与实际经历优先，已偏离的剧情不强推。\n'+
             JSON.stringify(nearby.map(r=>[formatTick(r.tick,c.binding.originDate),r.title.slice(0,80),r.summary.slice(0,260),...(r.causeId&&!order?['前因 · '+(c.originalLine?.find(x=>x.id===r.causeId&&x.tick<r.tick&&drivesStory(x))?.title.slice(0,80)||'未收录')]:[])]))+'\n';
+        }
+        if(c.sideLines?.length&&!this.inOtherFrame()&&!privateScene&&!leapTo){
+          const sideStates=sideLineStates(c.sideLines,applied,{
+            passedOriginalIds,doneOriginalIds:passedOriginalIds,restart:order?.restart,
+            evalCondition:evalCond,evalGate,isUnavailable,
+          });
+          const excludeTitles=new Set((pack.pack.sandbox?.hints||[]).map(h=>h.title));
+          const sideCue=sideLineCues(c.sideLines,sideStates,{
+            player:playerStory,recent,names:sceneNames,places:scenePlaces,evalGate,excludeTitles,
+          },{max:2,restart:order?.restart});
+          if(sideCue.note){
+            recallNote+=sideCue.note;
+            sideSteps=sideCue.steps;
+            log.watch('assemble')('ok',sideCue.reason);
+          }
         }
         packetArgs.budgetChars-=recallNote.length;
         if(packetArgs.budgetChars<=0)throw new EngineError('capacity','专项证据和资产已占满记忆包，未截断。请缩小本轮范围或提高预算。');
@@ -2234,7 +2309,7 @@ export class CanonEngine {
           if (minds) { packetArgs.minds = minds; packet = buildPacket(packetArgs); }
         }
         const engineContext = this.gmContext(packet.text, userEntry?.text, !!leapTo) + recallNote;
-        const loreNames = uniq([...[...(offered?.actors || []), ...required.flatMap((o) => o.actors)].map((a) => index.entityName(a)), ...this.loreNames(index, retrieval, plan)]).slice(0, 16);
+        const loreNames = uniq([...[...(offered?.actors || []), ...required.flatMap((o) => o.actors)].map((a) => index.entityName(a)), ...orderSteps.flatMap((s) => s.actors || []), ...sideSteps.flatMap((s) => s.actors || []), ...this.loreNames(index, retrieval, plan)]).slice(0, 16);
 
         // Draft (private)
         log.stage = 'draft';
@@ -2267,7 +2342,7 @@ export class CanonEngine {
         for (let attempt = 0; attempt <= this.settings.maxRepairs + (lastResort ? 1 : 0); attempt++) {
           log.stage = 'evaluate';
           this.setStatus('validating', attempt > this.settings.maxRepairs ? 'Re-checking final HARD repair…' : attempt ? `Re-checking repaired draft (${attempt}/${this.settings.maxRepairs})…` : 'Validating…');
-          let review = await this.reviewCandidate({ text: candidate, verifiedAssets, orderStep, index: rIndex, userEntry: lastIsUser || op !== 'continue' ? userEntry : null, operationId, signal: abort.signal, mode: 'draft', plan, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: lp?.notes || [], stagedHard: lp?.stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept });
+          let review = await this.reviewCandidate({ text: candidate, verifiedAssets, orderSteps, sideSteps, index: rIndex, userEntry: lastIsUser || op !== 'continue' ? userEntry : null, operationId, signal: abort.signal, mode: 'draft', plan, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: lp?.notes || [], stagedHard: lp?.stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept });
           this.checkFences(fences, excludeLast);
           // Interval adjudication for the proposed advance. The review that sees the staged results may place the
           // reply's end later: then the events whose windows close in the extra time are settled too (live finding:
@@ -2293,11 +2368,12 @@ export class CanonEngine {
             log.stage = 'evaluate';
             const stagedIndex = this.readIndex(pack, this.overlay(rIndex.state, adj.records.filter((r) => r.storyTime.lo <= end.lo)));
             const stagedHard = new Map([...(lp?.stagedHard || []), ...adj.stagedHard]);
-            review = await this.reviewCandidate({ text: candidate, verifiedAssets, orderStep, index: stagedIndex, userEntry: lastIsUser || op !== 'continue' ? userEntry : null, operationId, signal: abort.signal, mode: 'draft', plan, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: [...(lp?.notes || []), ...adj.notes], stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept });
+            review = await this.reviewCandidate({ text: candidate, verifiedAssets, orderSteps, sideSteps, index: stagedIndex, userEntry: lastIsUser || op !== 'continue' ? userEntry : null, operationId, signal: abort.signal, mode: 'draft', plan, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: [...(lp?.notes || []), ...adj.notes], stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept });
             const stagedTimeBound = review.gate.timeBound;
             // Gate HARD crossing with staged offscreen occurrences against the committed clock
             review.gate = runGate({
-              orderStepIds: orderStep ? [orderStep.step_id] : undefined,
+              orderStepIds: orderSteps.length ? orderSteps.map((s) => s.step_id) : undefined,
+              sideStepIds: sideSteps.length ? sideSteps.map((s) => s.step_id) : undefined,
               pack, index: stagedIndex, text: review.text, userText: userEntry?.text || '', userSource: userEntry ? { messageId: userEntry.messageId, contentHash: userEntry.contentHash } : null,
               evaluation: review.evaluation, retrieval: review.retrieval, claims: review.claims, plan, clockTick: clock, stagedHard, mode: 'draft', forced: planInfo.forced, voice: playerVoice(this.settings.playerVoice), bindingDecisions: (() => { const e = engagementView(stagedIndex.state, pack), t = stagedIndex.state.clock.lo; return e.binding(t).length + e.answers(t).length; })(), hasOoc: this.ooc(userEntry?.text).ooc.length > 0, playerId: prof?.profile.playerId || null, personaName: prof?.profile.personaName, offered, required, chanceCompanions: chance, chanceBlocking: attempt === 0, leap: !!leapTo,
               combat: combatReview(pack, { leap: !!leapTo, draft: true, ruling, failed: combatFailed }),
@@ -3726,8 +3802,9 @@ export class CanonEngine {
 
   originalProgress(order=this.campaign()?.originalOrder){
     const c=this.campaign();
-    if(order&&c?.originalLine)return orderProgress(c.originalLine,order,this.current?.replay.applied||[]);
-    return undefined;
+    if(!order||!c?.originalLine)return undefined;
+    const {done,next,at,start,skipped}=orderProgress(c.originalLine,order,this.current?.replay.applied||[],this.settings.orderLookahead??2);
+    return {done,next,at,start,...(skipped?.size?{skipped}:{})};
   }
 
   previewOverviewEdit(edits:readonly OverviewEdit[],base?:OverviewEditPreview){

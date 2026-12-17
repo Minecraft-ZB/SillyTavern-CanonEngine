@@ -49,7 +49,8 @@ type Job={
   input:number;output:number;message:string;errors:string[];updated:number;
   active:Record<string,{group:string;model:string;stage:string;at:number}>;
 };
-type Result={job?:Job;pending?:string[];rev:string};
+type PendingEntry=string|{key?:string;kind?:string;id?:string;at?:number;updated?:number;time?:number};
+type Result={job?:Job;pending?:PendingEntry[];rev:string};
 type Ask=(title:string,description:string,label:string,fn:()=>unknown)=>void;
 export function background(dialog:HTMLDialogElement,owner:string,space:string,valid:()=>boolean,ask:Ask){
   const root=dialog.querySelector<HTMLElement>('#at-job')!;
@@ -109,7 +110,7 @@ export function background(dialog:HTMLDialogElement,owner:string,space:string,va
     }finally{
       if(valid()&&current===seq){
         const active=['running','pausing','cancelling'].includes(latest?.job?.phase||'');
-        timer=window.setTimeout(poll,active?3000:9000);
+        timer=window.setTimeout(poll,active?3000:60000);
       }
     }
   }
@@ -123,10 +124,23 @@ export function background(dialog:HTMLDialogElement,owner:string,space:string,va
     if(action==='cancel')return ask('结束本轮后台任务','停止派发，已发出的请求仍可能计费。等它们返回后保留结果，移除本轮计划。之后可重新选择剩余片段。','结束并保留结果',()=>request(action,args));
     if(action==='resume'){
       const confirm=latest?.pending||[];
-      const warning=confirm.length?'上次中断，有 '+confirm.length+' 条片段回执不明，重发可能重复计费。请先向服务商核对。\n'+
-        confirm.map(k=>names[k.split(':')[0]]+' · '+k.slice(-10)).join('\n')+'\n':'';
+      const formatTicket=(entry:PendingEntry)=>{
+        if(typeof entry==='string'){
+          const [kind='',...rest]=entry.split(':');
+          const tail=(rest.join(':')||entry).slice(-10);
+          return (names[kind]||kind||'请求')+(tail?' · 编号末位 '+tail:'');
+        }
+        const kind=entry.kind||entry.key?.split(':')[0]||'';
+        const tail=(entry.id||entry.key||'').slice(-10);
+        const ts=entry.at??entry.updated??entry.time;
+        const when=typeof ts==='number'&&Number.isFinite(ts)?' · '+new Date(ts).toLocaleString():'';
+        return (names[kind]||kind||'请求')+(tail?' · 编号末位 '+tail:'')+when;
+      };
+      const warning=confirm.length?
+        '上次中断后，有 '+confirm.length+' 条请求尚未收到完整回执。确认后将重新发送这些请求，并可能产生费用（若服务商已扣费则可能重复计费），请先向服务商核对记录。\n'+
+        confirm.map(formatTicket).join('\n')+'\n':'';
       ask('继续后台任务',warning+'沿用提交时的设置和模型（'+j.models.join('、')+'）。只处理未完成部分，已用 '+j.calls+' / '+j.limit+' 次请求。',
-        confirm.length?'已核实，允许重发':'恢复并继续',()=>request(action,{...args,confirm}));
+        confirm.length?'已核实，允许重新发送':'恢复并继续',()=>request(action,{...args,confirm}));
     }
   }
   return {poll,command,enabled:()=>mode.checked,stop(){clearTimeout(timer);seq++;},

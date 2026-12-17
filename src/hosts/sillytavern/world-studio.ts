@@ -23,7 +23,7 @@ const referenceLabels=[storyLabels.side,storyLabels.past,storyLabels.fiction,sto
 
 // Keep the reading list separate from both playable scenes and passages
 // awaiting extraction. Never expose arbitrary editorial notes or raw JSON.
-function studioReadings(sources:Draft['world']['sources']){
+export function studioReadings(sources:Draft['world']['sources']){
   const readings:Draft['world']['sources']=[];
   for(const {kind,id,title,locator,notes} of sources){
     if(kind!=='editorial'||!notes?.trim())continue;
@@ -31,12 +31,13 @@ function studioReadings(sources:Draft['world']['sources']){
       readings.push({id,kind,title,locator,notes});
       continue;
     }
-    if(!/^fiction_[a-f0-9]{24}$/.test(id)||!title.startsWith(storyLabels.fiction+' · '))continue;
+    const prefix=/^fiction_[a-f0-9]{24}$/.test(id)?storyLabels.fiction+' · ':/^dream_[a-f0-9]{24}$/.test(id)?'梦境幻象 · ':'';
+    if(!prefix||!title.startsWith(prefix))continue;
     try{
       const data=JSON.parse(notes),r=data?.record;
       if(data?.version!==1||data.gate!==undefined||!r||r.exclude||
          !['history','quest','person','org','place','item','relation','rule'].includes(r.kind)||
-         typeof r.name!=='string'||title!==storyLabels.fiction+' · '+r.name||
+         typeof r.name!=='string'||title!==prefix+r.name||
          typeof r.text!=='string'||!r.text.trim()||typeof r.result!=='string'||typeof r.condition!=='string')continue;
       if(r.kind==='quest'){
         if(!/^原作进程(?:·.+)?$/.test(r.condition)||/如果|假如|分支|选择|好感|变量|解锁|(?:getvar|stat_data|unlock|branch|choice)\b|[><≥≤=!&|{}]/i.test(r.condition))continue;

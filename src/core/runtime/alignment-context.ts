@@ -61,7 +61,7 @@ function excerpts(entries:SourceEntry[],campaign:CampaignData,engine:CanonEngine
     return {excerpt:blocks.join('\n'),intent:intents.join('\n'),floor,facts};
   };
 }
-export function reviewContext(engine:CanonEngine,data:OverviewData,snapshot:ReturnType<typeof reviewSnapshot>,books?:Map<string,string>){
+export function reviewContext(engine:CanonEngine,data:OverviewData,snapshot:ReturnType<typeof reviewSnapshot>,books?:Map<string,string>,lookahead?:number){
   const {live,c,entries}=snapshot;
   const evidence=alignmentEvidence(live.pack,live.current,data);
   const mapped=alignStory(data,evidence,engine.alignmentMarks(data));
@@ -121,7 +121,8 @@ export function reviewContext(engine:CanonEngine,data:OverviewData,snapshot:Retu
     checks.set(id,{reviewed,relatedIds});
     select();
   });
-  const context:StoryContext={original,played,causes:data.edges.filter(e=>e.kind!=='enacted'),sources:ev.finish()};
+  const context:StoryContext={original,played,causes:data.edges.filter(e=>e.kind!=='enacted'),sources:ev.finish(),
+    ...(lookahead&&lookahead>0?{lookahead}:{})};
   const reasons=[...counts].map(([why,n])=>why+' '+n+' 条');
   return {context,todo,skipped,recheck,reasons,checks};
 }

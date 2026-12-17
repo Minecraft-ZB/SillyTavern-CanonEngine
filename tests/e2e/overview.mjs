@@ -88,8 +88,10 @@ try{
     await cmd('reset');
     assert.equal(await $('.wo-lane').count(),7);
     await $('.cg-q').fill('离营告别 · 509');
+    await page.waitForTimeout(250);
     assert.equal(await order.locator('.wo-one').count(),1);
     await $('.cg-q').fill('');
+    await page.waitForTimeout(250);
     await cmd('focus');
     await cmd('focus');
     const cdp=await page.context().newCDPSession(page);
@@ -121,10 +123,12 @@ try{
         await cmd('back');
       }
       await $('.cg-q').fill('档案 11号');
+      await page.waitForTimeout(250);
       await order.locator('.wo-beat').first().tap();
       if(await $('.wo-side').isVisible()===false)await order.locator('.wo-beat').first().tap();
       await cmd('after');
       await $('.cg-q').fill('档案 23号');
+      await page.waitForTimeout(250);
       for(let i=0;i<8&&!await $('.wo-side').isVisible();i++)await order.locator('.wo-beat').first().tap();
       assert.match(await $('.wo-side').innerText(),/move 11 to 23/);
       assert.equal(await page.evaluate(()=>writes()),0);

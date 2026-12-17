@@ -3,7 +3,7 @@ import {previewOrder,sceneLabel,type OrderPreview} from './atlas-order';
 import {blankScene,connect,emptyWorld,encodeWorld,timing} from './world-draft';
 import {stamp,type LineEntry,type LineBook} from './atlas-sequence';
 
-const esc=(s:string)=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const esc=(s:string)=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const badges={source:'原文时间',ai:'AI 推定',fallback:'自动补排',edited:'手动修改'};
 const day=(n:number)=>Math.floor(n/1440);
 export function referenceDraft(title:string,book:LineBook,entries:LineEntry[]){
@@ -63,26 +63,53 @@ export function lineEditor(root:HTMLElement,yes:HTMLButtonElement,book:LineBook,
   const mode=document.createElement('div');
   mode.className='ws-pair';
   mode.innerHTML='<label>推进方式<select><option value="calendar">按日期</option><option value="order">按顺位</option></select></label>'+
-    '<label>本局从哪一幕开始<select></select></label>';
+    '<label>本局从哪一幕开始<input type="search" class="al-start-find" placeholder="筛选起点（最多 40 项）" aria-label="筛选起点"><select></select></label>';
   const [method,start]=mode.querySelectorAll('select');
+  const startFind=mode.querySelector<HTMLInputElement>('.al-start-find');
   method.value=ordered?'order':'calendar';
   if(options)container.querySelector('.al-selector')!.prepend(mode);
   const retained=new Map(options?.retained.map(r=>[r.id,r.title]));
   let startId=options?.previous?.startId;
-  function refreshOrder(){
-    rank.clear();
-    start.parentElement!.hidden=!ordered;
-    order=ordered&&options?previewOrder(options,entries,startId):null;
+  let renderTimer:ReturnType<typeof setTimeout>|undefined,pendingReset=false;
+  const cancelRender=()=>{if(renderTimer!==undefined){clearTimeout(renderTimer);renderTimer=undefined;}};
+  const scheduleRender=(reset=false)=>{
+    pendingReset=pendingReset||reset;
+    cancelRender();
+    renderTimer=setTimeout(()=>{renderTimer=undefined;const r=pendingReset;pendingReset=false;render(r);},180);
+  };
+  function renderStartOptions(){
     if(!order){start.replaceChildren();return;}
-    order.ids.forEach((id,i)=>rank.set(id,i+1));
-    start.innerHTML=order.ids.map((id,i)=>'<option value="'+esc(id)+'">'+(i+1)+' · '+(options?.done?.has(id)?'已发生 · ':'')+
-      esc((index.get(id)?.row.title??retained.get(id)??'').slice(0,60))+'</option>').join('');
+    const q=(startFind?.value||'').trim().toLowerCase();
+    const labelOf=(id:string,i:number)=>(i+1)+' · '+(options?.done?.has(id)?'已发生 · ':'')+
+      (index.get(id)?.row.title??retained.get(id)??'').slice(0,60);
+    const current=startId??order.startId;
+    const picked:{id:string;text:string}[]=[];
+    const seen=new Set<string>();
+    for(let i=0;i<order.ids.length;i++){
+      const id=order.ids[i],text=labelOf(id,i);
+      if(q&&!text.toLowerCase().includes(q))continue;
+      picked.push({id,text});seen.add(id);
+      if(picked.length>=40)break;
+    }
+    if(current&&rank.has(current)&&!seen.has(current)){
+      picked.unshift({id:current,text:labelOf(current,rank.get(current)!-1)});
+    }
+    start.innerHTML=picked.map(({id,text})=>'<option value="'+esc(id)+'">'+esc(text)+'</option>').join('');
     startId??=order.startId;
     if(!rank.has(startId)){
       const redo=new Option('请重新选起点','');redo.disabled=true;start.prepend(redo);
     }
     start.value=rank.has(startId)?startId:'';
   }
+  function refreshOrder(){
+    rank.clear();
+    start.parentElement!.hidden=!ordered;
+    order=ordered&&options?previewOrder(options,entries,startId):null;
+    if(!order){start.replaceChildren();return;}
+    order.ids.forEach((id,i)=>rank.set(id,i+1));
+    renderStartOptions();
+  }
+  if(startFind)startFind.oninput=renderStartOptions;
   refreshOrder();
   const initial=entries.slice().sort(compare);
   let active:LineEntry|undefined=index.get(start.value)??initial[0],page=active?Math.max(0,Math.floor(initial.indexOf(active)/40)):0;
@@ -101,6 +128,7 @@ export function lineEditor(root:HTMLElement,yes:HTMLButtonElement,book:LineBook,
     edit();render();list.scrollTop=0;
   };
   function render(reset=false){
+    cancelRender();pendingReset=false;
     const q=search.value.trim().toLowerCase(),mode=filter.value;
     const selected=entries.filter(e=>!e.omit);
     for(const k of kinds)group.querySelector('option[value=story-'+k+']')!.textContent=storyLabels[k]+' · '+entries.filter(e=>e.row.story?.kind===k).length;
@@ -122,8 +150,7 @@ export function lineEditor(root:HTMLElement,yes:HTMLButtonElement,book:LineBook,
       ordered?'共 '+rank.size+' 幕。起点以前只作参考，不记为本局已发生。背景资料不占顺位。':
       '筛选到 '+shown.length+' 条，筛选不改变采用范围。';
     if(options?.previous&&JSON.stringify(order)!==JSON.stringify(options.previous)){
-      container.querySelector('small')!.textContent+=' 当前存档有 '+options.previous.ids.length+
-        ' 幕。应用后会重新计算剧情进度，旧核对结果可能失效。只想查看分类，请返回原作顺位。';
+      container.querySelector('small')!.textContent+=' 提示：改动未来未演出的幕次不会作废已完成的 AI 核对；仅改动起点前、已演出或已被引用的幕次会影响对应核对。';
     }
     list.innerHTML=slice.map(e=>'<button type="button" data-entry="'+esc(e.row.id)+'" aria-pressed="'+(e===active)+'"><small>'+(order?.startId===e.row.id?'起点 · ':'')+esc(label(e))+' · '+(e.omit?'不采用':badges[e.state])+'</small><b>'+esc(e.row.title)+'</b></button>').join('')+
       (pages>1?'<div class="ws-row"><button data-nav="-1" '+(!page?'disabled':'')+'>上一页</button><span>'+(page+1)+' / '+pages+'</span><button data-nav="1" '+(page+1>=pages?'disabled':'')+'>下一页</button></div>':'');
@@ -132,12 +159,27 @@ export function lineEditor(root:HTMLElement,yes:HTMLButtonElement,book:LineBook,
   function edit(){
     if(!active){editor.replaceChildren();editor.oninput=null;return;}
     const e=active,r=e.row;
-    function causes(){
+    function causes(query=''){
+      const q=query.trim().toLowerCase();
       const prior=entries.filter(v=>v!==e&&!v.omit&&sameWorld(r,v.row)&&(ordered&&rank.has(r.id)&&rank.has(v.row.id)?compare(v,e)<0:v.row.tick<r.tick)).sort((a,b)=>compare(b,a));
-      return '<option value="">没有直接前因</option>'+
-        prior.map(v=>'<option value="'+esc(v.row.id)+'" '+(r.causeId===v.row.id?'selected':'')+'>'+esc(label(v)+' · '+v.row.title)+'</option>').join('')+
-        (r.causeId&&!prior.some(v=>v.row.id===r.causeId)?'<option selected value="'+esc(r.causeId)+'">'+
-          (invalidCause(e)?'时间冲突或前因已排除，将解除连线':esc(index.get(r.causeId)?.row.title||'已保留本次范围外的前因'))+'</option>':'');
+      const matched:LineEntry[]=[];
+      const seen=new Set<string>();
+      for(const v of prior){
+        const text=label(v)+' · '+v.row.title;
+        if(q&&!text.toLowerCase().includes(q))continue;
+        matched.push(v);seen.add(v.row.id);
+        if(matched.length>=40)break;
+      }
+      let extra='';
+      if(r.causeId&&!seen.has(r.causeId)){
+        const found=prior.find(v=>v.row.id===r.causeId);
+        extra=found
+          ?'<option selected value="'+esc(found.row.id)+'">'+esc(label(found)+' · '+found.row.title)+'</option>'
+          :'<option selected value="'+esc(r.causeId)+'">'+
+            (invalidCause(e)?'时间冲突或前因已排除，将解除连线':esc(index.get(r.causeId)?.row.title||'已保留本次范围外的前因'))+'</option>';
+      }
+      return '<option value="">没有直接前因</option>'+extra+
+        matched.map(v=>'<option value="'+esc(v.row.id)+'" '+(r.causeId===v.row.id?'selected':'')+'>'+esc(label(v)+' · '+v.row.title)+'</option>').join('');
     }
     const dayLabel=calendar(e).split(' ')[0];
     editor.innerHTML='<button type="button" class="al-return">返回列表</button><div class="al-badge">'+esc(r.timeNote)+'</div><small>'+esc(e.reason)+'</small>'+
@@ -149,13 +191,15 @@ export function lineEditor(root:HTMLElement,yes:HTMLButtonElement,book:LineBook,
       '<label>时刻<input type="time" data-f="time" required value="'+stamp(r.tick)+'"></label></div>'+
       (!ordered&&alignment?.canAnchor(e)?'<button class="al-open" title="按章节顺序一起平移本书的推定日期。原文日期、旧事和手动修改保持不动。">以这幕对齐本局开场日</button><small role="status" class="al-moved">'+(r.openingDay!=null?'这幕已对齐本局开场日。':'仅调整本书有章节编号的推定日期，返回可放弃。')+'</small>':'')+
       '<label>剧情和结果<textarea data-f="story" rows="4" required maxlength="4000">'+esc(r.summary)+'</textarea></label>'+
-      '<label>直接前因（只能选择较早的事件）<select data-f="cause">'+causes()+'</select></label>'+
+      '<label>直接前因（只能选择较早的事件）<input type="search" class="al-cause-find" placeholder="筛选前因（最多 40 项）" aria-label="筛选直接前因"><select data-f="cause">'+causes()+'</select></label>'+
       '<small class="al-cause">'+esc(r.causeNote||'')+'</small>'+
       '<label class="at-tick"><input type="checkbox" data-f="omit" '+(e.omit?'checked':'')+'>不采用这条事件</label>'+
       '<details><summary>查看原文和旧版核对意见</summary><small>'+esc(r.source)+'</small><p>'+esc(e.cue.quote)+'</p><small>'+esc(e.cue.issues||'未记录其他意见')+'</small></details>'+
       '<button type="button" class="al-reset">撤销本次对这一条的修改</button>';
     const field=(name:string)=>editor.querySelector<HTMLInputElement>('[data-f='+name+']')!;
     const when=field('day'),clock=field('time'),cause=field('cause'),title=field('title'),story=field('story');
+    const causeFind=editor.querySelector<HTMLInputElement>('.al-cause-find');
+    if(causeFind)causeFind.oninput=()=>{cause.innerHTML=causes(causeFind.value);cause.value=r.causeId||'';};
     editor.oninput=ev=>{
       const target=ev.target as HTMLElement;
       if(!target.dataset.f)return;
@@ -170,14 +214,14 @@ export function lineEditor(root:HTMLElement,yes:HTMLButtonElement,book:LineBook,
         r.story={kind,manual:true,reason:'手动指定为'+storyLabels[kind]+'。'};
         editor.querySelector('.al-kind')!.textContent=r.story.reason;
         if(options?.reclassify)options.preferred=options.reclassify();
-        refreshOrder();cause.innerHTML=causes();
+        refreshOrder();cause.innerHTML=causes(causeFind?.value);
       }
       if(t!==r.tick){
         const [dateLabel,clockLabel]=(r.timeNote||'').split('　');
         const nextDate=day(t)===day(r.tick)?dateLabel:'日期 · 手动修改';
         const nextClock=stamp(t)===stamp(r.tick)?clockLabel:'时刻 · 手动修改';
         r.timeNote=nextClock===undefined?nextDate:nextDate?nextDate+'　'+nextClock:nextClock;
-        r.tick=t;cause.innerHTML=causes();
+        r.tick=t;cause.innerHTML=causes(causeFind?.value);
       }
       if((r.causeId||'')!==cause.value){
         r.causeId=cause.value||undefined;r.causeNote=r.causeId?'手动指定前因':undefined;
@@ -185,13 +229,14 @@ export function lineEditor(root:HTMLElement,yes:HTMLButtonElement,book:LineBook,
       }
       r.title=title.value.trim();r.summary=story.value.trim();e.omit=field('omit').checked;
       r.edited=true;r.editNote='手动修订';e.state='edited';
-      if(ordered&&['omit','day','cause'].includes(target.dataset.f)){refreshOrder();cause.innerHTML=causes();}
+      if(ordered&&['omit','day','cause'].includes(target.dataset.f)){refreshOrder();cause.innerHTML=causes(causeFind?.value);}
       if(ordered&&target.dataset.f==='title'){
         const option=[...start.options].find(o=>o.value===r.id);
         if(option)option.textContent=rank.get(r.id)+' · '+(options?.done?.has(r.id)?'已发生 · ':'')+r.title.slice(0,60);
       }
       editor.querySelector('.al-badge')!.textContent=r.timeNote;
-      render();
+      if((target.dataset.f==='title'||target.dataset.f==='story')&&!yes.disabled)scheduleRender();
+      else render();
     };
     const align=editor.querySelector<HTMLButtonElement>('.al-open');
     if(align&&alignment)align.onclick=()=>{
@@ -221,7 +266,8 @@ export function lineEditor(root:HTMLElement,yes:HTMLButtonElement,book:LineBook,
     const next=index.get(button.dataset.entry!);if(!next)return;
     active=next;container.classList.add('editing');edit();render();
   };
-  search.oninput=filter.onchange=()=>render(true);
+  search.oninput=()=>scheduleRender(true);
+  filter.onchange=()=>render(true);
   edit();render();
   return ()=>({order,selected:entries.filter(e=>!e.omit).map(e=>invalidCause(e)?
     {...e,row:{...e.row,causeId:undefined,causeNote:undefined,edited:true,editNote:'因调整时间或移除前因而解除连线'}}:e)

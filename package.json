@@ -1,6 +1,6 @@
 {
   "name": "sillytavern-canon-engine",
-  "version": "1.88.0",
+  "version": "1.89.0",
   "private": true,
   "description": "Canon Engine v1 - SillyTavern extension that keeps actual story history and steers toward immutable Hard Anchors.",
   "type": "module",

@@ -132,6 +132,7 @@ export function mountComparison(canvas:HTMLElement, tracks:GraphLayout[], draw:t
       const full=tick.major || end===-Infinity;
       const label=full ? tick.label : tick.label.split(' ')[1];
       const right=left+label.length*7.5+12;
+      if(right>cw)continue;
       if(now>=0 && left<now+46 && right>now)continue;
       labels.push(`<span style="left:${left}px" class="${full?'cg-date-tick':''}">${label}</span>`);
       end=right;
@@ -165,7 +166,7 @@ export function mountComparison(canvas:HTMLElement, tracks:GraphLayout[], draw:t
     const target=id ? selectedPoint(id) : mapped.find(p=>p.x===axis.nowX);
     const at=target?.x ?? axis.nowX ?? 0;
     pinned=target?.paired?.length?id:undefined;
-    centered=!!pinned;
+    centered=!!pinned||(!id&&!!target);
     if(!keepZoom||k>2.5)k=1;
     x=at-(target?.paired?.length?Math.min(cw*k*.38,Math.max(14,cw*k-250)):cw*k*.42);
     for(const row of rows){
@@ -179,13 +180,20 @@ export function mountComparison(canvas:HTMLElement, tracks:GraphLayout[], draw:t
     lightPair(pinned);
   };
   const fit=()=>Math.max(1,width/cw,...rows.map(r=>r.track.L.height/Math.max(1,r.svg.clientHeight)));
-  const zoom=(factor:number,px=cw/2,track?:GraphLayout,py?:number)=>{
+  let raf=0;
+  const scheduleApply=()=>{
+    if(raf)return;
+    if(typeof requestAnimationFrame==='function'){
+      raf=requestAnimationFrame(()=>{raf=0;if(canvas.isConnected)apply();});
+    } else apply();
+  };
+  const zoom=(factor:number,px=cw/2,track?:GraphLayout,py?:number,defer=false)=>{
     centered=false;
     const next=Math.max(.4,Math.min(fit()*1.2,k*factor));
     x+=px*(k-next);
     for(const row of rows)row.top+=(track===row.track && py!==undefined ? py : row.svg.clientHeight/2)*(k-next);
     k=next;
-    apply();
+    if(defer)scheduleApply(); else apply();
   };
   const control=(op:string)=>{
     if(op==='clear-pair'){pinned=undefined;lightPair();}
@@ -217,10 +225,10 @@ export function mountComparison(canvas:HTMLElement, tracks:GraphLayout[], draw:t
     svg.addEventListener('wheel',e=>{
       e.preventDefault();
       if(e.shiftKey || Math.abs(e.deltaX)>Math.abs(e.deltaY)){
-        centered=false;x+=(e.deltaX || e.deltaY)*k; apply();
+        centered=false;x+=(e.deltaX || e.deltaY)*k; scheduleApply();
       } else {
         const rect=svg.getBoundingClientRect();
-        zoom(e.deltaY>0?1.15:1/1.15,e.clientX-rect.left,track,e.clientY-rect.top);
+        zoom(e.deltaY>0?1.15:1/1.15,e.clientX-rect.left,track,e.clientY-rect.top,true);
       }
     },{passive:false});
     svg.addEventListener('keydown',e=>{
@@ -239,12 +247,13 @@ export function mountComparison(canvas:HTMLElement, tracks:GraphLayout[], draw:t
       return b ? Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY) : 0;
     };
     let dragged=false;
+    const capture=(id:number)=>{try{svg.setPointerCapture(id);}catch{/* pointer ended */}};
     svg.addEventListener('pointerdown',e=>{
       if(e.button!==0 || points.size>=2)return;
       points.set(e.pointerId,e);
       dragged=points.size>1;
       actions.drag(dragged);
-      if(dragged)for(const id of points.keys())svg.setPointerCapture(id);
+      if(dragged)for(const id of points.keys())capture(id);
     });
     svg.addEventListener('pointermove',e=>{
       const prev=points.get(e.pointerId);
@@ -252,15 +261,15 @@ export function mountComparison(canvas:HTMLElement, tracks:GraphLayout[], draw:t
       const dx=e.clientX-prev.clientX,dy=e.clientY-prev.clientY;
       if(!dragged && Math.hypot(dx,dy)<5)return;
       dragged=true; centered=false; actions.drag(true);
-      if(!svg.hasPointerCapture(e.pointerId))svg.setPointerCapture(e.pointerId);
+      if(!svg.hasPointerCapture(e.pointerId))capture(e.pointerId);
       svg.classList.add('cg-grab');
       const dist=distance();
       points.set(e.pointerId,e);
       x-=dx*k/points.size; row.top-=dy*k/points.size;
       if(dist>0 && distance()>0){
         const [a,b]=points.values(),rect=svg.getBoundingClientRect();
-        zoom(dist/distance(),(a.clientX+b.clientX)/2-rect.left,track,(a.clientY+b.clientY)/2-rect.top);
-      } else apply();
+        zoom(dist/distance(),(a.clientX+b.clientX)/2-rect.left,track,(a.clientY+b.clientY)/2-rect.top,true);
+      } else scheduleApply();
     });
     const release=(e:PointerEvent)=>{
       points.delete(e.pointerId);
@@ -268,6 +277,7 @@ export function mountComparison(canvas:HTMLElement, tracks:GraphLayout[], draw:t
     };
     svg.addEventListener('pointerup',release);
     svg.addEventListener('pointercancel',release);
+    svg.addEventListener('lostpointercapture',release);
     svg.addEventListener('pointerleave',e=>{if(!svg.hasPointerCapture(e.pointerId))release(e);});
     svg.addEventListener('click',e=>{
       if(dragged || !(e.target as Element).closest('.cg-far'))return;
@@ -283,7 +293,7 @@ export function mountComparison(canvas:HTMLElement, tracks:GraphLayout[], draw:t
     x+=(cw-next)*k/2; cw=next;
     // Mobile detail replaces the chart and changes the available track heights.
     // Keep the selected pair readable when going back. Respect manual pan/zoom.
-    if(centered&&pinned)return center(pinned,true);
+    if(centered)return center(pinned,true);
     apply();
   });
   // When a remembered top size hits its limit, only the bottom pane may change.

@@ -595,23 +595,40 @@ export function orderStrip(order:NonNullable<GraphData['order']>,query:string,fo
     }).join('')||'<small>顺位中没有匹配的剧情。</small>')+'</div>';
 }
 
-export function compareLines(pack:GraphData,current:GraphData,query:string){
+export function compareLines(pack:GraphData,current:GraphData,query:string,limit=60){
   const days=new Map<number,[GNode[],GNode[]]>();
+  let total=0;
   for(const [side,g] of comparisonData(pack,current,query).entries()){
     for(const node of g.nodes){
       const day=Number.isFinite(node.tick)?Math.floor(node.tick/1440):-Infinity;
       if(!days.has(day))days.set(day,[[],[]]);
       days.get(day)![side].push(node);
+      total++;
     }
   }
-  const row=(a:GNode[],side:number)=>'<section><strong>'+(side?'本局经历':'原作参考')+' · '+a.length+'</strong>'+
-    (a.sort((x,y)=>x.tick-y.tick).map(n=>'<details><summary><small>'+esc(n.when||n.short)+' '+(side&&n.status==='diverged'?'· 发生偏离':'')+'</small>'+esc(n.title)+'</summary><p>'+esc(n.summary)+'</p>'+
-    (side?'':(n.detail||[]).map(v=>'<small>'+esc(v)+'</small>').join(''))+'</details>').join('')||'<p>当天没有对应记录</p>')+'</section>';
+  const row=(a:GNode[],side:number,full:number)=>'<section><strong>'+(side?'本局经历':'原作参考')+' · '+full+
+    (a.length<full?'（显示 '+a.length+'）':'')+'</strong>'+
+    (a.map(n=>'<details><summary><small>'+esc(n.when||n.short)+' '+(side&&n.status==='diverged'?'· 发生偏离':'')+'</small>'+esc(n.title)+'</summary><p>'+esc(n.summary)+'</p>'+
+    (side?'':(n.detail||[]).map(v=>'<small>'+esc(v)+'</small>').join(''))+'</details>').join('')||
+    (full?'<p>本批已达上限，请点击下方「显示更多」。</p>':'<p>当天没有对应记录</p>'))+'</section>';
   const now=current.nowTick===null?null:Math.floor(current.nowTick/1440);
+  const cap=Number.isFinite(limit)?Math.max(1,Math.floor(limit)):Infinity;
+  let shown=0;
+  const parts:string[]=[];
+  for(const [d,[a,b]] of [...days].sort(([x],[y])=>x-y)){
+    if(shown>=cap)break;
+    const sa=[...a].sort((x,y)=>x.tick-y.tick);
+    const sb=[...b].sort((x,y)=>x.tick-y.tick);
+    const takeA=sa.slice(0,cap-shown); shown+=takeA.length;
+    const takeB=sb.slice(0,cap-shown); shown+=takeB.length;
+    parts.push('<article '+(d===now?'data-today':'')+'><h3>'+
+      (Number.isFinite(d)?esc(formatTick(d*1440,pack.origin).split(' ')[0]):'日期待定')+(d===now?' · 当前日':'')+'</h3>'+
+      row(takeA,0,sa.length)+row(takeB,1,sb.length)+'</article>');
+  }
+  const more=shown<total?'<div class="cg-compare-more-wrap"><button type="button" class="menu_button cg-compare-more" data-act="compare-more">显示更多（已显示 '+shown+' / '+total+' 组）</button></div>':'';
   return '<div class="cg-comparison"><p>按同一天并排查看。时间接近不代表两件事相同。点标题查看详情。</p>'+
     (pack.order?'<p>顺位剧情请看上方，日期不会推动它们。</p>':!pack.nodes.length?'<p>本局未载入原作事件。请到世界解析中心打开「原作时间线」，核对后加入本局。</p>':'')+
-    [...days].sort(([a],[b])=>a-b).map(([d,[a,b]])=>'<article '+(d===now?'data-today':'')+'><h3>'+
-    (Number.isFinite(d)?esc(formatTick(d*1440,pack.origin).split(' ')[0]):'日期待定')+(d===now?' · 当前日':'')+'</h3>'+row(a,0)+row(b,1)+'</article>').join('')+
+    parts.join('')+more+
     (days.size?'':'<p>没有匹配的记录</p>')+'</div>';
 }
 
@@ -640,6 +657,10 @@ export class GraphPanel {
   private GL: GraphLayout | null = null;
   private drawn: GraphView | null = null;
   private redrawTimer: ReturnType<typeof setTimeout> | null = null;
+  private searchTimer: ReturnType<typeof setTimeout> | null = null;
+  private compareLimit = 60;
+  private storyCollapsed: boolean | null = null;
+  private storyObserver?: MutationObserver;
   private dragged = false;
   private getMembers: (spoilers: boolean) => MembersView | null;
   private getNature: (spoilers: boolean) => NatureView | null;
@@ -727,7 +748,11 @@ export class GraphPanel {
       this.el.focus({ preventScroll: true });
     } else {
       this.resize?.disconnect();
+      this.storyObserver?.disconnect();
+      this.storyObserver = undefined;
       if (this.redrawTimer) clearTimeout(this.redrawTimer);
+      if (this.searchTimer) { clearTimeout(this.searchTimer); this.searchTimer = null; }
+      this.storyCollapsed = null;
       this.onPreviewEnd?.();
       this.returnFocus?.focus({ preventScroll: true });
       this.returnFocus = null;
@@ -839,6 +864,30 @@ export class GraphPanel {
     this.selected = null;
     this.armed = null;
     this.start = this.end = this.relationPage = 0;
+    this.compareLimit = 60;
+  }
+
+  private syncStoryStrip(strip: HTMLElement) {
+    const narrow = typeof matchMedia === 'function' && matchMedia('(max-width: 480px), (max-height: 450px)').matches;
+    const collapsed = narrow ? (this.storyCollapsed ?? true) : false;
+    strip.classList.toggle('is-collapsed', collapsed);
+    const header = strip.querySelector('header');
+    if (!header) return;
+    let btn = header.querySelector<HTMLButtonElement>('[data-story-toggle]');
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cg-story-toggle';
+      btn.dataset.storyToggle = '1';
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        this.storyCollapsed = !strip.classList.contains('is-collapsed');
+        this.syncStoryStrip(strip);
+      };
+      header.append(btn);
+    }
+    btn.textContent = collapsed ? '展开' : '收起';
+    btn.setAttribute('aria-expanded', String(!collapsed));
   }
 
   refresh() {
@@ -861,6 +910,7 @@ export class GraphPanel {
   }
 
   private renderPanel() {
+    if (this.searchTimer) { clearTimeout(this.searchTimer); this.searchTimer = null; }
     this.relations = undefined;
     this.projectionTracks=undefined;
     const d = this.loaded!;
@@ -922,6 +972,8 @@ export class GraphPanel {
     const d = this.loaded!;
     const g = this.data[this.mode];
     this.resize?.disconnect();
+    this.storyObserver?.disconnect();
+    this.storyObserver = undefined;
     this.mapControl = undefined;
     this.story=undefined;
     this.GL = null;
@@ -936,6 +988,7 @@ export class GraphPanel {
     if(strip&&order&&!(this.comparing&&this.panel==='map')){
       const render=(pos?:number)=>{
         strip.innerHTML=orderStrip(order,this.filter.q,pos,this.comparing&&this.panel==='map');
+        this.syncStoryStrip(strip);
         const row=strip.querySelector<HTMLElement>('.cg-story-steps')!;
         const active=row.querySelector<HTMLElement>('[aria-current=step]');
         if(active)row.scrollLeft=active.offsetLeft-row.offsetLeft;
@@ -975,6 +1028,11 @@ export class GraphPanel {
         this.dragged=false;
         if(strip&&order){
           this.story=mountStory(strip,d.pack,tracks[0].g,this.filter.q,rank=>this.openStory(rank));
+          this.syncStoryStrip(strip);
+          if(typeof MutationObserver==='function'){
+            this.storyObserver=new MutationObserver(()=>{if(!strip.querySelector('[data-story-toggle]'))this.syncStoryStrip(strip);});
+            this.storyObserver.observe(strip,{childList:true});
+          }
         }
         const viewer=mountComparison(canvas,tracks,graphContent,{
           searching:!!this.filter.q.trim(), selected:()=>this.selected,
@@ -985,7 +1043,7 @@ export class GraphPanel {
         this.mapControl=viewer.control;
         return;
       }
-      canvas.innerHTML=compareLines(d.pack,d.current,this.filter.q);
+      canvas.innerHTML=compareLines(d.pack,d.current,this.filter.q,this.compareLimit);
       const scroller=canvas.querySelector<HTMLElement>('.cg-comparison')!;
       const today=scroller.querySelector<HTMLElement>('[data-today]');
       if(today&&!this.filter.q)scroller.scrollTop=today.offsetTop;
@@ -1278,13 +1336,14 @@ export class GraphPanel {
       const [a,b] = [...points.values()];
       return b ? Math.hypot(a.x-b.x,a.y-b.y) : 0;
     };
+    const capture = (id: number) => { try { svg.setPointerCapture(id); } catch { /* pointer ended */ } };
     svg.addEventListener('pointerdown', e => {
       if (e.button !== 0 || points.size >= 2) return;
       points.set(e.pointerId,{ x:e.clientX, y:e.clientY });
       const target=(e.target as Element).closest<SVGElement>('.cn-node');
       moving=net && target && points.size===1 ? Number(target.dataset.vertex) : null;
       this.dragged = points.size > 1;
-      if (this.dragged) for (const id of points.keys()) svg.setPointerCapture(id);
+      if (this.dragged) for (const id of points.keys()) capture(id);
     });
     svg.addEventListener('pointermove', e => {
       const prev = points.get(e.pointerId);
@@ -1292,7 +1351,7 @@ export class GraphPanel {
       const dx = e.clientX-prev.x, dy = e.clientY-prev.y;
       if (!this.dragged && Math.hypot(dx,dy) < 5) return;
       this.dragged = true;
-      if (!svg.hasPointerCapture(e.pointerId)) svg.setPointerCapture(e.pointerId);
+      if (!svg.hasPointerCapture(e.pointerId)) capture(e.pointerId);
       svg.classList.add('cg-grab');
       const dist = distance();
       points.set(e.pointerId, { x:e.clientX, y:e.clientY });
@@ -1311,6 +1370,7 @@ export class GraphPanel {
     };
     svg.addEventListener('pointerup', release);
     svg.addEventListener('pointercancel', release);
+    svg.addEventListener('lostpointercapture', release);
     svg.addEventListener('pointerleave', e => { if (!svg.hasPointerCapture(e.pointerId)) release(e); });
     svg.addEventListener('wheel', e => {
       e.preventDefault();
@@ -1325,9 +1385,14 @@ export class GraphPanel {
     if (tg.classList.contains('cg-q')) {
       if ((ev as InputEvent).isComposing || tg.value === this.filter.q) return;
       this.filter.q = tg.value;
-      if(this.overview){this.overview.search(tg.value);return;}
-      this.resetView();
-      this.draw();
+      if (this.searchTimer) clearTimeout(this.searchTimer);
+      this.searchTimer = setTimeout(() => {
+        this.searchTimer = null;
+        if (!this.isOpen()) return;
+        if (this.overview) { this.overview.search(this.filter.q); return; }
+        this.resetView();
+        this.draw();
+      }, 180);
       return;
     }
     if (ev.type !== 'change') return;
@@ -1448,7 +1513,18 @@ export class GraphPanel {
     for (const pop of this.el.querySelectorAll<HTMLDetailsElement>('.cg-popup[open]')) if (!pop.contains(tg)) pop.open = false;
     const b = tg.closest<HTMLElement>('[data-mode],[data-act],[data-scope],[data-index],[data-related]');
     const act = b?.dataset.act;
-    if(act==='overview-now'){this.overview?.now();return;}
+    if(act==='overview-now'){if(this.searchTimer){clearTimeout(this.searchTimer);this.searchTimer=null;}this.overview?.now();return;}
+    if(act==='compare-more'&&this.comparing&&this.loaded?.pack&&this.loaded?.current){
+      this.compareLimit+=60;
+      const canvas=this.el.querySelector<HTMLElement>('.cg-canvas');
+      const prevTop=canvas?.querySelector<HTMLElement>('.cg-comparison')?.scrollTop||0;
+      if(canvas){
+        canvas.innerHTML=compareLines(this.loaded.pack,this.loaded.current,this.filter.q,this.compareLimit);
+        const next=canvas.querySelector<HTMLElement>('.cg-comparison');
+        if(next)next.scrollTop=prevTop;
+      }
+      return;
+    }
     if(act==='alignment-toggle'&&this.comparing){
       this.aligned=!this.aligned;
       this.renderPanel();return;

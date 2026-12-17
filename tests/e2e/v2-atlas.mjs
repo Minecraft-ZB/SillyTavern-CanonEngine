@@ -153,8 +153,10 @@ try{
   const ref=a.locator('.at-original');
   assert.equal(await ref.locator('label').count(),1);
   await a.locator('.at-choose input').fill('不存在');
+  await page.waitForTimeout(250);
   assert.equal(await ref.locator('label:visible').count(),0);
   await a.locator('.at-choose input').fill('白帆');
+  await page.waitForTimeout(250);
   await a.locator('.at-choose button').first().click();
   assert.equal(await ref.locator('input').isChecked(),true);
   for(const [width,height] of [[320,640],[844,390],[390,844]]){

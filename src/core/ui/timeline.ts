@@ -88,7 +88,7 @@ export function timelineData(engine: CanonEngine): { pack: GraphData | null; cur
           cause:row?.causeId?original.get(row.causeId)?.title:undefined};
       })};
   }
-  if(original.size)pg.overview=packOverview(pg,original,camp?.originalOrder);
+  if(original.size)pg.overview=packOverview(pg,original,camp?.originalOrder,camp?.originalEdges);
   for(const r of original.values()){
     if(r.story?.kind==='fiction'||pg.order&&(!fixedDate(r)||r.story&&r.story.kind!=='main'))continue;
     const when=formatTick(r.tick,src.origin);

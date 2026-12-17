@@ -4,7 +4,7 @@ import type { CanonPack, FactDelta, FactValue, Id, LedgerRecord, NatureVersion, 
 export const STORAGE_VERSION = 1;
 /** Release version: shown to users, and written into campaigns and backups as the version that made them (kept equal
  *  to package.json/manifest.json by a unit test). */
-export const ENGINE_RELEASE = '1.88.0';
+export const ENGINE_RELEASE = '1.89.0';
 
 export type RecordDraft = Omit<LedgerRecord, 'sequence' | 'branchId' | 'commitId'>;
 
@@ -208,6 +208,33 @@ export interface OriginalEvent {
   unitHash?:string; itemKind?:string; linkedEventIds?:string[];
   referencedTimes?:{label:string;daysBefore?:number;role:'flashback_content'|'artifact_age'|'mentioned'|'deadline'}[];
   trigger?:string; course?:string; beats?:string[]; stateChanges?:string[]; actors?:string[]; locations?:string[];
+  /** Optional runtime guard conditions and participant identifiers. */
+  stateGuards?:import('../domain/types').Condition[];
+  participants?:string[];
+}
+export type StoryEdgeRelation='precedes'|'requires'|'causes'|'depends_on'|'motivates'|'may_affect';
+export interface StoryEdge {
+  from:string; to:string; relation:StoryEdgeRelation;
+  condition?:import('../domain/types').Condition;
+  gate?:import('./unlock').Gate;
+  note?:string; blocks?:boolean;
+}
+export type SideLineCategory='side'|'companion'|'festival'|'optional';
+export type SideLineStatus='locked'|'available'|'active'|'paused'|'completed'|'failed'|'expired';
+export interface SideLineObjective {
+  id:string; originalId?:string; title:string; summary:string; optional?:boolean;
+}
+export interface SideLineIntersection {
+  originalId:string; kind:'before'|'during'|'after'|'branches_from'|'merges_into'|'conflicts_with';
+}
+export interface SideLine {
+  id:string; title:string; category:SideLineCategory; summary?:string; source?:string;
+  participants?:string[];
+  preconditions?:{ afterOriginalId?:string; condition?:import('../domain/types').Condition; gate?:import('./unlock').Gate };
+  triggers?:{ names?:string[]; places?:string[]; keywords?:string[]; gate?:import('./unlock').Gate };
+  objectives:SideLineObjective[];
+  failConditions?:{ deadlineOriginalId?:string; condition?:import('../domain/types').Condition; gate?:import('./unlock').Gate; requireAlive?:string[] };
+  intersections?:SideLineIntersection[];
 }
 export interface OriginalOrder {
   version:1; ids:string[]; startId:string;
@@ -225,6 +252,10 @@ export interface CampaignData {
   originalVersion?:number;
   /** A classification-only edit must not invalidate paid checks for this same text. */
   originalReviewVersion?:number;
+  /** Optional independent side-lines referencing existing OriginalEvent IDs. */
+  sideLines?:SideLine[];
+  /** Optional strongly-typed causal/dependency edges between OriginalEvent IDs. */
+  originalEdges?:StoryEdge[];
 
   storageVersion: number;
   engineVersion: string;

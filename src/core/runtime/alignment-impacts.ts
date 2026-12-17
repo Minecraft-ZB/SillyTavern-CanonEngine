@@ -1,7 +1,10 @@
 import type {CanonEngine} from './engine';
 import {alignmentImpact, readAlignmentMarks} from './alignment-marks';
-import {buildOverview} from '../ui/overview-model';
+import {buildOverview, type OverviewData} from '../ui/overview-model';
 import {timelineData} from '../ui/timeline';
+
+// Keyed by engine.current (stable across turns without replay; timelineData() returns fresh GraphData each call).
+const overviewCache=new WeakMap<object,{pack:object;campaign:object;key:string;data:OverviewData}>();
 
 function tokens(s:string){
   const out=new Set<string>();
@@ -39,9 +42,23 @@ export function alignmentReminder(engine:CanonEngine,query:string,names:string[]
   const reviewed=new Set(c?.alignmentReview?.rows.filter(r=>r.reviewed&&!r.impact&&
     (r.kind==='aside'||r.kind==='uncertain')).map(r=>r.playId));
   if(!reviewed.size&&!c?.alignmentMarks?.some(m=>m.impact)&&!c?.alignmentReview?.rows.some(m=>m.impact&&m.impactQuote))return '';
-  const {pack,current}=timelineData(engine);
-  if(!pack||!current)return '';
-  const data=buildOverview(pack,current,'compare');
+  const state=engine.current;
+  const packKey=state?.index?.pack;
+  const cacheKey=state&&packKey?JSON.stringify([
+    c!.revision,c!.originalVersion,c!.originalReviewVersion,c!.alignmentVersion,
+    c!.originalOrder?.startId,c!.originalOrder?.restart,c!.transcriptFingerprint,
+    c!.packHash,!!c!.uiPreferences?.spoilers,engine.epoch,engine.storyNow?.()??null,!!c!.eventDigest,
+  ]):'';
+  const cached=state&&packKey?overviewCache.get(state):undefined;
+  let data:OverviewData;
+  if(cached&&cached.pack===packKey&&cached.campaign===c&&cached.key===cacheKey){
+    data=cached.data;
+  }else{
+    const {pack,current}=timelineData(engine);
+    if(!pack||!current)return '';
+    data=buildOverview(pack,current,'compare');
+    if(state&&packKey&&c)overviewCache.set(state,{pack:packKey,campaign:c,key:cacheKey,data});
+  }
   const marks=readAlignmentMarks(engine,data);
   const byId=new Map(marks.slice().reverse().map(m=>[m.playId,m]));
   const plays=data.lanes.find(l=>l.id==='play')?.nodes||[];

@@ -3,7 +3,7 @@ import { symbol } from './symbol';
 
 type View = NonNullable<ReturnType<CanonEngine['playerIdentityView']>>;
 type Candidate = View['candidates'][number];
-const esc = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+const esc = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 const pageSize = 12;
 
 /** Match names first, without changing the order of equally good suggestions. */

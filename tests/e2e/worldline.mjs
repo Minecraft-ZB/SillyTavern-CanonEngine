@@ -83,6 +83,7 @@ try {
     await click('map');
     assert.equal(await tracks.count(),2);
     await $('.cg-q').fill('旧航道');
+    await page.waitForTimeout(250);
     await $('.cg-node[data-id="play:e3"]').tap();
     assert.match(await $('.cg-detail').innerText(),/本局经历/);
     assert.match(await $('.cg-detail').innerText(),/提前打开/);
@@ -127,6 +128,7 @@ try {
     assert.match(await $('.cg-detail h3').innerText(),/会面/);
     await click('back');
     await $('.cg-q').fill('不存在的事件');
+    await page.waitForTimeout(250);
     await click('reset');
     await $('.cg-filters summary').click();
     await shot('filter');
@@ -180,6 +182,7 @@ try {
     await click('members');
     await $('#test-floating-launcher').evaluate(el=>el.remove());
     await $('.cg-q').fill('商船');
+    await page.waitForTimeout(250);
     assert.match(await $('.cg-memberswrap').innerText(),/商船队/);
     await click('list');
     await $('.cg-spoil').check();
@@ -291,10 +294,12 @@ try {
       assert.ok(await $('.cn-pagination button').first().isEnabled());
       await click('net-prev');
       await $('.cg-q').fill('防波堤');
+      await page.waitForTimeout(250);
       assert.ok(await $('.cn-Place.cn-node').count()>0);
       await click('now');
       await click('list');
       await $('.cg-q').fill('议会表决');
+      await page.waitForTimeout(250);
       await $('.cg-event').tap();
       await click('force');
       assert.deepEqual(await page.evaluate(()=>window.actions),[]);
@@ -351,6 +356,8 @@ try {
     await click('alignment-toggle');
     assert.ok(await $('[data-track-id=order]').isVisible());
     await click('map');
+    await $('.cg-story-strip').waitFor();
+    if(await $('.cg-story-strip.is-collapsed').count())await $('[data-story-toggle]').click();
     assert.equal(await $('.cg-story-scene').count(),6);
     assert.match(await $('.cg-story-steps [aria-current]').textContent(),/序幕9/);
     await $('.cg-story-steps [aria-current]').click();
@@ -358,12 +365,14 @@ try {
     assert.match(await $('.cg-detail').innerText(),/密约9/);
     await click('back');
     assert.ok(await bounds('.cg-story-strip,.cg-story-stack,.cg-body'),'ordered comparison '+width);
-    await $('.cg-story-strip header button').last().click();
+    await $('.cg-story-strip header button:not(.cg-story-toggle)').last().click();
     assert.match(await $('.cg-story-steps').textContent(),/序幕14/);
     await $('.cg-q').fill('密约27');
+    await page.waitForTimeout(250);
     assert.equal(await $('.cg-story-scene').count(),1);
     assert.match(await $('.cg-story-steps').textContent(),/序幕27/);
     await $('.cg-q').fill('');
+    await page.waitForTimeout(250);
     await shot('order');
     await click('close');
     await page.close();

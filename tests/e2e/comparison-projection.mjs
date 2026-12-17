@@ -61,7 +61,7 @@ try {
     const $=s=>page.locator(s);
     const step=()=>page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))));
     const act=async id=>{await $('[data-act="'+id+'"]').first().tap();await step()};
-    const search=async q=>{await $('.cg-q').fill(q);await step()};
+    const search=async q=>{await $('.cg-q').fill(q);await page.waitForTimeout(250);await step()};
     const shot=async name=>{
       if(process.env.CE_PREVIEW_DIR)await page.screenshot({path:resolve(process.env.CE_PREVIEW_DIR,'pairs-'+name+'-'+width+'.png')});
     };
@@ -80,6 +80,7 @@ try {
     const source=await page.evaluate(()=>window.snapshot());
     await act('compare');
     await act('map');
+    if(await $('.cg-story-strip.is-collapsed').count()){await $('[data-story-toggle]').tap();await step();}
     const reads=await page.evaluate(()=>window.reads);
     await shot('initial');
     assert.ok(await $('.cg-story-key').isVisible());

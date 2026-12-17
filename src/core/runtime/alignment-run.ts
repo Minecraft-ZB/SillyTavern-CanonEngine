@@ -25,7 +25,8 @@ const running=new WeakSet<CanonEngine>();
 export function prepareReview(engine:CanonEngine,data:OverviewData,provider:ReviewConnection,lock:Lock):AlignmentReview{
   const snap=reviewSnapshot(engine,data);
   const {c,live}=snap;
-  const {context,todo,skipped,recheck,reasons,checks:evidence}=reviewContext(engine,data,snap,provider.books);
+  const lookahead=(engine.settings as {alignmentLookahead?:number}).alignmentLookahead??2;
+  const {context,todo,skipped,recheck,reasons,checks:evidence}=reviewContext(engine,data,snap,provider.books,lookahead);
   const old=c.alignmentReview;
   const models=provider.models(), model=provider.preferred;
   const pending=new Map((old?.pending||[]).filter(p=>p.playStamp&&live.aiPlay(p.playId)===p.playStamp).map(p=>[p.playId,p]));

@@ -2,7 +2,7 @@
 
 # 世界织机
 
-**SillyTavern 扩展 · 1.88.0**
+**SillyTavern 扩展 · 1.89.0**
 
 **把角色世界书、小说、书稿或故事设想整理成能在酒馆里玩的世界线。** 你可以自己编排事件，也可以让 AI 按段整理，再核对时间、人物和因果。游玩时可按当前选中的回复查事件、看人物关系、管背包和账户。
 
@@ -139,20 +139,24 @@ https://github.com/Minecraft-ZB/SillyTavern-WorldLoom
 
 ```text
 浏览器里的酒馆扩展
-    │  同一站点、登录会话、POST /api/plugins/canon-memory/search、/atlas 或 /sync
+    │  同一站点、登录会话、POST /api/plugins/canon-memory/{capabilities,verify,search,atlas,sync,jobs}
     ▼
 Luker 服务端插件 canon-memory ─── 读取该账户已保存的检查点 .jsonl
     │  共享本地套接字 /run/canon-memory
     ▼
-PostgreSQL 15 · canon_memory 库 · ce 命名空间
-    ├── checkpoint_event   事件、检索词、来源
-    ├── checkpoint_asset   物品、账户、借贷、流水
-    ├── world_atlas        你确认保存的角色卡资料包，单独备份
-    ├── sync_head          版本、当前任务和未收到回执的请求
-    └── sync_part          账户设置、解析进度、引文和作者标记
+PostgreSQL 15 · canon_memory 库 · ce 命名空间（共 7 张表）
+    ├── ce.checkpoint_event   事件、检索词、来源（可从存档重建）
+    ├── ce.checkpoint_asset   物品、账户、借贷、流水（可从存档重建）
+    ├── ce.world_atlas        你确认保存的角色卡资料包（不可重建，单独备份）
+    ├── ce.sync_head          版本、当前任务锁和未收到回执的请求（不可重建）
+    ├── ce.sync_part          账户设置、解析缓存、引文、进度和作者标记（不可重建）
+    ├── ce.atlas_job          后台解析任务状态与待执行计划（不可重建）
+    └── ce.atlas_draft        重提或修订期间尚未终审落盘的付费草稿（不可重建）
 ```
 
-- **角色卡资料库单独保存。** 第一次用新版接口读写时自动建表。按账户和角色卡头像文件名的摘要区分。卡名显示文字、聊天分支和检查点不影响读取。更换头像文件名会形成新标识，复用同名文件会命中旧资料。可先导出历史包再迁移。请备份数据库卷，或一起备份成品表 `ce.world_atlas`、同步状态 `ce.sync_head` 和私人进度 `ce.sync_part`。这些资料无法从聊天索引重建。
+> **切勿删库或删卷！** 上述 7 张表中**仅 `ce.checkpoint_event` 与 `ce.checkpoint_asset` 可从聊天存档重建**，其余 5 张表（`ce.world_atlas`、`ce.sync_head`、`ce.sync_part`、`ce.atlas_job`、`ce.atlas_draft`）均包含不可重建的用户资料与已付费解析缓存，升级前请务必完整备份数据库卷或执行 `pg_dump`。
+
+- **角色卡资料库单独保存。** 第一次用新版接口读写时自动建表。按账户和角色卡头像文件名的摘要区分。卡名显示文字、聊天分支和检查点不影响读取。更换头像文件名会形成新标识，复用同名文件会命中旧资料。可先导出历史包再迁移。请备份数据库卷，或一起备份成品表 `ce.world_atlas`、同步状态 `ce.sync_head`、私人进度 `ce.sync_part`、后台任务 `ce.atlas_job` 和草稿表 `ce.atlas_draft`。这些资料无法从聊天索引重建。
 - **存档是恢复依据。** 聊天文件第一行的 `chat_metadata.canonEngine` 保存账本、选中回复和资产批次等。历史包另存于账户文件目录。改剧情或资产请用酒馆与工作台，直接改数据库会被下次核对覆盖。
 - **前两张表是可重建的检索索引。** 服务端核对本局和分支，按存档更新这两张表，返回命中编号和校验值。前端核对版本、事件、资产和命中结果后使用。无须手工导入 SQL、复制全部聊天或配置向量模型。
 - **隐私边界。** 事件表排除标为 `secret` 的事件，仍含部分限知事件的内容。资产表含名称、金额与备注等。数据库、存档、工作台历史和备份都按私人资料保护。浏览器的工作台问询历史、窗口位置等不会靠数据库在设备间同步。
@@ -173,7 +177,7 @@ npm.cmd run build
 docker compose version
 ```
 
-公开读取无需令牌。构建会生成通用的 `dist/index.js`。
+公开读取无需令牌。`npm run build` 只会生成通用的 `dist/index.js`、`dist/canon-core.mjs` 与 `dist/canon-lint.mjs`，**不会**自动重建服务端插件；若启用了 `server/canon-memory`，每次升级须同步执行 `node scripts/build.mjs --server <仓库外的绝对目录>` 并重启酒馆（部署时请保留目标目录原有的 `dist/checkpoint.local.json` 与 `scope.json`）。
 
 **按实际目录改下面的示例值。** `$Luker` 放宿主的基础 Compose 文件，`$Account` 用数据文件夹名，`$Character` 用聊天所在文件夹名，`$ChatFile` 包含 `.jsonl`。名称可含空格、括号、方括号和 #。
 

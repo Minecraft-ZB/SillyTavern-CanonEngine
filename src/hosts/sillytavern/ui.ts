@@ -53,6 +53,64 @@ let packPreview: { label: string; pack: LoadedPack; origin: { y: number; m: numb
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
+let confirmSeq = 0;
+export function confirmDialog(message: string, title = '请确认'): Promise<boolean> {
+  const fallback = () => Promise.resolve(typeof globalThis.confirm === 'function' ? globalThis.confirm(message) : false);
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function' || !document.body) return fallback();
+  const dialog = document.createElement('dialog') as HTMLDialogElement;
+  if (typeof dialog.showModal !== 'function') return fallback();
+  const headingId = `ce-confirm-title-${++confirmSeq}`;
+  dialog.className = 'ce-confirm-dialog';
+  dialog.setAttribute('aria-modal', 'true');
+  dialog.setAttribute('aria-labelledby', headingId);
+  const heading = document.createElement('h3');
+  heading.id = headingId;
+  heading.textContent = title;
+  const header = document.createElement('header');
+  header.append(heading);
+  const body = document.createElement('div');
+  body.className = 'ce-confirm-body';
+  body.textContent = message;
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.className = 'ce-confirm-cancel';
+  cancel.textContent = '取消';
+  const ok = document.createElement('button');
+  ok.type = 'button';
+  ok.className = 'ce-confirm-ok';
+  ok.textContent = '确认';
+  const footer = document.createElement('footer');
+  footer.append(cancel, ok);
+  dialog.append(header, body, footer);
+  const active = document.activeElement as { focus?: () => void } | null;
+  const prior = active && typeof active.focus === 'function' ? active : null;
+  return new Promise<boolean>((resolve) => {
+    let settled = false;
+    const finish = (value: boolean) => {
+      if (settled) return;
+      settled = true;
+      if (dialog.open && typeof dialog.close === 'function') dialog.close();
+      dialog.remove?.();
+      prior?.focus?.();
+      resolve(value);
+    };
+    cancel.addEventListener('click', () => finish(false));
+    ok.addEventListener('click', () => finish(true));
+    dialog.addEventListener('cancel', (ev) => { ev.preventDefault(); finish(false); });
+    dialog.addEventListener('close', () => finish(false));
+    document.body.append(dialog);
+    try {
+      dialog.showModal();
+    } catch {
+      settled = true;
+      dialog.remove?.();
+      resolve(typeof globalThis.confirm === 'function' ? globalThis.confirm(message) : false);
+      return;
+    }
+    cancel.focus?.();
+  });
+}
+
 export function mountUi(engine: CanonEngine, host: StHost, settings: typeof getSettings, lock: typeof getLock) {
   E = engine; H = host; getSettings = settings; getLock = lock;
   host.promptPolicy=()=>activePrompts(host,settings());
@@ -665,18 +723,18 @@ async function onSettingsClick(ev: Event) {
       openGraph();
     } else if (act === 'lib-del') {
       const e = libEntry(); if (!e) return;
-      if (!confirm(`${t('libDelete')}: ${e.title} v${e.version}?${E.campaign()?.packHash === e.hash ? '\n\n' + t('libDeleteInUse') : '\n\n' + t('libDeleteOther')}`)) return;
+      if (!await confirmDialog(`${t('libDelete')}: ${e.title} v${e.version}?${E.campaign()?.packHash === e.hash ? '\n\n' + t('libDeleteInUse') : '\n\n' + t('libDeleteOther')}`, t('libDelete'))) return;
       await removeFromLibrary(e);
     } else if (act === 'graph') openGraph();
     else if (act === 'inspect') toggleInspector(true);
     else if (act === 'rebuild') { await E.reconcile('manual_rebuild'); toast('info', 'OK'); }
     else if (act === 'retry') await E.retry();
     else if (act === 'export') {
-      if (!confirm(t('backupWarning'))) return;
+      if (!await confirmDialog(t('backupWarning'), '导出备份')) return;
       download(`canon-backup-${(H.chatId() || 'chat').replace(/[^\w.-]+/g, '_')}.json`, E.exportBackup());
     } else if (act === 'toggle') { const c = E.campaign(); if (c) await E.setEnabled(!c.enabled); }
     else if (act === 'unbind') {
-      if (!confirm(t('unbind') + '?')) return;
+      if (!await confirmDialog(t('unbind') + '?', t('unbind'))) return;
       H.setCampaign(null);
       await H.save();
     }
@@ -789,7 +847,7 @@ function openBindWizard(text: string) {
     }
     const o = (el.querySelector('.canon-origin') as HTMLInputElement).value.trim().match(/^(\d{1,6})-(\d{1,2})-(\d{1,2})$/);
     const startRaw = (el.querySelector('.canon-start') as HTMLInputElement).value;
-    if (origin0 && o && (Number(o[1]) !== origin0.y || Number(o[2]) !== origin0.m || Number(o[3]) !== origin0.d) && !confirm(t('originMismatch'))) return;
+    if (origin0 && o && (Number(o[1]) !== origin0.y || Number(o[2]) !== origin0.m || Number(o[3]) !== origin0.d) && !await confirmDialog(t('originMismatch'), '确认基准日期')) return;
     const startTick = parseTickLabel(startRaw) ?? parseDateLabel(startRaw, o ? { y: Number(o[1]), m: Number(o[2]), d: Number(o[3]) } : null);
     const status = el.querySelector('.canon-wizard-status') as HTMLElement;
     if (startTick === null) { status.innerHTML = `<div class="canon-note err">${t('startTime')}?</div>`; return; }

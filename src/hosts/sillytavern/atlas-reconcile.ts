@@ -18,6 +18,8 @@ const STOP_BIGRAMS=new Set([
   '本章','事件','剧情','开始','结束','以及','但是','如果','或者','时候','其中','由于','通过',
 ]);
 const PROFILE_RE=/(?:人物|角色)(?:档案|资料|小传|传记|生平)|<Character[\s_>:-]|\b(?:character[ _-](?:profile|bio|sheet)|biography|dossier)\b/i;
+const PROFILE_REASON_RE=/人物生平|人物档案|过往档案/;
+const PROFILE_HEAD_RE=/^\s*(?:<Character[\s_>:-]|(?:人物|角色)(?:档案|资料|小传|传记|生平))/i;
 const OVERVIEW_RE=/(?:梗概|提要|概述|大纲|摘要|summary|_Brief\b)/i;
 const CN_NUM:Record<string,string>={零:'0',〇:'0',一:'1',初:'1',首:'1',二:'2',两:'2',三:'3',四:'4',五:'5',六:'6',七:'7',八:'8',九:'9',十:'10'};
 const POS_RESULT=/(?:成功|胜利|获胜|击退|击溃|存活|获救|救下|达成|守住|解开|解除)/;
@@ -114,7 +116,10 @@ function detectConflict(a:OriginalEvent,b:OriginalEvent,stageA:string,stageB:str
 }
 function isProfileRow(r:OriginalEvent,heading=''){
   const k=r.story?.kind;
-  return (k==='past'||k==='unknown')&&PROFILE_RE.test(r.source+' '+heading+' '+r.title);
+  if(k!=='past'&&k!=='unknown')return false;
+  if(PROFILE_RE.test(r.source+' '+heading+' '+r.title))return true;
+  if(r.story?.reason&&PROFILE_REASON_RE.test(r.story.reason))return true;
+  return PROFILE_HEAD_RE.test(stripRoute(r.summary).slice(0,160));
 }
 function parseSource(source:string){
   const m=/^(.+?)\s*·\s*#([^\s·]+)(?:\s*·\s*第\s*(\d+)\s*段)?$/.exec(source||'');
@@ -255,7 +260,8 @@ export function reconcileEvents(rows:OriginalEvent[],opts?:{onDrop?:(d:DropRecor
     for(const pIdx of profiles){
       const p=rows[pIdx];
       const pText=norm(p.title+stripRoute(p.summary));
-      const pNames=nameTokens(p.source+' '+headings[pIdx]+' '+p.title);
+      const pHead=stripRoute(p.summary).slice(0,160);
+      const pNames=nameTokens(p.source+' '+headings[pIdx]+' '+p.title+(PROFILE_HEAD_RE.test(pHead)?' '+pHead.split('\n')[0]:''));
       const counts=new Map<number,number>();
       for(const [g,pv] of fullGrams[pIdx]){
         const bucket=mainGramIndex.get(g);

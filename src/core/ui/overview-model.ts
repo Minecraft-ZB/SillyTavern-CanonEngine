@@ -21,7 +21,10 @@ export interface OverviewNode {
   storyKind?: StoryKind;
 }
 export interface OverviewLane { id: string; side: 'pack' | 'current'; title: string; nodes: OverviewNode[] }
-export type OverviewEdge = GEdge;
+export type OverviewEdgeRelation = 'precedes' | 'requires' | 'causes' | 'depends_on' | 'motivates' | 'may_affect';
+export type OriginalStoryEdge = { from: string; to: string; relation: OverviewEdgeRelation; note?: string };
+export type OverviewEdge = GEdge & { relation?: OverviewEdgeRelation };
+const VALID_RELATIONS = new Set<OverviewEdgeRelation>(['precedes', 'requires', 'causes', 'depends_on', 'motivates', 'may_affect']);
 export interface OverviewData {
   lanes: OverviewLane[];
   edges: OverviewEdge[];
@@ -86,7 +89,8 @@ function referenceNode(row: OriginalEvent, origin: GraphData['origin'], rank?: n
 
 /** Capture the reviewed references BEFORE the calendar drops floating scenes
  * and their causes. An active order is authoritative, including a skipped prefix. */
-export function packOverview(pack: GraphData, rows = new Map<string, OriginalEvent>(), order?: OriginalOrder): OverviewData {
+export function packOverview(pack: GraphData, rows = new Map<string, OriginalEvent>(), order?: OriginalOrder,
+  originalEdges?: readonly OriginalStoryEdge[]): OverviewData {
   const group = tracks('pack', packTitles);
   const edges: OverviewEdge[] = [];
   const selected = new Set(order?.ids);
@@ -116,6 +120,21 @@ export function packOverview(pack: GraphData, rows = new Map<string, OriginalEve
       }
     });
   }
+  const covered = new Set<string>();
+  const seenEdges = new Set<string>();
+  if (originalEdges?.length) {
+    for (const e of originalEdges) {
+      if (!e || e.from === e.to || !VALID_RELATIONS.has(e.relation)) continue;
+      const fromRow = rows.get(e.from), toRow = rows.get(e.to);
+      if (!fromRow || !toRow || !sameWorld(toRow, fromRow)) continue;
+      const pair = e.from + '\u0000' + e.to;
+      const sig = pair + '\u0000' + e.relation;
+      if (seenEdges.has(sig)) continue;
+      seenEdges.add(sig);
+      covered.add(pair);
+      edges.push({ from: 'ref:' + e.from, to: 'ref:' + e.to, kind: 'enables', relation: e.relation, ...(e.note !== undefined ? { note: e.note } : {}) });
+    }
+  }
   const fixed: OriginalEvent[] = [];
   for (const row of rows.values()) {
     if (!selected.has(row.id)) {
@@ -123,7 +142,8 @@ export function packOverview(pack: GraphData, rows = new Map<string, OriginalEve
       if (lane === 'fixed') fixed.push(row);
       else group.add(lane, referenceNode(row, pack.origin));
     }
-    if (row.causeId && row.causeId !== row.id && rows.has(row.causeId)&&sameWorld(row,rows.get(row.causeId)!))
+    if (row.causeId && row.causeId !== row.id && rows.has(row.causeId) && sameWorld(row, rows.get(row.causeId)!)
+      && !covered.has(row.causeId + '\u0000' + row.id))
       edges.push({ from: 'ref:' + row.causeId, to: 'ref:' + row.id, kind: 'enables', note: row.causeNote });
   }
   // Stable within a day: an automatically filled clock cannot establish order.

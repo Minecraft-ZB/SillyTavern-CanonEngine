@@ -126,7 +126,8 @@ export function timelineLane(el:HTMLElement,lane:OverviewLane,actions:LaneAction
     const w=spanSize(view)===count?slots:spanSize(view);
     range(boundedSpan(count,idx-Math.floor(w/2),w));
   };
-  rail.onpointerdown=e=>{if(e.button===0){rail.setPointerCapture(e.pointerId);seek(e.clientX)}};
+  const capture=(target:Element,id:number)=>{try{target.setPointerCapture(id);}catch{/* pointer ended */}};
+  rail.onpointerdown=e=>{if(e.button===0){capture(rail,e.pointerId);seek(e.clientX)}};
   rail.onpointermove=e=>{if(rail.hasPointerCapture(e.pointerId))seek(e.clientX)};
   rail.onclick=e=>{if(!e.detail)jump(center())};
   area.addEventListener('wheel',e=>{
@@ -147,7 +148,7 @@ export function timelineLane(el:HTMLElement,lane:OverviewLane,actions:LaneAction
     if(points.size===2){
       if(dragNode)actions.drag(dragNode,NaN,NaN,true);
       holdClick=true;dragNode=undefined;distance=pinch();
-      for(const id of points.keys())strip.setPointerCapture(id);
+      for(const id of points.keys())capture(strip,id);
       return;
     }
     holdClick=false;origin=e;scroll=section.scrollTop;
@@ -166,7 +167,7 @@ export function timelineLane(el:HTMLElement,lane:OverviewLane,actions:LaneAction
     const x=e.clientX-origin.clientX,y=e.clientY-origin.clientY;
     if(!holdClick&&Math.hypot(x,y)<6)return;
     holdClick=true;
-    if(!strip.hasPointerCapture(e.pointerId))strip.setPointerCapture(e.pointerId);
+    if(!strip.hasPointerCapture(e.pointerId))capture(strip,e.pointerId);
     if(dragNode){actions.drag(dragNode,e.clientX,e.clientY,false);return;}
     section.scrollTop=scroll-y;
     const lo=base.lo-Math.round(x/area.clientWidth*spanSize(base));

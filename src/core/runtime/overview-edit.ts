@@ -36,8 +36,9 @@ export function previewOverviewEdit(engine:CanonEngine, edits:readonly OverviewE
     throw Error('本局进度还未核对完毕，请先检查最新楼层。');
   if(c.originalOrder) validateOrder(c.originalLine,c.originalOrder);
   const at=engine.originalProgress()?.at;
+  const originalEdges=(c as CampaignData&{originalEdges?:readonly {from:string;to:string;relation:string}[]}).originalEdges;
   const stamp=JSON.stringify([c.chatId,c.sessionId,c.branchId,c.packHash,c.revision,engine.epoch,host.integrity(),
-    c.transcriptFingerprint,c.originalVersion,c.originalOrder,c.originalOmissions,c.originalLine,at]);
+    c.transcriptFingerprint,c.originalVersion,c.originalOrder,c.originalOmissions,c.originalLine,at,originalEdges]);
   const prior=base && previews.get(base);
   if(base!==undefined && (!prior || prior.engine!==engine || prior.campaign!==c || prior.current!==current || prior.stamp!==stamp))
     throw Error(stale);
@@ -117,6 +118,46 @@ export function previewOverviewEdit(engine:CanonEngine, edits:readonly OverviewE
       if(seen.has(ancestor.id)) throw Error('前因不能连成循环，请重新选择。');
       seen.add(ancestor.id);
       ancestor=ancestor.causeId ? index.get(ancestor.causeId) : undefined;
+    }
+  }
+  if(originalEdges?.length){
+    const ORDER_RELATIONS=new Set(['precedes','requires','causes']);
+    const orderedEdges=originalEdges.filter(e=>ORDER_RELATIONS.has(e.relation)&&index.has(e.from)&&index.has(e.to));
+    const adj=new Map<string,string[]>();
+    const parents=new Map<string,string[]>();
+    const link=(map:Map<string,string[]>,k:string,v:string)=>{const list=map.get(k); if(list) list.push(v); else map.set(k,[v]);};
+    for(const edge of orderedEdges){
+      if(edge.from===edge.to) throw Error('前因不能连成循环，请重新选择。');
+      const a=rank.get(edge.from), b=rank.get(edge.to);
+      if(a!==undefined && b!==undefined && a>=b && (changed.has(edge.to) || before.get(edge.from)!<before.get(edge.to)!))
+        throw Error('「'+index.get(edge.from)!.title+'」须排在「'+index.get(edge.to)!.title+'」之前，请先调整或解除前因。');
+      link(adj,edge.from,edge.to);
+      link(parents,edge.to,edge.from);
+    }
+    const color=new Map<string,1|2>();
+    const visit=(id:string)=>{
+      color.set(id,1);
+      for(const next of adj.get(id)||[]){
+        const st=color.get(next);
+        if(st===1) throw Error('前因不能连成循环，请重新选择。');
+        if(!st) visit(next);
+      }
+      color.set(id,2);
+    };
+    for(const id of adj.keys()) if(!color.get(id)) visit(id);
+    if(changed.size){
+      for(const row of rows) if(row.causeId && index.has(row.causeId)) link(parents,row.id,row.causeId);
+      for(const startId of changed){
+        const stack=[...(parents.get(startId)||[])];
+        const visited=new Set<string>();
+        while(stack.length){
+          const cur=stack.pop()!;
+          if(cur===startId) throw Error('前因不能连成循环，请重新选择。');
+          if(visited.has(cur)) continue;
+          visited.add(cur);
+          for(const p of parents.get(cur)||[]) stack.push(p);
+        }
+      }
     }
   }
   const result={rows,order,lockedIds,changes,edits:request};

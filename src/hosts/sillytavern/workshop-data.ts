@@ -18,6 +18,7 @@ export const ranges:Record<string,[number,number]>={
   maxOrdinaryPlanner:[1,6],maxRepairs:[0,8],taskTimeoutMs:[5000,3600000],draftTimeoutMs:[5000,3600000],
   budgetChars:[4000,600000],horizonMinutes:[1,525600],readyWindowMinutes:[1,525600],opportunityWindowMinutes:[1,525600],
   trackerWaitMs:[0,300000],combatMaxDepth:[1,10],combatFullDepth:[0,10],combatBudgetChars:[1000,120000],
+  orderLookahead:[0,10],alignmentLookahead:[0,10],
 };
 const invalid=(msg:string):never=>{throw Error(msg);};
 const words=(text:string)=>[...new Set(text.split(/[,，、\n]/).map(v=>v.trim()).filter(Boolean))];
@@ -129,7 +130,7 @@ export function library(engine:CanonEngine,entries:SourceEntry[],lore:LoreEntry[
     if(k==='debug')continue;
     field(settings,k,engine.settings[k as keyof EngineSettings],v=>Object.assign(c.workshopSettings??={},{[k]:option(k,v)}));
   }
-  field(settings,'设置说明','true / false 表示开关。时间单位按字段名，Ms 为毫秒，Minutes 为分钟。budgetChars 是字符。');
+  field(settings,'设置说明','true / false 表示开关。时间单位按字段名，Ms 为毫秒，Minutes 为分钟。budgetChars 是字符。orderLookahead 为主线顺位前瞻幕数（0–10），alignmentLookahead 为 AI 核对前瞻幕数（0–10）。');
   const panel=sheet(sheets,'panel','设置','状态栏、关系记录和记忆检索');
   const hostSettings=engine.settings as EngineSettings & {affinityTags?:string;recordPanelTies?:boolean};
   text(panel,'状态栏关系标签',c.workshopPanel?.affinityTags??hostSettings.affinityTags,v=>{

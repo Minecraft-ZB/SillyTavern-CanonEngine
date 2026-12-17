@@ -75,6 +75,7 @@ export async function exercise({device,rpc,space,sha}){
   await phone.click('sequence');
   await phone.a.locator('.al-list button').last().click();
   await phone.a.locator('[data-f=title]').fill('修订后的记录');
+  if (await phone.a.locator('[data-f=kind]').count()) await phone.a.locator('[data-f=kind]').selectOption('main');
   await phone.a.locator('[data-f=time]').fill('22:45');
   assert.match(await phone.a.locator('.al-badge').textContent(),/手动修改/);
   assert.equal(await phone.a.locator('.al-edit').evaluate(e=>e.scrollWidth<=e.clientWidth+1),true);

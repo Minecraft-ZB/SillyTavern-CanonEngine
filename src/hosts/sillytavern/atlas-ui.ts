@@ -15,7 +15,9 @@ import {dashboard,panel} from './atlas-dashboard';
 import {newId,sha256,type CanonEngine} from '../../core';
 import type {StHost} from './st';
 import {symbol} from './symbol';
-import {memoryBinding,monitorCenter,post} from './checkpoint';
+import {memoryBinding,monitorCenter,post,serverRulesMismatch} from './checkpoint';
+import {buildCoverageLedger,summarizeLedger,type DropRecord,type LedgerCandidate} from './atlas-ledger';
+import {deepseekCost} from './inference-cost';
 import {clean} from './monitor-model';
 import {modelChoices,openAI} from './workshop-model';
 import {names,loadWorld,encodeWorld,type Draft} from './world-draft';
@@ -26,7 +28,41 @@ import {axes,customRange,formatRange,readOutline,periods,chooseDetail,emptyFocus
 import {atlasDraft,included} from './atlas-pack';
 import {candidates,hintFor,recommend,scopes,strengths,scoutPlan,scout,type Candidate,type Notebook} from './atlas-triage';
 
-const esc=(v:unknown)=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const esc=(v:unknown)=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
+const OFF_PEAK_UTC=new Date('2026-01-04T00:00:00Z');
+const PEAK_UTC=new Date('2026-01-05T02:00:00Z');
+export interface RunCostEstimate {
+  model:string;
+  inputTokens:[number,number];
+  outputTokens:[number,number];
+  usd:[number,number]|null;
+  note:string;
+}
+/** Rough pre-run token and USD range estimate reusing ./inference-cost DeepSeek pricing. */
+export function estimateRunCost(modelName:string,chars:number,rounds:number):RunCostEstimate{
+  const model=String(modelName||'').trim();
+  const c=Math.max(0,Number.isFinite(chars)?chars:0);
+  const r=Math.max(0,Number.isFinite(rounds)?Math.floor(rounds):0);
+  const baseInLow=Math.round(c/2.2);
+  const baseInHigh=Math.round(c*1.5);
+  const inLow=baseInLow+r*200;
+  const inHigh=Math.max(inLow,baseInHigh+r*500);
+  const outLow=Math.round(baseInLow*0.25)+r*120;
+  const outHigh=Math.max(outLow,Math.round(baseInHigh*0.6)+r*300);
+  const isDeepSeek=/deepseek/i.test(model)||model.toLowerCase()==='flash';
+  let usd:[number,number]|null=null;
+  if(isDeepSeek){
+    const low=deepseekCost(model,{prompt_tokens:inLow,prompt_cache_hit_tokens:0,prompt_cache_miss_tokens:inLow,completion_tokens:outLow},OFF_PEAK_UTC);
+    const high=deepseekCost(model,{prompt_tokens:inHigh,prompt_cache_hit_tokens:0,prompt_cache_miss_tokens:inHigh,completion_tokens:outHigh},PEAK_UTC);
+    if(low!==null&&high!==null)usd=[Math.min(low,high),Math.max(low,high)];
+  }
+  const fmt=(n:number)=>n.toLocaleString('en-US');
+  const suffix='粗略估算，不含思考过程、重试或第三方中转差价；DeepSeek 峰/谷段价格不同';
+  const note=usd
+    ?`费用粗估：输入约 ${fmt(inLow)}–${fmt(inHigh)} Token、输出约 ${fmt(outLow)}–${fmt(outHigh)} Token，参考约 $${usd[0].toFixed(4)}–$${usd[1].toFixed(4)}（${suffix}）。`
+    :`费用粗估：输入约 ${fmt(inLow)}–${fmt(inHigh)} Token、输出约 ${fmt(outLow)}–${fmt(outHigh)} Token（该模型无内置单价表；${suffix}）。`;
+  return {model,inputTokens:[inLow,inHigh],outputTokens:[outLow,outHigh],usd,note};
+}
 const opt=(id:string,title:string,active='')=>`<option value="${esc(id)}"${id===active?' selected':''}>${esc(title)}</option>`;
 const choices=(active='')=>Object.entries(kinds).map(([k,v])=>opt(k,v,active)).join('');
 const selectModel=(label:string,key:string,optional=false)=>`<label>${label}<select id="at-${key}">
@@ -73,6 +109,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   dialog.innerHTML=`<header><b>${symbol('graph')} 世界解析中心</b>
   <span id="at-scope-label">${esc(set.title)}</span><button data-do="help" aria-pressed="false">用法说明</button>
   <button data-do="close" aria-label="关闭">${symbol('close')}</button></header>
+  <div id="at-rules-mismatch" class="ws-audit ws-error" role="alert"${serverRulesMismatch()?'':' hidden'}>提示：后台解析插件与当前网页插件版本不一致，请同步重新打包后台插件并重启酒馆后再运行后台任务。</div>
   <div id="at-help-text" hidden role="status"></div>
   <nav aria-label="解析步骤"><button data-pane="0">1　配置</button><button data-step="run">2　执行</button><button data-pane="1">3　审核</button><button data-step="apply">4　应用</button><button class="at-proof-tab" data-pane="2">原文</button></nav>
   <main><section class="ws-input">
@@ -100,7 +137,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   <div class="at-models">
   ${selectModel('提取模型','model')}
   ${selectModel('独立终审模型','review')}
-  <button data-do="fast" data-hint="临时设置提取和终审各最多 2500 路，逐段提取、逐段终审，开启补查。不会改动已保存的模型和设置。">DeepSeek Flash · 全速精读</button>
+  <button id="at-fast" data-do="fast" data-hint="临时设置提取和终审各最多 2500 路，逐段提取、逐段终审，开启补查。不会改动已保存的模型和设置。">DeepSeek Flash · 全速精读</button>
   <small id="at-speed"></small>
   </div>
   <details class="at-config"><summary>分组、并发和输出</summary>
@@ -218,7 +255,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     find('header b').textContent='补全简线 · 保留原草稿';
   }
   const inside=(u:Unit)=>!focus.enabled||reasons.has(u.hash);
-  let ac:AbortController|undefined,dirty=false,action:(()=>unknown)|undefined;
+  let ac:AbortController|undefined,dirty=false,action:(()=>unknown)|undefined,findTimer:ReturnType<typeof setTimeout>|undefined;
   const errors=new Map<string,string>();
   if(Array.isArray(prior))for(const hash of prior)if(typeof hash==='string'&&(!cache[hash]?.reviewed||priorMessages?.[hash]))
     errors.set(hash,priorMessages?.[hash]||legacyFailure(cache[hash]));
@@ -274,13 +311,14 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       output:0,reviewOutput:0,rpm:0,calls:0,retries:3,timeout:Math.max(600,Number(value('timeout'))||0)}))tick(id).value=String(v);
     for(const id of ['limitAll','roundAll','fill','split'])tick(id).checked=true;
     tick('limit').disabled=tick('round').disabled=true;
-    schedule();coverage();step('run');status('已临时开启全速精读，仍使用已选模型。请确认请求量后启动。');
+    const noCap=!(Number(value('usd'))>0);
+    schedule();coverage();step('run');status('已临时开启全速精读，仍使用已选模型。请确认请求量后启动。'+(noCap?' 提示：当前费用暂停线为 0，建议先在「费用、重试与限速」中填写费用上限。':''));
   }
   function ask(title:string,message:string,label:string,fn:()=>unknown){
     action=fn;layer.hidden=false;find('article h3').textContent=title;find('.ws-message').textContent=message;
-    btn('yes').disabled=false;btn('yes').textContent=label;lock();btn('back').focus();
+    btn('yes').hidden=false;btn('yes').disabled=false;btn('yes').textContent=label;lock();btn('back').focus();
   }
-  function dismiss(){layer.hidden=true;action=undefined;layer.querySelector('.ws-options [role=alert]')?.remove();layer.querySelector('.at-line')?.remove();lock();}
+  function dismiss(){layer.hidden=true;action=undefined;btn('yes').hidden=false;layer.querySelector('.ws-options [role=alert]')?.remove();layer.querySelector('.at-line')?.remove();layer.querySelector('.at-coverage-panel')?.remove();lock();}
   function guard(fn:()=>unknown){
     if(!dirty)return fn();
     ask('核对内容尚未保存','请返回点击「保存并确认本段」，或放弃未保存的编辑。','放弃编辑',()=>{dirty=false;drawEditor();return fn();});
@@ -464,12 +502,20 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       btn('recoverRead').title='包括重读时保留旧结果的片段。复用服务器有效草稿，只重试出错的步骤。';
     }
   }
+  function flushFind(){
+    if(findTimer===undefined)return;
+    clearTimeout(findTimer);findTimer=undefined;
+    if(!live())return;
+    picked.clear();page=0;drawList();list.scrollTop=0;
+  }
   function select(mode:'all'|'reverse'|'clear'){
+    flushFind();
     for(const {hash} of filtered)if(mode==='clear'||mode==='reverse'&&picked.has(hash))picked.delete(hash);else picked.add(hash);
     for(const el of list.querySelectorAll<HTMLInputElement>('input[data-pick]'))el.checked=picked.has(el.dataset.pick!);
     tally();
   }
   function batchEdit(op:'accept'|'delete'|'restore'){
+    flushFind();
     const chosen=filtered.filter(u=>picked.has(u.hash));
     const affected=chosen.filter(u=>op==='accept'?canPass(u):op==='restore'?cache[u.hash]?.deleted:!cache[u.hash]?.omitted);
     const title=op==='accept'?'批量通过':op==='restore'?'恢复选中':'批量删除';
@@ -589,7 +635,16 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     btn('draft').disabled=btn('save').disabled=!canExport||!full;
     btn('draft').hidden=canExport&&!full;
     btn('save').hidden=!!supplement||canExport&&!full;
-    find('#at-glance').textContent=scan?units.length+' 段 · '+blocks.filter(b=>b?.reviewed&&!b.omitted).length+' 段已终审 · '+ok+' 段已确认':'请扫描世界书';
+    const mismatchBanner=dialog.querySelector<HTMLElement>('#at-rules-mismatch');
+    if(mismatchBanner)mismatchBanner.hidden=!serverRulesMismatch();
+    const glance=find('#at-glance');
+    if(scan){
+      const reviewedCount=blocks.filter(b=>b?.reviewed&&!b.omitted).length;
+      const pct=scan.total?Math.round(scan.accepted/scan.total*100):0;
+      glance.innerHTML='<span>'+esc('总条目 '+scan.total+' → 纳入 '+scan.accepted+'（'+pct+'%） → 终审 '+reviewedCount+' → 确认 '+ok)+'</span> <button type="button" data-do="coverageCheck">覆盖检查</button>';
+    }else{
+      glance.textContent='请扫描世界书';
+    }
     if(job)btn('refreshRead').disabled=!ready||!job.enabled()||!units.some(refreshable);
     btn('partialDraft').hidden=!canExport||full;
     btn('partialSave').hidden=!canExport||full||!!supplement;
@@ -657,6 +712,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       name+' · '+batches.length+' 组。',routeInfo(ctx(),model,settings.channels.scout).info,settings.summary,
       ...(rows.some(c=>c.unit.gate)?['含解锁条件及对应剧情，仅交给粗读模型分析，不含当前变量值。']:[]),
       '发送 '+rows.length+' 段未定原文（'+rows.reduce((n,c)=>n+c.unit.body.length,0)+' 字符）、标题、关键词及 '+refs+' 条候选剧情短摘（含重复）。',
+      estimateRunCost(name,rows.reduce((n,c)=>n+c.unit.body.length,0),batches.length).note,
       '短摘来自勾选的来源，可能包含精读范围外的剧情与剧透。只找时间线索，不会自动发起精读。',
       (sync?'粗读建议与引文会同步到本账户的私人解析进度。':'')+'建议仅供选段。请核对引文，采纳后仍需单独精读、审查和确认。'
     ].join('\n'),'开始 AI 粗读',async()=>{
@@ -776,6 +832,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       ...(purpose?[purpose]:[]),
       focus.enabled?'本轮只发精读范围内的片段。范围外简线不会提供给模型。':'全书精读 · 按本轮组数上限发送。',
       count+' 段原文，共 '+chars+' 字符。提取 '+fresh.length+' 组，终审 '+batches.length+' 组，预计 '+(requestCount(batches,settings.merge)-fresh.length)+' 批。',details,
+      (()=>{const totalReq=requestCount(batches,settings.merge),namesList=[...new Set(models.values())],estModel=namesList.find(n=>/pro/i.test(n))||namesList[0]||'';return estimateRunCost(estModel,chars*(fresh.length&&totalReq>fresh.length?2:1),totalReq).note;})(),
       ...(batches.some(b=>b.units.some(u=>u.gate))?['包含尚未解锁的作者资料及条件，确认后会发给解析模型。不会发送当前变量值。']:[]),
       ...[...routes].map(([l,m])=>l+' · '+models.get(m)+' · '+routeInfo(ctx(),m,settings.channels.extract).info),
       '终审 · '+models.get(review)+' · '+routeInfo(ctx(),review,settings.channels.review).info,
@@ -885,7 +942,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       draw();status('已在本机确认 '+cleanUnits.length+' 段。');
     });
   }
-  function close(){job?.stop();sync?.destroy();dialog.close();dialog.remove();}
+  function close(){if(findTimer!==undefined){clearTimeout(findTimer);findTimer=undefined;}job?.stop();sync?.destroy();dialog.close();dialog.remove();}
   async function reopen(){
     close();await openAtlas(host,engine,receive,supplement);
   }
@@ -997,6 +1054,86 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       }
     }
   }
+  function showCoverage(){
+    if(!scan)throw Error('请先扫描世界书。');
+    const camp=host.getCampaign();
+    const originDate=camp?camp.binding.originDate:origin===undefined?null:parseOriginLabel(dateText(origin));
+    const cands=originalCandidates(units,cache,originDate,id=>!!sync?.blocked(id));
+    const savedLine=camp?.originalLine||[];
+    const orderedIds=new Set(camp?.originalOrder?.ids||[]);
+    const sideIds=new Set(savedLine.filter(r=>r.story?.kind==='side').map(r=>r.id));
+    const candIds=new Set(cands.list.map(c=>c.row.id));
+    const ledgerCands:LedgerCandidate[]=[
+      ...cands.list.map(c=>({id:c.row.id,hash:c.hash,source:c.row.source,row:c.row})),
+      ...savedLine.filter(r=>!candIds.has(r.id)).map(r=>({id:r.id,source:r.source,row:r})),
+    ];
+    const ledger=buildCoverageLedger({scan,candidates:ledgerCands,orderedIds,sideIds});
+    const sum=summarizeLedger(ledger);
+    const entryByKey=new Map(ledger.entries.map(e=>[JSON.stringify([e.book,e.uid]),e]));
+    const dropCodes=['','disabled','mechanism','format','empty','unsafe','held_all','held_portion','duplicate'];
+    const dropLabels:Record<string,string>={'':'全部原因',disabled:'已停用',mechanism:'机制/脚本',format:'纯排版',empty:'空条目',unsafe:'含不安全宏/脚本',held_all:'整条暂存',held_portion:'部分暂存',duplicate:'重复条目'};
+    ask('覆盖检查 · 零模型调用','','',()=>{});
+    btn('yes').hidden=true;
+    const wrap=document.createElement('div');
+    wrap.className='at-coverage-panel';
+    wrap.innerHTML=
+      '<div class="ws-audit" style="display:flex;flex-wrap:wrap;gap:8px">'+
+        '<span>总启用 <b>'+sum.totalEntries+'</b></span>'+
+        '<span>剧情条目 <b>'+sum.storyEntries+'</b></span>'+
+        '<span>已入顺位 <b>'+sum.ordered+'</b></span>'+
+        '<span>已入支线 <b>'+sum.side+'</b></span>'+
+        '<span>暂存 <b>'+sum.held+'</b></span>'+
+        '<span>跳过 <b>'+sum.dropped+'</b></span>'+
+        '<span>告警 <b>'+sum.warningCount+'</b></span>'+
+      '</div>'+
+      '<label class="at-tick" style="margin:8px 0"><input type="checkbox" id="at-cov-story-only" checked>仅看剧情章节告警（隐藏纯地点/短条目）</label>'+
+      '<div id="at-cov-warnings"></div>'+
+      '<hr style="margin:10px 0">'+
+      '<div class="ws-row"><strong>跳过/暂存清单（'+sum.totalDrops+' 条）</strong>'+
+        '<select id="at-cov-drop-filter" aria-label="按跳过原因筛选">'+
+          dropCodes.map(c=>'<option value="'+esc(c)+'">'+esc(dropLabels[c]||c)+'</option>').join('')+
+        '</select></div>'+
+      '<small>仅显示条目标题与原因，不展示正文。</small>'+
+      '<div id="at-cov-drops"></div>'+
+      '<div class="ws-row" id="at-cov-pages"><button type="button" data-cnav="-1">上一页</button><small id="at-cov-page"></small><button type="button" data-cnav="1">下一页</button></div>';
+    find('.ws-message').replaceChildren(wrap);
+    const storyOnly=wrap.querySelector<HTMLInputElement>('#at-cov-story-only')!;
+    const dropFilter=wrap.querySelector<HTMLSelectElement>('#at-cov-drop-filter')!;
+    const warnBox=wrap.querySelector<HTMLElement>('#at-cov-warnings')!;
+    const dropBox=wrap.querySelector<HTMLElement>('#at-cov-drops')!;
+    const pageLabel=wrap.querySelector<HTMLElement>('#at-cov-page')!;
+    const [prevBtn,nextBtn]=wrap.querySelectorAll<HTMLButtonElement>('#at-cov-pages button');
+    let dPage=0;
+    const renderWarnings=()=>{
+      const shown=storyOnly.checked?sum.warnings.filter(w=>{
+        const e=entryByKey.get(JSON.stringify([w.book,w.uid]));
+        return !!e&&e.storyLike&&e.chars>=1500;
+      }):sum.warnings;
+      warnBox.innerHTML=shown.length
+        ?shown.slice(0,200).map(w=>'<div class="ws-audit" style="margin:4px 0"><b>'+esc(w.title||'#'+w.uid)+'</b><small>'+esc(w.detail)+'</small></div>').join('')
+        :'<small>当前筛选下无 0 入顺位告警。</small>';
+    };
+    const renderDrops=(reset=false)=>{
+      if(reset)dPage=0;
+      const code=dropFilter.value;
+      const records:DropRecord[]=code?ledger.drops.filter(d=>d.code===code):ledger.drops;
+      const pages=Math.max(1,Math.ceil(records.length/40));
+      dPage=Math.max(0,Math.min(dPage,pages-1));
+      const slice=records.slice(dPage*40,dPage*40+40);
+      dropBox.innerHTML=slice.length
+        ?slice.map(d=>'<div style="padding:3px 0;border-bottom:1px solid rgba(255,255,255,.08)"><b>'+esc(d.title||(d.uid?'#'+d.uid:'未命名条目'))+'</b> <small>['+esc(dropLabels[d.code]||d.code)+'] '+esc(d.detail)+'</small></div>').join('')
+        :'<small>当前筛选下无跳过/暂存记录。</small>';
+      pageLabel.textContent=(dPage+1)+' / '+pages+' 页 · '+records.length+' 条';
+      prevBtn.disabled=dPage<=0;
+      nextBtn.disabled=dPage+1>=pages;
+    };
+    storyOnly.onchange=renderWarnings;
+    dropFilter.onchange=()=>renderDrops(true);
+    prevBtn.onclick=()=>{dPage--;renderDrops();};
+    nextBtn.onclick=()=>{dPage++;renderDrops();};
+    renderWarnings();
+    renderDrops(true);
+  }
   function original(){
     const camp=host.getCampaign();
     if(camp&&(!camp.enabled||!engine.current))throw Error('请等本局就绪后再补入原作线。');
@@ -1012,8 +1149,14 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     const retained=old.filter(row=>!ids.has(row.id));
     const head='已整理 '+list.length+' 个有引文的历史事件。跳过 '+locked+' 个条件片段、'+pending+' 个待处理或隔离片段、'+invalid+' 个缺少依据的事件。';
     const linked=new Set([...(camp?.originalOrder?.ids??[]),...old.flatMap(r=>r.causeId?[r.causeId,r.id]:[])]);
+    const selectedIds=new Set<string>();
+    const lockedIds=new Set<string>();
+    for(const {row,confirmed} of list){
+      if(prior.has(row.id)||confirmed&&!camp?.originalOmissions?.includes(row.id))selectedIds.add(row.id);
+      if(prior.has(row.id)&&linked.has(row.id))lockedIds.add(row.id);
+    }
     ask('核对原作时间线（含剧透）',head+(camp?'\n这里只增减历史参考，不切换推进方式。已有顺位和因果连接的事件请在「AI 编排原作线」中调整。取消勾选会移除对应参考，范围外保留 '+retained.length+' 条。不重读旧消息、不调用模型、不改原书。':'\n请核对后勾选。将所选历史事件送到工作台成为独立草稿，不自动确认其他资料，不启用聊天。'),camp?'保存选中的参考':'用所选事件生成草稿',async()=>{
-      const chosen=list.filter((_,i)=>inputs[i].checked);
+      const chosen=list.filter(x=>selectedIds.has(x.row.id));
       const rows=[...retained,...chosen.map(x=>old.find(r=>r.id===x.row.id)??x.row)].sort((a,b)=>a.tick-b.tick);
       await sync?.beforeEdit(chosen.map(x=>x.hash));check();
       if(!camp){
@@ -1032,37 +1175,65 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     });
     const text=find('.ws-message');
     const items=document.createElement('div');items.className='at-original';
-    items.innerHTML=list.map(({row,quote,when,confirmed,issues})=>'<label><input type="checkbox" '+(prior.has(row.id)||confirmed&&!camp?.originalOmissions?.includes(row.id)?'checked':'')+'><span><b>'+(row.story?storyLabels[row.story.kind]+' · ':'')+esc(when)+' · '+esc(row.title)+'</b><small>'+esc(row.timeNote)+' · '+esc(row.source)+'</small>'+esc(row.summary)+'<small>原文 · '+esc(quote)+'</small>'+(issues?'<strong>待核对 · '+esc(issues)+'</strong>':'')+'</span></label>').join('');
-    const inputs=[...items.querySelectorAll('input')];
-    inputs.forEach((input,i)=>{
-      if(prior.has(list[i].row.id)&&linked.has(list[i].row.id))input.disabled=true;
-    });
     if(list.length){
       const tools=document.createElement('div');tools.className='ws-row at-choose';
       tools.innerHTML='<input type="search" aria-label="查找原作事件" placeholder="搜索人名、日期、原文"><select aria-label="筛选原作事件"><option value="">全部候选</option><option value="clear">没有疑点</option><option value="estimated">含推定时间</option><option value="issues">有疑点</option><option value="chosen">已选中</option></select><button type="button">勾选筛选中无疑点的事件</button><button type="button">取消勾选筛选结果</button><small></small>';
       const search=tools.querySelector('input')!,filter=tools.querySelector('select')!;
-      const labels=[...items.querySelectorAll('label')];
-      const words=labels.map(l=>l.textContent!.toLowerCase());
-      function update(){
+      const words=list.map(({row,quote,when,issues})=>[row.story?storyLabels[row.story.kind]:'',when,row.title,row.timeNote,row.source,row.summary,quote,issues||''].join(' ').toLowerCase());
+      const pager=document.createElement('div');pager.className='ws-row at-orig-pages';
+      pager.innerHTML='<button type="button" data-onav="-1">上一页</button><small></small><button type="button" data-onav="1">下一页</button>';
+      const [prevBtn,nextBtn]=pager.querySelectorAll('button');
+      const pageInfo=pager.querySelector('small')!;
+      const counter=tools.querySelector('small')!;
+      let origPage=0,matchedIdx:number[]=[],origTimer:ReturnType<typeof setTimeout>|undefined;
+      const syncCounter=()=>{counter.textContent='当前显示 '+matchedIdx.length+' 条 · 共勾选 '+selectedIds.size+' 条（含筛选外）';};
+      const renderOrig=(reset=false)=>{
+        if(origTimer!==undefined){clearTimeout(origTimer);origTimer=undefined;}
         const q=search.value.trim().toLowerCase(),mode=filter.value;
-        let shown=0,total=0;
-        for(const [i,item] of list.entries()){
-          const match=mode==='clear'?!item.issues:mode==='estimated'?item.estimated:mode==='issues'?!!item.issues:mode==='chosen'?inputs[i].checked:true;
-          const visible=match&&words[i].includes(q);
-          labels[i].hidden=!visible;
-          if(visible)shown++;
-          if(inputs[i].checked)total++;
+        matchedIdx=[];
+        for(const [i,entry] of list.entries()){
+          const match=mode==='clear'?!entry.issues:mode==='estimated'?entry.estimated:mode==='issues'?!!entry.issues:mode==='chosen'?selectedIds.has(entry.row.id):true;
+          if(match&&words[i].includes(q))matchedIdx.push(i);
         }
-        tools.querySelector('small')!.textContent='当前显示 '+shown+' 条 · 共勾选 '+total+' 条（含筛选外）';
-      }
-      search.oninput=filter.onchange=items.onchange=update;
+        if(reset)origPage=0;
+        const pages=Math.max(1,Math.ceil(matchedIdx.length/50));
+        origPage=Math.max(0,Math.min(origPage,pages-1));
+        const slice=matchedIdx.slice(origPage*50,origPage*50+50);
+        items.innerHTML=slice.map(i=>{
+          const {row,quote,when,issues}=list[i],id=row.id;
+          return '<label><input type="checkbox" data-oid="'+esc(id)+'"'+(selectedIds.has(id)?' checked':'')+(lockedIds.has(id)?' disabled':'')+'><span><b>'+(row.story?storyLabels[row.story.kind]+' · ':'')+esc(when)+' · '+esc(row.title)+'</b><small>'+esc(row.timeNote)+' · '+esc(row.source)+'</small>'+esc(row.summary)+'<small>原文 · '+esc(quote)+'</small>'+(issues?'<strong>待核对 · '+esc(issues)+'</strong>':'')+'</span></label>';
+        }).join('')||'<small>当前筛选下没有匹配的原作事件。</small>';
+        syncCounter();
+        pageInfo.textContent=(origPage+1)+' / '+pages+' 页 · '+matchedIdx.length+' 条';
+        pager.hidden=pages<=1;
+        prevBtn.disabled=origPage<=0;
+        nextBtn.disabled=origPage+1>=pages;
+      };
+      search.oninput=()=>{if(origTimer!==undefined)clearTimeout(origTimer);origTimer=setTimeout(()=>renderOrig(true),180);};
+      filter.onchange=()=>renderOrig(true);
+      items.onchange=ev=>{
+        const cb=ev.target as HTMLInputElement,id=cb.dataset?.oid;
+        if(!id||lockedIds.has(id))return;
+        if(cb.checked)selectedIds.add(id);else selectedIds.delete(id);
+        if(filter.value==='chosen')renderOrig();else syncCounter();
+      };
       tools.querySelectorAll('button').forEach((button,i)=>button.onclick=()=>{
-        inputs.forEach((input,j)=>{if(!input.disabled&&!labels[j].hidden&&(i||!list[j].issues))input.checked=i===0;});
-        update();
+        if(origTimer!==undefined)renderOrig(true);
+        for(const j of matchedIdx){
+          const id=list[j].row.id;
+          if(lockedIds.has(id))continue;
+          if(i===0){if(!list[j].issues)selectedIds.add(id);}
+          else selectedIds.delete(id);
+        }
+        renderOrig();
       });
-      update();text.append(tools);
+      prevBtn.onclick=()=>{origPage--;renderOrig();};
+      nextBtn.onclick=()=>{origPage++;renderOrig();};
+      renderOrig(true);
+      text.append(tools,items,pager);
+    }else{
+      text.append(items);
     }
-    text.append(items);
     if(old.length&&camp){
       const remove=document.createElement('button');remove.textContent='移除本局全部附加参考';
       remove.onclick=()=>ask('移除附加参考','移除本局 '+old.length+' 条参考及其顺位和因果连接，保留历史包、解析缓存和本局经历。','确认移除',async()=>{
@@ -1137,8 +1308,8 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     pin:()=>selected&&pin(selected),unpin:()=>{focus.pins=[];return applyFocus();},
     selectAll:()=>select('all'),reverse:()=>select('reverse'),selectNone:()=>select('clear'),
     acceptMany:()=>batchEdit('accept'),deleteMany:()=>batchEdit('delete'),restoreMany:()=>batchEdit('restore'),
-    writeMany:()=>compile(true,approvedUnits().filter(u=>picked.has(u.hash))),
-    fast,fixProof:()=>prepare(undefined,'evidence'),recoverRead:()=>prepare(undefined,'recover'),refreshRead:()=>prepare(undefined,'refresh'),sequence,original,close,scan:rescan,run:prepare,reviewOnly:()=>prepare(undefined,'review'),failedOnly:()=>prepare(undefined,'failed'),auditFailed:()=>prepare(undefined,'auditFailed'),single:()=>prepare(selected),bulk,approve,partialDraft:()=>compile(false),partialSave:()=>compile(true),draft:()=>compile(false),save:()=>compile(true),
+    writeMany:()=>{flushFind();return compile(true,approvedUnits().filter(u=>picked.has(u.hash)));},
+    fast,coverageCheck:showCoverage,fixProof:()=>prepare(undefined,'evidence'),recoverRead:()=>prepare(undefined,'recover'),refreshRead:()=>prepare(undefined,'refresh'),sequence,original,close,scan:rescan,run:prepare,reviewOnly:()=>prepare(undefined,'review'),failedOnly:()=>prepare(undefined,'failed'),auditFailed:()=>prepare(undefined,'auditFailed'),single:()=>prepare(selected),bulk,approve,partialDraft:()=>compile(false),partialSave:()=>compile(true),draft:()=>compile(false),save:()=>compile(true),
     omit:()=>ask('排除当前片段','本段不会参加后续提取或终审，也不会写入资料包。可清除此段结果重新排队。','排除此段',async()=>{
       await sync?.beforeEdit([selected!.hash]);check();
       const hash=selected!.hash;
@@ -1187,7 +1358,13 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     const el=e.target as HTMLElement;
     if(live())rememberField(el);
     if(editor.contains(el))dirty=true;
-    if(el.id==='at-find'||el.id==='at-filter'){picked.clear();page=0;drawList();list.scrollTop=0;}
+    if(el.id==='at-find'){
+      if(findTimer!==undefined)clearTimeout(findTimer);
+      findTimer=setTimeout(flushFind,180);
+    }else if(el.id==='at-filter'){
+      if(findTimer!==undefined){clearTimeout(findTimer);findTimer=undefined;}
+      picked.clear();page=0;drawList();list.scrollTop=0;
+    }
   };
   dialog.onchange=e=>{
     const el=e.target as HTMLInputElement;
@@ -1270,7 +1447,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     if(n!==undefined){pane(+n);return;}
     if(el.dataset.drop!==undefined){void run(()=>guard(()=>{focus.ranges.splice(Number(el.dataset.drop),1);return applyFocus();}));return;}
     if(unit){void run(()=>guard(()=>{selected=scan?.units.find(u=>u.hash===unit);drawList();drawEditor();pane(2);}));return;}
-    if(op&&actions[op])void run(()=>['approve','add','next','prev','saveChannel','exportPrefs','resetPrefs'].includes(op)?actions[op]():guard(actions[op]));
+    if(op&&actions[op])void run(()=>['approve','add','next','prev','saveChannel','exportPrefs','resetPrefs','coverageCheck'].includes(op)?actions[op]():guard(actions[op]));
   };
   dialog.oncancel=e=>{e.preventDefault();if(task.running)task.fold();else if(ac)ac.abort();else if(!layer.hidden)dismiss();else void run(()=>guard(close));};
   dialog.onclose=()=>{if(!task.folded&&!dialog.open)ac?.abort();};

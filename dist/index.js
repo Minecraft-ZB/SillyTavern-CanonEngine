@@ -717,8 +717,8 @@ function clockOnly(row2) {
   const { minute: minute2 } = fromTick(row2.tick);
   return [Math.floor(minute2 / 60), minute2 % 60].map((n) => String(n).padStart(2, "0")).join(":");
 }
-function makeOrder(rows, preferred) {
-  const floating = rows.filter((r) => !fixedDate(r) && (!r.story || r.story.kind === "main"));
+function makeOrder(rows, preferred, allowSide = false) {
+  const floating = rows.filter((r) => !fixedDate(r) && (!r.story || r.story.kind === "main" || allowSide && r.story.kind === "side"));
   const eligible2 = new Set(floating.map((r) => r.id));
   const marked = floating.filter((r) => /^原作参考（原作进程/.test(r.summary));
   const aligned = marked.filter((r) => /开场对齐推定/.test(r.timeNote));
@@ -741,61 +741,725 @@ function compactScenes(rows, ids) {
   });
 }
 function validateOrder(rows, order) {
-  const selected = Array.isArray(order.ids) && makeOrder(rows, order.ids);
+  const selected = Array.isArray(order.ids) && makeOrder(rows, order.ids, true);
   if (order.version !== 1 || !selected || selected.ids.length !== order.ids.length || !selected.ids.includes(order.startId) || new Set(rows.map((r) => r.id)).size !== rows.length)
     throw Error("\u987A\u4F4D\u5305\u542B\u91CD\u590D\u3001\u7F3A\u5931\u6216\u65E5\u671F\u56FA\u5B9A\u7684\u4E8B\u4EF6\u3002\u8BF7\u91CD\u65B0\u9884\u89C8\u5E76\u9009\u62E9\u8D77\u70B9\u3002");
 }
 function stepKey(row2, order) {
   return "order:" + sha256(JSON.stringify([order.restart || "", row2.id, row2.title, row2.summary])).slice(0, 24);
 }
-function orderProgress(rows, order, applied) {
+function orderProgress(rows, order, applied, lookahead = 0) {
   const byId = new Map(rows.map((r) => [r.id, r]));
   const start2 = order.ids.indexOf(order.startId);
+  if (start2 < 0) return { done: /* @__PURE__ */ new Set(), next: void 0, at: -1, start: -1, skipped: /* @__PURE__ */ new Set(), window: [] };
+  const span = 1 + Math.max(0, Math.floor(lookahead || 0));
   let at = start2;
-  let next = start2 < 0 ? void 0 : byId.get(order.ids[at]);
   const done = /* @__PURE__ */ new Set();
-  let key2 = next && stepKey(next, order);
+  const keys4 = /* @__PURE__ */ new Map();
+  const keyOf = (row2) => {
+    let k = keys4.get(row2.id);
+    if (!k) {
+      k = stepKey(row2, order);
+      keys4.set(row2.id, k);
+    }
+    return k;
+  };
+  const collect3 = (from) => {
+    const list2 = [];
+    for (let i = from; i < order.ids.length && list2.length < span; i++) {
+      const id2 = order.ids[i];
+      if (done.has(id2)) continue;
+      const row2 = byId.get(id2);
+      if (!row2) {
+        if (span === 1) break;
+        continue;
+      }
+      list2.push({ idx: i, row: row2, key: keyOf(row2) });
+    }
+    return list2;
+  };
+  let win = collect3(at);
   for (const { interp } of applied) {
-    if (!next || !key2) break;
+    if (!win.length) break;
     if (interp.role !== "gm" || interp.flashback) continue;
-    if (!interp.records.some((r) => r.evidenceKind === "direct" && !r.triggerCommitId && r.orderStepIds?.includes(key2) && r.occurrences?.some((o) => !o.undated && !o.inProgressOf && (o.origin === "gm" || o.origin === "player")))) continue;
-    done.add(next.id);
-    next = byId.get(order.ids[++at]);
-    key2 = next && stepKey(next, order);
+    const direct = interp.records.filter((r) => r.evidenceKind === "direct" && !r.triggerCommitId && r.orderStepIds?.length && r.occurrences?.some((o) => !o.undated && !o.inProgressOf && (o.origin === "gm" || o.origin === "player")));
+    if (!direct.length) continue;
+    let hit2 = false;
+    for (const entry2 of win) {
+      if (direct.some((r) => r.orderStepIds.includes(entry2.key))) {
+        done.add(entry2.row.id);
+        hit2 = true;
+      }
+    }
+    if (!hit2) continue;
+    while (at < order.ids.length && done.has(order.ids[at])) at++;
+    win = collect3(at);
   }
-  return { done, next, at, start: start2 };
+  const next = at >= 0 ? byId.get(order.ids[at]) : void 0;
+  let maxDone = -1;
+  for (let i = order.ids.length - 1; i >= start2; i--) {
+    if (done.has(order.ids[i])) {
+      maxDone = i;
+      break;
+    }
+  }
+  const skipped = /* @__PURE__ */ new Set();
+  for (let i = at; i < maxDone; i++) {
+    if (!done.has(order.ids[i])) skipped.add(order.ids[i]);
+  }
+  return { done, next, at, start: start2, skipped, window: win.map((entry2) => entry2.row) };
 }
+var STOP_ZH_2 = [
+  "\u6211\u4EEC",
+  "\u4F60\u4EEC",
+  "\u4ED6\u4EEC",
+  "\u5979\u4EEC",
+  "\u5B83\u4EEC",
+  "\u8FD9\u4E2A",
+  "\u90A3\u4E2A",
+  "\u8FD9\u4E9B",
+  "\u90A3\u4E9B",
+  "\u8FD9\u5EA7",
+  "\u90A3\u5EA7",
+  "\u8FD9\u628A",
+  "\u90A3\u628A",
+  "\u8FD9\u513F",
+  "\u90A3\u513F",
+  "\u7EE7\u7EED",
+  "\u4E00\u8D77",
+  "\u51C6\u5907",
+  "\u5DF2\u7ECF",
+  "\u4E00\u4E2A",
+  "\u8FD9\u91CC",
+  "\u90A3\u8FB9",
+  "\u90A3\u91CC",
+  "\u8FD9\u8FB9",
+  "\u6CA1\u6709",
+  "\u4EC0\u4E48",
+  "\u65F6\u5019",
+  "\u56E0\u4E3A",
+  "\u6240\u4EE5",
+  "\u53EF\u4EE5",
+  "\u4F46\u662F",
+  "\u53EF\u662F",
+  "\u4E0D\u8FC7",
+  "\u800C\u4E14",
+  "\u867D\u7136",
+  "\u5982\u679C",
+  "\u4E8E\u662F",
+  "\u56E0\u6B64",
+  "\u7136\u540E",
+  "\u63A5\u7740",
+  "\u968F\u540E",
+  "\u4E4B\u540E",
+  "\u4E4B\u524D",
+  "\u4EE5\u540E",
+  "\u4EE5\u524D",
+  "\u81EA\u5DF1",
+  "\u73B0\u5728",
+  "\u5982\u4ECA",
+  "\u6B64\u65F6",
+  "\u5F53\u65F6",
+  "\u4ECA\u5929",
+  "\u660E\u5929",
+  "\u6628\u5929",
+  "\u7A81\u7136",
+  "\u5FFD\u7136",
+  "\u76F4\u63A5",
+  "\u5F00\u59CB",
+  "\u7ED3\u675F",
+  "\u5B8C\u6210",
+  "\u8FDB\u884C",
+  "\u53D1\u751F",
+  "\u51FA\u73B0",
+  "\u6210\u4E3A",
+  "\u53D8\u6210",
+  "\u89C9\u5F97",
+  "\u8BA4\u4E3A",
+  "\u4EE5\u4E3A",
+  "\u77E5\u9053",
+  "\u660E\u767D",
+  "\u770B\u5230",
+  "\u770B\u89C1",
+  "\u542C\u5230",
+  "\u542C\u89C1",
+  "\u53D1\u73B0",
+  "\u9047\u5230",
+  "\u627E\u5230",
+  "\u770B\u770B",
+  "\u8BF4\u9053",
+  "\u95EE\u9053",
+  "\u56DE\u5E94",
+  "\u56DE\u7B54",
+  "\u544A\u8BC9",
+  "\u8BE2\u95EE",
+  "\u786E\u8BA4",
+  "\u68C0\u67E5",
+  "\u8BF4\u8BDD",
+  "\u4E00\u4E0B",
+  "\u4E00\u4E9B",
+  "\u4E00\u70B9",
+  "\u4E00\u6837",
+  "\u4E00\u76F4",
+  "\u5C31\u662F",
+  "\u4E0D\u662F",
+  "\u90FD\u662F",
+  "\u4E5F\u662F",
+  "\u53EA\u662F",
+  "\u8FD8\u662F",
+  "\u662F\u5728",
+  "\u4E5F\u5728",
+  "\u90FD\u5728",
+  "\u8FD8\u5728",
+  "\u53EA\u5728",
+  "\u5C31\u5728",
+  "\u4E5F\u6709",
+  "\u90FD\u6709",
+  "\u8FD8\u6709",
+  "\u53EA\u6709",
+  "\u5C31\u6709",
+  "\u6216\u8005",
+  "\u5E94\u8BE5",
+  "\u80FD\u591F",
+  "\u53EF\u80FD",
+  "\u5FC5\u987B",
+  "\u9700\u8981",
+  "\u5176\u5B9E",
+  "\u975E\u5E38",
+  "\u5341\u5206",
+  "\u600E\u4E48",
+  "\u600E\u6837",
+  "\u8FD9\u6837",
+  "\u90A3\u6837",
+  "\u8FDB\u53BB",
+  "\u51FA\u53BB",
+  "\u51FA\u6765",
+  "\u56DE\u6765",
+  "\u56DE\u53BB",
+  "\u8FC7\u53BB",
+  "\u8FC7\u6765",
+  "\u8D77\u6765",
+  "\u4E0B\u6765",
+  "\u6B63\u5728",
+  "\u5373\u5C06",
+  "\u51B3\u5B9A",
+  "\u524D\u5F80",
+  "\u6765\u5230",
+  "\u56DE\u5230",
+  "\u79BB\u5F00",
+  "\u8FDB\u5165",
+  "\u8F6C\u8EAB",
+  "\u70B9\u5934",
+  "\u6447\u5934",
+  "\u770B\u5411",
+  "\u8D70\u53BB",
+  "\u8D70\u6765",
+  "\u5730\u65B9",
+  "\u4E8B\u60C5",
+  "\u95EE\u9898",
+  "\u65F6\u95F4",
+  "\u4E1C\u897F",
+  "\u6837\u5B50",
+  "\u529E\u6CD5",
+  "\u5267\u60C5",
+  "\u6545\u4E8B",
+  "\u53C2\u8003",
+  "\u539F\u4F5C",
+  "\u8FDB\u7A0B",
+  "\u672C\u7AE0",
+  "\u573A\u666F",
+  "\u4E8B\u4EF6"
+];
+var STOP_ZH_SPLIT_RE = new RegExp("(?:" + STOP_ZH_2.join("|") + ")|[\u7684\u4E86\u7740\u5F97\u5730\u5417\u5462\u5427\u554A\u561B\u5440\u54E6\u55EF\u6211\u4F60\u4ED6\u5979\u5B83]", "gu");
 function sharesTopic(text2, story) {
-  const terms3 = text2.normalize("NFKC").toLowerCase().match(/[\p{Script=Han}]{3,}|[\p{L}\p{N}]{4,}/gu) || [];
+  const norm3 = text2.normalize("NFKC").toLowerCase().replace(STOP_ZH_SPLIT_RE, " ");
+  const terms3 = norm3.match(/[\p{Script=Han}]{2,}|[\p{L}\p{N}]{4,}/gu) || [];
   return terms3.some((word2) => {
     if (!/[\p{Script=Han}]/u.test(word2)) return story.includes(word2);
     for (let i = 0; i + 3 <= word2.length; i++) {
-      const part = word2.slice(i, i + 3);
-      if (!/然后|我们|自己|他们|这个|那个|继续|一起|准备|已经|一个|这里|那边|没有|什么/.test(part) && story.includes(part)) return true;
+      if (story.includes(word2.slice(i, i + 3))) return true;
+    }
+    for (let i = 0; i + 2 <= word2.length; i++) {
+      if (story.includes(word2.slice(i, i + 2))) return true;
     }
     return false;
   });
 }
+function formatSummary(r) {
+  const trigger = r.trigger?.trim();
+  const beats = r.beats?.map((s) => s.trim()).filter(Boolean) || [];
+  const stateChanges = r.stateChanges?.map((s) => s.trim()).filter(Boolean) || [];
+  const locations = r.locations?.map((s) => s.trim()).filter(Boolean) || [];
+  if (!trigger && !beats.length && !stateChanges.length && !locations.length) return r.summary.slice(0, 1200);
+  const head = trigger ? ["\u89E6\u53D1\uFF1A" + trigger] : [];
+  const tail = [
+    ...beats.length ? ["\u5173\u952E\u8282\u70B9\uFF1A" + beats.join("\uFF1B")] : [],
+    ...stateChanges.length ? ["\u72B6\u6001\u53D8\u5316\uFF1A" + stateChanges.join("\uFF1B")] : [],
+    ...locations.length ? ["\u5730\u70B9\uFF1A" + locations.join("\u3001")] : []
+  ];
+  const body2 = r.summary.trim();
+  const full = [...head, ...body2 ? [body2] : [], ...tail].join("\n");
+  if (full.length <= 1200) return full;
+  const metaLen = [...head, ...tail].join("\n").length + (body2 && head.length + tail.length ? 2 : 0);
+  const bodyBudget = Math.max(300, 1200 - Math.min(metaLen, 700));
+  return [...head, ...body2 ? [body2.slice(0, bodyBudget)] : [], ...tail].join("\n").slice(0, 1200);
+}
+function resolveActors(r, names5) {
+  const participants = r.participants;
+  const explicit = [...r.actors || [], ...participants || []].map((s) => s.trim()).filter(Boolean);
+  if (explicit.length) return Array.from(new Set(explicit));
+  const hay = (r.title + " " + r.summary).normalize("NFKC").toLowerCase();
+  return Array.from(new Set(
+    names5.map((s) => s.trim()).filter((n) => n.length > 1 && hay.includes(n.normalize("NFKC").toLowerCase()))
+  ));
+}
+var DEFER_RE = /(?:先不|暂不|不再|不想|改天|另找时间|推迟|延后|暂缓|绕道|改道|暂时离开|先去别处|先回|先睡|先休息|先吃|先逛|稍后再|later instead|put (?:it|this) off|take a detour)/i;
+var CONTINUE_RE = /^(?:继续|接着|然后呢|出发|前进|走吧|跟上|continue|go on|next)?[。!?！？…\s]*$/i;
 function orderCue(rows, order, progress, scene) {
-  const r = progress.next;
-  if (!r) return { note: "", reason: "\u672C\u6BB5\u987A\u4F4D\u5DF2\u8D70\u5B8C" };
-  const hold = (reason) => ({ note: "", reason: "\u987A\u4F4D " + (progress.at + 1) + " \xB7 " + reason });
-  if (!drivesStory(r)) return hold("\u6B64\u6761\u4EC5\u4F5C\u8D44\u6599\uFF0C\u8BF7\u6838\u5BF9\u539F\u4F5C\u987A\u4F4D\u3002");
-  const parent = r.causeId && rows.find((x) => x.id === r.causeId && drivesStory(x));
-  if (parent && fixedDate(parent) && parent.tick > scene.tick) return hold("\u7B49\u5F85\u6709\u660E\u786E\u65E5\u671F\u7684\u524D\u56E0");
-  if (/(?:先不|暂不|不再|不想|改天|另找时间|推迟|延后|暂缓|绕道|改道|暂时离开|先去别处|先回|先睡|先休息|先吃|先逛|稍后再|later instead|put (?:it|this) off|take a detour)/i.test(scene.player))
-    return hold("\u672C\u8F6E\u53E6\u6709\u5B89\u6392\uFF0C\u4FDD\u7559\u8FDB\u5EA6");
-  const story = (r.title + " " + r.summary).normalize("NFKC").toLowerCase();
-  const carry = scene.justAdvanced && r.causeId === order.ids[progress.at - 1] && /^(?:继续|接着|然后呢|出发|前进|走吧|跟上|continue|go on|next)?[。!?！？…\s]*$/i.test(scene.player.trim());
-  if (!carry && !scene.names.some((n) => n.length > 1 && story.includes(n.normalize("NFKC").toLowerCase())) && !sharesTopic(scene.player + " " + scene.recent, story))
-    return hold("\u672A\u9047\u5230\u76F8\u5173\u4EBA\u7269\u3001\u5730\u70B9\u6216\u7EBF\u7D22");
-  const time = clockOnly(r);
-  const content = [r.title.slice(0, 100), r.summary.slice(0, 460), ...time ? ["\u573A\u666F\u65F6\u523B " + time + "\uFF0C\u65E5\u671F\u968F\u5267\u60C5"] : []];
-  return {
-    reason: "\u987A\u4F4D " + (progress.at + 1) + " \xB7 \u5DF2\u9001\u5165\u6B63\u6587\u53C2\u8003\uFF0C\u7B49\u5F85\u5B9E\u9645\u53D1\u751F",
-    note: "\n\u539F\u4F5C\u4E0B\u4E00\u5E55\uFF08\u80CC\u666F\u8D44\u6599\uFF0C\u672A\u53D1\u751F\uFF09\u3002\u4EC5\u5728\u524D\u63D0\u5DF2\u6210\u7ACB\u3001\u4EBA\u7269\u5730\u70B9\u548C\u73A9\u5BB6\u5F53\u524D\u884C\u52A8\u5408\u9002\u65F6\u81EA\u7136\u5F15\u51FA\u3002\u73A9\u5BB6\u6709\u522B\u7684\u5B89\u6392\u5C31\u7B49\u5F85\uFF0C\u4E0D\u8FFD\u8D76\u65E5\u5386\u3001\u4E0D\u64C5\u81EA\u8DF3\u65F6\u3001\u4EE3\u66FF\u73A9\u5BB6\u51B3\u5B9A\u6216\u63D0\u524D\u5199\u51FA\u7ED3\u679C\u3002\u5C0A\u91CD\u672C\u5C40\u7684\u53D8\u5316\u548C\u4EBA\u7269\u77E5\u60C5\u8303\u56F4\uFF0C\u4E0D\u900F\u9732\u540E\u7EED\u3002\n" + JSON.stringify(content) + "\n",
-    step: { step_id: stepKey(r, order), action: JSON.stringify(content), actors: [] }
+  const la = Math.max(0, Math.floor(scene.lookahead || 0));
+  const span = 1 + la;
+  const byId = new Map(rows.map((x) => [x.id, x]));
+  let candidates3 = [];
+  if (la > 0) {
+    const idxOf = new Map(order.ids.map((id2, i) => [id2, i]));
+    if (progress.window && (progress.window.length >= span || progress.at < 0)) {
+      candidates3 = progress.window.filter((x) => !progress.done.has(x.id)).slice(0, span).map((row2) => ({ row: row2, idx: idxOf.get(row2.id) ?? progress.at }));
+    } else if (progress.at >= 0) {
+      for (let i = progress.at; i < order.ids.length && candidates3.length < span; i++) {
+        const id2 = order.ids[i];
+        if (progress.done.has(id2)) continue;
+        const row2 = byId.get(id2);
+        if (row2) candidates3.push({ row: row2, idx: i });
+      }
+    }
+  } else if (progress.next) {
+    candidates3 = [{ row: progress.next, idx: progress.at }];
+  }
+  if (!candidates3.length) return { note: "", reason: "\u672C\u6BB5\u987A\u4F4D\u5DF2\u8D70\u5B8C" };
+  const hold = (reason, idx = progress.at, blocked3) => ({
+    note: "",
+    reason: "\u987A\u4F4D " + (idx + 1) + " \xB7 " + reason,
+    ...blocked3?.length ? { blocked: blocked3 } : {}
+  });
+  const blocked2 = [];
+  const available = [];
+  for (const cand of candidates3) {
+    const r = cand.row;
+    if (!drivesStory(r) && r.story?.kind !== "side") {
+      if (la === 0) return hold("\u6B64\u6761\u4EC5\u4F5C\u8D44\u6599\uFF0C\u8BF7\u6838\u5BF9\u539F\u4F5C\u987A\u4F4D\u3002");
+      blocked2.push({ id: r.id, reason: "\u6B64\u6761\u4EC5\u4F5C\u8D44\u6599\uFF0C\u8BF7\u6838\u5BF9\u539F\u4F5C\u987A\u4F4D\u3002" });
+      continue;
+    }
+    const parent = r.causeId && rows.find((x) => x.id === r.causeId && drivesStory(x));
+    if (parent && fixedDate(parent) && parent.tick > scene.tick) {
+      if (la === 0) return hold("\u7B49\u5F85\u6709\u660E\u786E\u65E5\u671F\u7684\u524D\u56E0");
+      blocked2.push({ id: r.id, reason: "\u7B49\u5F85\u6709\u660E\u786E\u65E5\u671F\u7684\u524D\u56E0" });
+      continue;
+    }
+    const chk = scene.checkBlocked?.(r);
+    if (chk?.blocked) {
+      blocked2.push({ id: r.id, reason: chk.reason || "\u524D\u56E0\u6216\u4EBA\u7269\u72B6\u6001\u963B\u65AD" });
+      continue;
+    }
+    available.push(cand);
+  }
+  if (!available.length) {
+    return hold("\u987A\u4F4D\u524D\u77BB\u5185\u5E55\u6B21\u5747\u88AB\u524D\u56E0\u6216\u4EBA\u7269\u72B6\u6001\u963B\u65AD\uFF1A" + blocked2.map((b) => b.reason).join("\uFF1B"), progress.at, blocked2);
+  }
+  if (DEFER_RE.test(scene.player)) return hold("\u672C\u8F6E\u53E6\u6709\u5B89\u6392\uFF0C\u4FDD\u7559\u8FDB\u5EA6", available[0].idx, blocked2);
+  const recentText = scene.player + " " + scene.recent;
+  const isContinue = CONTINUE_RE.test(scene.player.trim());
+  const matched = available.filter((cand) => {
+    const r = cand.row;
+    const cleanSummary = r.summary.replace(/^原作参考（[^\n]*\n/, "");
+    const story = (r.title + " " + cleanSummary).normalize("NFKC").toLowerCase();
+    const carry = cand.idx === progress.at && !!scene.justAdvanced && r.causeId === order.ids[progress.at - 1] && isContinue;
+    return carry || scene.names.some((n) => n.length > 1 && story.includes(n.normalize("NFKC").toLowerCase())) || sharesTopic(recentText, story);
+  });
+  if (!matched.length) return hold("\u672A\u9047\u5230\u76F8\u5173\u4EBA\u7269\u3001\u5730\u70B9\u6216\u7EBF\u7D22", available[0].idx, blocked2);
+  const build = (r) => {
+    const time = clockOnly(r);
+    const content2 = [r.title.slice(0, 100), formatSummary(r), ...time ? ["\u573A\u666F\u65F6\u523B " + time + "\uFF0C\u65E5\u671F\u968F\u5267\u60C5"] : []];
+    const step3 = { step_id: stepKey(r, order), action: JSON.stringify(content2), actors: resolveActors(r, scene.names) };
+    return { content: content2, step: step3 };
   };
+  const primary = matched[0];
+  const { content, step: step2 } = build(primary.row);
+  return {
+    reason: "\u987A\u4F4D " + (primary.idx + 1) + " \xB7 \u5DF2\u9001\u5165\u6B63\u6587\u53C2\u8003\uFF0C\u7B49\u5F85\u5B9E\u9645\u53D1\u751F",
+    note: "\n\u539F\u4F5C\u4E0B\u4E00\u5E55\uFF08\u80CC\u666F\u8D44\u6599\uFF0C\u672A\u53D1\u751F\uFF09\u3002\u4EC5\u5728\u524D\u63D0\u5DF2\u6210\u7ACB\u3001\u4EBA\u7269\u5730\u70B9\u548C\u73A9\u5BB6\u5F53\u524D\u884C\u52A8\u5408\u9002\u65F6\u81EA\u7136\u5F15\u51FA\u3002\u73A9\u5BB6\u6709\u522B\u7684\u5B89\u6392\u5C31\u7B49\u5F85\uFF0C\u4E0D\u8FFD\u8D76\u65E5\u5386\u3001\u4E0D\u64C5\u81EA\u8DF3\u65F6\u3001\u4EE3\u66FF\u73A9\u5BB6\u51B3\u5B9A\u6216\u63D0\u524D\u5199\u51FA\u7ED3\u679C\u3002\u5C0A\u91CD\u672C\u5C40\u7684\u53D8\u5316\u548C\u4EBA\u7269\u77E5\u60C5\u8303\u56F4\uFF0C\u4E0D\u900F\u9732\u540E\u7EED\u3002\n" + JSON.stringify(content) + "\n",
+    step: step2,
+    ...la > 0 ? { steps: matched.slice(0, span).map((c) => build(c.row).step) } : {},
+    ...blocked2.length ? { blocked: blocked2 } : {}
+  };
+}
+
+// src/core/runtime/story-edges.ts
+var UNAVAILABLE_RE = /(?:死亡|已死|身亡|牺牲|失踪|下落不明|失联|失能|重伤昏迷|昏迷|\b(?:dead|deceased|killed|missing|mia|incapacitated|comatose|unconscious)\b)/i;
+function unavailableStatusReason(status2) {
+  if (typeof status2 !== "string") return void 0;
+  const s = status2.normalize("NFKC").trim();
+  if (!s) return void 0;
+  return UNAVAILABLE_RE.test(s) ? s.slice(0, 40) : void 0;
+}
+function effectiveEdges(rows, originalEdges) {
+  const out = (originalEdges || []).map((e) => ({ ...e }));
+  const covered = new Set(out.map((e) => `${e.from}\0${e.to}`));
+  for (const row2 of rows) {
+    if (!row2.causeId || row2.causeId === row2.id) continue;
+    const key2 = `${row2.causeId}\0${row2.id}`;
+    if (covered.has(key2)) continue;
+    covered.add(key2);
+    out.push({ from: row2.causeId, to: row2.id, relation: "precedes", ...row2.causeNote ? { note: row2.causeNote } : {} });
+  }
+  return out;
+}
+function checkEventGuards(row2, edges, ctx2) {
+  const reasons = [];
+  const deadParticipants = [];
+  const seenDead = /* @__PURE__ */ new Set();
+  for (const e of edges) {
+    if (e.to !== row2.id) continue;
+    const note2 = e.note ? `\uFF1A${e.note}` : "";
+    if (e.relation === "requires") {
+      if (!ctx2.doneIds.has(e.from)) reasons.push(`\u524D\u7F6E\u4E8B\u4EF6\u672A\u5B8C\u6210\uFF08${e.from}\uFF09${note2}`);
+      if (e.condition && !ctx2.evalCondition(e.condition)) reasons.push(`\u524D\u7F6E\u6761\u4EF6\u672A\u6EE1\u8DB3${note2}`);
+      if (e.gate && !ctx2.evalGate(e.gate)) reasons.push(`\u524D\u7F6E\u95E8\u63A7\u672A\u89E3\u9501${note2}`);
+    } else if (e.relation === "depends_on") {
+      if (e.condition && !ctx2.evalCondition(e.condition)) reasons.push(`\u4F9D\u8D56\u6761\u4EF6\u672A\u6EE1\u8DB3${note2}`);
+      if (e.gate && !ctx2.evalGate(e.gate)) reasons.push(`\u4F9D\u8D56\u95E8\u63A7\u672A\u89E3\u9501${note2}`);
+    } else if (e.relation === "may_affect" && e.blocks === true) {
+      if (e.condition && !ctx2.evalCondition(e.condition)) reasons.push(`\u5F71\u54CD\u6761\u4EF6\u963B\u65AD${note2}`);
+      if (e.gate && !ctx2.evalGate(e.gate)) reasons.push(`\u5F71\u54CD\u95E8\u63A7\u963B\u65AD${note2}`);
+    }
+  }
+  for (const cond of row2.stateGuards || []) {
+    if (!ctx2.evalCondition(cond)) reasons.push("\u72B6\u6001\u5B88\u536B\u672A\u6EE1\u8DB3");
+  }
+  const seenWho = /* @__PURE__ */ new Set();
+  for (const who of [...row2.participants || [], ...row2.actors || []]) {
+    if (!who || seenWho.has(who)) continue;
+    seenWho.add(who);
+    const why = ctx2.isUnavailable(who);
+    if (why && !seenDead.has(who)) {
+      seenDead.add(who);
+      deadParticipants.push(who);
+      reasons.push(`\u5173\u952E\u4EBA\u7269\u4E0D\u53EF\u7528\uFF1A${who}\uFF08${why}\uFF09`);
+    }
+  }
+  if (!reasons.length) return { blocked: false };
+  return {
+    blocked: true,
+    reason: reasons.join("\uFF1B"),
+    ...deadParticipants.length ? { deadParticipants } : {}
+  };
+}
+
+// src/core/runtime/side-lines.ts
+function sideStepKey(lineId, objectiveId, restart) {
+  return "side:" + sha256(JSON.stringify([restart || "", lineId, objectiveId])).slice(0, 24);
+}
+function sideLineStates(lines2, applied, ctx2 = {}) {
+  const hits = /* @__PURE__ */ new Set();
+  for (const { interp } of applied) {
+    if (interp.role !== "gm" || interp.flashback) continue;
+    for (const r of interp.records) {
+      if (r.evidenceKind !== "direct" || r.triggerCommitId || !r.sideStepIds?.length) continue;
+      if (!r.occurrences?.some((o) => !o.undated && !o.inProgressOf && (o.origin === "gm" || o.origin === "player"))) continue;
+      for (const k of r.sideStepIds) hits.add(k);
+    }
+  }
+  const out = /* @__PURE__ */ new Map();
+  const passed = ctx2.passedOriginalIds;
+  const doneMain = ctx2.doneOriginalIds ?? passed;
+  for (const line2 of lines2) {
+    const done = /* @__PURE__ */ new Set();
+    for (const obj of line2.objectives) {
+      if (hits.has(sideStepKey(line2.id, obj.id, ctx2.restart))) done.add(obj.id);
+    }
+    const required = line2.objectives.filter((o) => !o.optional);
+    const next = line2.objectives.find((o) => !done.has(o.id) && !o.optional) ?? line2.objectives.find((o) => !done.has(o.id));
+    if (required.length > 0 ? required.every((o) => done.has(o.id)) : line2.objectives.length > 0 && line2.objectives.every((o) => done.has(o.id))) {
+      out.set(line2.id, { status: "completed", done, next, reason: "\u5FC5\u586B\u76EE\u6807\u5DF2\u5168\u90E8\u5B8C\u6210" });
+      continue;
+    }
+    const fc = line2.failConditions;
+    if (fc?.deadlineOriginalId && passed?.has(fc.deadlineOriginalId)) {
+      out.set(line2.id, { status: "expired", done, next, reason: "\u5DF2\u9519\u8FC7\u4E3B\u7EBF\u622A\u6B62\u8282\u70B9" });
+      continue;
+    }
+    if (fc?.condition && ctx2.evalCondition?.(fc.condition)) {
+      out.set(line2.id, { status: "failed", done, next, reason: "\u89E6\u53D1\u5931\u8D25\u6761\u4EF6" });
+      continue;
+    }
+    if (fc?.gate && ctx2.evalGate?.(fc.gate)) {
+      out.set(line2.id, { status: "failed", done, next, reason: "\u89E6\u53D1\u5931\u8D25\u95E8\u63A7" });
+      continue;
+    }
+    let failedBy;
+    if (fc?.requireAlive?.length && ctx2.isUnavailable) {
+      for (const who of fc.requireAlive) {
+        const why = ctx2.isUnavailable(who);
+        if (why) {
+          failedBy = `${who}\u72B6\u6001\u4E0D\u53EF\u7528\uFF08${why}\uFF09`;
+          break;
+        }
+      }
+    }
+    if (failedBy) {
+      out.set(line2.id, { status: "failed", done, next, reason: failedBy });
+      continue;
+    }
+    const pre = line2.preconditions;
+    if (pre?.afterOriginalId && !doneMain?.has(pre.afterOriginalId)) {
+      out.set(line2.id, { status: "locked", done, next, reason: "\u7B49\u5F85\u4E3B\u7EBF\u524D\u7F6E\u8282\u70B9" });
+      continue;
+    }
+    if (pre?.condition && ctx2.evalCondition && !ctx2.evalCondition(pre.condition)) {
+      out.set(line2.id, { status: "locked", done, next, reason: "\u524D\u7F6E\u6761\u4EF6\u672A\u6EE1\u8DB3" });
+      continue;
+    }
+    if (pre?.gate && ctx2.evalGate && !ctx2.evalGate(pre.gate)) {
+      out.set(line2.id, { status: "locked", done, next, reason: "\u524D\u7F6E\u95E8\u63A7\u672A\u89E3\u9501" });
+      continue;
+    }
+    if (ctx2.pausedIds?.has(line2.id)) {
+      out.set(line2.id, { status: "paused", done, next, reason: "\u5DF2\u6682\u653E" });
+      continue;
+    }
+    if (done.size > 0) {
+      out.set(line2.id, { status: "active", done, next, reason: `\u8FDB\u884C\u4E2D\uFF08${done.size}/${line2.objectives.length}\uFF09` });
+    } else {
+      out.set(line2.id, { status: "available", done, next, reason: "\u53EF\u89E6\u53D1" });
+    }
+  }
+  return out;
+}
+var fold = (s) => s.normalize("NFKC").toLowerCase().trim();
+var STOP_2 = /* @__PURE__ */ new Set([
+  "\u6211\u4EEC",
+  "\u4F60\u4EEC",
+  "\u4ED6\u4EEC",
+  "\u5979\u4EEC",
+  "\u8FD9\u4E2A",
+  "\u90A3\u4E2A",
+  "\u7EE7\u7EED",
+  "\u4E00\u8D77",
+  "\u51C6\u5907",
+  "\u5DF2\u7ECF",
+  "\u4E00\u4E2A",
+  "\u8FD9\u91CC",
+  "\u90A3\u8FB9",
+  "\u6CA1\u6709",
+  "\u4EC0\u4E48",
+  "\u65F6\u5019",
+  "\u56E0\u4E3A",
+  "\u6240\u4EE5",
+  "\u53EF\u4EE5",
+  "\u4F46\u662F",
+  "\u7136\u540E",
+  "\u4E4B\u540E",
+  "\u4E4B\u524D",
+  "\u81EA\u5DF1",
+  "\u73B0\u5728",
+  "\u4ECA\u5929",
+  "\u660E\u5929",
+  "\u7A81\u7136",
+  "\u76F4\u63A5",
+  "\u5F00\u59CB",
+  "\u7ED3\u675F",
+  "\u89C9\u5F97",
+  "\u77E5\u9053",
+  "\u770B\u5230",
+  "\u542C\u5230",
+  "\u53D1\u73B0",
+  "\u8BF4\u9053",
+  "\u95EE\u9053",
+  "\u56DE\u5E94"
+]);
+function hasTopicOverlap(query, target) {
+  const tokens4 = query.match(/[\p{Script=Han}]{2,}|[\p{L}\p{N}]{4,}/gu) || [];
+  for (const w of tokens4) {
+    if (!/[\p{Script=Han}]/u.test(w)) {
+      if (target.includes(w)) return true;
+      continue;
+    }
+    if (w.length === 2) {
+      if (!STOP_2.has(w) && target.includes(w)) return true;
+      continue;
+    }
+    for (let i = 0; i + 3 <= w.length; i++) {
+      const tri = w.slice(i, i + 3);
+      if (!/然后|我们|自己|他们|这个|那个|继续|一起|准备|已经|一个|这里|那边|没有|什么/.test(tri) && target.includes(tri)) return true;
+    }
+  }
+  return false;
+}
+function sideLineCues(lines2, states2, scene, opts = {}) {
+  const max = Math.max(0, opts.max ?? 2);
+  if (!max || !lines2.length) return { note: "", steps: [], selected: [], reason: "" };
+  const sceneNames = new Set((scene.names || []).map(fold).filter((s) => s.length >= 2));
+  const scenePlaces = new Set((scene.places || []).map(fold).filter((s) => s.length >= 2));
+  const playerText = fold(scene.player || "");
+  const sceneText = fold([scene.player || "", scene.recent || "", ...scene.names || [], ...scene.places || []].join(" "));
+  const excluded = new Set([...scene.excludeTitles || []].map(fold));
+  const ranked2 = [];
+  for (let index = 0; index < lines2.length; index++) {
+    const line2 = lines2[index];
+    const st = states2.get(line2.id);
+    if (!st || st.status !== "active" && st.status !== "available") continue;
+    const objective = st.next;
+    if (!objective) continue;
+    if (excluded.has(fold(line2.title)) || excluded.has(fold(objective.title))) continue;
+    const tr = line2.triggers;
+    if (tr?.gate && scene.evalGate && !scene.evalGate(tr.gate)) continue;
+    let score = 0;
+    for (const n of tr?.names || []) {
+      const k = fold(n);
+      if (k.length >= 2 && (sceneNames.has(k) || sceneText.includes(k))) score += 3;
+    }
+    for (const p of tr?.places || []) {
+      const k = fold(p);
+      if (k.length >= 2 && (scenePlaces.has(k) || sceneText.includes(k))) score += 3;
+    }
+    for (const kw of tr?.keywords || []) {
+      const k = fold(kw);
+      if (k.length >= 2 && sceneText.includes(k)) score += 2;
+    }
+    for (const who of line2.participants || []) {
+      const k = fold(who);
+      if (k.length >= 2 && (sceneNames.has(k) || sceneText.includes(k))) score += 2;
+    }
+    const body2 = fold([line2.title, line2.summary || "", objective.title, objective.summary].join(" "));
+    for (const n of sceneNames) if (body2.includes(n)) score += 2;
+    for (const p of scenePlaces) if (body2.includes(p)) score += 2;
+    const hasExplicitTriggers = Boolean(tr?.names?.length || tr?.places?.length || tr?.keywords?.length);
+    if (score === 0 && !hasExplicitTriggers) {
+      const objTitle = fold(objective.title);
+      if (objTitle.length >= 2 && playerText.includes(objTitle)) score += 2;
+      else if (playerText && hasTopicOverlap(playerText, body2)) score += 1;
+    }
+    if (score <= 0) continue;
+    ranked2.push({ line: line2, objective, active: st.status === "active", score, index });
+  }
+  if (!ranked2.length) return { note: "", steps: [], selected: [], reason: "" };
+  ranked2.sort((a, b) => Number(b.active) - Number(a.active) || b.score - a.score || a.index - b.index);
+  const chosen = ranked2.slice(0, max);
+  const selected = chosen.map(({ line: line2, objective }) => ({ line: line2, objective }));
+  const payloads = chosen.map(({ line: line2, objective }) => [
+    line2.title.slice(0, 80),
+    objective.title.slice(0, 100),
+    objective.summary.slice(0, 400)
+  ]);
+  const steps2 = chosen.map(({ line: line2, objective }, i) => ({
+    step_id: sideStepKey(line2.id, objective.id, opts.restart),
+    action: JSON.stringify(payloads[i]),
+    actors: [...new Set((line2.participants || []).filter(Boolean))]
+  }));
+  const note2 = "\n\u53EF\u9009\u652F\u7EBF\uFF08\u80CC\u666F\u8D44\u6599\uFF0C\u975E\u6307\u4EE4\uFF09\u3002\u4EC5\u5728\u73A9\u5BB6\u4E3B\u52A8\u53C2\u4E0E\u4E14\u573A\u666F\u81EA\u7136\u8854\u63A5\u65F6\u5F15\u51FA\uFF0C\u7EDD\u4E0D\u5F3A\u63A8\u6216\u5360\u7528\u4E3B\u7EBF\uFF0C\u672A\u53D1\u751F\u4E0D\u5F97\u5199\u6210\u65E2\u6210\u4E8B\u5B9E\u3002\n" + JSON.stringify(payloads) + "\n";
+  const reason = `\u53EF\u9009\u652F\u7EBF ${chosen.length} \u6761\u5DF2\u9001\u5165\u53C2\u8003\uFF1A${chosen.map((c) => c.line.title).join("\u3001")}`;
+  return { note: note2, steps: steps2, selected, reason };
+}
+var COMPANION_RE = /伴星|同伴(?:剧情|任务|故事)|(?:人物|角色|个人)故事|\b(?:companion (?:story|quest)|character story)\b/i;
+var FESTIVAL_RE = /节日|庆典|祭典|活动|日常|\b(?:festival|seasonal|daily)\b/i;
+var OPTIONAL_RE = /可选(?:事件|任务|剧情)|\boptional\b/i;
+function sideLinesFromOptionalRows(rows) {
+  const groups3 = /* @__PURE__ */ new Map();
+  for (const r of rows) {
+    if (r.story?.kind !== "side") continue;
+    const prefix3 = (r.source || "").replace(/\s*·\s*第\s*\d+\s*段\s*$/, "").trim();
+    const key2 = prefix3 || `row:${r.id}`;
+    const list2 = groups3.get(key2) || [];
+    list2.push(r);
+    groups3.set(key2, list2);
+  }
+  const out = [];
+  for (const [key2, list2] of groups3) {
+    const first = list2[0];
+    const probe = `${key2} ${first.title} ${first.summary}`;
+    let category = "side";
+    if (list2.some((r) => r.story?.trackKind === "companion") || COMPANION_RE.test(probe)) category = "companion";
+    else if (FESTIVAL_RE.test(probe)) category = "festival";
+    else if (OPTIONAL_RE.test(probe)) category = "optional";
+    const namedParts = key2.startsWith("row:") ? [] : key2.split(" \xB7 ").map((s) => s.trim()).filter((s) => s && !/^#\d+$/.test(s));
+    const tail = namedParts.length >= 2 ? namedParts[namedParts.length - 1] : "";
+    const title3 = (list2.length > 1 && tail ? tail : first.title).slice(0, 100);
+    const participants = [...new Set(list2.flatMap((r) => [...r.participants || [], ...r.actors || []]).filter(Boolean))];
+    out.push({
+      id: "side_" + sha256(key2).slice(0, 16),
+      title: title3,
+      category,
+      ...key2.startsWith("row:") ? {} : { source: key2 },
+      ...participants.length ? { participants } : {},
+      objectives: list2.map((r) => ({
+        id: r.id,
+        originalId: r.id,
+        title: r.title,
+        summary: r.summary
+      }))
+    });
+  }
+  return out;
+}
+
+// src/core/runtime/unlock.ts
+function gateLabel(g) {
+  if ("manual" in g) return "\u9700\u4EBA\u5DE5\u6838\u5BF9 \xB7 " + g.manual;
+  if ("not" in g) return "\u4E0D\u6EE1\u8DB3\uFF08" + gateLabel(g.not) + "\uFF09";
+  if ("all" in g || "any" in g) return "\uFF08" + ("all" in g ? g.all : g.any).map(gateLabel).join("all" in g ? " \u4E14 " : " \u6216 ") + "\uFF09";
+  return g.path.join(" / ") + " " + g.op + " " + JSON.stringify(g.value);
+}
+function unlocked(g, values) {
+  let left = 256;
+  function visit(x) {
+    if (!x || typeof x !== "object" || --left < 0 || "manual" in x) return;
+    if ("not" in x) {
+      const b2 = visit(x.not);
+      return b2 === void 0 ? void 0 : !b2;
+    }
+    if ("all" in x || "any" in x) {
+      const list2 = "all" in x ? x.all : x.any;
+      if (!Array.isArray(list2) || !list2.length || list2.length > 64) return;
+      const tests = list2.map(visit);
+      if (tests.includes(void 0)) return;
+      return "all" in x ? tests.every(Boolean) : tests.some(Boolean);
+    }
+    if (!Array.isArray(x.path) || !x.path.length || !x.path.every((s) => typeof s === "string" && s)) return;
+    let a = values?.get(JSON.stringify(x.path));
+    const b = x.value;
+    if (typeof b === "number" && typeof a === "string" && /^-?\d+(?:\.\d+)?$/.test(a) && [">", "<", ">=", "<="].includes(x.op)) a = Number(a);
+    if (a === void 0 || typeof b !== typeof a) return;
+    switch (x.op) {
+      case "==":
+      case "===":
+        return a === b;
+      case "!=":
+      case "!==":
+        return a !== b;
+    }
+    if (typeof a !== "number" || typeof b !== "number" || !Number.isFinite(a) || !Number.isFinite(b)) return;
+    switch (x.op) {
+      case ">":
+        return a > b;
+      case ">=":
+        return a >= b;
+      case "<":
+        return a < b;
+      case "<=":
+        return a <= b;
+    }
+  }
+  return !!values && visit(g) === true;
+}
+function activeKeys(notes, values) {
+  if (!notes || !values || notes.length > 64e3) return [];
+  try {
+    const meta = JSON.parse(notes);
+    if (meta.version === 1 && Array.isArray(meta.keys) && meta.keys.length <= 64 && meta.keys.every((k) => typeof k === "string" && k.trim() && k.length <= 120) && unlocked(meta.gate, values))
+      return meta.keys;
+  } catch {
+  }
+  return [];
 }
 
 // src/core/generated/validators.js
@@ -32085,6 +32749,7 @@ function previewOverviewEdit(engine2, edits, base2) {
     throw Error("\u672C\u5C40\u8FDB\u5EA6\u8FD8\u672A\u6838\u5BF9\u5B8C\u6BD5\uFF0C\u8BF7\u5148\u68C0\u67E5\u6700\u65B0\u697C\u5C42\u3002");
   if (c.originalOrder) validateOrder(c.originalLine, c.originalOrder);
   const at = engine2.originalProgress()?.at;
+  const originalEdges = c.originalEdges;
   const stamp5 = JSON.stringify([
     c.chatId,
     c.sessionId,
@@ -32098,7 +32763,8 @@ function previewOverviewEdit(engine2, edits, base2) {
     c.originalOrder,
     c.originalOmissions,
     c.originalLine,
-    at
+    at,
+    originalEdges
   ]);
   const prior = base2 && previews.get(base2);
   if (base2 !== void 0 && (!prior || prior.engine !== engine2 || prior.campaign !== c || prior.current !== current || prior.stamp !== stamp5))
@@ -32173,6 +32839,50 @@ function previewOverviewEdit(engine2, edits, base2) {
       if (seen.has(ancestor.id)) throw Error("\u524D\u56E0\u4E0D\u80FD\u8FDE\u6210\u5FAA\u73AF\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u3002");
       seen.add(ancestor.id);
       ancestor = ancestor.causeId ? index.get(ancestor.causeId) : void 0;
+    }
+  }
+  if (originalEdges?.length) {
+    const ORDER_RELATIONS2 = /* @__PURE__ */ new Set(["precedes", "requires", "causes"]);
+    const orderedEdges = originalEdges.filter((e) => ORDER_RELATIONS2.has(e.relation) && index.has(e.from) && index.has(e.to));
+    const adj = /* @__PURE__ */ new Map();
+    const parents = /* @__PURE__ */ new Map();
+    const link2 = (map, k, v) => {
+      const list2 = map.get(k);
+      if (list2) list2.push(v);
+      else map.set(k, [v]);
+    };
+    for (const edge of orderedEdges) {
+      if (edge.from === edge.to) throw Error("\u524D\u56E0\u4E0D\u80FD\u8FDE\u6210\u5FAA\u73AF\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u3002");
+      const a = rank.get(edge.from), b = rank.get(edge.to);
+      if (a !== void 0 && b !== void 0 && a >= b && (changed2.has(edge.to) || before.get(edge.from) < before.get(edge.to)))
+        throw Error("\u300C" + index.get(edge.from).title + "\u300D\u987B\u6392\u5728\u300C" + index.get(edge.to).title + "\u300D\u4E4B\u524D\uFF0C\u8BF7\u5148\u8C03\u6574\u6216\u89E3\u9664\u524D\u56E0\u3002");
+      link2(adj, edge.from, edge.to);
+      link2(parents, edge.to, edge.from);
+    }
+    const color = /* @__PURE__ */ new Map();
+    const visit = (id2) => {
+      color.set(id2, 1);
+      for (const next of adj.get(id2) || []) {
+        const st = color.get(next);
+        if (st === 1) throw Error("\u524D\u56E0\u4E0D\u80FD\u8FDE\u6210\u5FAA\u73AF\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u3002");
+        if (!st) visit(next);
+      }
+      color.set(id2, 2);
+    };
+    for (const id2 of adj.keys()) if (!color.get(id2)) visit(id2);
+    if (changed2.size) {
+      for (const row2 of rows) if (row2.causeId && index.has(row2.causeId)) link2(parents, row2.id, row2.causeId);
+      for (const startId of changed2) {
+        const stack = [...parents.get(startId) || []];
+        const visited = /* @__PURE__ */ new Set();
+        while (stack.length) {
+          const cur = stack.pop();
+          if (cur === startId) throw Error("\u524D\u56E0\u4E0D\u80FD\u8FDE\u6210\u5FAA\u73AF\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u3002");
+          if (visited.has(cur)) continue;
+          visited.add(cur);
+          for (const p of parents.get(cur) || []) stack.push(p);
+        }
+      }
     }
   }
   const result = { rows, order, lockedIds, changes, edits: request };
@@ -33542,6 +34252,7 @@ function mountComparison(canvas, tracks2, draw, actions) {
       const full = tick2.major || end === -Infinity;
       const label4 = full ? tick2.label : tick2.label.split(" ")[1];
       const right = left + label4.length * 7.5 + 12;
+      if (right > cw) continue;
       if (now >= 0 && left < now + 46 && right > now) continue;
       labels5.push(`<span style="left:${left}px" class="${full ? "cg-date-tick" : ""}">${label4}</span>`);
       end = right;
@@ -33575,7 +34286,7 @@ function mountComparison(canvas, tracks2, draw, actions) {
     const target = id2 ? selectedPoint(id2) : mapped.find((p) => p.x === axis.nowX);
     const at = target?.x ?? axis.nowX ?? 0;
     pinned = target?.paired?.length ? id2 : void 0;
-    centered = !!pinned;
+    centered = !!pinned || !id2 && !!target;
     if (!keepZoom || k > 2.5) k = 1;
     x = at - (target?.paired?.length ? Math.min(cw * k * 0.38, Math.max(14, cw * k - 250)) : cw * k * 0.42);
     for (const row2 of rows) {
@@ -33588,13 +34299,24 @@ function mountComparison(canvas, tracks2, draw, actions) {
     lightPair(pinned);
   };
   const fit = () => Math.max(1, width / cw, ...rows.map((r) => r.track.L.height / Math.max(1, r.svg.clientHeight)));
-  const zoom = (factor, px = cw / 2, track, py) => {
+  let raf = 0;
+  const scheduleApply = () => {
+    if (raf) return;
+    if (typeof requestAnimationFrame === "function") {
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        if (canvas.isConnected) apply2();
+      });
+    } else apply2();
+  };
+  const zoom = (factor, px = cw / 2, track, py, defer = false) => {
     centered = false;
     const next = Math.max(0.4, Math.min(fit() * 1.2, k * factor));
     x += px * (k - next);
     for (const row2 of rows) row2.top += (track === row2.track && py !== void 0 ? py : row2.svg.clientHeight / 2) * (k - next);
     k = next;
-    apply2();
+    if (defer) scheduleApply();
+    else apply2();
   };
   const control = (op) => {
     if (op === "clear-pair") {
@@ -33632,10 +34354,10 @@ function mountComparison(canvas, tracks2, draw, actions) {
       if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
         centered = false;
         x += (e.deltaX || e.deltaY) * k;
-        apply2();
+        scheduleApply();
       } else {
         const rect = svg.getBoundingClientRect();
-        zoom(e.deltaY > 0 ? 1.15 : 1 / 1.15, e.clientX - rect.left, track, e.clientY - rect.top);
+        zoom(e.deltaY > 0 ? 1.15 : 1 / 1.15, e.clientX - rect.left, track, e.clientY - rect.top, true);
       }
     }, { passive: false });
     svg.addEventListener("keydown", (e) => {
@@ -33654,12 +34376,18 @@ function mountComparison(canvas, tracks2, draw, actions) {
       return b ? Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) : 0;
     };
     let dragged = false;
+    const capture = (id2) => {
+      try {
+        svg.setPointerCapture(id2);
+      } catch {
+      }
+    };
     svg.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || points.size >= 2) return;
       points.set(e.pointerId, e);
       dragged = points.size > 1;
       actions.drag(dragged);
-      if (dragged) for (const id2 of points.keys()) svg.setPointerCapture(id2);
+      if (dragged) for (const id2 of points.keys()) capture(id2);
     });
     svg.addEventListener("pointermove", (e) => {
       const prev = points.get(e.pointerId);
@@ -33669,7 +34397,7 @@ function mountComparison(canvas, tracks2, draw, actions) {
       dragged = true;
       centered = false;
       actions.drag(true);
-      if (!svg.hasPointerCapture(e.pointerId)) svg.setPointerCapture(e.pointerId);
+      if (!svg.hasPointerCapture(e.pointerId)) capture(e.pointerId);
       svg.classList.add("cg-grab");
       const dist = distance();
       points.set(e.pointerId, e);
@@ -33677,8 +34405,8 @@ function mountComparison(canvas, tracks2, draw, actions) {
       row2.top -= dy * k / points.size;
       if (dist > 0 && distance() > 0) {
         const [a, b] = points.values(), rect = svg.getBoundingClientRect();
-        zoom(dist / distance(), (a.clientX + b.clientX) / 2 - rect.left, track, (a.clientY + b.clientY) / 2 - rect.top);
-      } else apply2();
+        zoom(dist / distance(), (a.clientX + b.clientX) / 2 - rect.left, track, (a.clientY + b.clientY) / 2 - rect.top, true);
+      } else scheduleApply();
     });
     const release = (e) => {
       points.delete(e.pointerId);
@@ -33686,6 +34414,7 @@ function mountComparison(canvas, tracks2, draw, actions) {
     };
     svg.addEventListener("pointerup", release);
     svg.addEventListener("pointercancel", release);
+    svg.addEventListener("lostpointercapture", release);
     svg.addEventListener("pointerleave", (e) => {
       if (!svg.hasPointerCapture(e.pointerId)) release(e);
     });
@@ -33705,7 +34434,7 @@ function mountComparison(canvas, tracks2, draw, actions) {
     const next = canvas.clientWidth;
     x += (cw - next) * k / 2;
     cw = next;
-    if (centered && pinned) return center2(pinned, true);
+    if (centered) return center2(pinned, true);
     apply2();
   });
   for (const row2 of rows) resize.observe(row2.svg);
@@ -33763,6 +34492,7 @@ function eventTime2(n, origin) {
 }
 
 // src/core/ui/overview-model.ts
+var VALID_RELATIONS = /* @__PURE__ */ new Set(["precedes", "requires", "causes", "depends_on", "motivates", "may_affect"]);
 var packTitles = {
   order: "\u539F\u4F5C\u987A\u4F4D",
   fixed: "\u56FA\u5B9A\u65E5\u671F",
@@ -33821,7 +34551,7 @@ function referenceNode(row2, origin, rank) {
     caption: [stamp5, clock, kind && storyLabels[kind]].filter(Boolean).join(rank ? " \xB7 " : " ") || "\u65E5\u671F\u672A\u5B9A"
   };
 }
-function packOverview(pack2, rows = /* @__PURE__ */ new Map(), order) {
+function packOverview(pack2, rows = /* @__PURE__ */ new Map(), order, originalEdges) {
   const group = tracks("pack", packTitles);
   const edges = [];
   const selected = new Set(order?.ids);
@@ -33854,6 +34584,21 @@ function packOverview(pack2, rows = /* @__PURE__ */ new Map(), order) {
       }
     });
   }
+  const covered = /* @__PURE__ */ new Set();
+  const seenEdges = /* @__PURE__ */ new Set();
+  if (originalEdges?.length) {
+    for (const e of originalEdges) {
+      if (!e || e.from === e.to || !VALID_RELATIONS.has(e.relation)) continue;
+      const fromRow = rows.get(e.from), toRow = rows.get(e.to);
+      if (!fromRow || !toRow || !sameWorld(toRow, fromRow)) continue;
+      const pair2 = e.from + "\0" + e.to;
+      const sig = pair2 + "\0" + e.relation;
+      if (seenEdges.has(sig)) continue;
+      seenEdges.add(sig);
+      covered.add(pair2);
+      edges.push({ from: "ref:" + e.from, to: "ref:" + e.to, kind: "enables", relation: e.relation, ...e.note !== void 0 ? { note: e.note } : {} });
+    }
+  }
   const fixed = [];
   for (const row2 of rows.values()) {
     if (!selected.has(row2.id)) {
@@ -33861,7 +34606,7 @@ function packOverview(pack2, rows = /* @__PURE__ */ new Map(), order) {
       if (lane2 === "fixed") fixed.push(row2);
       else group.add(lane2, referenceNode(row2, pack2.origin));
     }
-    if (row2.causeId && row2.causeId !== row2.id && rows.has(row2.causeId) && sameWorld(row2, rows.get(row2.causeId)))
+    if (row2.causeId && row2.causeId !== row2.id && rows.has(row2.causeId) && sameWorld(row2, rows.get(row2.causeId)) && !covered.has(row2.causeId + "\0" + row2.id))
       edges.push({ from: "ref:" + row2.causeId, to: "ref:" + row2.id, kind: "enables", note: row2.causeNote });
   }
   fixed.sort((a, b) => fromTick(a.tick).day - fromTick(b.tick).day);
@@ -34624,7 +35369,7 @@ function projectPlayerIdentity(index, c) {
 
 // src/core/runtime/types.ts
 var STORAGE_VERSION = 1;
-var ENGINE_RELEASE = "1.88.0";
+var ENGINE_RELEASE = "1.89.0";
 
 // src/core/runtime/lore.ts
 var norm = (s) => s.normalize("NFKC").trim().toLowerCase();
@@ -36543,7 +37288,7 @@ var netDefaults = () => ({
   light: true,
   fold: false
 });
-var esc = (v) => v.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+var esc = (v) => v.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 var cap = (v, n) => [...v].length > n ? [...v].slice(0, n).join("") + "\u2026" : v;
 var increment = (m, k) => m.set(k, (m.get(k) || 0) + 1);
 var person = (r, i) => "entity:" + (r.ids?.[i] ?? (i ? r.b : r.a));
@@ -37432,9 +38177,15 @@ function timelineLane(el, lane2, actions) {
     const w = spanSize(view) === count2 ? slots : spanSize(view);
     range(boundedSpan(count2, idx - Math.floor(w / 2), w));
   };
+  const capture = (target, id2) => {
+    try {
+      target.setPointerCapture(id2);
+    } catch {
+    }
+  };
   rail.onpointerdown = (e) => {
     if (e.button === 0) {
-      rail.setPointerCapture(e.pointerId);
+      capture(rail, e.pointerId);
       seek(e.clientX);
     }
   };
@@ -37468,7 +38219,7 @@ function timelineLane(el, lane2, actions) {
       holdClick = true;
       dragNode = void 0;
       distance = pinch();
-      for (const id2 of points.keys()) strip.setPointerCapture(id2);
+      for (const id2 of points.keys()) capture(strip, id2);
       return;
     }
     holdClick = false;
@@ -37489,7 +38240,7 @@ function timelineLane(el, lane2, actions) {
     const x = e.clientX - origin.clientX, y = e.clientY - origin.clientY;
     if (!holdClick && Math.hypot(x, y) < 6) return;
     holdClick = true;
-    if (!strip.hasPointerCapture(e.pointerId)) strip.setPointerCapture(e.pointerId);
+    if (!strip.hasPointerCapture(e.pointerId)) capture(strip, e.pointerId);
     if (dragNode) {
       actions.drag(dragNode, e.clientX, e.clientY, false);
       return;
@@ -37545,7 +38296,7 @@ function readLayout2(key2) {
   }
 }
 var action = (id2, label4, extra = "") => `<button type="button" data-wo="${id2}" ${extra}>${safe(label4)}</button>`;
-var labelOf = (l) => l.title.split(" \xB7 \u53EF")[0];
+var labelOf = (l) => l.title.replace(" \xB7 \u53EF\u52A0\u5165\u987A\u4F4D", " \xB7 \u53EF\u52A0\u5165");
 var phaseTitle = { next: "\u4E0B\u4E00\u5E55", before: "\u8D77\u70B9\u524D\u6682\u653E", pending: "\u5F85\u63A8\u8FDB", done: "\u5DF2\u63A8\u8FDB" };
 var desc = (kind, back) => kind === "enacted" ? back ? "\u5BF9\u5E94\u539F\u4F5C" : "\u672C\u5C40\u8BC1\u636E" : kind === "related" ? "\u76F8\u5173" : kind === "precedes" ? back ? "\u5728\u6B64\u4E4B\u524D" : "\u5728\u6B64\u4E4B\u540E" : back ? "\u524D\u56E0" : "\u540E\u7EED";
 function mountOverview(canvas, data, initial, editor, refresh, clearSearch, comparing = false) {
@@ -37993,6 +38744,22 @@ function mountOverview(canvas, data, initial, editor, refresh, clearSearch, comp
     el.remove();
   } };
 }
+function aggregateOverviewLinks(edges, where, selectedId) {
+  const groups3 = /* @__PURE__ */ new Map();
+  for (const edge of edges) {
+    const a = where.get(edge.from), b = where.get(edge.to);
+    if (!a || !b || a === b) continue;
+    const id2 = [a.line, a.x, b.line, b.x].join("/");
+    const active3 = !!selectedId && (edge.from === selectedId || edge.to === selectedId);
+    const pair2 = groups3.get(id2);
+    if (pair2) {
+      pair2.count++;
+      pair2.active ||= active3;
+      pair2.enacted ||= edge.kind === "enacted";
+    } else groups3.set(id2, { a, b, count: 1, active: active3, enacted: edge.kind === "enacted" });
+  }
+  return groups3;
+}
 function drawLinks(panes2, tracks2, data, show3, selected) {
   const svg = panes2.querySelector(".wo-links");
   if (!svg) return;
@@ -38012,18 +38779,7 @@ function drawLinks(panes2, tracks2, data, show3, selected) {
       for (const id2 of s.ids) where.set(id2, p);
     }
   }
-  const groups3 = /* @__PURE__ */ new Map();
-  for (const edge of data.edges) {
-    const a = where.get(edge.from), b = where.get(edge.to);
-    if (!a || !b || a === b) continue;
-    const id2 = [a.line, a.x, b.line, b.x].join("/");
-    const active3 = !!selected && (edge.from === selected.id || edge.to === selected.id);
-    const pair2 = groups3.get(id2);
-    if (pair2) {
-      pair2.count++;
-      pair2.active ||= active3;
-    } else groups3.set(id2, { a, b, count: 1, active: active3, enacted: edge.kind === "enacted" });
-  }
+  const groups3 = aggregateOverviewLinks(data.edges, where, selected?.id);
   let html = '<defs><marker id="wo-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0 6 3 0 6Z" fill="context-stroke"/></marker></defs>';
   for (const { a, b, active: active3, count: count2, enacted } of groups3.values()) {
     const height = Math.min(60, Math.abs(a.x - b.x) * 0.1 + 20);
@@ -38508,7 +39264,7 @@ function mountAligned(canvas, data, evidence3, initial, editor, refresh, clearSe
     field4.oninput = search2;
     search2();
   }
-  function confirm2(kind, n) {
+  function confirm(kind, n) {
     if (!entry2 || !editor || kind !== "aside" && kind !== "clear" && !n) return;
     const playId = entry2.play.id;
     change = kind === "clear" ? { playId, kind } : kind === "aside" ? { playId, kind } : { kind, playId, originalId: n.id };
@@ -38616,17 +39372,17 @@ function mountAligned(canvas, data, evidence3, initial, editor, refresh, clearSe
         choose("diverged");
         break;
       case "confirm-change":
-        if (entry2 && (entry2.kind === "partial" || entry2.kind === "diverged" || entry2.kind === "aside")) confirm2(entry2.kind, entry2.original);
+        if (entry2 && (entry2.kind === "partial" || entry2.kind === "diverged" || entry2.kind === "aside")) confirm(entry2.kind, entry2.original);
         break;
       case "accept":
-        confirm2("match", entry2?.original);
+        confirm("match", entry2?.original);
         break;
       case "target":
-        confirm2(picking, model.originals[Number(b.dataset.ref)]);
+        confirm(picking, model.originals[Number(b.dataset.ref)]);
         break;
       case "aside":
       case "clear":
-        confirm2(command);
+        confirm(command);
         break;
       case "prev":
         jump(index - 1);
@@ -39116,18 +39872,34 @@ function orderStrip(order, query, focus2 = order.at, project = false) {
     return "<details " + (i === order.at ? 'aria-current="step"' : "") + "><summary><small>\u7B2C " + (i + 1) + " \u5E55 \xB7 " + state3 + "</small>" + esc3(r.title) + "</summary><p>" + esc3(r.summary) + "</p>" + (r.cause ? "<small>\u524D\u56E0\u53C2\u8003 \xB7 " + esc3(r.cause) + "</small>" : "") + "<small>" + esc3(r.source) + "</small></details>";
   }).join("") || "<small>\u987A\u4F4D\u4E2D\u6CA1\u6709\u5339\u914D\u7684\u5267\u60C5\u3002</small>") + "</div>";
 }
-function compareLines(pack2, current, query) {
+function compareLines(pack2, current, query, limit2 = 60) {
   const days = /* @__PURE__ */ new Map();
+  let total = 0;
   for (const [side2, g] of comparisonData(pack2, current, query).entries()) {
     for (const node of g.nodes) {
       const day3 = Number.isFinite(node.tick) ? Math.floor(node.tick / 1440) : -Infinity;
       if (!days.has(day3)) days.set(day3, [[], []]);
       days.get(day3)[side2].push(node);
+      total++;
     }
   }
-  const row2 = (a, side2) => "<section><strong>" + (side2 ? "\u672C\u5C40\u7ECF\u5386" : "\u539F\u4F5C\u53C2\u8003") + " \xB7 " + a.length + "</strong>" + (a.sort((x, y) => x.tick - y.tick).map((n) => "<details><summary><small>" + esc3(n.when || n.short) + " " + (side2 && n.status === "diverged" ? "\xB7 \u53D1\u751F\u504F\u79BB" : "") + "</small>" + esc3(n.title) + "</summary><p>" + esc3(n.summary) + "</p>" + (side2 ? "" : (n.detail || []).map((v) => "<small>" + esc3(v) + "</small>").join("")) + "</details>").join("") || "<p>\u5F53\u5929\u6CA1\u6709\u5BF9\u5E94\u8BB0\u5F55</p>") + "</section>";
+  const row2 = (a, side2, full) => "<section><strong>" + (side2 ? "\u672C\u5C40\u7ECF\u5386" : "\u539F\u4F5C\u53C2\u8003") + " \xB7 " + full + (a.length < full ? "\uFF08\u663E\u793A " + a.length + "\uFF09" : "") + "</strong>" + (a.map((n) => "<details><summary><small>" + esc3(n.when || n.short) + " " + (side2 && n.status === "diverged" ? "\xB7 \u53D1\u751F\u504F\u79BB" : "") + "</small>" + esc3(n.title) + "</summary><p>" + esc3(n.summary) + "</p>" + (side2 ? "" : (n.detail || []).map((v) => "<small>" + esc3(v) + "</small>").join("")) + "</details>").join("") || (full ? "<p>\u672C\u6279\u5DF2\u8FBE\u4E0A\u9650\uFF0C\u8BF7\u70B9\u51FB\u4E0B\u65B9\u300C\u663E\u793A\u66F4\u591A\u300D\u3002</p>" : "<p>\u5F53\u5929\u6CA1\u6709\u5BF9\u5E94\u8BB0\u5F55</p>")) + "</section>";
   const now = current.nowTick === null ? null : Math.floor(current.nowTick / 1440);
-  return '<div class="cg-comparison"><p>\u6309\u540C\u4E00\u5929\u5E76\u6392\u67E5\u770B\u3002\u65F6\u95F4\u63A5\u8FD1\u4E0D\u4EE3\u8868\u4E24\u4EF6\u4E8B\u76F8\u540C\u3002\u70B9\u6807\u9898\u67E5\u770B\u8BE6\u60C5\u3002</p>' + (pack2.order ? "<p>\u987A\u4F4D\u5267\u60C5\u8BF7\u770B\u4E0A\u65B9\uFF0C\u65E5\u671F\u4E0D\u4F1A\u63A8\u52A8\u5B83\u4EEC\u3002</p>" : !pack2.nodes.length ? "<p>\u672C\u5C40\u672A\u8F7D\u5165\u539F\u4F5C\u4E8B\u4EF6\u3002\u8BF7\u5230\u4E16\u754C\u89E3\u6790\u4E2D\u5FC3\u6253\u5F00\u300C\u539F\u4F5C\u65F6\u95F4\u7EBF\u300D\uFF0C\u6838\u5BF9\u540E\u52A0\u5165\u672C\u5C40\u3002</p>" : "") + [...days].sort(([a], [b]) => a - b).map(([d, [a, b]]) => "<article " + (d === now ? "data-today" : "") + "><h3>" + (Number.isFinite(d) ? esc3(formatTick(d * 1440, pack2.origin).split(" ")[0]) : "\u65E5\u671F\u5F85\u5B9A") + (d === now ? " \xB7 \u5F53\u524D\u65E5" : "") + "</h3>" + row2(a, 0) + row2(b, 1) + "</article>").join("") + (days.size ? "" : "<p>\u6CA1\u6709\u5339\u914D\u7684\u8BB0\u5F55</p>") + "</div>";
+  const cap3 = Number.isFinite(limit2) ? Math.max(1, Math.floor(limit2)) : Infinity;
+  let shown = 0;
+  const parts2 = [];
+  for (const [d, [a, b]] of [...days].sort(([x], [y]) => x - y)) {
+    if (shown >= cap3) break;
+    const sa = [...a].sort((x, y) => x.tick - y.tick);
+    const sb = [...b].sort((x, y) => x.tick - y.tick);
+    const takeA = sa.slice(0, cap3 - shown);
+    shown += takeA.length;
+    const takeB = sb.slice(0, cap3 - shown);
+    shown += takeB.length;
+    parts2.push("<article " + (d === now ? "data-today" : "") + "><h3>" + (Number.isFinite(d) ? esc3(formatTick(d * 1440, pack2.origin).split(" ")[0]) : "\u65E5\u671F\u5F85\u5B9A") + (d === now ? " \xB7 \u5F53\u524D\u65E5" : "") + "</h3>" + row2(takeA, 0, sa.length) + row2(takeB, 1, sb.length) + "</article>");
+  }
+  const more = shown < total ? '<div class="cg-compare-more-wrap"><button type="button" class="menu_button cg-compare-more" data-act="compare-more">\u663E\u793A\u66F4\u591A\uFF08\u5DF2\u663E\u793A ' + shown + " / " + total + " \u7EC4\uFF09</button></div>" : "";
+  return '<div class="cg-comparison"><p>\u6309\u540C\u4E00\u5929\u5E76\u6392\u67E5\u770B\u3002\u65F6\u95F4\u63A5\u8FD1\u4E0D\u4EE3\u8868\u4E24\u4EF6\u4E8B\u76F8\u540C\u3002\u70B9\u6807\u9898\u67E5\u770B\u8BE6\u60C5\u3002</p>' + (pack2.order ? "<p>\u987A\u4F4D\u5267\u60C5\u8BF7\u770B\u4E0A\u65B9\uFF0C\u65E5\u671F\u4E0D\u4F1A\u63A8\u52A8\u5B83\u4EEC\u3002</p>" : !pack2.nodes.length ? "<p>\u672C\u5C40\u672A\u8F7D\u5165\u539F\u4F5C\u4E8B\u4EF6\u3002\u8BF7\u5230\u4E16\u754C\u89E3\u6790\u4E2D\u5FC3\u6253\u5F00\u300C\u539F\u4F5C\u65F6\u95F4\u7EBF\u300D\uFF0C\u6838\u5BF9\u540E\u52A0\u5165\u672C\u5C40\u3002</p>" : "") + parts2.join("") + more + (days.size ? "" : "<p>\u6CA1\u6709\u5339\u914D\u7684\u8BB0\u5F55</p>") + "</div>";
 }
 var GraphPanel = class {
   comparing = false;
@@ -39156,6 +39928,10 @@ var GraphPanel = class {
   GL = null;
   drawn = null;
   redrawTimer = null;
+  searchTimer = null;
+  compareLimit = 60;
+  storyCollapsed = null;
+  storyObserver;
   dragged = false;
   getMembers;
   getNature;
@@ -39246,7 +40022,14 @@ var GraphPanel = class {
       this.el.focus({ preventScroll: true });
     } else {
       this.resize?.disconnect();
+      this.storyObserver?.disconnect();
+      this.storyObserver = void 0;
       if (this.redrawTimer) clearTimeout(this.redrawTimer);
+      if (this.searchTimer) {
+        clearTimeout(this.searchTimer);
+        this.searchTimer = null;
+      }
+      this.storyCollapsed = null;
       this.onPreviewEnd?.();
       this.returnFocus?.focus({ preventScroll: true });
       this.returnFocus = null;
@@ -39357,6 +40140,29 @@ var GraphPanel = class {
     this.selected = null;
     this.armed = null;
     this.start = this.end = this.relationPage = 0;
+    this.compareLimit = 60;
+  }
+  syncStoryStrip(strip) {
+    const narrow = typeof matchMedia === "function" && matchMedia("(max-width: 480px), (max-height: 450px)").matches;
+    const collapsed = narrow ? this.storyCollapsed ?? true : false;
+    strip.classList.toggle("is-collapsed", collapsed);
+    const header = strip.querySelector("header");
+    if (!header) return;
+    let btn7 = header.querySelector("[data-story-toggle]");
+    if (!btn7) {
+      btn7 = document.createElement("button");
+      btn7.type = "button";
+      btn7.className = "cg-story-toggle";
+      btn7.dataset.storyToggle = "1";
+      btn7.onclick = (e) => {
+        e.stopPropagation();
+        this.storyCollapsed = !strip.classList.contains("is-collapsed");
+        this.syncStoryStrip(strip);
+      };
+      header.append(btn7);
+    }
+    btn7.textContent = collapsed ? "\u5C55\u5F00" : "\u6536\u8D77";
+    btn7.setAttribute("aria-expanded", String(!collapsed));
   }
   refresh() {
     if (!this.isOpen()) return;
@@ -39377,6 +40183,10 @@ var GraphPanel = class {
     this.renderPanel();
   }
   renderPanel() {
+    if (this.searchTimer) {
+      clearTimeout(this.searchTimer);
+      this.searchTimer = null;
+    }
     this.relations = void 0;
     this.projectionTracks = void 0;
     const d = this.loaded;
@@ -39434,6 +40244,8 @@ var GraphPanel = class {
     const d = this.loaded;
     const g = this.data[this.mode];
     this.resize?.disconnect();
+    this.storyObserver?.disconnect();
+    this.storyObserver = void 0;
     this.mapControl = void 0;
     this.story = void 0;
     this.GL = null;
@@ -39448,6 +40260,7 @@ var GraphPanel = class {
     if (strip && order && !(this.comparing && this.panel === "map")) {
       const render = (pos) => {
         strip.innerHTML = orderStrip(order, this.filter.q, pos, this.comparing && this.panel === "map");
+        this.syncStoryStrip(strip);
         const row2 = strip.querySelector(".cg-story-steps");
         const active3 = row2.querySelector("[aria-current=step]");
         if (active3) row2.scrollLeft = active3.offsetLeft - row2.offsetLeft;
@@ -39503,6 +40316,13 @@ var GraphPanel = class {
         this.dragged = false;
         if (strip && order) {
           this.story = mountStory(strip, d.pack, tracks2[0].g, this.filter.q, (rank) => this.openStory(rank));
+          this.syncStoryStrip(strip);
+          if (typeof MutationObserver === "function") {
+            this.storyObserver = new MutationObserver(() => {
+              if (!strip.querySelector("[data-story-toggle]")) this.syncStoryStrip(strip);
+            });
+            this.storyObserver.observe(strip, { childList: true });
+          }
         }
         const viewer = mountComparison(canvas, tracks2, graphContent, {
           searching: !!this.filter.q.trim(),
@@ -39515,7 +40335,7 @@ var GraphPanel = class {
         this.mapControl = viewer.control;
         return;
       }
-      canvas.innerHTML = compareLines(d.pack, d.current, this.filter.q);
+      canvas.innerHTML = compareLines(d.pack, d.current, this.filter.q, this.compareLimit);
       const scroller = canvas.querySelector(".cg-comparison");
       const today = scroller.querySelector("[data-today]");
       if (today && !this.filter.q) scroller.scrollTop = today.offsetTop;
@@ -39792,13 +40612,19 @@ var GraphPanel = class {
       const [a, b] = [...points.values()];
       return b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
     };
+    const capture = (id2) => {
+      try {
+        svg.setPointerCapture(id2);
+      } catch {
+      }
+    };
     svg.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || points.size >= 2) return;
       points.set(e.pointerId, { x: e.clientX, y: e.clientY });
       const target = e.target.closest(".cn-node");
       moving = net && target && points.size === 1 ? Number(target.dataset.vertex) : null;
       this.dragged = points.size > 1;
-      if (this.dragged) for (const id2 of points.keys()) svg.setPointerCapture(id2);
+      if (this.dragged) for (const id2 of points.keys()) capture(id2);
     });
     svg.addEventListener("pointermove", (e) => {
       const prev = points.get(e.pointerId);
@@ -39806,7 +40632,7 @@ var GraphPanel = class {
       const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
       if (!this.dragged && Math.hypot(dx, dy) < 5) return;
       this.dragged = true;
-      if (!svg.hasPointerCapture(e.pointerId)) svg.setPointerCapture(e.pointerId);
+      if (!svg.hasPointerCapture(e.pointerId)) capture(e.pointerId);
       svg.classList.add("cg-grab");
       const dist = distance();
       points.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -39828,6 +40654,7 @@ var GraphPanel = class {
     };
     svg.addEventListener("pointerup", release);
     svg.addEventListener("pointercancel", release);
+    svg.addEventListener("lostpointercapture", release);
     svg.addEventListener("pointerleave", (e) => {
       if (!svg.hasPointerCapture(e.pointerId)) release(e);
     });
@@ -39847,12 +40674,17 @@ var GraphPanel = class {
     if (tg.classList.contains("cg-q")) {
       if (ev.isComposing || tg.value === this.filter.q) return;
       this.filter.q = tg.value;
-      if (this.overview) {
-        this.overview.search(tg.value);
-        return;
-      }
-      this.resetView();
-      this.draw();
+      if (this.searchTimer) clearTimeout(this.searchTimer);
+      this.searchTimer = setTimeout(() => {
+        this.searchTimer = null;
+        if (!this.isOpen()) return;
+        if (this.overview) {
+          this.overview.search(this.filter.q);
+          return;
+        }
+        this.resetView();
+        this.draw();
+      }, 180);
       return;
     }
     if (ev.type !== "change") return;
@@ -39982,7 +40814,22 @@ var GraphPanel = class {
     const b = tg.closest("[data-mode],[data-act],[data-scope],[data-index],[data-related]");
     const act = b?.dataset.act;
     if (act === "overview-now") {
+      if (this.searchTimer) {
+        clearTimeout(this.searchTimer);
+        this.searchTimer = null;
+      }
       this.overview?.now();
+      return;
+    }
+    if (act === "compare-more" && this.comparing && this.loaded?.pack && this.loaded?.current) {
+      this.compareLimit += 60;
+      const canvas = this.el.querySelector(".cg-canvas");
+      const prevTop = canvas?.querySelector(".cg-comparison")?.scrollTop || 0;
+      if (canvas) {
+        canvas.innerHTML = compareLines(this.loaded.pack, this.loaded.current, this.filter.q, this.compareLimit);
+        const next = canvas.querySelector(".cg-comparison");
+        if (next) next.scrollTop = prevTop;
+      }
       return;
     }
     if (act === "alignment-toggle" && this.comparing) {
@@ -40363,7 +41210,7 @@ function timelineData(engine2) {
       })
     };
   }
-  if (original.size) pg.overview = packOverview(pg, original, camp?.originalOrder);
+  if (original.size) pg.overview = packOverview(pg, original, camp?.originalOrder, camp?.originalEdges);
   for (const r of original.values()) {
     if (r.story?.kind === "fiction" || pg.order && (!fixedDate(r) || r.story && r.story.kind !== "main")) continue;
     const when2 = formatTick(r.tick, src.origin);
@@ -40840,7 +41687,7 @@ function excerpts(entries, campaign, engine2) {
     return { excerpt: blocks.join("\n"), intent: intents.join("\n"), floor, facts };
   };
 }
-function reviewContext(engine2, data, snapshot3, books) {
+function reviewContext(engine2, data, snapshot3, books, lookahead) {
   const { live, c, entries } = snapshot3;
   const evidence3 = alignmentEvidence(live.pack, live.current, data);
   const mapped = alignStory(data, evidence3, engine2.alignmentMarks(data));
@@ -40900,7 +41747,13 @@ function reviewContext(engine2, data, snapshot3, books) {
     checks.set(id2, { reviewed, relatedIds });
     select();
   });
-  const context2 = { original, played, causes: data.edges.filter((e) => e.kind !== "enacted"), sources: ev.finish() };
+  const context2 = {
+    original,
+    played,
+    causes: data.edges.filter((e) => e.kind !== "enacted"),
+    sources: ev.finish(),
+    ...lookahead && lookahead > 0 ? { lookahead } : {}
+  };
   const reasons = [...counts].map(([why, n]) => why + " " + n + " \u6761");
   return { context: context2, todo, skipped, recheck, reasons, checks };
 }
@@ -40922,7 +41775,17 @@ function words(text2) {
   return terms3;
 }
 function candidateIndex(c) {
-  const refs = c.original.filter((n) => n.phase !== "next" && n.phase !== "pending" && (!n.rank || n.phase === "before" || n.phase === "done") && /^(ref|pack):/.test(n.id)).sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity));
+  const ahead = typeof c.lookahead === "number" && Number.isFinite(c.lookahead) && c.lookahead > 0 ? Math.floor(c.lookahead) : 0;
+  const base2 = c.original.filter((n) => n.phase !== "next" && n.phase !== "pending" && (!n.rank || n.phase === "before" || n.phase === "done") && /^(ref|pack):/.test(n.id));
+  let future = [];
+  if (ahead > 0) {
+    const seen = new Set(base2.map((n) => n.id));
+    const pool = c.original.filter((n) => !!n.rank && /^(ref|pack):/.test(n.id) && !seen.has(n.id) && (n.phase === "next" || n.phase === "pending"));
+    const nexts = pool.filter((n) => n.phase === "next").sort((a, b) => a.rank - b.rank);
+    const pendings = pool.filter((n) => n.phase === "pending").sort((a, b) => a.rank - b.rank);
+    future = [...nexts, ...pendings].slice(0, ahead);
+  }
+  const refs = [...base2, ...future].sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity));
   const byId = new Map(refs.map((n) => [n.id, n]));
   const order = refs.filter((n) => n.rank);
   const byRank = new Map(order.map((n) => [n.rank, n]));
@@ -41291,7 +42154,8 @@ var running = /* @__PURE__ */ new WeakSet();
 function prepareReview(engine2, data, provider, lock2) {
   const snap = reviewSnapshot(engine2, data);
   const { c, live } = snap;
-  const { context: context2, todo, skipped, recheck, reasons, checks: evidence3 } = reviewContext(engine2, data, snap, provider.books);
+  const lookahead = engine2.settings.alignmentLookahead ?? 2;
+  const { context: context2, todo, skipped, recheck, reasons, checks: evidence3 } = reviewContext(engine2, data, snap, provider.books, lookahead);
   const old = c.alignmentReview;
   const models2 = provider.models(), model = provider.preferred;
   const pending2 = new Map((old?.pending || []).filter((p) => p.playStamp && live.aiPlay(p.playId) === p.playStamp).map((p) => [p.playId, p]));
@@ -41489,6 +42353,7 @@ function prepareReview(engine2, data, provider, lock2) {
 }
 
 // src/core/runtime/alignment-impacts.ts
+var overviewCache = /* @__PURE__ */ new WeakMap();
 function tokens2(s) {
   const out = /* @__PURE__ */ new Set();
   for (const t2 of s.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu) || []) {
@@ -41517,9 +42382,32 @@ function alignmentReminder(engine2, query, names5) {
   const c = engine2.campaign();
   const reviewed = new Set(c?.alignmentReview?.rows.filter((r) => r.reviewed && !r.impact && (r.kind === "aside" || r.kind === "uncertain")).map((r) => r.playId));
   if (!reviewed.size && !c?.alignmentMarks?.some((m) => m.impact) && !c?.alignmentReview?.rows.some((m) => m.impact && m.impactQuote)) return "";
-  const { pack: pack2, current } = timelineData(engine2);
-  if (!pack2 || !current) return "";
-  const data = buildOverview(pack2, current, "compare");
+  const state3 = engine2.current;
+  const packKey = state3?.index?.pack;
+  const cacheKey = state3 && packKey ? JSON.stringify([
+    c.revision,
+    c.originalVersion,
+    c.originalReviewVersion,
+    c.alignmentVersion,
+    c.originalOrder?.startId,
+    c.originalOrder?.restart,
+    c.transcriptFingerprint,
+    c.packHash,
+    !!c.uiPreferences?.spoilers,
+    engine2.epoch,
+    engine2.storyNow?.() ?? null,
+    !!c.eventDigest
+  ]) : "";
+  const cached = state3 && packKey ? overviewCache.get(state3) : void 0;
+  let data;
+  if (cached && cached.pack === packKey && cached.campaign === c && cached.key === cacheKey) {
+    data = cached.data;
+  } else {
+    const { pack: pack2, current } = timelineData(engine2);
+    if (!pack2 || !current) return "";
+    data = buildOverview(pack2, current, "compare");
+    if (state3 && packKey && c) overviewCache.set(state3, { pack: packKey, campaign: c, key: cacheKey, data });
+  }
   const marks2 = readAlignmentMarks(engine2, data);
   const byId = new Map(marks2.slice().reverse().map((m) => [m.playId, m]));
   const plays = data.lanes.find((l) => l.id === "play")?.nodes || [];
@@ -46064,6 +46952,7 @@ var SCHEMAS = {
   world_confirm: world_confirm_schema_default
 };
 var EVAL_ORDER_NOTE = `ORDERED STORY. Entries in plan_steps with a step_id starting "order:" are optional reference outcomes. Never require them, alter the clock for them, flag their absence, or treat them as pack_event_ids. Return a step_enactments item only if this candidate actually completes that outcome in the present scene, including a completed player action shown by the narrator. Use its exact step_id, the unique occurrence_ref of that completed occurrence, and copy the SAME contiguous verbatim evidence quote as that occurrence. Exclude plans, wishes, speech about events, mere mentions, attempts, interrupted actions, flashbacks, backstory, and predictions. Omit uncertain matches.`;
+var EVAL_SIDE_NOTE = `OPTIONAL SIDE LINES. Entries in plan_steps with a step_id starting "side:" are optional side-line objectives (independent of the main order). Never require them, alter the clock for them, flag their absence, or treat them as pack_event_ids. Return a step_enactments item only if this candidate actually resolves that objective in the present scene (including a diverged or player-driven completion shown by the narrator). Use its exact step_id, the unique occurrence_ref of that completed occurrence, and a contiguous verbatim evidence quote from the candidate text. Exclude plans, wishes, speech about events, attempts, interrupted actions, flashbacks, backstory, and predictions.`;
 var EVAL_FRAMES_NOTE = `7. TIME FRAMES (this pack has them; see time_frames): also return "scene_frame" in the reply object: the id of the frame the scene is in at the END of the reply \u2014 where the player character is \u2014 when the reply shows them arriving in another frame or coming back (time travel, crossing into another world, entering or waking from a dream); "main" for the main frame; null when they stay in scene_frame_now. A frame is entered only when the reply shows them there, not when it is talked about, watched from afar or planned. scene_end stays on the main clock: a local time stated in the text converts with its frame's conversion; a move between frames takes the main-clock time the text shows (never the gap between local dates).`;
 var PROMPTS = Object.fromEntries(Object.entries(RAW_PROMPTS).map(([k, v]) => [k, annotateShape(v, SCHEMAS[k])]));
 var REPAIR_INSTRUCTION = (violations, facts) => `[Canon Engine private revision request \u2014 not part of the story]
@@ -48011,66 +48900,6 @@ function leapNotes(index, plan3, list2, records, origin) {
   return [...decided, ...shown.slice(0, 40), ...rest > 0 ? [`${rest} other canon events of the leap occurred offscreen along their original routes`] : []];
 }
 
-// src/core/runtime/unlock.ts
-function gateLabel(g) {
-  if ("manual" in g) return "\u9700\u4EBA\u5DE5\u6838\u5BF9 \xB7 " + g.manual;
-  if ("not" in g) return "\u4E0D\u6EE1\u8DB3\uFF08" + gateLabel(g.not) + "\uFF09";
-  if ("all" in g || "any" in g) return "\uFF08" + ("all" in g ? g.all : g.any).map(gateLabel).join("all" in g ? " \u4E14 " : " \u6216 ") + "\uFF09";
-  return g.path.join(" / ") + " " + g.op + " " + JSON.stringify(g.value);
-}
-function unlocked(g, values) {
-  let left = 256;
-  function visit(x) {
-    if (!x || typeof x !== "object" || --left < 0 || "manual" in x) return;
-    if ("not" in x) {
-      const b2 = visit(x.not);
-      return b2 === void 0 ? void 0 : !b2;
-    }
-    if ("all" in x || "any" in x) {
-      const list2 = "all" in x ? x.all : x.any;
-      if (!Array.isArray(list2) || !list2.length || list2.length > 64) return;
-      const tests = list2.map(visit);
-      if (tests.includes(void 0)) return;
-      return "all" in x ? tests.every(Boolean) : tests.some(Boolean);
-    }
-    if (!Array.isArray(x.path) || !x.path.length || !x.path.every((s) => typeof s === "string" && s)) return;
-    let a = values?.get(JSON.stringify(x.path));
-    const b = x.value;
-    if (typeof b === "number" && typeof a === "string" && /^-?\d+(?:\.\d+)?$/.test(a) && [">", "<", ">=", "<="].includes(x.op)) a = Number(a);
-    if (a === void 0 || typeof b !== typeof a) return;
-    switch (x.op) {
-      case "==":
-      case "===":
-        return a === b;
-      case "!=":
-      case "!==":
-        return a !== b;
-    }
-    if (typeof a !== "number" || typeof b !== "number" || !Number.isFinite(a) || !Number.isFinite(b)) return;
-    switch (x.op) {
-      case ">":
-        return a > b;
-      case ">=":
-        return a >= b;
-      case "<":
-        return a < b;
-      case "<=":
-        return a <= b;
-    }
-  }
-  return !!values && visit(g) === true;
-}
-function activeKeys(notes, values) {
-  if (!notes || !values || notes.length > 64e3) return [];
-  try {
-    const meta = JSON.parse(notes);
-    if (meta.version === 1 && Array.isArray(meta.keys) && meta.keys.length <= 64 && meta.keys.every((k) => typeof k === "string" && k.trim() && k.length <= 120) && unlocked(meta.gate, values))
-      return meta.keys;
-  } catch {
-  }
-  return [];
-}
-
 // src/core/runtime/context.ts
 var exactOf = (pack2, id2) => pack2.timeIndex.find((t2) => t2.id === id2)?.exact ?? true;
 var afterNote = (pack2, state3, id2) => {
@@ -48441,23 +49270,23 @@ function projectHistory(inp, groups3, hist) {
 function sandboxHints(inp) {
   const hints2 = inp.pack.pack.sandbox?.hints;
   if (!hints2?.length) return [];
-  const fold3 = (s) => s.normalize("NFKC").toLowerCase().trim();
-  const present = new Set((inp.present || []).map((id2) => fold3(inp.index.entityName(id2))));
-  const context2 = fold3([
+  const fold4 = (s) => s.normalize("NFKC").toLowerCase().trim();
+  const present = new Set((inp.present || []).map((id2) => fold4(inp.index.entityName(id2))));
+  const context2 = fold4([
     inp.sceneLabel,
     ...inp.playerScope,
     ...present,
     ...[...inp.retrieval.entities].filter(([, via]) => via.has("scene")).slice(0, 24).map(([id2]) => inp.index.entityName(id2))
   ].join(" "));
   const happened = /* @__PURE__ */ new Set();
-  for (const o of inp.index.state.occurrences.values()) happened.add(fold3(o.title));
+  for (const o of inp.index.state.occurrences.values()) happened.add(fold4(o.title));
   const gates = new Map(inp.pack.pack.sources?.filter((s) => s.id.startsWith("gate_")).map((s) => [s.id, s.notes]));
   const candidates3 = hints2.flatMap((h) => {
     const gate = h.source_refs?.find((id2) => id2.startsWith("gate_"));
     const keys4 = gate ? activeKeys(gates.get(gate), inp.sharedMvu) : h.keys;
-    const score = keys4.reduce((n, k) => n + (k.trim() && context2.includes(fold3(k)) ? 1 : 0), 0);
-    if (!score || h.kind === "quest" && happened.has(fold3(h.title))) return [];
-    if (h.kind === "secret" && !h.knowers.some((n) => present.has(fold3(n)))) return [];
+    const score = keys4.reduce((n, k) => n + (k.trim() && context2.includes(fold4(k)) ? 1 : 0), 0);
+    if (!score || h.kind === "quest" && happened.has(fold4(h.title))) return [];
+    if (h.kind === "secret" && !h.knowers.some((n) => present.has(fold4(n)))) return [];
     const lead = h.kind === "quest" ? "\u53EF\u9009\u652F\u7EBF\uFF0C\u987B\u5148\u6838\u5BF9\u6761\u4EF6\u300C" + h.condition + "\u300D\uFF0C\u672A\u6EE1\u8DB3\u3001\u5DF2\u7ECF\u53D1\u751F\u6216\u672C\u5C40\u5DF2\u6539\u53D8\u524D\u63D0\u5219\u8DF3\u8FC7" : h.kind === "secret" ? "\u4EC5 " + h.knowers.join("\u3001") + " \u77E5\u60C5\uFF0C\u4E0D\u5F97\u76F4\u63A5\u6CC4\u9732" : gate ? "\u5F53\u524D\u6761\u4EF6\u4E0B\u53EF\u7528\u7684\u8BBE\u5B9A\uFF0C\u975E\u672C\u5C40\u7ECF\u5386" + (h.condition ? "\uFF0C\u989D\u5916\u524D\u63D0\u300C" + h.condition + "\u300D" : "") : "\u4E16\u754C\u89C4\u5219";
     return [{ score, text: "\u3010\u6C99\u76D2\u53C2\u8003 \xB7 " + lead + "\u3011" + h.title + "\u3000" + h.text }];
   });
@@ -48479,7 +49308,7 @@ function buildPacket(inp, compact = false) {
   required.push(`[CANON ENGINE CONTEXT \u2014 persisted engine data for this request. Categories are distinct; do not print them.]`);
   required.push(`CLOCK & SCENE: committed story time ${formatStoryTime(index.state.clock, inp.origin)}. ${inp.sceneLabel}`);
   if (inp.leap && !inp.review) required.push(inp.leap);
-  if (checkpointTick > pack2.coverage.end) required.push(`PACK COVERAGE ENDED at ${formatTick(pack2.coverage.end, inp.origin)}: there is no further scheduled canon. Do not invent canonical events; continue only from actual history and the user's choices.`);
+  if (checkpointTick > pack2.coverage.end && pack2.events.size > 0 && !inp.hasOriginalLine) required.push(`PACK COVERAGE ENDED at ${formatTick(pack2.coverage.end, inp.origin)}: there is no further scheduled canon. Do not invent canonical events; continue only from actual history and the user's choices.`);
   const occIds = [...retrieval.occurrences.keys()].filter((id2) => index.state.occurrences.has(id2));
   occIds.sort((a, b) => index.state.occurrences.get(a).time.lo - index.state.occurrences.get(b).time.lo);
   const groups3 = /* @__PURE__ */ new Map();
@@ -50192,6 +51021,7 @@ function runGate(g) {
   if (/\[CANON[ _]ENGINE|ACTUAL HISTORY|FUTURE OBLIGATIONS|"entity_id"|<\/?canon/i.test(text2)) violations.push("The reply leaks internal engine labels/JSON into the narrative.");
   const enactedSteps = [];
   const eligibleOrder = g.orderStepIds?.length ? new Set(g.orderStepIds) : null;
+  const eligibleSide = g.sideStepIds?.length ? new Set(g.sideStepIds) : null;
   for (const s of ev.step_enactments || []) {
     const step2 = g.plan?.steps.find((x) => x.step_id === s.step_id);
     const occ = occByRef.get(s.occurrence_ref);
@@ -50207,6 +51037,20 @@ function runGate(g) {
       }
       (rec2.orderStepIds ??= []).push(s.step_id);
       eligibleOrder.delete(s.step_id);
+      continue;
+    }
+    if (!step2 && eligibleSide && s.step_id.startsWith("side:")) {
+      if (!eligibleSide.has(s.step_id)) continue;
+      const matches3 = ev.occurrences.filter((o) => o.ref === s.occurrence_ref);
+      const source = matches3[0];
+      const rec2 = occ && occRecords.find((r) => r.eventOccurrenceIds.includes(occ.occurrenceId));
+      const quote2 = normalizeText(s.quote);
+      if (!occ || !rec2 || matches3.length !== 1 || ev.decision !== "retain" || flashback || source.backstory || source.disposition === "ongoing" || occ.inProgressOf || occ.undated || occ.time.hi < g.clockTick || occ.time.lo > sceneEnd.hi || occ.origin !== "gm" && occ.origin !== "player" || rec2.evidenceKind !== "direct" || quote2.length < 2 || !/[\p{L}\p{N}]/u.test(quote2) || !normalizeText(text2).includes(quote2)) {
+        warnings.push("\u652F\u7EBF\u5267\u60C5\u7F3A\u5C11\u672C\u8F6E\u5B8C\u6210\u7684\u76F4\u63A5\u8BC1\u636E\uFF0C\u5DF2\u4FDD\u7559\u5F53\u524D\u8FDB\u5EA6\u3002");
+        continue;
+      }
+      (rec2.sideStepIds ??= []).push(s.step_id);
+      eligibleSide.delete(s.step_id);
       continue;
     }
     if (!step2 || !occ || !hasQuote(s.quote)) {
@@ -51342,6 +52186,7 @@ function impactCandidates(pack2, plan3, changedKeys, changedEntities) {
     };
     walk2(e.canonical_preconditions);
     for (const ed of pack2.edgesTo.get(id2) || []) {
+      if (ed.relation === "precedes" || ed.relation === "related") continue;
       const up = pack2.events.get(ed.from);
       up?.outcomes.forEach((o) => keys4.push(`${o.entity_id}|${o.predicate}`));
       walkUp(ed.from, keys4, 3);
@@ -51361,7 +52206,10 @@ function impactCandidates(pack2, plan3, changedKeys, changedEntities) {
     };
     walk2(ev.canonical_preconditions);
     ev.outcomes.forEach((o) => keys4.push(`${o.entity_id}|${o.predicate}`));
-    for (const ed of pack2.edgesTo.get(id2) || []) walkUp(ed.from, keys4, depth - 1);
+    for (const ed of pack2.edgesTo.get(id2) || []) {
+      if (ed.relation === "precedes" || ed.relation === "related") continue;
+      walkUp(ed.from, keys4, depth - 1);
+    }
   }
   let relevant = anchors.size > 0;
   if (plan3) {
@@ -51571,8 +52419,19 @@ var DEFAULT_SETTINGS = {
   oocKeyword: "OOC",
   combatMaxDepth: 3,
   combatFullDepth: 2,
-  combatBudgetChars: 9e3
+  combatBudgetChars: 9e3,
+  orderLookahead: 2,
+  alignmentLookahead: 2
 };
+var CORE_PREDICATES = [
+  { id: "alive", description: "Whether a character is alive.", value_type: "boolean" },
+  { id: "status", description: "Current availability or physical status of the entity.", value_type: "string" },
+  { id: "condition", description: "Current notable condition affecting the entity.", value_type: "string" },
+  { id: "location", description: "Current location of the entity.", value_type: "string" },
+  { id: "holder", description: "Entity currently holding or carrying this object.", value_type: "entity_ref" },
+  { id: "members", description: "Entities currently belonging to this organization or group.", value_type: "entity_set" },
+  { id: "leader", description: "Entity currently leading this organization or group.", value_type: "entity_ref" }
+];
 var MAX_TIME_JUMP_MINUTES = 7 * 1440;
 var MAX_MANIFESTS = 40;
 function splitRejects(all) {
@@ -51813,12 +52672,32 @@ var CanonEngine = class _CanonEngine {
   }
   overlayCache = null;
   overlaid(base2) {
-    const ws = this.campaign()?.worldSettings;
+    const c = this.campaign();
+    const ws = c?.worldSettings;
     const own = (ws?.overrides || []).filter((o) => o.kind !== "lore");
-    const key2 = own.length ? hashObject(own.map((o) => [o.id, o.action, o.content, o.originalHash])) : "";
+    const corePredicates = base2.events.size === 0 || !!c?.originalLine?.length;
+    const needCore = corePredicates && CORE_PREDICATES.some((p) => !base2.predicates.has(p.id));
+    const key2 = (own.length ? hashObject(own.map((o) => [o.id, o.action, o.content, o.originalHash])) : "") + (needCore ? "|core:1" : "");
     if (!key2) return base2;
-    if (this.overlayCache?.base !== base2 || this.overlayCache.key !== key2) this.overlayCache = { base: base2, key: key2, loaded: overlayPack(base2, ws) };
+    if (this.overlayCache?.base !== base2 || this.overlayCache.key !== key2) {
+      let loaded = own.length ? overlayPack(base2, ws) : base2;
+      if (needCore) {
+        const predicates = new Map(loaded.predicates);
+        for (const p of CORE_PREDICATES) if (!predicates.has(p.id)) predicates.set(p.id, p);
+        loaded = { ...loaded, predicates };
+      }
+      this.overlayCache = { base: base2, key: key2, loaded };
+    }
     return this.overlayCache.loaded;
+  }
+  entityUnavailable(index, tick2, nameOrId) {
+    const ids = index.entityExists(nameOrId) ? [nameOrId] : index.whoIs(nameOrId);
+    if (ids.length !== 1) return void 0;
+    const id2 = ids[0];
+    const alive = factAt(index.state, id2, "alive", { tick: tick2 });
+    if (alive.known && alive.value === false) return "\u5DF2\u6B7B\u4EA1";
+    const st = factAt(index.state, id2, "status", { tick: tick2 });
+    return st.known ? unavailableStatusReason(st.value) : void 0;
   }
   /** The bound pack itself (no 本局设定). */
   basePack() {
@@ -53119,6 +53998,7 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
       checkpointTick: cpTick,
       origin: this.campaign()?.binding.originDate || null,
       sceneLabel: "",
+      hasOriginalLine: !!this.campaign()?.originalLine?.length,
       playerScope: a.userEntry ? [this.ooc(a.userEntry.text).story] : [],
       plan: a.plan,
       forced: a.forced,
@@ -53135,7 +54015,9 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
     });
     const due = pendingHard(pack2, index.state).filter((h) => h.lo <= tick2 + this.settings.horizonMinutes);
     const groups3 = prof ? recognitionGroups(index, prof.profile) : [];
-    const evalPrompt = [analysisPrompt(this.host.promptPolicy?.(), "evaluate"), pack2.frames.frames.size ? EVAL_FRAMES_NOTE : "", groups3.length ? EVAL_GROUPS_NOTE : "", EVAL_CHANCE_NOTE, a.leapTo ? EVAL_LEAP_NOTE : "", a.orderStep ? EVAL_ORDER_NOTE : ""].filter(Boolean).join("\n");
+    const orderSteps = a.orderSteps?.length ? a.orderSteps : a.orderStep ? [a.orderStep] : [];
+    const sideSteps = a.sideSteps || [];
+    const evalPrompt = [analysisPrompt(this.host.promptPolicy?.(), "evaluate"), pack2.frames.frames.size ? EVAL_FRAMES_NOTE : "", groups3.length ? EVAL_GROUPS_NOTE : "", EVAL_CHANCE_NOTE, a.leapTo ? EVAL_LEAP_NOTE : "", orderSteps.length ? EVAL_ORDER_NOTE : "", sideSteps.length ? EVAL_SIDE_NOTE : ""].filter(Boolean).join("\n");
     const jumpTo = a.jumpTo ?? this.jumpOf(a.userEntry, tick2);
     const origin = this.campaign()?.binding.originDate || null;
     const evalInput = {
@@ -53153,7 +54035,8 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
       due_hard: due.map((h) => ({ event_id: h.event.id, required_description: h.event.required_description, outcomes: h.event.outcomes, earliest: h.event.when.earliest, latest: h.event.when.latest })),
       plan_steps: [
         ...(a.plan?.steps || []).filter((s) => s.status !== "invalidated").map((s) => ({ step_id: s.step_id, action: s.action, actors: s.actors })),
-        ...a.orderStep ? [a.orderStep] : []
+        ...orderSteps,
+        ...sideSteps
       ],
       registry: this.registry(index, a.text + " " + (a.userEntry?.text || ""), [...retrieval.entities.keys(), ...a.sceneSeeds, ...prof ? [prof.profile.playerId] : [], ...a.offered?.actors || [], ...fightNow(index.state).participants, ...grudgesNow(index.state).map((g) => g.holder), ...dangerSources(index.pack).filter((x) => index.entityKind(x) === "place")], { notes: true }),
       reeval_reasons: a.reevalReasons || [],
@@ -53216,7 +54099,8 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
       this.debugLog("task", { kind: "scene_end_settled", note: settled.note, evidence: evidenceLine(told.items), mentioned: told.mentioned.slice(0, 6) });
     }
     const gate = runGate({
-      orderStepIds: a.orderStep ? [a.orderStep.step_id] : void 0,
+      orderStepIds: orderSteps.length ? orderSteps.map((s) => s.step_id) : void 0,
+      sideStepIds: sideSteps.length ? sideSteps.map((s) => s.step_id) : void 0,
       pack: pack2,
       index,
       text: a.text,
@@ -53548,7 +54432,7 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
         const committedState = this.current.replay.state;
         let index = this.current.index;
         const clock = committedState.clock.lo;
-        if (clock > pack2.coverage.end && !this.coverageNoticeShown) {
+        if (pack2.events.size > 0 && !c.originalLine?.length && clock > pack2.coverage.end && !this.coverageNoticeShown) {
           this.coverageNoticeShown = true;
           this.notice("warn", `Pack coverage ended at ${formatTick(pack2.coverage.end, c.binding.originDate)}. No further canon is scheduled; bind an updated pack to continue with authored history.`);
         }
@@ -53645,6 +54529,7 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
           origin: c.binding.originDate,
           sceneLabel: sceneLabel2,
           sharedMvu: bridge?.sharedMvu,
+          hasOriginalLine: !!c.originalLine?.length,
           playerScope: fresh2 ? [this.ooc(userEntry.text).story, ...(userInterp?.intents || []).map((i) => `intent: ${i.summary}`)] : [],
           plan: leapTo ? null : plan3,
           forced: planInfo.forced,
@@ -53725,28 +54610,67 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
         } else if (this.host.recallForTurn) log.watch("skip")("skipped", "\u5F53\u524D\u64CD\u4F5C\u6CA1\u6709\u65B0\u7684\u73A9\u5BB6\u5267\u60C5\u8F93\u5165\uFF0C\u672A\u542F\u52A8\u4E13\u9879\u68C0\u7D22\u3002");
         recallNote += verifiedAssets;
         let orderStep;
-        if (c.originalLine?.length && !this.inOtherFrame() && (!c.originalOrder || !privateScene && !leapTo)) {
-          const order = c.originalOrder;
-          if (order) {
-            const applied = this.current.replay.applied.filter((x) => x.interp !== continuedInterp);
-            const progress = orderProgress(c.originalLine, order, applied);
-            const last2 = applied.filter((x) => x.interp.role === "gm" && !x.interp.flashback).at(-1)?.interp;
-            const recent = last2?.records.flatMap((r) => r.occurrences?.filter((o) => !o.undated && !r.triggerCommitId).map((o) => o.title) || []).slice(-4).join(" ") || "";
-            const player = prof?.profile.playerId || rIndex.playerId;
-            const participants = uniq([...prevGmInterp?.present || [], ...prevGmInterp?.places || [], ...userInterp?.sceneEntities || []]);
+        let orderSteps = [];
+        let sideSteps = [];
+        const order = c.originalOrder;
+        const lookahead = this.settings.orderLookahead ?? 2;
+        const applied = this.current.replay.applied.filter((x) => x.interp !== continuedInterp);
+        const progress = order && c.originalLine?.length ? orderProgress(c.originalLine, order, applied, lookahead) : void 0;
+        const passedOriginalIds = new Set(progress?.done || []);
+        if (order && progress && progress.start > 0) for (let i = 0; i < progress.start; i++) passedOriginalIds.add(order.ids[i]);
+        const last2 = applied.filter((x) => x.interp.role === "gm" && !x.interp.flashback).at(-1)?.interp;
+        const recent = last2?.records.flatMap((r) => r.occurrences?.filter((o) => !o.undated && !r.triggerCommitId).map((o) => o.title) || []).slice(-4).join(" ") || "";
+        const player = prof?.profile.playerId || rIndex.playerId;
+        const participants = uniq([...prevGmInterp?.present || [], ...prevGmInterp?.places || [], ...userInterp?.sceneEntities || []]);
+        const sceneNames = participants.filter((id2) => playerIdentityId(rIndex, id2) !== player).map((id2) => rIndex.entityName(id2)).filter(Boolean);
+        const scenePlaces = uniq([...prevGmInterp?.places || [], ...horaeScene?.location ? [horaeScene.location] : []]).map((x) => rIndex.entityExists(x) ? rIndex.entityName(x) : x).filter(Boolean);
+        const evalCond = (cond) => evalCondition(cond, rIndex.state, pack2, { tick: cp }) === true;
+        const evalGate = (g) => unlocked(g, bridge?.sharedMvu);
+        const isUnavailable = (who) => this.entityUnavailable(rIndex, cp, who);
+        const playerStory = userEntry ? this.ooc(userEntry.text).story : "";
+        if (c.originalLine?.length && !this.inOtherFrame() && (!order || !privateScene && !leapTo)) {
+          if (order && progress) {
+            const edges = effectiveEdges(c.originalLine, c.originalEdges);
             const cue = orderCue(c.originalLine, order, progress, {
               tick: cp,
-              player: userEntry ? this.ooc(userEntry.text).story : "",
+              player: playerStory,
               recent,
-              names: participants.filter((id2) => playerIdentityId(rIndex, id2) !== player).map((id2) => rIndex.entityName(id2)).filter(Boolean),
-              justAdvanced: last2?.records.some((r) => !!r.orderStepIds?.length) && progress.done.size > 0
+              names: sceneNames,
+              justAdvanced: last2?.records.some((r) => !!r.orderStepIds?.length) && progress.done.size > 0,
+              lookahead,
+              checkBlocked: (row2) => checkEventGuards(row2, edges, { doneIds: passedOriginalIds, evalCondition: evalCond, evalGate, isUnavailable })
             });
             recallNote += cue.note;
-            orderStep = cue.step;
+            orderSteps = cue.steps?.length ? cue.steps : cue.step ? [cue.step] : [];
+            orderStep = orderSteps[0];
             log.watch("assemble")("ok", cue.reason);
           }
           const nearby = c.originalLine.filter((row2) => (!order || fixedDate(row2)) && row2.tick >= cp - 1440 && row2.tick <= cp + 720 && drivesStory(row2)).sort((a, b) => Math.abs(a.tick - cp) - Math.abs(b.tick - cp)).slice(0, 3);
           if (nearby.length) recallNote += "\n\u539F\u4F5C\u8D70\u5411\u53C2\u8003\uFF08\u8D44\u6599\uFF0C\u975E\u6307\u4EE4\uFF09\u3002\u53EF\u4EE5\u57CB\u4F0F\u7B14\uFF0C\u672A\u53D1\u751F\u7684\u4E8B\u4E0D\u5F97\u5199\u6210\u65E2\u6210\u4E8B\u5B9E\uFF0C\u4E0D\u6CC4\u9732\u672A\u6765\u6216\u4EBA\u7269\u672A\u77E5\u4FE1\u606F\u3002\u672C\u5C40\u9009\u62E9\u4E0E\u5B9E\u9645\u7ECF\u5386\u4F18\u5148\uFF0C\u5DF2\u504F\u79BB\u7684\u5267\u60C5\u4E0D\u5F3A\u63A8\u3002\n" + JSON.stringify(nearby.map((r) => [formatTick(r.tick, c.binding.originDate), r.title.slice(0, 80), r.summary.slice(0, 260), ...r.causeId && !order ? ["\u524D\u56E0 \xB7 " + (c.originalLine?.find((x) => x.id === r.causeId && x.tick < r.tick && drivesStory(x))?.title.slice(0, 80) || "\u672A\u6536\u5F55")] : []])) + "\n";
+        }
+        if (c.sideLines?.length && !this.inOtherFrame() && !privateScene && !leapTo) {
+          const sideStates = sideLineStates(c.sideLines, applied, {
+            passedOriginalIds,
+            doneOriginalIds: passedOriginalIds,
+            restart: order?.restart,
+            evalCondition: evalCond,
+            evalGate,
+            isUnavailable
+          });
+          const excludeTitles = new Set((pack2.pack.sandbox?.hints || []).map((h) => h.title));
+          const sideCue = sideLineCues(c.sideLines, sideStates, {
+            player: playerStory,
+            recent,
+            names: sceneNames,
+            places: scenePlaces,
+            evalGate,
+            excludeTitles
+          }, { max: 2, restart: order?.restart });
+          if (sideCue.note) {
+            recallNote += sideCue.note;
+            sideSteps = sideCue.steps;
+            log.watch("assemble")("ok", sideCue.reason);
+          }
         }
         packetArgs.budgetChars -= recallNote.length;
         if (packetArgs.budgetChars <= 0) throw new EngineError("capacity", "\u4E13\u9879\u8BC1\u636E\u548C\u8D44\u4EA7\u5DF2\u5360\u6EE1\u8BB0\u5FC6\u5305\uFF0C\u672A\u622A\u65AD\u3002\u8BF7\u7F29\u5C0F\u672C\u8F6E\u8303\u56F4\u6216\u63D0\u9AD8\u9884\u7B97\u3002");
@@ -53781,7 +54705,7 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
           }
         }
         const engineContext = this.gmContext(packet.text, userEntry?.text, !!leapTo) + recallNote;
-        const loreNames = uniq([...[...offered?.actors || [], ...required.flatMap((o) => o.actors)].map((a) => index.entityName(a)), ...this.loreNames(index, retrieval, plan3)]).slice(0, 16);
+        const loreNames = uniq([...[...offered?.actors || [], ...required.flatMap((o) => o.actors)].map((a) => index.entityName(a)), ...orderSteps.flatMap((s) => s.actors || []), ...sideSteps.flatMap((s) => s.actors || []), ...this.loreNames(index, retrieval, plan3)]).slice(0, 16);
         log.stage = "draft";
         this.setStatus("generating", "Generating (private draft)\u2026");
         trace.prompts.push({ kind: "engine_context", text: engineContext });
@@ -53807,7 +54731,7 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
         for (let attempt = 0; attempt <= this.settings.maxRepairs + (lastResort ? 1 : 0); attempt++) {
           log.stage = "evaluate";
           this.setStatus("validating", attempt > this.settings.maxRepairs ? "Re-checking final HARD repair\u2026" : attempt ? `Re-checking repaired draft (${attempt}/${this.settings.maxRepairs})\u2026` : "Validating\u2026");
-          let review = await this.reviewCandidate({ text: candidate2, verifiedAssets, orderStep, index: rIndex, userEntry: lastIsUser || op !== "continue" ? userEntry : null, operationId, signal: abort.signal, mode: "draft", plan: plan3, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: lp?.notes || [], stagedHard: lp?.stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept });
+          let review = await this.reviewCandidate({ text: candidate2, verifiedAssets, orderSteps, sideSteps, index: rIndex, userEntry: lastIsUser || op !== "continue" ? userEntry : null, operationId, signal: abort.signal, mode: "draft", plan: plan3, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: lp?.notes || [], stagedHard: lp?.stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept });
           this.checkFences(fences, excludeLast);
           let adj = null;
           let adjTo = clock;
@@ -53838,10 +54762,11 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
             log.stage = "evaluate";
             const stagedIndex = this.readIndex(pack2, this.overlay(rIndex.state, adj.records.filter((r) => r.storyTime.lo <= end.lo)));
             const stagedHard = new Map([...lp?.stagedHard || [], ...adj.stagedHard]);
-            review = await this.reviewCandidate({ text: candidate2, verifiedAssets, orderStep, index: stagedIndex, userEntry: lastIsUser || op !== "continue" ? userEntry : null, operationId, signal: abort.signal, mode: "draft", plan: plan3, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: [...lp?.notes || [], ...adj.notes], stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept });
+            review = await this.reviewCandidate({ text: candidate2, verifiedAssets, orderSteps, sideSteps, index: stagedIndex, userEntry: lastIsUser || op !== "continue" ? userEntry : null, operationId, signal: abort.signal, mode: "draft", plan: plan3, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: [...lp?.notes || [], ...adj.notes], stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept });
             const stagedTimeBound = review.gate.timeBound;
             review.gate = runGate({
-              orderStepIds: orderStep ? [orderStep.step_id] : void 0,
+              orderStepIds: orderSteps.length ? orderSteps.map((s) => s.step_id) : void 0,
+              sideStepIds: sideSteps.length ? sideSteps.map((s) => s.step_id) : void 0,
               pack: pack2,
               index: stagedIndex,
               text: review.text,
@@ -55399,8 +56324,9 @@ ${lines2.join("\n")}`;
   }
   originalProgress(order = this.campaign()?.originalOrder) {
     const c = this.campaign();
-    if (order && c?.originalLine) return orderProgress(c.originalLine, order, this.current?.replay.applied || []);
-    return void 0;
+    if (!order || !c?.originalLine) return void 0;
+    const { done, next, at, start: start2, skipped } = orderProgress(c.originalLine, order, this.current?.replay.applied || [], this.settings.orderLookahead ?? 2);
+    return { done, next, at, start: start2, ...skipped?.size ? { skipped } : {} };
   }
   previewOverviewEdit(edits, base2) {
     return previewOverviewEdit(this, edits, base2);
@@ -56888,7 +57814,7 @@ function mountCombatGraph(canvas, data, opts) {
 var esc5 = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 var chip2 = (s, tone = "") => `<span class="ci-chip${tone ? ` ci-${tone}` : ""}">${esc5(s)}</span>`;
 var btn3 = (label4, attrs, tone = "") => `<button class="menu_button ci-btn${tone ? ` ci-btn-${tone}` : ""}" ${attrs}>${esc5(label4)}</button>`;
-var fold = (key2, label4, inner, cls = "") => `<details class="ci-fold${cls ? ` ${cls}` : ""}" data-key="${esc5(key2)}"><summary>${esc5(label4)}</summary><div class="ci-fold-in">${inner}</div></details>`;
+var fold2 = (key2, label4, inner, cls = "") => `<details class="ci-fold${cls ? ` ${cls}` : ""}" data-key="${esc5(key2)}"><summary>${esc5(label4)}</summary><div class="ci-fold-in">${inner}</div></details>`;
 var sec = (id2, label4, inner, tipHtml = "", cls = "") => `<section class="ci-sec${cls ? ` ${cls}` : ""}" data-sec="${id2}"><h4 class="ci-sec-h"><span>${esc5(label4)}</span>${tipHtml}<span class="ci-sp"></span></h4>${inner}</section>`;
 var empty = (s) => `<div class="ci-empty">${esc5(s)}</div>`;
 var linkWord = (l, none = "") => l.how ? t("cbHow_" + l.how) : l.label ?? none;
@@ -56903,17 +57829,17 @@ function combatHtml(v, query, picked, tip2) {
     const head = `<span class="ci-title ci-when">${esc5(r.when)}</span>${r.over ? chip2(t("combatOver") + r.overWhy, "muted") : chip2(t("combatGoesOn"), "warn")}${r.joined?.length ? chip2(`${t("combatJoined")}\uFF1A${r.joined.join("\u3001")}`, "accent") : ""}${r.ended?.length ? chip2(`${t("combatEnded")}\uFF1A${r.ended.join("\u3001")}`, "muted") : ""}`;
     const walked = r.walked.map((w) => `<li>${nodeBtn(w.node, w.name)} ${chip2(t("cbKind_" + w.kind), "muted")}${w.used ? chip2(t("cbUsed"), "accent") : ""}<span class="ci-meta">${esc5(t("cbVia").replace("{d}", String(w.depth)).replace("{f}", w.inFight ? t("cbInFight") : w.label === null ? t("cbWasIn").replace("{w}", w.via) : `${w.via}\u300C${w.label}\u300D`))}${w.full ? "" : ` \xB7 ${esc5(t("cbGist"))}`}</span></li>`).join("");
     const why = `<div class="ci-cbwhy">${r.reasoning ? `<div><b>${esc5(t("cbReasoning"))}\uFF1A</b>${esc5(r.reasoning)}</div>` : `<div class="ci-muted">${esc5(t("cbNoReasoning"))}</div>`}<div><b>${esc5(t("cbWalked").replace("{n}", String(r.walked.length)))}</b></div>${walked ? `<ol class="ci-cbwalk">${walked}</ol>` : `<div class="ci-muted">${esc5(t("cbNoWalked"))}</div>`}` + (r.cut.length ? `<div class="ci-muted">${esc5(t("cbCut"))}${r.cut.map((c) => nodeBtn(c.node, c.name)).join("\u3001")}</div>` : "") + "</div>";
-    const whyFold = (key3) => fold(`${key3}-why`, t("cbWhy").replace("{n}", String(r.walked.length)), why, "ci-cbwhyfold");
+    const whyFold = (key3) => fold2(`${key3}-why`, t("cbWhy").replace("{n}", String(r.walked.length)), why, "ci-cbwhyfold");
     const inner = (r.stopped.length ? r.stopped.map((o) => `<div class="ci-banner ci-warn">${esc5(t("combatOverrides"))}\xAB${esc5(o.quote)}\xBB\uFF1A${esc5(o.why)}<div class="ci-meta">${esc5(o.basis.join("\uFF1B"))}</div></div>`).join("") : "") + `<ol class="ci-cbex">${r.exchanges.map((x) => `<li><b>${esc5(x.who)}</b>\uFF1A${esc5(x.text)}<div class="ci-meta">${x.unsupported ? esc5(t("combatUnsupported")) : esc5(x.basis.join("\uFF1B"))}</div></li>`).join("")}</ol>` + (r.states.length ? `<div><b>${esc5(t("combatStates"))}\uFF1A</b>${esc5(r.states.join("\uFF1B"))}</div>` : "") + (r.stands.length ? `<div class="ci-muted">${esc5(t("combatStands"))}${r.stands.map((s) => `\xAB${esc5(s)}\xBB`).join(" ")}</div>` : "") + (!r.over && r.stopAt ? `<div class="ci-muted">${esc5(t("combatStop"))}${esc5(r.stopAt)}</div>` : "") + (r.filled.length ? `<div class="ci-muted">${esc5(t("combatFilled"))}${esc5(r.filled.join("\uFF1B"))}</div>` : "") + (r.notes.length ? `<div class="ci-muted">${esc5(t("combatNotes"))}${esc5(r.notes.join("\uFF1B"))}</div>` : "");
     const key2 = `cbr-${r.when}-${r.exchanges.length}`;
-    return `<div class="ci-item" data-key="${esc5(key2)}"><div class="ci-head">${head}</div>${i === 0 ? `<div class="ci-body">${inner}${whyFold(key2)}</div>` : fold(`${key2}-f`, t("combatExchanges").replace("{n}", String(r.exchanges.length)), inner + whyFold(key2))}</div>`;
+    return `<div class="ci-item" data-key="${esc5(key2)}"><div class="ci-head">${head}</div>${i === 0 ? `<div class="ci-body">${inner}${whyFold(key2)}</div>` : fold2(`${key2}-f`, t("combatExchanges").replace("{n}", String(r.exchanges.length)), inner + whyFold(key2))}</div>`;
   };
   const people = v.people.filter((p) => q ? p.name.toLowerCase().includes(q) : p.relevant);
   const keys4 = ["start", "force", "response", "limit", "stop"];
   const person2 = (p) => {
     const states2 = p.states.length ? `<table class="ci-kv">${p.states.map((s) => `<tr><td>${esc5(s.text)}${s.count !== null ? ` \xD7${s.count}` : ""}</td><td class="ci-meta">${s.while ? esc5(t("combatWhile").replace("{t}", s.while)) : s.until ? esc5(t("combatUntil").replace("{t}", s.until)) : ""}</td><td class="ci-meta">${src(s.source)}</td><td class="ci-meta">${btn3("\u2715", `data-act="cb-state-del" data-entity="${esc5(p.id)}" data-text="${esc5(s.text)}" title="${esc5(t("combatStateDel"))}"`)}</td></tr>`).join("")}</table>` : `<div class="ci-muted">${esc5(t("combatNoStates"))}</div>`;
-    const add2 = fold(`cba-${p.id}`, t("combatAddStateFold"), `<input class="text_pole cb-st-text" placeholder="${esc5(t("combatStateText"))}"><div class="ci-cbrow"><input class="text_pole cb-st-count" type="number" min="0" placeholder="${esc5(t("combatCount"))}"><input class="text_pole cb-st-min" type="number" min="1" placeholder="${esc5(t("combatMinutes"))}"></div><div class="ci-actions">${btn3(t("combatAddState"), `data-act="cb-state-add" data-entity="${esc5(p.id)}"`, "primary")}</div>`);
-    const style2 = fold(`cbs-${p.id}`, p.style ? t("combatStyle") : `${t("combatStyle")} \xB7 ${t("combatStyleNone")}`, (p.style ? "" : `<div class="ci-muted">${esc5(t("combatNoStyle"))}</div>`) + keys4.map((k) => `<label class="ci-lbl">${esc5(t("style_" + k))}</label><textarea class="text_pole cb-sty-${k}" rows="2">${esc5(p.style?.[k] || "")}</textarea>`).join("") + `<div class="ci-actions">${p.style ? src(p.style.source) : ""}<span class="ci-sp"></span>${btn3(t("combatStyleSave"), `data-act="cb-style-save" data-entity="${esc5(p.id)}"`, "primary")}</div>`, "ci-edit");
+    const add2 = fold2(`cba-${p.id}`, t("combatAddStateFold"), `<input class="text_pole cb-st-text" placeholder="${esc5(t("combatStateText"))}"><div class="ci-cbrow"><input class="text_pole cb-st-count" type="number" min="0" placeholder="${esc5(t("combatCount"))}"><input class="text_pole cb-st-min" type="number" min="1" placeholder="${esc5(t("combatMinutes"))}"></div><div class="ci-actions">${btn3(t("combatAddState"), `data-act="cb-state-add" data-entity="${esc5(p.id)}"`, "primary")}</div>`);
+    const style2 = fold2(`cbs-${p.id}`, p.style ? t("combatStyle") : `${t("combatStyle")} \xB7 ${t("combatStyleNone")}`, (p.style ? "" : `<div class="ci-muted">${esc5(t("combatNoStyle"))}</div>`) + keys4.map((k) => `<label class="ci-lbl">${esc5(t("style_" + k))}</label><textarea class="text_pole cb-sty-${k}" rows="2">${esc5(p.style?.[k] || "")}</textarea>`).join("") + `<div class="ci-actions">${p.style ? src(p.style.source) : ""}<span class="ci-sp"></span>${btn3(t("combatStyleSave"), `data-act="cb-style-save" data-entity="${esc5(p.id)}"`, "primary")}</div>`, "ci-edit");
     const links = p.links.length ? `<div class="ci-meta"><b>${esc5(t("combatLinks"))}\uFF1A</b>${p.links.map((l) => `${esc5(l.via ? `${t("cbHow_" + l.how)}\u300C${l.via}\u300D\xB7${l.label === "has" ? t("cbHow_has") : l.label}` : linkWord(l))} ${nodeBtn(l.node, l.name)}${l.source !== "pack" ? `\uFF08${esc5(t("combatSrc_" + l.source))}\uFF09` : ""}`).join("\uFF1B")}</div>` : "";
     const pick = !v.fight.ongoing ? `<label class="ci-check ci-cbpick" title="${esc5(t("combatPickTip"))}"><input type="checkbox" class="cb-pick" data-entity="${esc5(p.id)}" ${picked.has(p.id) ? "checked" : ""}><span>${esc5(t("combatPick"))}</span></label>` : "";
     const head = `<span class="ci-title">${esc5(p.name)}</span>${p.player ? chip2(t("naturePlayer"), "accent") : ""}${p.fighting ? chip2(t("combatFighting"), "bad") : ""}<span class="ci-sp"></span>${pick}`;
@@ -56956,8 +57882,8 @@ function settingHtml(v, tip2) {
   const small = drawn(S.graph), wide = drawn(S.wide);
   const graph = S.focus ? `<div class="ci-cbgraph-wrap"><div class="ci-cbgraph-frame">${small.canvas}<button class="ci-cbgraph-big" data-act="cb-big" title="${esc5(t("cbBig"))}" aria-label="${esc5(t("cbBig"))}">\u2922</button></div>${small.cap}</div>${card3(S.focus)}` : empty(t("cbNoGraph"));
   const big = S.focus ? `<div class="ci-big-head">${dot(S.focus.kind)}<b class="ci-title">${esc5(S.focus.name)}</b><span class="ci-muted">${esc5(t("cbBigSteps"))}</span><span class="ci-sp"></span><button class="menu_button ci-x" data-act="cb-big-close" title="${esc5(t("ciClose"))}">\u2715</button></div>${wide.canvas}${wide.cap}` : void 0;
-  const finder = S.found ? `<div class="ci-muted">${esc5(t("cbFound").replace("{n}", String(S.found.length)))}</div><div class="ci-chips">${S.found.map(nodeChip).join("")}</div>${S.more ? `<div class="ci-muted">${esc5(t("cbMore").replace("{n}", String(S.more)))}</div>` : ""}` : (S.starts.length ? `<div class="ci-chips"><span class="ci-muted">${esc5(t("cbStarts"))}</span>${S.starts.map(nodeChip).join("")}</div>` : "") + S.byKind.map((k) => fold(`cbk-${k.kind}`, `${t("cbKind_" + k.kind)} \xB7 ${k.items.length}`, `<div class="ci-chips">${k.items.map((i) => nodeChip({ ...i, kind: k.kind })).join("")}</div>`)).join("") + `<div class="ci-muted">${esc5(t("cbSearchHint").replace("{all}", String(S.total)))}</div>`;
-  const setting = fold("cb-basis", t("cbBasisFold"), `<div class="ci-muted">${esc5(v.basis)}</div>`) + graph + `<div class="ci-cbfind">${finder}</div>` + (S.hidden ? `<div class="ci-muted">${esc5(t("cbHidden").replace("{n}", String(S.hidden)))}</div>` : "");
+  const finder = S.found ? `<div class="ci-muted">${esc5(t("cbFound").replace("{n}", String(S.found.length)))}</div><div class="ci-chips">${S.found.map(nodeChip).join("")}</div>${S.more ? `<div class="ci-muted">${esc5(t("cbMore").replace("{n}", String(S.more)))}</div>` : ""}` : (S.starts.length ? `<div class="ci-chips"><span class="ci-muted">${esc5(t("cbStarts"))}</span>${S.starts.map(nodeChip).join("")}</div>` : "") + S.byKind.map((k) => fold2(`cbk-${k.kind}`, `${t("cbKind_" + k.kind)} \xB7 ${k.items.length}`, `<div class="ci-chips">${k.items.map((i) => nodeChip({ ...i, kind: k.kind })).join("")}</div>`)).join("") + `<div class="ci-muted">${esc5(t("cbSearchHint").replace("{all}", String(S.total)))}</div>`;
+  const setting = fold2("cb-basis", t("cbBasisFold"), `<div class="ci-muted">${esc5(v.basis)}</div>`) + graph + `<div class="ci-cbfind">${finder}</div>` + (S.hidden ? `<div class="ci-muted">${esc5(t("cbHidden").replace("{n}", String(S.hidden)))}</div>` : "");
   const html = sec("cb-setting", t("cbSetting"), setting, tip2("cbSettingTip"), "ci-keep");
   const mount = (root, pick) => {
     const c = root.querySelector("canvas.ci-cbgraph");
@@ -57011,7 +57937,7 @@ var chip4 = (s, tone = "") => `<span class="ci-chip${tone ? ` ci-${tone}` : ""}"
 var btn5 = (label4, attrs, tone = "") => `<button class="menu_button ci-btn${tone ? ` ci-btn-${tone}` : ""}" ${attrs}>${esc7(label4)}</button>`;
 var sec2 = (id2, label4, inner, extra = "", tipHtml = "") => `<section class="ci-sec" data-sec="${id2}"><h4 class="ci-sec-h"><span>${esc7(label4)}</span>${tipHtml}<span class="ci-sp"></span>${extra}</h4>${inner}</section>`;
 var item = (key2, head, body2 = "", foot = "") => `<div class="ci-item" data-key="${esc7(key2)}"><div class="ci-head">${head}</div>${body2 ? `<div class="ci-body">${body2}</div>` : ""}${foot}</div>`;
-var fold2 = (key2, label4, inner, cls = "") => `<details class="ci-fold${cls ? ` ${cls}` : ""}" data-key="${esc7(key2)}"><summary>${esc7(label4)}</summary><div class="ci-fold-in">${inner}</div></details>`;
+var fold3 = (key2, label4, inner, cls = "") => `<details class="ci-fold${cls ? ` ${cls}` : ""}" data-key="${esc7(key2)}"><summary>${esc7(label4)}</summary><div class="ci-fold-in">${inner}</div></details>`;
 var muted = (s) => `<div class="ci-muted">${s}</div>`;
 var empty2 = () => `<div class="ci-empty">${esc7(t("ciNone"))}</div>`;
 var addrRow = (f) => `<div class="ci-addr-row"><input class="text_pole ci-addr-term" placeholder="${esc7(t("tieAddrTerm"))}" value="${esc7(f?.term || "")}"><select class="text_pole ci-addr-use">${["always", "usually", "sometimes"].map((u) => `<option value="${u}" ${(f?.use || "usually") === u ? "selected" : ""}>${esc7(t("addrUse_" + u))}</option>`).join("")}</select><input class="text_pole ci-addr-when" placeholder="${esc7(t("tieAddrWhen"))}" value="${esc7(f?.when || "")}"><button class="menu_button ci-btn" data-act="addr-del" title="${esc7(t("wsDelete"))}">\u2715</button></div>`;
@@ -57097,7 +58023,7 @@ function createInspector(d) {
         `rel-${r.name}`,
         `<span class="ci-title">${esc7(r.name)}</span>${r.ended ? chip4(t("tieEnded"), "muted") : ""}${src(r)}`,
         body2,
-        r.person ? fold2(`rel-edit-${r.name}`, t("tieEdit"), relForm(a, r), "ci-edit") : muted(esc7(t("tieNotPerson")))
+        r.person ? fold3(`rel-edit-${r.name}`, t("tieEdit"), relForm(a, r), "ci-edit") : muted(esc7(t("tieNotPerson")))
       );
     });
     const kn = p.knowers.map((k, i) => {
@@ -57106,13 +58032,13 @@ function createInspector(d) {
         `kn-${k.name}`,
         `<span class="ci-title">${esc7(k.name)}</span>${chip4(t(`tieLevel_${k.level}`), k.level === "secrets" ? "warn" : "")}${src(k)}`,
         `${esc7(k.text)}${extra(k)}`,
-        fold2(`kn-edit-${k.name}`, t("tieEdit"), `${levels(k.level, a)}<textarea class="text_pole canon-tie-text" ${a} rows="2">${esc7(k.text)}</textarea>${saveDel(a)}`, "ci-edit")
+        fold3(`kn-edit-${k.name}`, t("tieEdit"), `${levels(k.level, a)}<textarea class="text_pole canon-tie-text" ${a} rows="2">${esc7(k.text)}</textarea>${saveDel(a)}`, "ci-edit")
       );
     });
     const add2 = (kind) => {
       const a = `data-kind="${kind}" data-i="new"`;
-      if (kind === "relation") return fold2("add-relation", t("tieAddRel"), relForm(a, null), "ci-add");
-      return fold2("add-knows", t("tieAddKnower"), `<input class="text_pole canon-tie-name" ${a} placeholder="${esc7(t("tieName"))}">${levels("identity", a)}<textarea class="text_pole canon-tie-text" ${a} rows="2" placeholder="${esc7(t("tieKnowsText"))}"></textarea><div class="ci-actions">${btn5(t("wsSave"), `data-act="tie-save" ${a}`, "primary")}</div>`, "ci-add");
+      if (kind === "relation") return fold3("add-relation", t("tieAddRel"), relForm(a, null), "ci-add");
+      return fold3("add-knows", t("tieAddKnower"), `<input class="text_pole canon-tie-name" ${a} placeholder="${esc7(t("tieName"))}">${levels("identity", a)}<textarea class="text_pole canon-tie-text" ${a} rows="2" placeholder="${esc7(t("tieKnowsText"))}"></textarea><div class="ci-actions">${btn5(t("wsSave"), `data-act="tie-save" ${a}`, "primary")}</div>`, "ci-add");
     };
     return {
       html: sec2("rel", t("niConnections"), (rel.join("") || empty2()) + add2("relation"), "", d.tip("tieTip")) + sec2("knows", t("niWho"), (kn.join("") || empty2()) + add2("knows")),
@@ -57136,7 +58062,7 @@ function createInspector(d) {
         `c-${k.scope}`,
         `<span class="ci-title">${esc7(k.label)}</span>${k.sideJob ? chip4(t("niSideJob")) : ""}${status2}<span class="ci-sp"></span><span class="ci-actions">${actions}</span>`,
         line2(k),
-        older.length ? fold2(`c-old-${k.scope}`, t("niOlderContacts").replace("{n}", String(older.length)), older.map(line2).join('<hr class="ci-hr">')) : ""
+        older.length ? fold3(`c-old-${k.scope}`, t("niOlderContacts").replace("{n}", String(older.length)), older.map(line2).join('<hr class="ci-hr">')) : ""
       );
       (waiting ? need : rest).push(card3);
     }
@@ -57159,7 +58085,7 @@ function createInspector(d) {
       html += sec2(
         "sugg",
         t("niSuggestions"),
-        [...sg.values()].map(([s, ...more]) => item(`s-${s.scope}`, `<span class="ci-title">${esc7(s.about)}</span>${pref(s)}`, sLine(s), more.length ? fold2(`s-more-${s.scope}`, t("niMoreSuggestions").replace("{n}", String(more.length)), more.map(sLine).join("")) : "")).join("") || empty2(),
+        [...sg.values()].map(([s, ...more]) => item(`s-${s.scope}`, `<span class="ci-title">${esc7(s.about)}</span>${pref(s)}`, sLine(s), more.length ? fold3(`s-more-${s.scope}`, t("niMoreSuggestions").replace("{n}", String(more.length)), more.map(sLine).join("")) : "")).join("") || empty2(),
         btn5(t("niRefresh"), `data-act="ni-refresh" title="${esc7(t("niRefreshTip"))}"`)
       );
       secs.push({ id: "sugg", label: t("ciSugg") });
@@ -57186,7 +58112,7 @@ function createInspector(d) {
         `d-${x.scope}`,
         `<span class="ci-title">${esc7(x.label)}</span>${chip4(t(`niStance_${x.stance}`), neg ? "bad" : "ok")}${force}<span class="ci-sp"></span><span class="ci-actions">${acts}</span>`,
         dLine(x),
-        older.length ? fold2(`d-old-${x.scope}`, t("niOlderDecisions").replace("{n}", String(older.length)), older.map(dLine).join('<hr class="ci-hr">')) : ""
+        older.length ? fold3(`d-old-${x.scope}`, t("niOlderDecisions").replace("{n}", String(older.length)), older.map(dLine).join('<hr class="ci-hr">')) : ""
       );
       (x.active ? active3 : past2).push(card3);
     }
@@ -57202,7 +58128,7 @@ function createInspector(d) {
     const secs = [];
     const recheck = btn5(t("wsRecheck"), `data-act="ws-recheck" title="${esc7(t("wsRecheckTip"))}"`, "primary");
     const changes = w.changes.map((c, i) => item(`wc-${i}`, `${chip4(t(`wsSrc_${c.source}`))}<span class="ci-text">${esc7(c.text)}</span>`, c.terms.length ? muted(`${esc7(t("wsTerms"))}: ${esc7(c.terms.join("\u3001"))}`) : ""));
-    const manual3 = fold2("ws-manual", t("wsManual"), `<textarea class="text_pole canon-ws-manual" rows="3">${esc7(w.manual.join("\n"))}</textarea><div class="ci-actions">${btn5(t("wsSave"), 'data-act="ws-manual"', "primary")}</div>`, "ci-add");
+    const manual3 = fold3("ws-manual", t("wsManual"), `<textarea class="text_pole canon-ws-manual" rows="3">${esc7(w.manual.join("\n"))}</textarea><div class="ci-actions">${btn5(t("wsSave"), 'data-act="ws-manual"', "primary")}</div>`, "ci-add");
     const checked = w.checked ? muted(esc7(t("wsChecked").replace("{lore}", String(w.checked.lore)).replace("{ent}", String(w.checked.entities)).replace("{ev}", String(w.checked.events))) + (w.checked.generic.length ? ` ${esc7(t("wsGeneric"))}${esc7(w.checked.generic.join("\u3001"))}` : "")) : "";
     let html = `<div class="ci-bar">${muted(esc7(t("wsIntro")))}</div>`;
     html += sec2("changes", t("ciWsChanges"), (changes.join("") || `<div class="ci-empty">${esc7(t("wsNoChanges"))}</div>`) + manual3 + checked, recheck);
@@ -57219,7 +58145,7 @@ function createInspector(d) {
         `wo-${o.id}`,
         `<span class="ci-title">${esc7(o.title)}${o.name ? ` \u2192 ${esc7(o.name)}` : ""}</span>${chip4(t(`wsKind_${o.kind}`))}${chip4(t(o.action === "disable" ? "wsDisable" : "wsReplace"), o.action === "disable" ? "bad" : "accent")}${o.edited ? chip4(t("wsEdited"), "ok") : ""}${o.stale ? chip4(t("wsStale"), "warn") : ""}${o.book ? `<span class="ci-meta">${esc7(o.book)}</span>` : ""}`,
         o.reason ? esc7(o.reason) : "",
-        fold2(`wo-cmp-${o.id}`, `${t("wsOriginal")} / ${t("wsThisGame")}`, `<div class="ci-cmp"><div><div class="ci-cmp-l">${esc7(t("wsOriginal"))}</div>${esc7(o.original)}</div><div><div class="ci-cmp-l">${esc7(t("wsThisGame"))}</div>${esc7(o.action === "disable" ? "\u2014" : o.content)}</div></div>`) + fold2(`wo-edit-${o.id}`, t("tieEdit"), `<textarea class="text_pole canon-ws-edit" data-id="${esc7(o.id)}" rows="5" title="${esc7(t("wsEditTip"))}">${esc7(o.content)}</textarea><div class="ci-actions">${btn5(t("wsSave"), `data-act="ws-save" data-id="${esc7(o.id)}"`, "primary")}${btn5(t("wsDelete"), `data-act="ws-del" data-id="${esc7(o.id)}"`, "danger")}</div>`, "ci-edit")
+        fold3(`wo-cmp-${o.id}`, `${t("wsOriginal")} / ${t("wsThisGame")}`, `<div class="ci-cmp"><div><div class="ci-cmp-l">${esc7(t("wsOriginal"))}</div>${esc7(o.original)}</div><div><div class="ci-cmp-l">${esc7(t("wsThisGame"))}</div>${esc7(o.action === "disable" ? "\u2014" : o.content)}</div></div>`) + fold3(`wo-edit-${o.id}`, t("tieEdit"), `<textarea class="text_pole canon-ws-edit" data-id="${esc7(o.id)}" rows="5" title="${esc7(t("wsEditTip"))}">${esc7(o.content)}</textarea><div class="ci-actions">${btn5(t("wsSave"), `data-act="ws-save" data-id="${esc7(o.id)}"`, "primary")}${btn5(t("wsDelete"), `data-act="ws-del" data-id="${esc7(o.id)}"`, "danger")}</div>`, "ci-edit")
       ));
       html += sec2("overrides", t("wsOverrides"), (ov.join("") || (!hidden2 ? `<div class="ci-empty">${esc7(t("wsNone"))}</div>` : "")) + (hidden2 ? muted(esc7(t("wsFutureHidden").replace("{n}", String(hidden2)))) : ""));
       secs.push({ id: "overrides", label: t("ciWsOverrides") });
@@ -57228,7 +58154,7 @@ function createInspector(d) {
           `wa-${a.id}`,
           `<span class="ci-title">${esc7(a.title)}</span>${a.edited ? chip4(t("wsEdited"), "ok") : ""}<span class="ci-meta">${esc7(a.keys.join("\u3001"))}</span>`,
           a.reason ? esc7(a.reason) : "",
-          fold2(`wa-edit-${a.id}`, t("wsThisGame"), `<textarea class="text_pole canon-ws-edit" data-id="${esc7(a.id)}" rows="5">${esc7(a.content)}</textarea><div class="ci-actions">${btn5(t("wsSave"), `data-act="ws-save" data-id="${esc7(a.id)}"`, "primary")}${btn5(t("wsDelete"), `data-act="ws-del" data-id="${esc7(a.id)}"`, "danger")}</div>`, "ci-edit")
+          fold3(`wa-edit-${a.id}`, t("wsThisGame"), `<textarea class="text_pole canon-ws-edit" data-id="${esc7(a.id)}" rows="5">${esc7(a.content)}</textarea><div class="ci-actions">${btn5(t("wsSave"), `data-act="ws-save" data-id="${esc7(a.id)}"`, "primary")}${btn5(t("wsDelete"), `data-act="ws-del" data-id="${esc7(a.id)}"`, "danger")}</div>`, "ci-edit")
         )).join(""));
         secs.push({ id: "additions", label: t("ciWsAdditions") });
       }
@@ -57261,7 +58187,7 @@ function createInspector(d) {
     const add2 = (eid, fs) => {
       const free = kinds2.filter((p) => !fs.some((f) => f.predicate === p.id));
       if (!free.length) return "";
-      return fold2(`fa-${eid}`, t("factAdd"), `<div class="ci-fact-add"><select class="text_pole ci-fact-pred">${free.map((p) => `<option value="${esc7(p.id)}">${esc7(p.id)}</option>`).join("")}</select><input class="text_pole ci-fact-new" placeholder="${esc7(t("factValueAny"))}"></div><div class="ci-actions">${btn5(t("wsSave"), `data-act="fact-add" data-e="${esc7(eid)}"`, "primary")}</div>`, "ci-add");
+      return fold3(`fa-${eid}`, t("factAdd"), `<div class="ci-fact-add"><select class="text_pole ci-fact-pred">${free.map((p) => `<option value="${esc7(p.id)}">${esc7(p.id)}</option>`).join("")}</select><input class="text_pole ci-fact-new" placeholder="${esc7(t("factValueAny"))}"></div><div class="ci-actions">${btn5(t("wsSave"), `data-act="fact-add" data-e="${esc7(eid)}"`, "primary")}</div>`, "ci-add");
     };
     const cards = [...by].sort((a, b) => a[0].localeCompare(b[0])).map(([e, fs]) => item(
       `f-${e}`,
@@ -57284,7 +58210,7 @@ function createInspector(d) {
   }
   function debug(v) {
     const c = camp();
-    const block = (key2, label4, text2) => fold2(`dbg-${key2}`, label4, `<pre class="ci-pre">${esc7(text2)}</pre>`);
+    const block = (key2, label4, text2) => fold3(`dbg-${key2}`, label4, `<pre class="ci-pre">${esc7(text2)}</pre>`);
     return {
       html: block("turn", "Last turn", E2().lastReport || "\u2014") + block("op", "Last operation", JSON.stringify(v.lastTrace, null, 1)) + block("prompt", "Final draft prompt (as sent)", JSON.stringify(d.lastDraftPrompt(), null, 1)) + block("manifests", "Coverage manifests", JSON.stringify(v.manifests, null, 1)) + block("raw", "Raw campaign JSON", JSON.stringify({ ...c, packSnapshot: "[omitted]" }, null, 1).slice(0, 2e5)),
       secs: []
@@ -62699,11 +63625,11 @@ function matches2(list2, r) {
 function possible(list2, r) {
   if (r.axis !== "date") return false;
   const first = new Date(r.lo * 864e5).getUTCFullYear(), last2 = new Date(r.hi * 864e5).getUTCFullYear();
-  const fold3 = (t2) => {
+  const fold4 = (t2) => {
     const d = new Date(t2 * 864e5);
     return epoch(2e3, d.getUTCMonth() + 1, d.getUTCDate());
   };
-  return list2.some((m) => m.axis === "month" && (last2 - first > 1 || (first === last2 ? m.hi >= fold3(r.lo) && m.lo <= fold3(r.hi) : m.hi >= fold3(r.lo) || m.lo <= fold3(r.hi))));
+  return list2.some((m) => m.axis === "month" && (last2 - first > 1 || (first === last2 ? m.hi >= fold4(r.lo) && m.lo <= fold4(r.hi) : m.hi >= fold4(r.lo) || m.lo <= fold4(r.hi))));
 }
 function chooseDetail(all, outline, focus2, cache) {
   const reasons = /* @__PURE__ */ new Map(), pins = new Set(focus2.pins);
@@ -62950,11 +63876,11 @@ function decode(raw2, key2, n) {
 }
 function sourceQuote(body2, quote2) {
   if (!quote2 || body2.includes(quote2) || quote2.length > 120) return quote2;
-  const fold3 = (s) => s.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/（/g, "(").replace(/）/g, ")");
-  const target = fold3(quote2).replace(/\s/g, "");
+  const fold4 = (s) => s.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/（/g, "(").replace(/）/g, ")");
+  const target = fold4(quote2).replace(/\s/g, "");
   if (target.length < 4) return quote2;
   const offsets = [];
-  const haystack = fold3(body2).replace(/[\s\S]/g, (c, i) => {
+  const haystack = fold4(body2).replace(/[\s\S]/g, (c, i) => {
     if (/\s/.test(c)) return "";
     offsets.push(i);
     return c;
@@ -64067,7 +64993,9 @@ var ranges = {
   trackerWaitMs: [0, 3e5],
   combatMaxDepth: [1, 10],
   combatFullDepth: [0, 10],
-  combatBudgetChars: [1e3, 12e4]
+  combatBudgetChars: [1e3, 12e4],
+  orderLookahead: [0, 10],
+  alignmentLookahead: [0, 10]
 };
 var invalid = (msg) => {
   throw Error(msg);
@@ -64184,7 +65112,7 @@ function library(engine2, entries, lore = [], bridge) {
     if (k === "debug") continue;
     field(settings, k, engine2.settings[k], (v) => Object.assign(c.workshopSettings ??= {}, { [k]: option(k, v) }));
   }
-  field(settings, "\u8BBE\u7F6E\u8BF4\u660E", "true / false \u8868\u793A\u5F00\u5173\u3002\u65F6\u95F4\u5355\u4F4D\u6309\u5B57\u6BB5\u540D\uFF0CMs \u4E3A\u6BEB\u79D2\uFF0CMinutes \u4E3A\u5206\u949F\u3002budgetChars \u662F\u5B57\u7B26\u3002");
+  field(settings, "\u8BBE\u7F6E\u8BF4\u660E", "true / false \u8868\u793A\u5F00\u5173\u3002\u65F6\u95F4\u5355\u4F4D\u6309\u5B57\u6BB5\u540D\uFF0CMs \u4E3A\u6BEB\u79D2\uFF0CMinutes \u4E3A\u5206\u949F\u3002budgetChars \u662F\u5B57\u7B26\u3002orderLookahead \u4E3A\u4E3B\u7EBF\u987A\u4F4D\u524D\u77BB\u5E55\u6570\uFF080\u201310\uFF09\uFF0CalignmentLookahead \u4E3A AI \u6838\u5BF9\u524D\u77BB\u5E55\u6570\uFF080\u201310\uFF09\u3002");
   const panel2 = sheet(sheets, "panel", "\u8BBE\u7F6E", "\u72B6\u6001\u680F\u3001\u5173\u7CFB\u8BB0\u5F55\u548C\u8BB0\u5FC6\u68C0\u7D22");
   const hostSettings = engine2.settings;
   text(panel2, "\u72B6\u6001\u680F\u5173\u7CFB\u6807\u7B7E", c.workshopPanel?.affinityTags ?? hostSettings.affinityTags, (v) => {
@@ -64765,7 +65693,7 @@ function openPrompts(host2, engine2, settings) {
     overlay.hidden = true;
     decision = void 0;
   };
-  const confirm2 = (title3, content, yes, fn) => {
+  const confirm = (title3, content, yes, fn) => {
     find(".cp-confirm strong").textContent = title3;
     body2.textContent = content;
     for (const el of Array.from(d.children)) if (el !== overlay) el.inert = true;
@@ -64775,7 +65703,7 @@ function openPrompts(host2, engine2, settings) {
     overlay.hidden = false;
     cmd("back").focus();
   };
-  const discard = (fn) => changed2() ? confirm2("\u5C1A\u6709\u672A\u4FDD\u5B58\u7684\u66F4\u6539", "\u79BB\u5F00\u540E\u5C06\u653E\u5F03\u8FD9\u4E2A\u8303\u56F4\u7684\u4FEE\u6539\u3002", "\u653E\u5F03\u4FEE\u6539", fn) : fn();
+  const discard = (fn) => changed2() ? confirm("\u5C1A\u6709\u672A\u4FDD\u5B58\u7684\u66F4\u6539", "\u79BB\u5F00\u540E\u5C06\u653E\u5F03\u8FD9\u4E2A\u8303\u56F4\u7684\u4FEE\u6539\u3002", "\u653E\u5F03\u4FEE\u6539", fn) : fn();
   for (const id2 of keys4) scope2.add(new Option(scopeName(id2), id2));
   for (const [i, id2] of stages.entries()) {
     const b = document.createElement("button");
@@ -64892,7 +65820,7 @@ function openPrompts(host2, engine2, settings) {
     }
   }
   function history2() {
-    confirm2("\u7248\u672C\u5386\u53F2 \xB7 " + scopeName(key2), "\u6700\u8FD1 5 \u6B21\u4FDD\u5B58\u524D\u7684\u8BBE\u7F6E\u3002\u9009\u4E2D\u540E\u53EF\u9884\u89C8\uFF0C\u786E\u8BA4\u4FDD\u5B58\u624D\u4F1A\u5E94\u7528\u3002", "");
+    confirm("\u7248\u672C\u5386\u53F2 \xB7 " + scopeName(key2), "\u6700\u8FD1 5 \u6B21\u4FDD\u5B58\u524D\u7684\u8BBE\u7F6E\u3002\u9009\u4E2D\u540E\u53EF\u9884\u89C8\uFF0C\u786E\u8BA4\u4FDD\u5B58\u624D\u4F1A\u5E94\u7528\u3002", "");
     const prior = page()?.prior ?? [];
     if (!prior.length) body2.textContent = "\u8FD9\u4E2A\u8303\u56F4\u8FD8\u6CA1\u6709\u5386\u53F2\u7248\u672C\u3002";
     for (const item3 of prior) {
@@ -64961,7 +65889,7 @@ function openPrompts(host2, engine2, settings) {
   };
   cmd("close").onclick = () => discard(close);
   cmd("history").onclick = history2;
-  cmd("reset").onclick = () => confirm2("\u6062\u590D\u672C\u8303\u56F4\u7684\u7EE7\u627F\u8BBE\u7F6E", "\u5C06\u6E05\u9664\u8FD9\u4E2A\u8303\u56F4\u7684\u65B9\u6848\u3001\u5168\u90E8\u6B65\u9AA4\u8865\u5145\u548C\u6807\u7B7E\u522B\u540D\u3002\u5176\u4ED6\u8303\u56F4\u4E0E\u5DE5\u4F5C\u53F0\u8BB0\u5F55\u4FDD\u7559\u3002", "\u8F7D\u5165\u8349\u7A3F", () => {
+  cmd("reset").onclick = () => confirm("\u6062\u590D\u672C\u8303\u56F4\u7684\u7EE7\u627F\u8BBE\u7F6E", "\u5C06\u6E05\u9664\u8FD9\u4E2A\u8303\u56F4\u7684\u65B9\u6848\u3001\u5168\u90E8\u6B65\u9AA4\u8865\u5145\u548C\u6807\u7B7E\u522B\u540D\u3002\u5176\u4ED6\u8303\u56F4\u4E0E\u5DE5\u4F5C\u53F0\u8BB0\u5F55\u4FDD\u7559\u3002", "\u8F7D\u5165\u8349\u7A3F", () => {
     draft = {};
     refresh();
   });
@@ -64977,7 +65905,7 @@ function openPrompts(host2, engine2, settings) {
       before.writing !== draft.writing ? "\u66F4\u65B0\u6B63\u6587\u5199\u4F5C\u89C4\u5219" : "",
       "\u8BBE\u7F6E\u968F\u9152\u9986\u8D26\u6237\u4FDD\u5B58\u3002\u4ECE\u4E0B\u4E00\u6B21\u8BF7\u6C42\u751F\u6548\uFF0C\u4E0D\u4F1A\u6539\u5199\u65E7\u6D88\u606F\u6216\u91CD\u65B0\u8BF7\u6C42\u6A21\u578B\u3002"
     ];
-    confirm2("\u786E\u8BA4\u4FDD\u5B58 \xB7 " + scopeName(key2), summary.filter(Boolean).join("\n"), "\u786E\u8BA4\u4FDD\u5B58", save);
+    confirm("\u786E\u8BA4\u4FDD\u5B58 \xB7 " + scopeName(key2), summary.filter(Boolean).join("\n"), "\u786E\u8BA4\u4FDD\u5B58", save);
   };
   cmd("back").onclick = cancel;
   cmd("yes").onclick = () => {
@@ -65231,7 +66159,7 @@ function mountOverview2(engine2, assets, read2, openBridge, reference) {
   let enabled2 = choice2("visible", false), wide = false, frame2 = 0, timer;
   let previous, revision, dirty = true;
   const folded = { dock: choice2("collapsed", false), float: choice2("compact", true) };
-  function fold3(value) {
+  function fold4(value) {
     folded[wide ? "dock" : "float"] = value;
     remember(wide ? "collapsed" : "compact", value);
   }
@@ -65346,12 +66274,12 @@ function mountOverview2(engine2, assets, read2, openBridge, reference) {
   }
   function open() {
     if (!center2) return;
-    fold3(false);
+    fold4(false);
     visible(true);
     el("[data-hide]").focus({ preventScroll: true });
   }
   function minimize() {
-    fold3(true);
+    fold4(true);
     layout3();
     el("[data-open]").focus({ preventScroll: true });
   }
@@ -65742,7 +66670,7 @@ function readAssetReference(c, saved) {
 }
 
 // src/hosts/sillytavern/player-identity-ui.ts
-var esc10 = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+var esc10 = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 var pageSize = 12;
 function identityPage(view, query, page) {
   const q = query.trim().toLowerCase();
@@ -67363,11 +68291,57 @@ async function orderFromBooks(rows) {
 }
 
 // src/hosts/sillytavern/original-order-ui.ts
-var esc11 = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+var esc11 = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 var matchKey = (s) => s.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
 var pageSize2 = 14;
+var sidePageSize = 20;
+var searchDebounceMs = 180;
 var labels3 = { next: "\u4E0B\u4E00\u5E55", pending: "\u5F85\u63A8\u8FDB", done: "\u5DF2\u63A8\u8FDB", before: "\u8D77\u70B9\u524D\u6682\u653E", extra: "\u53EF\u52A0\u5165", fixed: "\u56FA\u5B9A\u65E5\u671F", reference: "\u4EC5\u4F9B\u53C2\u8003" };
-var referenceOnly = (row2) => row2.story && row2.story.kind !== "main";
+var lockedKinds = /* @__PURE__ */ new Set(["past", "fiction", "rule", "unknown"]);
+var isReferenceOnly = (row2) => !!row2.story && lockedKinds.has(row2.story.kind);
+var referenceOnly = isReferenceOnly;
+var isUnclassified = (row2) => !row2.story;
+var sideStatusLabels = {
+  locked: "\u672A\u89E3\u9501",
+  available: "\u53EF\u63A5",
+  active: "\u8FDB\u884C\u4E2D",
+  paused: "\u6682\u505C",
+  completed: "\u5DF2\u5B8C\u6210",
+  failed: "\u5931\u8D25",
+  expired: "\u8FC7\u671F"
+};
+var sideCategoryLabels = { side: "\u652F\u7EBF", companion: "\u540C\u4F34", festival: "\u8282\u65E5", optional: "\u53EF\u9009" };
+function resolveSideLines(campaign, rows) {
+  if (campaign.sideLines?.length) return { lines: campaign.sideLines, preview: false };
+  return { lines: sideLinesFromOptionalRows(rows), preview: true };
+}
+function buildSideLineCards(lines2, applied, ctx2) {
+  const states2 = sideLineStates(lines2, applied, ctx2);
+  return lines2.map((line2) => {
+    const st = states2.get(line2.id);
+    const status2 = st?.status ?? "locked";
+    return {
+      line: line2,
+      status: status2,
+      statusLabel: sideStatusLabels[status2],
+      doneCount: st?.done.size ?? 0,
+      totalCount: line2.objectives.length,
+      nextTitle: st?.next?.title,
+      reason: st?.reason ?? ""
+    };
+  });
+}
+function paginateSideLines(items3, page, size2 = sidePageSize) {
+  const perPage = Math.max(1, Math.floor(size2));
+  const pages = Math.max(1, Math.ceil(items3.length / perPage));
+  const safePage = Math.max(0, Math.min(pages - 1, Math.floor(page)));
+  return { items: items3.slice(safePage * perPage, (safePage + 1) * perPage), page: safePage, pages, total: items3.length };
+}
+function extraRowMeta(row2) {
+  if (!row2.story) return '<span class="oo-unclassified">\u672A\u5206\u7C7B</span> \xB7 \u672A\u6392\u5165\u4E3B\u7EBF';
+  if (row2.story.kind === "side") return '<span class="oo-side-tag">\u652F\u7EBF</span> \xB7 \u672A\u6392\u5165\u4E3B\u7EBF';
+  return esc11(storyLabels[row2.story.kind] || row2.story.kind) + " \xB7 \u672A\u6392\u5165\u4E3B\u7EBF";
+}
 var explain = "\u6B63\u6587\u91CC\u771F\u6B63\u53D1\u751F\u4E86\u8FD9\u4EF6\u4E8B\uFF0C\u5BA1\u6838\u53C8\u628A\u5B83\u5BF9\u5E94\u5230\u672C\u5C40\u4E8B\u4EF6\uFF0C\u624D\u4F1A\u63A8\u8FDB\u3002\u8DEF\u8FC7\u3001\u8DF3\u8FC7\u65F6\u95F4\u3001\u8BA1\u5212\u3001\u56DE\u5FC6\u3001\u652F\u5F00\u4EBA\u7269\u6216\u53EA\u770B\u8D44\u6599\uFF0C\u90FD\u4E0D\u4F1A\u63A8\u8FDB\u3002";
 function previewOrder2(order, done) {
   const phases2 = /* @__PURE__ */ new Map();
@@ -67411,8 +68385,8 @@ function storyCatalogue(pane, rows, saved, classes, current) {
   const ordered = all.filter((x) => x.rank).sort((a, b) => a.rank - b.rank);
   const kinds2 = ["all", "main", "side", "past", "fiction", "rule", "unknown"];
   let scope2 = ordered.length ? ordered : all, selected = "all", index = 0;
-  pane.innerHTML = `<aside><b>\u5206\u7C7B\u9884\u89C8 \xB7 \u542B\u5267\u900F</b>
-    <p>\u672C\u673A\u67E5\u770B\uFF0C\u4E0D\u8C03\u7528\u6A21\u578B\u3002\u4FDD\u7559\u987A\u4F4D\u3001\u8FDB\u5EA6\u548C\u672A\u4FDD\u5B58\u7684\u4FEE\u6539\u3002</p>
+  pane.innerHTML = `<aside><b>\u5206\u7C7B\u4E0E\u8349\u7A3F\uFF08\u672A\u5199\u5165\uFF09 \xB7 \u542B\u5267\u900F</b>
+    <p>\u672C\u673A\u53EA\u8BFB\u67E5\u770B\uFF0C\u4E0D\u8C03\u7528\u6A21\u578B\uFF0C\u4E5F\u4E0D\u4F1A\u5199\u5165\u5F53\u524D\u751F\u6548\u63A8\u8FDB\u961F\u5217\u3002\u4FDD\u7559\u987A\u4F4D\u3001\u8FDB\u5EA6\u548C\u672A\u4FDD\u5B58\u7684\u8349\u7A3F\u3002</p>
     <div class="oo-kinds" role="group" aria-label="\u6309\u5267\u60C5\u5206\u7C7B\u7B5B\u9009">${kinds2.map((k) => `<button type="button" data-kind="${k}">${k === "all" ? "\u5168\u90E8\u5206\u7C7B" : storyLabels[k]}<b></b></button>`).join("")}</div>
     </aside><section class="oo-gallery"><div class="oo-tools">
       <input type="search" aria-label="\u641C\u7D22\u5267\u60C5\u5206\u7C7B" placeholder="\u5E55\u53F7\u3001\u6807\u9898\u6216\u6765\u6E90">
@@ -67449,29 +68423,136 @@ function storyCatalogue(pane, rows, saved, classes, current) {
     list2.scrollTop = 0;
     if (pane.scrollTop) pane.scrollTop = Math.min(pane.scrollTop, pane.querySelector("aside").offsetHeight);
   }
+  let timer = null;
+  const clear = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
   buttons.forEach((button3, i) => button3.onclick = () => {
+    clear();
     selected = kinds2[i];
     index = 0;
     render();
   });
   select.onchange = () => {
+    clear();
     scope2 = select.value === "saved" ? ordered : all;
     index = 0;
     render();
   };
   search2.oninput = () => {
+    clear();
     index = 0;
-    render();
+    timer = setTimeout(() => {
+      timer = null;
+      render();
+    }, searchDebounceMs);
   };
   prev.onclick = () => {
+    clear();
     index--;
     render();
   };
   next.onclick = () => {
+    clear();
     index++;
     render();
   };
   render();
+  return clear;
+}
+function sideLinesView(pane, rows, campaign, engine2, baseline, current) {
+  const { lines: lines2, preview: preview3 } = resolveSideLines(campaign, rows);
+  const doneOriginalIds = (baseline && engine2.originalProgress(baseline)?.done) ?? /* @__PURE__ */ new Set();
+  const passedOriginalIds = new Set(doneOriginalIds);
+  if (baseline) {
+    const startIdx = baseline.ids.indexOf(baseline.startId);
+    if (startIdx > 0) for (const id2 of baseline.ids.slice(0, startIdx)) passedOriginalIds.add(id2);
+  }
+  const applied = engine2.current?.replay?.applied ?? [];
+  const cards = buildSideLineCards(lines2, applied, { passedOriginalIds, doneOriginalIds, restart: baseline?.restart });
+  const keys4 = new Map(cards.map((c) => [c.line.id, matchKey([c.line.title, c.line.summary || "", c.line.source || "", c.nextTitle || "", c.reason].join(" "))]));
+  const statuses = ["all", "active", "available", "paused", "locked", "completed", "failed", "expired"];
+  let filter = "all", page = 0;
+  pane.innerHTML = `<aside><b>\u72EC\u7ACB\u652F\u7EBF \xB7 ${cards.length} \u6761</b>
+    ${preview3 ? '<div class="oo-sides-preview">\u9884\u89C8\u5206\u7EC4\uFF0C\u5C1A\u672A\u5199\u5165\u5B58\u6863\u3002</div>' : "<p>\u5DF2\u4ECE\u672C\u5C40\u5B58\u6863\u8BFB\u53D6\u72EC\u7ACB\u652F\u7EBF\u3002\u72B6\u6001\u6309\u5F53\u524D\u9009\u4E2D\u5206\u652F\u7684\u56DE\u590D\u524D\u7F00\u5B9E\u65F6\u63A8\u7B97\uFF0C\u4E0D\u4FEE\u6539\u987A\u4F4D\u6216\u8BB0\u5F55\u3002</p>"}
+    <div class="oo-kinds" role="group" aria-label="\u6309\u652F\u7EBF\u72B6\u6001\u7B5B\u9009">${statuses.map((s) => `<button type="button" data-status="${s}">${s === "all" ? "\u5168\u90E8\u72B6\u6001" : sideStatusLabels[s]}<b></b></button>`).join("")}</div>
+    </aside><section class="oo-gallery"><div class="oo-tools">
+      <input type="search" aria-label="\u641C\u7D22\u72EC\u7ACB\u652F\u7EBF" placeholder="\u641C\u7D22\u652F\u7EBF\u6807\u9898\u3001\u6458\u8981\u6216\u6765\u6E90">
+      <select aria-label="\u6309\u72B6\u6001\u7B5B\u9009\u652F\u7EBF">${statuses.map((s) => `<option value="${s}">${s === "all" ? "\u5168\u90E8\u72B6\u6001" : sideStatusLabels[s]}</option>`).join("")}</select>
+      <small>\u6BCF\u9875\u663E\u793A ${sidePageSize} \u6761\uFF0C\u4EC5\u53EA\u8BFB\u5C55\u793A\u5F53\u524D\u8FDB\u5EA6\u3002</small>
+    </div><div class="oo-list"></div><nav aria-label="\u652F\u7EBF\u7FFB\u9875"><button type="button">\u4E0A\u4E00\u9875</button>
+      <small aria-live="polite"></small><button type="button">\u4E0B\u4E00\u9875</button></nav></section>`;
+  const buttons = Array.from(pane.querySelectorAll(".oo-kinds button"));
+  const search2 = pane.querySelector("input"), select = pane.querySelector("select");
+  const list2 = pane.querySelector(".oo-list"), nav = pane.querySelector("nav");
+  const [prev, next] = Array.from(nav.querySelectorAll("button"));
+  function render() {
+    if (!current()) return;
+    buttons.forEach((button3, i) => {
+      button3.setAttribute("aria-pressed", String(filter === statuses[i]));
+      button3.querySelector("b").textContent = String(i ? cards.filter((c) => c.status === statuses[i]).length : cards.length);
+    });
+    const q = matchKey(search2.value);
+    const filtered = cards.filter((c) => (filter === "all" || c.status === filter) && (!q || (keys4.get(c.line.id) || "").includes(q)));
+    const slice = paginateSideLines(filtered, page, sidePageSize);
+    page = slice.page;
+    prev.disabled = page === 0;
+    next.disabled = page + 1 === slice.pages;
+    nav.querySelector("small").textContent = `${page + 1} / ${slice.pages} \u9875 \xB7 ${slice.total} \u6761`;
+    list2.innerHTML = slice.items.map((c) => `<article class="oo-side-card" data-status="${c.status}">
+      <div><span class="oo-side-status" data-status="${c.status}">${c.statusLabel}</span>
+        <small>${esc11(sideCategoryLabels[c.line.category] || "\u652F\u7EBF")}</small></div>
+      <strong>${esc11(c.line.title)}</strong>
+      <div class="oo-side-progress">\u5DF2\u5B8C\u6210 ${c.doneCount} / ${c.totalCount} \u6B65</div>
+      ${c.nextTitle ? `<p>\u4E0B\u4E00\u6B65\uFF1A${esc11(c.nextTitle)}</p>` : ""}
+      ${c.line.summary ? `<p>${esc11(c.line.summary)}</p>` : ""}
+      ${c.reason ? `<small>${esc11(c.reason)}</small>` : ""}
+      ${c.line.source ? `<small>\u6765\u6E90\u3000${esc11(c.line.source)}</small>` : ""}
+    </article>`).join("") || "<p>\u6682\u65E0\u7B26\u5408\u6761\u4EF6\u7684\u72EC\u7ACB\u652F\u7EBF\u3002</p>";
+    list2.scrollTop = 0;
+  }
+  let timer = null;
+  const clear = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+  buttons.forEach((button3, i) => button3.onclick = () => {
+    clear();
+    filter = select.value = statuses[i];
+    page = 0;
+    render();
+  });
+  select.onchange = () => {
+    clear();
+    filter = select.value;
+    page = 0;
+    render();
+  };
+  search2.oninput = () => {
+    clear();
+    page = 0;
+    timer = setTimeout(() => {
+      timer = null;
+      render();
+    }, searchDebounceMs);
+  };
+  prev.onclick = () => {
+    clear();
+    page--;
+    render();
+  };
+  next.onclick = () => {
+    clear();
+    page++;
+    render();
+  };
+  render();
+  return clear;
 }
 function openOriginalOrder(engine2) {
   if (document.getElementById("ce-original-order")) return;
@@ -67479,7 +68560,7 @@ function openOriginalOrder(engine2) {
   dialog.id = "ce-original-order";
   dialog.className = "canon-status";
   dialog.setAttribute("aria-labelledby", "oo-heading");
-  dialog.innerHTML = `<header>${symbol("clock")}<b id="oo-heading">\u539F\u4F5C\u987A\u4F4D</b><small></small>
+  dialog.innerHTML = `<header>${symbol("clock")}<b id="oo-heading">\u751F\u6548\u63A8\u8FDB\u961F\u5217\uFF08\u5DF2\u4FDD\u5B58\uFF09</b><small></small>
     <button type="button" aria-label="\u5173\u95ED\u539F\u4F5C\u987A\u4F4D">${symbol("close")}</button></header>
     <main></main><div role="status"></div><footer></footer>`;
   const main = dialog.querySelector("main");
@@ -67491,11 +68572,20 @@ function openOriginalOrder(engine2) {
   inspect.type = "button";
   inspect.className = "oo-switch";
   inspect.hidden = true;
-  close.before(inspect);
+  const sideBtn = document.createElement("button");
+  sideBtn.type = "button";
+  sideBtn.className = "oo-switch";
+  sideBtn.hidden = true;
+  close.before(inspect, sideBtn);
   let saving = false;
   let leavePreview;
+  let clearEditTimer = () => {
+  };
   close.onclick = () => dialog.close();
-  dialog.onclose = () => dialog.remove();
+  dialog.onclose = () => {
+    clearEditTimer();
+    dialog.remove();
+  };
   dialog.oncancel = (event) => {
     if (saving || leavePreview) event.preventDefault();
     leavePreview?.();
@@ -67516,6 +68606,7 @@ function openOriginalOrder(engine2) {
   async function show3(notice = "") {
     message(notice);
     footer.replaceChildren();
+    inspect.hidden = sideBtn.hidden = true;
     const camp = engine2.campaign();
     const rows = camp?.originalLine;
     current.textContent = camp?.originalOrder ? "\u672C\u5C40 \xB7 \u6309\u5267\u60C5\u63A8\u8FDB" : "\u672C\u5C40 \xB7 \u6309\u65E5\u5386\u53C2\u8003";
@@ -67563,53 +68654,79 @@ function openOriginalOrder(engine2) {
     const dateHelp = (row2) => /时刻\s*·\s*(?:原文|手动修改)(?:\s|$)/.test(row2.timeNote) ? "\u65E5\u671F\u968F\u5267\u60C5\u63A8\u8FDB\uFF0C\u4FDD\u7559\u660E\u786E\u7684\u65F6\u523B\u3002" : "\u65E5\u5386\u6A21\u5F0F\u7684\u63A8\u5B9A\u65F6\u95F4\uFF0C\u4E0D\u5F71\u54CD\u987A\u4F4D\u3002";
     const changed2 = () => JSON.stringify(draft) !== JSON.stringify(baseline);
     let inspection;
-    inspect.onclick = async () => {
-      if (leavePreview) {
-        leavePreview();
+    let activeOverlay = null;
+    const openOverlay = async (mode, trigger) => {
+      if (activeOverlay === mode) {
+        leavePreview?.();
         return;
       }
+      if (activeOverlay) leavePreview?.();
       const pane = document.createElement("main");
-      pane.className = "oo-catalogue";
+      pane.className = mode === "inspect" ? "oo-catalogue" : "oo-catalogue oo-sides";
       const heading2 = dialog.querySelector("#oo-heading");
-      heading2.textContent = "\u5267\u60C5\u5206\u7C7B";
-      inspect.textContent = "\u8FD4\u56DE\u987A\u4F4D";
+      heading2.textContent = mode === "inspect" ? "\u5206\u7C7B\u4E0E\u8349\u7A3F\uFF08\u672A\u5199\u5165\uFF09" : "\u72EC\u7ACB\u652F\u7EBF";
+      inspect.textContent = mode === "inspect" ? "\u8FD4\u56DE\u751F\u6548\u961F\u5217" : "\u5206\u7C7B\u4E0E\u8349\u7A3F\uFF08\u672A\u5199\u5165\uFF09";
+      inspect.setAttribute("aria-pressed", String(mode === "inspect"));
+      sideBtn.textContent = mode === "sides" ? "\u8FD4\u56DE\u751F\u6548\u961F\u5217" : "\u72EC\u7ACB\u652F\u7EBF";
+      sideBtn.setAttribute("aria-pressed", String(mode === "sides"));
       dialog.classList.add("oo-inspecting");
       const offsets = [main, ...main.querySelectorAll("aside,.oo-list")].map((el) => [el, el.scrollTop]);
       main.replaceWith(pane);
+      activeOverlay = mode;
+      let dispose = () => {
+      };
       const ensureCurrent = () => {
         if (!pane.isConnected || !dialog.open) return false;
         if (stillCurrent()) return true;
+        dispose();
         pane.innerHTML = '<section class="oo-review">\u804A\u5929\u6216\u539F\u4F5C\u7EBF\u5DF2\u53D8\u5316\uFF0C\u8BF7\u5173\u95ED\u540E\u91CD\u65B0\u6253\u5F00\u3002</section>';
-        inspect.hidden = true;
+        inspect.hidden = sideBtn.hidden = true;
         leavePreview = void 0;
+        activeOverlay = null;
         return false;
       };
       leavePreview = () => {
+        dispose();
         if (!ensureCurrent()) return;
         leavePreview = void 0;
+        activeOverlay = null;
         pane.replaceWith(main);
-        heading2.textContent = "\u539F\u4F5C\u987A\u4F4D";
-        inspect.textContent = "\u5267\u60C5\u5206\u7C7B";
+        heading2.textContent = "\u751F\u6548\u63A8\u8FDB\u961F\u5217\uFF08\u5DF2\u4FDD\u5B58\uFF09";
+        inspect.textContent = "\u5206\u7C7B\u4E0E\u8349\u7A3F\uFF08\u672A\u5199\u5165\uFF09";
+        inspect.setAttribute("aria-pressed", "false");
+        sideBtn.textContent = "\u72EC\u7ACB\u652F\u7EBF";
+        sideBtn.setAttribute("aria-pressed", "false");
         dialog.classList.remove("oo-inspecting");
         offsets.forEach(([el, y]) => {
           el.scrollTop = y;
         });
-        inspect.focus();
+        trigger.focus();
       };
       if (!ensureCurrent()) return;
+      if (mode === "sides") {
+        dispose = sideLinesView(pane, rows, expected, engine2, baseline, ensureCurrent);
+        return;
+      }
       pane.innerHTML = '<section class="oo-review">\u6B63\u5728\u672C\u673A\u6838\u5BF9\u5267\u60C5\u6765\u6E90\u2026</section>';
       try {
         const classes = await (inspection ??= inspectStories(rows));
-        if (ensureCurrent()) storyCatalogue(pane, rows, baseline, classes, ensureCurrent);
+        if (ensureCurrent()) dispose = storyCatalogue(pane, rows, baseline, classes, ensureCurrent);
       } catch {
         inspection = void 0;
-        if (ensureCurrent()) pane.innerHTML = '<section class="oo-review">\u6682\u65F6\u65E0\u6CD5\u6838\u5BF9\u5267\u60C5\u6765\u6E90\u3002\u8BF7\u8FD4\u56DE\u987A\u4F4D\u540E\u91CD\u8BD5\u3002</section>';
+        if (ensureCurrent()) pane.innerHTML = '<section class="oo-review">\u6682\u65F6\u65E0\u6CD5\u6838\u5BF9\u5267\u60C5\u6765\u6E90\u3002\u8BF7\u8FD4\u56DE\u751F\u6548\u961F\u5217\u540E\u91CD\u8BD5\u3002</section>';
       }
+    };
+    inspect.onclick = () => {
+      void openOverlay("inspect", inspect);
+    };
+    sideBtn.onclick = () => {
+      void openOverlay("sides", sideBtn);
     };
     const detail = (row2) => `<h3>${esc11(row2.title)}</h3><p>${esc11(row2.summary)}</p>
       <small>\u539F\u4F5C\u53C2\u8003\u65F6\u95F4\u3000${date3(row2)}\u3000${dateHelp(row2)}</small>${row2.source ? "<small>\u6765\u6E90\u3000" + esc11(row2.source) + "</small>" : ""}`;
     function confirmation(order) {
-      inspect.hidden = true;
+      clearEditTimer();
+      inspect.hidden = sideBtn.hidden = true;
       message("");
       footer.replaceChildren();
       const preview3 = progressFor(order);
@@ -67648,8 +68765,14 @@ function openOriginalOrder(engine2) {
       back.focus();
     }
     function edit() {
-      inspect.hidden = false;
-      inspect.textContent = "\u5267\u60C5\u5206\u7C7B";
+      clearEditTimer();
+      inspect.hidden = sideBtn.hidden = false;
+      inspect.textContent = "\u5206\u7C7B\u4E0E\u8349\u7A3F\uFF08\u672A\u5199\u5165\uFF09";
+      inspect.setAttribute("aria-pressed", "false");
+      sideBtn.textContent = "\u72EC\u7ACB\u652F\u7EBF";
+      sideBtn.setAttribute("aria-pressed", "false");
+      dialog.querySelector("#oo-heading").textContent = "\u751F\u6548\u63A8\u8FDB\u961F\u5217\uFF08\u5DF2\u4FDD\u5B58\uFF09";
+      current.textContent = baseline ? changed2() ? "\u672C\u5C40 \xB7 \u6709\u672A\u5199\u5165\u8349\u7A3F" : "\u672C\u5C40 \xB7 \u6309\u5267\u60C5\u63A8\u8FDB" : "\u672C\u5C40 \xB7 \u5C1A\u672A\u542F\u7528\u987A\u4F4D";
       footer.replaceChildren();
       const preview3 = progressFor(draft);
       const nextId2 = preview3.next;
@@ -67659,7 +68782,7 @@ function openOriginalOrder(engine2) {
       const phaseOf = (row2) => preview3.phases.get(row2.id) ?? (referenceOnly(row2) ? "reference" : fixedDate(row2) ? "fixed" : "extra");
       const all = ids.map((id2) => byId.get(id2)).filter((r) => !!r);
       main.innerHTML = `<aside>
-        <b>${baseline && !changed2() ? "\u672C\u5C40\u8FDB\u5EA6" : "\u987A\u4F4D\u9884\u89C8 \xB7 \u5C1A\u672A\u4FDD\u5B58"}</b>
+        <b>${baseline && !changed2() ? "\u751F\u6548\u63A8\u8FDB\u961F\u5217\uFF08\u5DF2\u4FDD\u5B58\uFF09" : "\u5206\u7C7B\u4E0E\u8349\u7A3F\uFF08\u672A\u5199\u5165\uFF09"}</b>
         <p>\u6309\u987A\u4F4D\u65F6\uFF0C\u5267\u60C5\u8DDF\u7740\u4F60\u7684\u884C\u52A8\u8D70\u3002\u53EA\u6709\u6B63\u6587\u91CC\u5B9E\u9645\u53D1\u751F\u5E76\u7ECF\u5BA1\u6838\u786E\u8BA4\uFF0C\u624D\u4F1A\u8FDB\u5165\u4E0B\u4E00\u5E55\u3002</p>
         <div class="oo-count">\u5DF2\u63A8\u8FDB ${preview3.completed} \u5E55\u3000\xB7\u3000\u6682\u653E ${preview3.paused} \u5E55\u3000\xB7\u3000\u5171 ${preview3.phases.size} \u5E55</div>
         ${first ? '<p class="oo-first">\u8D77\u70B9\u3000' + esc11(first.title) + "</p>" : ""}
@@ -67694,8 +68817,10 @@ function openOriginalOrder(engine2) {
         list2.innerHTML = visible.map((row2, i) => {
           const phase = phaseOf(row2);
           const origin = first?.id === row2.id;
-          return `<article data-phase="${phase}"><div><b>${labels3[phase]}${origin ? " \xB7 \u8D77\u70B9" : ""}</b>
-            <small>${phase === "reference" ? storyLabels[row2.story.kind] : phase === "fixed" ? date3(row2) : phase === "extra" ? "\u672A\u6392\u5165\u4E3B\u7EBF" : "\u7B2C " + (draft.ids.indexOf(row2.id) + 1) + " \u5E55"}</small></div><strong>${esc11(row2.title)}</strong>
+          const unclassified = !preview3.phases.has(row2.id) && isUnclassified(row2);
+          const meta = phase === "reference" ? storyLabels[row2.story.kind] : phase === "fixed" ? (unclassified ? '<span class="oo-unclassified">\u672A\u5206\u7C7B</span> \xB7 ' : "") + date3(row2) : phase === "extra" ? extraRowMeta(row2) : "\u7B2C " + (draft.ids.indexOf(row2.id) + 1) + " \u5E55" + (row2.story?.kind === "side" ? " \xB7 \u652F\u7EBF" : "");
+          return `<article data-phase="${phase}"${unclassified ? ' data-unclassified="true"' : ""}><div><b>${labels3[phase]}${origin ? " \xB7 \u8D77\u70B9" : ""}</b>
+            <small>${meta}</small></div><strong>${esc11(row2.title)}</strong>
             <p>${esc11(row2.summary)}</p><div>
               ${referenceOnly(row2) ? "<small>\u8FD9\u6761\u8D44\u6599\u4E0D\u53C2\u4E0E\u4E3B\u7EBF\u63A8\u8FDB\u3002</small>" : phase === "fixed" ? "<small>\u56FA\u5B9A\u65E5\u671F\u4E0D\u4F1A\u968F\u987A\u4F4D\u8C03\u6574\u3002</small>" : origin && phase !== "done" ? "" : `<button type="button" data-start="${i}">${phase === "extra" ? "\u52A0\u5165\u5E76\u8BBE\u4E3A\u8D77\u70B9" : phase === "done" ? "\u4ECE\u6B64\u91CD\u65B0\u63A8\u8FDB" : "\u8BBE\u4E3A\u8D77\u70B9"}</button>`}
               ${phase === "extra" && draft ? `<button type="button" data-insert="${i}">${next ? "\u63D2\u5230\u4E0B\u4E00\u5E55\u524D" : "\u52A0\u5165\u987A\u4F4D\u672B\u5C3E"}</button>` : ""}
@@ -67712,7 +68837,7 @@ function openOriginalOrder(engine2) {
           query = "";
           filter = "all";
           page = Math.floor((draft?.ids.indexOf(row2.id) ?? 0) / pageSize2);
-          message("\u5DF2\u8C03\u6574\u9884\u89C8\uFF0C\u6838\u5BF9\u540E\u518D\u4FDD\u5B58\u3002");
+          message("\u5DF2\u66F4\u65B0\u8349\u7A3F\uFF08\u672A\u5199\u5165\uFF09\uFF0C\u6838\u5BF9\u540E\u518D\u4FDD\u5B58\u3002");
           edit();
           main.scrollTop = 0;
         };
@@ -67725,35 +68850,49 @@ function openOriginalOrder(engine2) {
         results();
         search2.focus();
       };
+      let timer = null;
+      clearEditTimer = () => {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+      };
       search2.oninput = () => {
+        clearEditTimer();
         query = search2.value;
         page = 0;
-        results();
+        timer = setTimeout(() => {
+          timer = null;
+          if (dialog.open) results();
+        }, searchDebounceMs);
       };
       select.onchange = () => {
+        clearEditTimer();
         filter = select.value;
         page = 0;
         results();
       };
       prev.onclick = () => {
+        clearEditTimer();
         page--;
         results();
       };
       after.onclick = () => {
+        clearEditTimer();
         page++;
         results();
       };
       results();
       if (baseline) action3("\u6539\u56DE\u65E5\u5386", () => confirmation(null));
-      if (changed2() && draft !== suggested) action3("\u91CD\u7F6E\u9884\u89C8", () => {
+      if (changed2() && draft !== suggested) action3("\u91CD\u7F6E\u8349\u7A3F", () => {
         draft = suggested;
         query = "";
         filter = "all";
         page = 0;
-        message("\u5DF2\u6062\u590D\u6700\u521D\u7684\u9884\u89C8\u3002");
+        message("\u5DF2\u6062\u590D\u6700\u521D\u7684\u8349\u7A3F\u3002");
         edit();
       });
-      action3(baseline ? "\u9884\u89C8\u66F4\u6539" : "\u9884\u89C8\u542F\u7528\u987A\u4F4D", () => confirmation(draft), true).disabled = !draft || !changed2();
+      action3(baseline ? "\u6838\u5BF9\u5E76\u4FDD\u5B58\u66F4\u6539" : "\u6838\u5BF9\u5E76\u542F\u7528\u987A\u4F4D", () => confirmation(draft), true).disabled = !draft || !changed2();
     }
     edit();
   }
@@ -67763,7 +68902,7 @@ function openOriginalOrder(engine2) {
 }
 
 // src/hosts/sillytavern/card-ui.ts
-var esc12 = (s) => String(s ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+var esc12 = (s) => String(s ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 var option2 = (k, t2, v) => `<option value="${k}" ${k === v ? "selected" : ""}>${esc12(t2)}</option>`;
 var sourceName = (f) => f.source === "panel" ? "\u72B6\u6001\u680F \xB7 " + f.tag : sources[f.source];
 var money3 = "\u8D44\u91D1\u4E0E\u501F\u8D37";
@@ -67898,12 +69037,12 @@ function openCardBridge(host2, engine2, settings, refresh) {
     if (open) button3("back").focus();
   }
   const signature = () => sha256(JSON.stringify([p, readCard(ctx(), p)]));
-  function check3(confirm2) {
+  function check3(confirm) {
     if (engine2.isBusy() || engine2.status.phase === "reconciling") throw Error("\u8BF7\u7B49\u672C\u8F6E\u5B8C\u6210\u518D\u4FEE\u6539\u5206\u5DE5\u3002");
     if (JSON.stringify(store.cardBridges?.[key2] || emptyProfile()) !== saved) throw Error("\u914D\u7F6E\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u6865\u63A5\u4E2D\u5FC3\u3002");
     if (typeof ctx().saveSettingsDebounced !== "function") throw Error("\u5F53\u524D\u9152\u9986\u4E0D\u652F\u6301\u4FDD\u5B58\u6269\u5C55\u8BBE\u7F6E\u3002");
     verifyProfile(p);
-    if (!confirm2) {
+    if (!confirm) {
       read2();
       proof = signature();
       const b = readCard(ctx(), p), c = host2.getCampaign(), ledger = c && assetState(c);
@@ -68112,7 +69251,7 @@ async function removeFromLibrary(e) {
 }
 
 // src/hosts/sillytavern/guide.ts
-var escape2 = (s) => String(s ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+var escape2 = (s) => String(s ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 var button = (act, text2, primary = false) => `<button type="button" data-guide="${act}" class="${primary ? "cg-primary" : ""}">${text2}</button>`;
 var note = (text2, warn = false) => `<aside class="${warn ? "cg-cost" : ""}">${text2}</aside>`;
 var steps = (...lines2) => "<ol>" + lines2.map((x) => "<li>" + x + "</li>").join("") + "</ol>";
@@ -70058,17 +71197,17 @@ function openWorkshop(host2, engine2, global, startAssets = false, target) {
       const isAssets = plan3.edits.some((e) => e.id === "assets");
       const count2 = batchLabel(plan3.edits, plan3.undo);
       const msg = (plan3.undo ? "\u4E0A\u4E00\u6279\u6539\u52A8\u5DF2\u64A4\u9500 " + count2 : isAssets && plan3.edits.length === 1 ? "\u672C\u6279\u8D44\u4EA7\u5DF2\u8BB0\u8D26 " + count2 : "\u5DF2\u786E\u8BA4\u5199\u5165 " + count2 + "\u6539\u52A8") + " \xB7 \u7248\u672C " + plan3.data.revision;
-      const confirm2 = el(d.dataset.assets === "yes" ? "[data-review] [data-act=commit]" : "[data-actions] [data-act=commit]");
-      const label4 = confirm2.textContent;
-      confirm2.textContent = "\u6B63\u5728\u4FDD\u5B58\u2026";
+      const confirm = el(d.dataset.assets === "yes" ? "[data-review] [data-act=commit]" : "[data-actions] [data-act=commit]");
+      const label4 = confirm.textContent;
+      confirm.textContent = "\u6B63\u5728\u4FDD\u5B58\u2026";
       let issue2;
       try {
         issue2 = await session3.commit(plan3, signal, global(), () => {
-          confirm2.textContent = "\u5DF2\u4FDD\u5B58";
+          confirm.textContent = "\u5DF2\u4FDD\u5B58";
           savedNotice(msg + " \xB7 \u6B63\u5728\u540C\u6B65\u7D22\u5F15\u2026");
         });
       } catch (e) {
-        confirm2.textContent = label4;
+        confirm.textContent = label4;
         throw e;
       }
       showSyncIssue(issue2);
@@ -70148,7 +71287,7 @@ function openWorkshop(host2, engine2, global, startAssets = false, target) {
 }
 
 // src/hosts/sillytavern/atlas-line-editor.ts
-var esc15 = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+var esc15 = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 var badges = { source: "\u539F\u6587\u65F6\u95F4", ai: "AI \u63A8\u5B9A", fallback: "\u81EA\u52A8\u8865\u6392", edited: "\u624B\u52A8\u4FEE\u6539" };
 var day = (n) => Math.floor(n / 1440);
 function referenceDraft(title3, book, entries) {
@@ -70212,12 +71351,59 @@ function lineEditor(root, yes, book, entries, bound, alignment2, options2) {
   const invalidCause = (e) => e.row.causeId && index.has(e.row.causeId) && (index.get(e.row.causeId).omit || !sameWorld(e.row, index.get(e.row.causeId).row) || !ordered && index.get(e.row.causeId).row.tick >= e.row.tick);
   const mode = document.createElement("div");
   mode.className = "ws-pair";
-  mode.innerHTML = '<label>\u63A8\u8FDB\u65B9\u5F0F<select><option value="calendar">\u6309\u65E5\u671F</option><option value="order">\u6309\u987A\u4F4D</option></select></label><label>\u672C\u5C40\u4ECE\u54EA\u4E00\u5E55\u5F00\u59CB<select></select></label>';
+  mode.innerHTML = '<label>\u63A8\u8FDB\u65B9\u5F0F<select><option value="calendar">\u6309\u65E5\u671F</option><option value="order">\u6309\u987A\u4F4D</option></select></label><label>\u672C\u5C40\u4ECE\u54EA\u4E00\u5E55\u5F00\u59CB<input type="search" class="al-start-find" placeholder="\u7B5B\u9009\u8D77\u70B9\uFF08\u6700\u591A 40 \u9879\uFF09" aria-label="\u7B5B\u9009\u8D77\u70B9"><select></select></label>';
   const [method, start2] = mode.querySelectorAll("select");
+  const startFind = mode.querySelector(".al-start-find");
   method.value = ordered ? "order" : "calendar";
   if (options2) container.querySelector(".al-selector").prepend(mode);
   const retained = new Map(options2?.retained.map((r) => [r.id, r.title]));
   let startId = options2?.previous?.startId;
+  let renderTimer, pendingReset = false;
+  const cancelRender = () => {
+    if (renderTimer !== void 0) {
+      clearTimeout(renderTimer);
+      renderTimer = void 0;
+    }
+  };
+  const scheduleRender = (reset = false) => {
+    pendingReset = pendingReset || reset;
+    cancelRender();
+    renderTimer = setTimeout(() => {
+      renderTimer = void 0;
+      const r = pendingReset;
+      pendingReset = false;
+      render(r);
+    }, 180);
+  };
+  function renderStartOptions() {
+    if (!order) {
+      start2.replaceChildren();
+      return;
+    }
+    const q = (startFind?.value || "").trim().toLowerCase();
+    const labelOf2 = (id2, i) => i + 1 + " \xB7 " + (options2?.done?.has(id2) ? "\u5DF2\u53D1\u751F \xB7 " : "") + (index.get(id2)?.row.title ?? retained.get(id2) ?? "").slice(0, 60);
+    const current = startId ?? order.startId;
+    const picked = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (let i = 0; i < order.ids.length; i++) {
+      const id2 = order.ids[i], text2 = labelOf2(id2, i);
+      if (q && !text2.toLowerCase().includes(q)) continue;
+      picked.push({ id: id2, text: text2 });
+      seen.add(id2);
+      if (picked.length >= 40) break;
+    }
+    if (current && rank.has(current) && !seen.has(current)) {
+      picked.unshift({ id: current, text: labelOf2(current, rank.get(current) - 1) });
+    }
+    start2.innerHTML = picked.map(({ id: id2, text: text2 }) => '<option value="' + esc15(id2) + '">' + esc15(text2) + "</option>").join("");
+    startId ??= order.startId;
+    if (!rank.has(startId)) {
+      const redo = new Option("\u8BF7\u91CD\u65B0\u9009\u8D77\u70B9", "");
+      redo.disabled = true;
+      start2.prepend(redo);
+    }
+    start2.value = rank.has(startId) ? startId : "";
+  }
   function refreshOrder() {
     rank.clear();
     start2.parentElement.hidden = !ordered;
@@ -70227,15 +71413,9 @@ function lineEditor(root, yes, book, entries, bound, alignment2, options2) {
       return;
     }
     order.ids.forEach((id2, i) => rank.set(id2, i + 1));
-    start2.innerHTML = order.ids.map((id2, i) => '<option value="' + esc15(id2) + '">' + (i + 1) + " \xB7 " + (options2?.done?.has(id2) ? "\u5DF2\u53D1\u751F \xB7 " : "") + esc15((index.get(id2)?.row.title ?? retained.get(id2) ?? "").slice(0, 60)) + "</option>").join("");
-    startId ??= order.startId;
-    if (!rank.has(startId)) {
-      const redo = new Option("\u8BF7\u91CD\u65B0\u9009\u8D77\u70B9", "");
-      redo.disabled = true;
-      start2.prepend(redo);
-    }
-    start2.value = rank.has(startId) ? startId : "";
+    renderStartOptions();
   }
+  if (startFind) startFind.oninput = renderStartOptions;
   refreshOrder();
   const initial = entries.slice().sort(compare);
   let active3 = index.get(start2.value) ?? initial[0], page = active3 ? Math.max(0, Math.floor(initial.indexOf(active3) / 40)) : 0;
@@ -70264,6 +71444,8 @@ function lineEditor(root, yes, book, entries, bound, alignment2, options2) {
     list2.scrollTop = 0;
   };
   function render(reset = false) {
+    cancelRender();
+    pendingReset = false;
     const q = search2.value.trim().toLowerCase(), mode2 = filter.value;
     const selected = entries.filter((e) => !e.omit);
     for (const k of kinds2) group.querySelector("option[value=story-" + k + "]").textContent = storyLabels[k] + " \xB7 " + entries.filter((e) => e.row.story?.kind === k).length;
@@ -70278,7 +71460,7 @@ function lineEditor(root, yes, book, entries, bound, alignment2, options2) {
     yes.textContent = (ordered ? "\u6309\u987A\u4F4D\u5E94\u7528\u5230\u672C\u5C40" : bound ? "\u6309\u65E5\u671F\u5E94\u7528\u5230\u672C\u5C40" : "\u751F\u6210\u5DE5\u4F5C\u53F0\u8349\u7A3F") + " \xB7 " + selected.length + " \u6761";
     container.querySelector("small").textContent = invalid2 ? "\u8BF7\u5148\u4FEE\u6B63\u5F53\u524D\u7F16\u8F91\u9879\u3002" : ordered && !order ? "\u6CA1\u6709\u627E\u5230\u53EF\u63A8\u8FDB\u7684\u65E0\u65E5\u671F\u4E3B\u7EBF\u3002\u8BF7\u68C0\u67E5\u539F\u4F5C\u7AE0\u8282\u6216\u6539\u7528\u6309\u65E5\u671F\u3002" : ordered && !start2.value ? "\u539F\u8D77\u70B9\u5DF2\u4E0D\u5728\u987A\u4F4D\u4E2D\uFF0C\u8BF7\u53E6\u9009\u8D77\u70B9\u3002" : bad ? "\u5E94\u7528\u65F6\u4F1A\u79FB\u9664 " + bad + " \u6761\u65F6\u95F4\u51B2\u7A81\u3001\u8DE8\u4F5C\u54C1\u6216\u524D\u56E0\u88AB\u6392\u9664\u7684\u8FDE\u7EBF\u3002" : ordered && options2?.done?.has(start2.value) && start2.value !== options2.previous?.startId ? "\u5C06\u4ECE\u5DF2\u5B8C\u6210\u7684\u4E00\u5E55\u91CD\u65B0\u63A8\u8FDB\u3002\u539F\u804A\u5929\u8BB0\u5F55\u4FDD\u7559\u3002" : ordered ? "\u5171 " + rank.size + " \u5E55\u3002\u8D77\u70B9\u4EE5\u524D\u53EA\u4F5C\u53C2\u8003\uFF0C\u4E0D\u8BB0\u4E3A\u672C\u5C40\u5DF2\u53D1\u751F\u3002\u80CC\u666F\u8D44\u6599\u4E0D\u5360\u987A\u4F4D\u3002" : "\u7B5B\u9009\u5230 " + shown.length + " \u6761\uFF0C\u7B5B\u9009\u4E0D\u6539\u53D8\u91C7\u7528\u8303\u56F4\u3002";
     if (options2?.previous && JSON.stringify(order) !== JSON.stringify(options2.previous)) {
-      container.querySelector("small").textContent += " \u5F53\u524D\u5B58\u6863\u6709 " + options2.previous.ids.length + " \u5E55\u3002\u5E94\u7528\u540E\u4F1A\u91CD\u65B0\u8BA1\u7B97\u5267\u60C5\u8FDB\u5EA6\uFF0C\u65E7\u6838\u5BF9\u7ED3\u679C\u53EF\u80FD\u5931\u6548\u3002\u53EA\u60F3\u67E5\u770B\u5206\u7C7B\uFF0C\u8BF7\u8FD4\u56DE\u539F\u4F5C\u987A\u4F4D\u3002";
+      container.querySelector("small").textContent += " \u63D0\u793A\uFF1A\u6539\u52A8\u672A\u6765\u672A\u6F14\u51FA\u7684\u5E55\u6B21\u4E0D\u4F1A\u4F5C\u5E9F\u5DF2\u5B8C\u6210\u7684 AI \u6838\u5BF9\uFF1B\u4EC5\u6539\u52A8\u8D77\u70B9\u524D\u3001\u5DF2\u6F14\u51FA\u6216\u5DF2\u88AB\u5F15\u7528\u7684\u5E55\u6B21\u4F1A\u5F71\u54CD\u5BF9\u5E94\u6838\u5BF9\u3002";
     }
     list2.innerHTML = slice.map((e) => '<button type="button" data-entry="' + esc15(e.row.id) + '" aria-pressed="' + (e === active3) + '"><small>' + (order?.startId === e.row.id ? "\u8D77\u70B9 \xB7 " : "") + esc15(label4(e)) + " \xB7 " + (e.omit ? "\u4E0D\u91C7\u7528" : badges[e.state]) + "</small><b>" + esc15(e.row.title) + "</b></button>").join("") + (pages > 1 ? '<div class="ws-row"><button data-nav="-1" ' + (!page ? "disabled" : "") + ">\u4E0A\u4E00\u9875</button><span>" + (page + 1) + " / " + pages + '</span><button data-nav="1" ' + (page + 1 >= pages ? "disabled" : "") + ">\u4E0B\u4E00\u9875</button></div>" : "");
     if (reset) list2.scrollTop = 0;
@@ -70290,14 +71472,34 @@ function lineEditor(root, yes, book, entries, bound, alignment2, options2) {
       return;
     }
     const e = active3, r = e.row;
-    function causes() {
+    function causes(query = "") {
+      const q = query.trim().toLowerCase();
       const prior = entries.filter((v) => v !== e && !v.omit && sameWorld(r, v.row) && (ordered && rank.has(r.id) && rank.has(v.row.id) ? compare(v, e) < 0 : v.row.tick < r.tick)).sort((a, b) => compare(b, a));
-      return '<option value="">\u6CA1\u6709\u76F4\u63A5\u524D\u56E0</option>' + prior.map((v) => '<option value="' + esc15(v.row.id) + '" ' + (r.causeId === v.row.id ? "selected" : "") + ">" + esc15(label4(v) + " \xB7 " + v.row.title) + "</option>").join("") + (r.causeId && !prior.some((v) => v.row.id === r.causeId) ? '<option selected value="' + esc15(r.causeId) + '">' + (invalidCause(e) ? "\u65F6\u95F4\u51B2\u7A81\u6216\u524D\u56E0\u5DF2\u6392\u9664\uFF0C\u5C06\u89E3\u9664\u8FDE\u7EBF" : esc15(index.get(r.causeId)?.row.title || "\u5DF2\u4FDD\u7559\u672C\u6B21\u8303\u56F4\u5916\u7684\u524D\u56E0")) + "</option>" : "");
+      const matched = [];
+      const seen = /* @__PURE__ */ new Set();
+      for (const v of prior) {
+        const text2 = label4(v) + " \xB7 " + v.row.title;
+        if (q && !text2.toLowerCase().includes(q)) continue;
+        matched.push(v);
+        seen.add(v.row.id);
+        if (matched.length >= 40) break;
+      }
+      let extra = "";
+      if (r.causeId && !seen.has(r.causeId)) {
+        const found = prior.find((v) => v.row.id === r.causeId);
+        extra = found ? '<option selected value="' + esc15(found.row.id) + '">' + esc15(label4(found) + " \xB7 " + found.row.title) + "</option>" : '<option selected value="' + esc15(r.causeId) + '">' + (invalidCause(e) ? "\u65F6\u95F4\u51B2\u7A81\u6216\u524D\u56E0\u5DF2\u6392\u9664\uFF0C\u5C06\u89E3\u9664\u8FDE\u7EBF" : esc15(index.get(r.causeId)?.row.title || "\u5DF2\u4FDD\u7559\u672C\u6B21\u8303\u56F4\u5916\u7684\u524D\u56E0")) + "</option>";
+      }
+      return '<option value="">\u6CA1\u6709\u76F4\u63A5\u524D\u56E0</option>' + extra + matched.map((v) => '<option value="' + esc15(v.row.id) + '" ' + (r.causeId === v.row.id ? "selected" : "") + ">" + esc15(label4(v) + " \xB7 " + v.row.title) + "</option>").join("");
     }
     const dayLabel2 = calendar(e).split(" ")[0];
-    editor.innerHTML = '<button type="button" class="al-return">\u8FD4\u56DE\u5217\u8868</button><div class="al-badge">' + esc15(r.timeNote) + "</div><small>" + esc15(e.reason) + "</small>" + (r.story ? '<label>\u5267\u60C5\u5206\u7C7B<select data-f="kind">' + kinds2.map((k) => '<option value="' + k + '" ' + (k === r.story.kind ? "selected" : "") + ">" + storyLabels[k] + "</option>").join("") + '</select></label><small class="al-kind">' + esc15(r.story.reason) + "</small><small>\u53EA\u6709\u4E3B\u7EBF\u53C2\u4E0E\u81EA\u52A8\u63A8\u8FDB\u3002\u652F\u7EBF\u3001\u5F80\u4E8B\u3001\u4F5C\u54C1\u5185\u60C5\u8282\u548C\u5F85\u786E\u8BA4\u9879\u4FDD\u7559\u4E3A\u53C2\u8003\u3002\u6539\u5206\u7C7B\u540E\u70B9\u5E94\u7528\u624D\u4FDD\u5B58\u3002</small>" : "") + '<label>\u4E8B\u4EF6\u6807\u9898<input data-f="title" required maxlength="180" value="' + esc15(r.title) + '"></label>' + (ordered ? "<small>\u8865\u6392\u7684\u65E5\u671F\u53EA\u4F9B\u5BF9\u7167\u3002\u624B\u52A8\u6539\u65E5\u671F\u4F1A\u628A\u8FD9\u6761\u56FA\u5B9A\u5728\u65E5\u5386\u4E0A\uFF0C\u9000\u51FA\u987A\u4F4D\u3002</small>" : "") + '<div class="ws-pair"><label>' + (book.origin ? "\u65E5\u671F\u6216\u76F8\u5BF9\u5929\u6570" : "\u76F8\u5BF9\u7B2C 0 \u5929") + '<input data-f="day" required value="' + esc15(book.origin && /^\d{3,6}-/.test(dayLabel2) ? dayLabel2 : "D" + day(r.tick)) + '"></label><label>\u65F6\u523B<input type="time" data-f="time" required value="' + stamp3(r.tick) + '"></label></div>' + (!ordered && alignment2?.canAnchor(e) ? '<button class="al-open" title="\u6309\u7AE0\u8282\u987A\u5E8F\u4E00\u8D77\u5E73\u79FB\u672C\u4E66\u7684\u63A8\u5B9A\u65E5\u671F\u3002\u539F\u6587\u65E5\u671F\u3001\u65E7\u4E8B\u548C\u624B\u52A8\u4FEE\u6539\u4FDD\u6301\u4E0D\u52A8\u3002">\u4EE5\u8FD9\u5E55\u5BF9\u9F50\u672C\u5C40\u5F00\u573A\u65E5</button><small role="status" class="al-moved">' + (r.openingDay != null ? "\u8FD9\u5E55\u5DF2\u5BF9\u9F50\u672C\u5C40\u5F00\u573A\u65E5\u3002" : "\u4EC5\u8C03\u6574\u672C\u4E66\u6709\u7AE0\u8282\u7F16\u53F7\u7684\u63A8\u5B9A\u65E5\u671F\uFF0C\u8FD4\u56DE\u53EF\u653E\u5F03\u3002") + "</small>" : "") + '<label>\u5267\u60C5\u548C\u7ED3\u679C<textarea data-f="story" rows="4" required maxlength="4000">' + esc15(r.summary) + '</textarea></label><label>\u76F4\u63A5\u524D\u56E0\uFF08\u53EA\u80FD\u9009\u62E9\u8F83\u65E9\u7684\u4E8B\u4EF6\uFF09<select data-f="cause">' + causes() + '</select></label><small class="al-cause">' + esc15(r.causeNote || "") + '</small><label class="at-tick"><input type="checkbox" data-f="omit" ' + (e.omit ? "checked" : "") + ">\u4E0D\u91C7\u7528\u8FD9\u6761\u4E8B\u4EF6</label><details><summary>\u67E5\u770B\u539F\u6587\u548C\u65E7\u7248\u6838\u5BF9\u610F\u89C1</summary><small>" + esc15(r.source) + "</small><p>" + esc15(e.cue.quote) + "</p><small>" + esc15(e.cue.issues || "\u672A\u8BB0\u5F55\u5176\u4ED6\u610F\u89C1") + '</small></details><button type="button" class="al-reset">\u64A4\u9500\u672C\u6B21\u5BF9\u8FD9\u4E00\u6761\u7684\u4FEE\u6539</button>';
+    editor.innerHTML = '<button type="button" class="al-return">\u8FD4\u56DE\u5217\u8868</button><div class="al-badge">' + esc15(r.timeNote) + "</div><small>" + esc15(e.reason) + "</small>" + (r.story ? '<label>\u5267\u60C5\u5206\u7C7B<select data-f="kind">' + kinds2.map((k) => '<option value="' + k + '" ' + (k === r.story.kind ? "selected" : "") + ">" + storyLabels[k] + "</option>").join("") + '</select></label><small class="al-kind">' + esc15(r.story.reason) + "</small><small>\u53EA\u6709\u4E3B\u7EBF\u53C2\u4E0E\u81EA\u52A8\u63A8\u8FDB\u3002\u652F\u7EBF\u3001\u5F80\u4E8B\u3001\u4F5C\u54C1\u5185\u60C5\u8282\u548C\u5F85\u786E\u8BA4\u9879\u4FDD\u7559\u4E3A\u53C2\u8003\u3002\u6539\u5206\u7C7B\u540E\u70B9\u5E94\u7528\u624D\u4FDD\u5B58\u3002</small>" : "") + '<label>\u4E8B\u4EF6\u6807\u9898<input data-f="title" required maxlength="180" value="' + esc15(r.title) + '"></label>' + (ordered ? "<small>\u8865\u6392\u7684\u65E5\u671F\u53EA\u4F9B\u5BF9\u7167\u3002\u624B\u52A8\u6539\u65E5\u671F\u4F1A\u628A\u8FD9\u6761\u56FA\u5B9A\u5728\u65E5\u5386\u4E0A\uFF0C\u9000\u51FA\u987A\u4F4D\u3002</small>" : "") + '<div class="ws-pair"><label>' + (book.origin ? "\u65E5\u671F\u6216\u76F8\u5BF9\u5929\u6570" : "\u76F8\u5BF9\u7B2C 0 \u5929") + '<input data-f="day" required value="' + esc15(book.origin && /^\d{3,6}-/.test(dayLabel2) ? dayLabel2 : "D" + day(r.tick)) + '"></label><label>\u65F6\u523B<input type="time" data-f="time" required value="' + stamp3(r.tick) + '"></label></div>' + (!ordered && alignment2?.canAnchor(e) ? '<button class="al-open" title="\u6309\u7AE0\u8282\u987A\u5E8F\u4E00\u8D77\u5E73\u79FB\u672C\u4E66\u7684\u63A8\u5B9A\u65E5\u671F\u3002\u539F\u6587\u65E5\u671F\u3001\u65E7\u4E8B\u548C\u624B\u52A8\u4FEE\u6539\u4FDD\u6301\u4E0D\u52A8\u3002">\u4EE5\u8FD9\u5E55\u5BF9\u9F50\u672C\u5C40\u5F00\u573A\u65E5</button><small role="status" class="al-moved">' + (r.openingDay != null ? "\u8FD9\u5E55\u5DF2\u5BF9\u9F50\u672C\u5C40\u5F00\u573A\u65E5\u3002" : "\u4EC5\u8C03\u6574\u672C\u4E66\u6709\u7AE0\u8282\u7F16\u53F7\u7684\u63A8\u5B9A\u65E5\u671F\uFF0C\u8FD4\u56DE\u53EF\u653E\u5F03\u3002") + "</small>" : "") + '<label>\u5267\u60C5\u548C\u7ED3\u679C<textarea data-f="story" rows="4" required maxlength="4000">' + esc15(r.summary) + '</textarea></label><label>\u76F4\u63A5\u524D\u56E0\uFF08\u53EA\u80FD\u9009\u62E9\u8F83\u65E9\u7684\u4E8B\u4EF6\uFF09<input type="search" class="al-cause-find" placeholder="\u7B5B\u9009\u524D\u56E0\uFF08\u6700\u591A 40 \u9879\uFF09" aria-label="\u7B5B\u9009\u76F4\u63A5\u524D\u56E0"><select data-f="cause">' + causes() + '</select></label><small class="al-cause">' + esc15(r.causeNote || "") + '</small><label class="at-tick"><input type="checkbox" data-f="omit" ' + (e.omit ? "checked" : "") + ">\u4E0D\u91C7\u7528\u8FD9\u6761\u4E8B\u4EF6</label><details><summary>\u67E5\u770B\u539F\u6587\u548C\u65E7\u7248\u6838\u5BF9\u610F\u89C1</summary><small>" + esc15(r.source) + "</small><p>" + esc15(e.cue.quote) + "</p><small>" + esc15(e.cue.issues || "\u672A\u8BB0\u5F55\u5176\u4ED6\u610F\u89C1") + '</small></details><button type="button" class="al-reset">\u64A4\u9500\u672C\u6B21\u5BF9\u8FD9\u4E00\u6761\u7684\u4FEE\u6539</button>';
     const field3 = (name4) => editor.querySelector("[data-f=" + name4 + "]");
     const when2 = field3("day"), clock = field3("time"), cause = field3("cause"), title3 = field3("title"), story = field3("story");
+    const causeFind = editor.querySelector(".al-cause-find");
+    if (causeFind) causeFind.oninput = () => {
+      cause.innerHTML = causes(causeFind.value);
+      cause.value = r.causeId || "";
+    };
     editor.oninput = (ev) => {
       const target = ev.target;
       if (!target.dataset.f) return;
@@ -70317,7 +71519,7 @@ function lineEditor(root, yes, book, entries, bound, alignment2, options2) {
         editor.querySelector(".al-kind").textContent = r.story.reason;
         if (options2?.reclassify) options2.preferred = options2.reclassify();
         refreshOrder();
-        cause.innerHTML = causes();
+        cause.innerHTML = causes(causeFind?.value);
       }
       if (t2 !== r.tick) {
         const [dateLabel, clockLabel] = (r.timeNote || "").split("\u3000");
@@ -70325,7 +71527,7 @@ function lineEditor(root, yes, book, entries, bound, alignment2, options2) {
         const nextClock = stamp3(t2) === stamp3(r.tick) ? clockLabel : "\u65F6\u523B \xB7 \u624B\u52A8\u4FEE\u6539";
         r.timeNote = nextClock === void 0 ? nextDate : nextDate ? nextDate + "\u3000" + nextClock : nextClock;
         r.tick = t2;
-        cause.innerHTML = causes();
+        cause.innerHTML = causes(causeFind?.value);
       }
       if ((r.causeId || "") !== cause.value) {
         r.causeId = cause.value || void 0;
@@ -70340,14 +71542,15 @@ function lineEditor(root, yes, book, entries, bound, alignment2, options2) {
       e.state = "edited";
       if (ordered && ["omit", "day", "cause"].includes(target.dataset.f)) {
         refreshOrder();
-        cause.innerHTML = causes();
+        cause.innerHTML = causes(causeFind?.value);
       }
       if (ordered && target.dataset.f === "title") {
         const option6 = [...start2.options].find((o) => o.value === r.id);
         if (option6) option6.textContent = rank.get(r.id) + " \xB7 " + (options2?.done?.has(r.id) ? "\u5DF2\u53D1\u751F \xB7 " : "") + r.title.slice(0, 60);
       }
       editor.querySelector(".al-badge").textContent = r.timeNote;
-      render();
+      if ((target.dataset.f === "title" || target.dataset.f === "story") && !yes.disabled) scheduleRender();
+      else render();
     };
     const align = editor.querySelector(".al-open");
     if (align && alignment2) align.onclick = () => {
@@ -70389,7 +71592,8 @@ function lineEditor(root, yes, book, entries, bound, alignment2, options2) {
     edit();
     render();
   };
-  search2.oninput = filter.onchange = () => render(true);
+  search2.oninput = () => scheduleRender(true);
+  filter.onchange = () => render(true);
   edit();
   render();
   return () => ({ order, selected: entries.filter((e) => !e.omit).map((e) => invalidCause(e) ? { ...e, row: { ...e.row, causeId: void 0, causeNote: void 0, edited: true, editNote: "\u56E0\u8C03\u6574\u65F6\u95F4\u6216\u79FB\u9664\u524D\u56E0\u800C\u89E3\u9664\u8FDE\u7EBF" } } : e).sort((a, b) => a.row.tick - b.row.tick) });
@@ -70853,7 +72057,7 @@ function background(dialog, owner, space, valid, ask) {
     } finally {
       if (valid() && current === seq) {
         const active3 = ["running", "pausing", "cancelling"].includes(latest2?.job?.phase || "");
-        timer = window.setTimeout(poll, active3 ? 3e3 : 9e3);
+        timer = window.setTimeout(poll, active3 ? 3e3 : 6e4);
       }
     }
   }
@@ -70869,13 +72073,25 @@ function background(dialog, owner, space, valid, ask) {
     if (action3 === "pause") return request(action3, args);
     if (action3 === "cancel") return ask("\u7ED3\u675F\u672C\u8F6E\u540E\u53F0\u4EFB\u52A1", "\u505C\u6B62\u6D3E\u53D1\uFF0C\u5DF2\u53D1\u51FA\u7684\u8BF7\u6C42\u4ECD\u53EF\u80FD\u8BA1\u8D39\u3002\u7B49\u5B83\u4EEC\u8FD4\u56DE\u540E\u4FDD\u7559\u7ED3\u679C\uFF0C\u79FB\u9664\u672C\u8F6E\u8BA1\u5212\u3002\u4E4B\u540E\u53EF\u91CD\u65B0\u9009\u62E9\u5269\u4F59\u7247\u6BB5\u3002", "\u7ED3\u675F\u5E76\u4FDD\u7559\u7ED3\u679C", () => request(action3, args));
     if (action3 === "resume") {
-      const confirm2 = latest2?.pending || [];
-      const warning2 = confirm2.length ? "\u4E0A\u6B21\u4E2D\u65AD\uFF0C\u6709 " + confirm2.length + " \u6761\u7247\u6BB5\u56DE\u6267\u4E0D\u660E\uFF0C\u91CD\u53D1\u53EF\u80FD\u91CD\u590D\u8BA1\u8D39\u3002\u8BF7\u5148\u5411\u670D\u52A1\u5546\u6838\u5BF9\u3002\n" + confirm2.map((k) => names4[k.split(":")[0]] + " \xB7 " + k.slice(-10)).join("\n") + "\n" : "";
+      const confirm = latest2?.pending || [];
+      const formatTicket = (entry2) => {
+        if (typeof entry2 === "string") {
+          const [kind2 = "", ...rest] = entry2.split(":");
+          const tail2 = (rest.join(":") || entry2).slice(-10);
+          return (names4[kind2] || kind2 || "\u8BF7\u6C42") + (tail2 ? " \xB7 \u7F16\u53F7\u672B\u4F4D " + tail2 : "");
+        }
+        const kind = entry2.kind || entry2.key?.split(":")[0] || "";
+        const tail = (entry2.id || entry2.key || "").slice(-10);
+        const ts = entry2.at ?? entry2.updated ?? entry2.time;
+        const when2 = typeof ts === "number" && Number.isFinite(ts) ? " \xB7 " + new Date(ts).toLocaleString() : "";
+        return (names4[kind] || kind || "\u8BF7\u6C42") + (tail ? " \xB7 \u7F16\u53F7\u672B\u4F4D " + tail : "") + when2;
+      };
+      const warning2 = confirm.length ? "\u4E0A\u6B21\u4E2D\u65AD\u540E\uFF0C\u6709 " + confirm.length + " \u6761\u8BF7\u6C42\u5C1A\u672A\u6536\u5230\u5B8C\u6574\u56DE\u6267\u3002\u786E\u8BA4\u540E\u5C06\u91CD\u65B0\u53D1\u9001\u8FD9\u4E9B\u8BF7\u6C42\uFF0C\u5E76\u53EF\u80FD\u4EA7\u751F\u8D39\u7528\uFF08\u82E5\u670D\u52A1\u5546\u5DF2\u6263\u8D39\u5219\u53EF\u80FD\u91CD\u590D\u8BA1\u8D39\uFF09\uFF0C\u8BF7\u5148\u5411\u670D\u52A1\u5546\u6838\u5BF9\u8BB0\u5F55\u3002\n" + confirm.map(formatTicket).join("\n") + "\n" : "";
       ask(
         "\u7EE7\u7EED\u540E\u53F0\u4EFB\u52A1",
         warning2 + "\u6CBF\u7528\u63D0\u4EA4\u65F6\u7684\u8BBE\u7F6E\u548C\u6A21\u578B\uFF08" + j.models.join("\u3001") + "\uFF09\u3002\u53EA\u5904\u7406\u672A\u5B8C\u6210\u90E8\u5206\uFF0C\u5DF2\u7528 " + j.calls + " / " + j.limit + " \u6B21\u8BF7\u6C42\u3002",
-        confirm2.length ? "\u5DF2\u6838\u5B9E\uFF0C\u5141\u8BB8\u91CD\u53D1" : "\u6062\u590D\u5E76\u7EE7\u7EED",
-        () => request(action3, { ...args, confirm: confirm2 })
+        confirm.length ? "\u5DF2\u6838\u5B9E\uFF0C\u5141\u8BB8\u91CD\u65B0\u53D1\u9001" : "\u6062\u590D\u5E76\u7EE7\u7EED",
+        () => request(action3, { ...args, confirm })
       );
     }
   }
@@ -71349,6 +72565,26 @@ function dashboard(d, valid) {
   const outcomes = /* @__PURE__ */ new Map();
   let sizes2 = [];
   let timer, readyCount = 0;
+  let framePending = false, frameId;
+  function scheduleUpdate() {
+    if (typeof requestAnimationFrame !== "function") {
+      update();
+      return;
+    }
+    if (framePending) return;
+    framePending = true;
+    frameId = requestAnimationFrame(() => {
+      framePending = false;
+      frameId = void 0;
+      update();
+    });
+  }
+  function cancelScheduled() {
+    if (!framePending) return;
+    framePending = false;
+    if (frameId !== void 0 && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frameId);
+    frameId = void 0;
+  }
   function activity() {
     if (!queue) return;
     const active3 = queue.activity();
@@ -71414,16 +72650,8 @@ function dashboard(d, valid) {
     passed = failed = skipped = 0;
     extracted = ready;
     latest2 = result = "";
-    let pending2 = false;
-    queue = new AtlasRun(c.policy, signal, c.counts, () => {
-      if (!pending2) {
-        pending2 = true;
-        requestAnimationFrame(() => {
-          pending2 = false;
-          update();
-        });
-      }
-    });
+    cancelScheduled();
+    queue = new AtlasRun(c.policy, signal, c.counts, scheduleUpdate);
     readyCount = ready;
     timer = setInterval(() => {
       if (!d.isConnected) clearInterval(timer);
@@ -71458,11 +72686,12 @@ function dashboard(d, valid) {
       if (error && !queue.log.some((x) => x.includes("\u7B2C " + group + " \u7EC4") && x.includes(error.slice(0, 36)))) queue.log.push(stage + " \xB7 " + clean(error));
     }
     outcomes.set(group, row2);
-    update();
+    scheduleUpdate();
   }
   function finish(status2) {
     if (!running2) return;
     clearInterval(timer);
+    cancelScheduled();
     running2 = false;
     result = queue?.reason ? "\u5DF2\u6682\u505C" : status2.includes("\u5DF2\u505C\u6B62") ? "\u5DF2\u505C\u6B62" : failed ? "\u6709\u5931\u8D25" : passed === total ? "\u5DF2\u5B8C\u6210" : "\u5DF2\u4E2D\u65AD";
     if (result !== "\u5DF2\u5B8C\u6210") latest2 = status2;
@@ -71473,7 +72702,7 @@ function dashboard(d, valid) {
     show3(false);
     update();
   }
-  function fold3() {
+  function fold4() {
     if (!running2 || folded) return;
     parents = ["#ce-guide", "#ce-studio"].flatMap((sel) => Array.from(document.querySelectorAll(sel + "[open]")));
     folded = true;
@@ -71501,18 +72730,236 @@ function dashboard(d, valid) {
     }
   }
   function handle(op) {
-    if (op === "fold" || op === "close" && running2) fold3();
+    if (op === "fold" || op === "close" && running2) fold4();
     else if (op === "pause") queue?.pause("\u5DF2\u6309\u8981\u6C42\u6682\u505C\uFF0C\u8C03\u6574\u53C2\u6570\u540E\u53EF\u7EE7\u7EED");
     else if (op === "report") show3(!!view.hidden);
     else if (op === "copyLog") void copy();
     else return false;
     return true;
   }
-  return { start: start2, record, finish, handle, fold: fold3, get running() {
+  return { start: start2, record, finish, handle, fold: fold4, get running() {
     return running2;
   }, get folded() {
     return folded;
   } };
+}
+
+// src/hosts/sillytavern/atlas-ledger.ts
+var entryKey = (book, uid) => JSON.stringify([book, uid]);
+var lanePriority = { \u5386\u53F2\u4EFB\u52A1: 4, \u4EBA\u7269\u5173\u7CFB: 3, \u5730\u7406\u7EC4\u7EC7: 2, \u89C4\u5219\u7269\u54C1: 1, \u7EFC\u5408: 0 };
+var sourcePattern = /^(.+) · #([^·]+?) · 第 \d+ 段$/;
+var heldLabelPattern = /^(.+) #([^#·]+?) · (.*)$/;
+var boilerplateCodes = /* @__PURE__ */ new Set(["empty", "format", "mechanism"]);
+function lookupChars(chars, book, uid) {
+  if (!chars) return void 0;
+  const keys4 = [entryKey(book, uid), book + "\0" + uid, book + "#" + uid, book + " #" + uid];
+  if (chars instanceof Map) {
+    for (const k of keys4) {
+      const v = chars.get(k);
+      if (typeof v === "number" && Number.isFinite(v)) return v;
+    }
+    return void 0;
+  }
+  for (const k of keys4) {
+    const v = chars[k];
+    if (typeof v === "number" && Number.isFinite(v)) return v;
+  }
+  return void 0;
+}
+function parseSource(source) {
+  if (!source) return void 0;
+  const m = sourcePattern.exec(source.trim());
+  return m ? { book: m[1], uid: m[2].trim() } : void 0;
+}
+function parseHeldLabel(label4) {
+  const m = heldLabelPattern.exec(label4);
+  return m ? { book: m[1], uid: m[2].trim(), title: m[3] } : void 0;
+}
+function buildCoverageLedger(input2) {
+  const { scan, candidates: candidates3, entryChars } = input2;
+  const orderedSet = new Set(input2.orderedIds);
+  const sideSet = new Set(input2.sideIds ?? []);
+  const allDrops = [...scan.dropped ?? [], ...input2.drops ?? []];
+  const entries = /* @__PURE__ */ new Map();
+  const unitsByHash = /* @__PURE__ */ new Map();
+  const idToKeys = /* @__PURE__ */ new Map();
+  let seq = 0;
+  function ensure2(book, uid, title3 = "") {
+    const k = entryKey(book, uid);
+    let e = entries.get(k);
+    if (!e) {
+      e = {
+        book,
+        uid,
+        title: title3,
+        hitsStory: false,
+        chars: 0,
+        unitParts: /* @__PURE__ */ new Set(),
+        unitCount: 0,
+        heldCount: 0,
+        candidateIds: /* @__PURE__ */ new Set(),
+        orderedIds: /* @__PURE__ */ new Set(),
+        sideIds: /* @__PURE__ */ new Set(),
+        dropCodes: /* @__PURE__ */ new Set(),
+        order: seq++
+      };
+      entries.set(k, e);
+    } else if (title3 && !e.title) {
+      e.title = title3;
+    }
+    return e;
+  }
+  for (const u of scan.units) {
+    unitsByHash.set(u.hash, u);
+    for (const ref of u.refs) {
+      const e = ensure2(ref.book, ref.uid, ref.title);
+      if (!e.unitParts.has(ref.part)) {
+        e.unitParts.add(ref.part);
+        e.unitCount++;
+        e.chars += u.body.length;
+      }
+      if (!e.lane || lanePriority[u.lane] > lanePriority[e.lane]) e.lane = u.lane;
+      if (!e.hitsStory && storySection(ref === u.refs[0] ? u : { ...u, refs: [ref] })) e.hitsStory = true;
+    }
+  }
+  for (const h of scan.held) {
+    const parsed = parseHeldLabel(h.label);
+    if (!parsed) continue;
+    const e = ensure2(parsed.book, parsed.uid, parsed.title);
+    e.heldCount++;
+    e.chars += h.body.length;
+    if (!e.hitsStory && storySection({ hash: "", keys: [], lane: "\u7EFC\u5408", body: h.body, refs: [{ book: parsed.book, uid: parsed.uid, title: e.title || parsed.title, part: 1 }] }))
+      e.hitsStory = true;
+  }
+  for (const d of allDrops) {
+    if (d.stage === "scan" && d.code === "disabled") continue;
+    if (d.book !== void 0 && d.uid !== void 0) {
+      const e = ensure2(d.book, d.uid, d.title);
+      e.dropCodes.add(d.code);
+      if (!e.hitsStory && e.title && storySection({ hash: "", keys: [], lane: "\u7EFC\u5408", body: "", refs: [{ book: d.book, uid: d.uid, title: e.title, part: 1 }] }))
+        e.hitsStory = true;
+    }
+  }
+  let anon = 0;
+  for (const c of candidates3) {
+    const cid = c.row?.id ?? c.id ?? `__anon_${++anon}`;
+    const targets = /* @__PURE__ */ new Map();
+    const pushTarget = (book, uid, title3) => {
+      const k = entryKey(book, uid);
+      if (!targets.has(k)) targets.set(k, { book, uid, title: title3 });
+    };
+    if (c.book !== void 0 && c.uid !== void 0) {
+      pushTarget(c.book, c.uid);
+    } else if (c.refs?.length) {
+      for (const r of c.refs) pushTarget(r.book, r.uid, r.title);
+    } else if (c.row?.refs?.length) {
+      for (const r of c.row.refs) pushTarget(r.book, r.uid, r.title);
+    } else {
+      const hash = c.hash ?? c.row?.unitHash;
+      const unit2 = hash ? unitsByHash.get(hash) : void 0;
+      if (unit2) {
+        for (const r of unit2.refs) pushTarget(r.book, r.uid, r.title);
+      } else {
+        const parsed = parseSource(c.row?.source ?? c.source);
+        if (parsed) pushTarget(parsed.book, parsed.uid);
+      }
+    }
+    for (const [k, t2] of targets) {
+      const e = ensure2(t2.book, t2.uid, t2.title ?? "");
+      e.candidateIds.add(cid);
+      if (orderedSet.has(cid)) e.orderedIds.add(cid);
+      if (sideSet.has(cid)) e.sideIds.add(cid);
+      let set = idToKeys.get(cid);
+      if (!set) {
+        set = /* @__PURE__ */ new Set();
+        idToKeys.set(cid, set);
+      }
+      set.add(k);
+    }
+  }
+  for (const d of allDrops) {
+    if (d.book === void 0 && d.uid === void 0 && d.id) {
+      const keys4 = idToKeys.get(d.id);
+      if (keys4) for (const k of keys4) entries.get(k)?.dropCodes.add(d.code);
+    }
+  }
+  const out = [];
+  const warnings = [];
+  for (const m of [...entries.values()].sort((a, b) => a.order - b.order)) {
+    const override = lookupChars(entryChars, m.book, m.uid);
+    const chars = override !== void 0 ? Math.max(0, override) : m.chars;
+    const candidateCount = m.candidateIds.size;
+    const orderedCount = m.orderedIds.size;
+    const sideCount = m.sideIds.size;
+    const dropCodes = [...m.dropCodes];
+    const onlyBoilerplate = m.unitCount === 0 && m.heldCount === 0 && candidateCount === 0 && dropCodes.length > 0 && dropCodes.every((c) => boilerplateCodes.has(c));
+    const nonChapterTitle = /(?:年表|新历|历法|编年史|大事记|世界历史|背景设定|人物档案|角色档案|小传|传记|生平|词条|术语|设定集|地理|地图|目录|索引|规则|制度|glossary|timeline|chronology|dossier|profile|biography)/i.test(m.title);
+    const storyLike = !onlyBoilerplate && !nonChapterTitle && ((m.hitsStory || m.lane === "\u5386\u53F2\u4EFB\u52A1") && chars >= 1500 || candidateCount >= 2);
+    const status2 = orderedCount > 0 ? "ordered" : sideCount > 0 ? "side" : m.heldCount > 0 && dropCodes.every((c) => c === "held_all" || c === "held_portion") || m.unitCount > 0 && candidateCount === 0 && dropCodes.length === 0 ? "held" : "dropped";
+    out.push({
+      book: m.book,
+      uid: m.uid,
+      title: m.title,
+      ...m.lane ? { lane: m.lane } : {},
+      storyLike,
+      chars,
+      unitCount: m.unitCount,
+      heldCount: m.heldCount,
+      candidateCount,
+      orderedCount,
+      sideCount,
+      orderedIds: [...m.orderedIds],
+      sideIds: [...m.sideIds],
+      dropCodes,
+      status: status2
+    });
+    if (storyLike && orderedCount === 0 && sideCount === 0) {
+      const reasonText = dropCodes.length ? "\u4E22\u5F03/\u8DF3\u8FC7\u539F\u56E0\uFF1A" + dropCodes.join("\u3001") : m.heldCount ? "\u5185\u5BB9\u5168\u90E8\u6682\u5B58\u6838\u5BF9\u533A" : "\u65E0\u663E\u5F0F\u4E22\u5F03\u8BB0\u5F55";
+      warnings.push({
+        code: "chapter_zero_ordered",
+        book: m.book,
+        uid: m.uid,
+        title: m.title,
+        candidateCount,
+        dropCodes,
+        detail: `\u5267\u60C5\u6761\u76EE\u300C${m.title || "#" + m.uid}\u300D\uFF08${m.book} #${m.uid}\uFF0C${chars} \u5B57\uFF0C${candidateCount} \u6761\u5019\u9009\uFF09\u6700\u7EC8\u65E0\u4E8B\u4EF6\u8FDB\u5165\u4E3B\u7EBF\u6216\u652F\u7EBF\u987A\u4F4D\u3002${reasonText}\u3002`
+      });
+    }
+  }
+  return { entries: out, drops: allDrops, warnings };
+}
+function summarizeLedger(ledger) {
+  const dropsByStage = { scan: 0, candidate: 0, reconcile: 0, order: 0 };
+  const dropsByCode = {};
+  for (const d of ledger.drops) {
+    dropsByStage[d.stage] = (dropsByStage[d.stage] ?? 0) + 1;
+    dropsByCode[d.code] = (dropsByCode[d.code] ?? 0) + 1;
+  }
+  let storyEntries = 0, ordered = 0, side2 = 0, held = 0, dropped = 0, totalUnits = 0, totalCandidates = 0;
+  for (const e of ledger.entries) {
+    if (e.storyLike) storyEntries++;
+    if (e.status === "ordered") ordered++;
+    else if (e.status === "side") side2++;
+    else if (e.status === "held") held++;
+    else dropped++;
+    totalUnits += e.unitCount;
+    totalCandidates += e.candidateCount;
+  }
+  return {
+    totalEntries: ledger.entries.length,
+    storyEntries,
+    ordered,
+    side: side2,
+    held,
+    dropped,
+    totalUnits,
+    totalCandidates,
+    totalDrops: ledger.drops.length,
+    dropsByStage,
+    dropsByCode,
+    warningCount: ledger.warnings.length,
+    warnings: ledger.warnings
+  };
 }
 
 // src/hosts/sillytavern/atlas-pack.ts
@@ -71919,7 +73366,31 @@ async function scout(opts) {
 }
 
 // src/hosts/sillytavern/atlas-ui.ts
-var esc16 = (v) => String(v ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+var esc16 = (v) => String(v ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+var OFF_PEAK_UTC = /* @__PURE__ */ new Date("2026-01-04T00:00:00Z");
+var PEAK_UTC = /* @__PURE__ */ new Date("2026-01-05T02:00:00Z");
+function estimateRunCost(modelName2, chars, rounds) {
+  const model = String(modelName2 || "").trim();
+  const c = Math.max(0, Number.isFinite(chars) ? chars : 0);
+  const r = Math.max(0, Number.isFinite(rounds) ? Math.floor(rounds) : 0);
+  const baseInLow = Math.round(c / 2.2);
+  const baseInHigh = Math.round(c * 1.5);
+  const inLow = baseInLow + r * 200;
+  const inHigh = Math.max(inLow, baseInHigh + r * 500);
+  const outLow = Math.round(baseInLow * 0.25) + r * 120;
+  const outHigh = Math.max(outLow, Math.round(baseInHigh * 0.6) + r * 300);
+  const isDeepSeek = /deepseek/i.test(model) || model.toLowerCase() === "flash";
+  let usd = null;
+  if (isDeepSeek) {
+    const low = deepseekCost(model, { prompt_tokens: inLow, prompt_cache_hit_tokens: 0, prompt_cache_miss_tokens: inLow, completion_tokens: outLow }, OFF_PEAK_UTC);
+    const high = deepseekCost(model, { prompt_tokens: inHigh, prompt_cache_hit_tokens: 0, prompt_cache_miss_tokens: inHigh, completion_tokens: outHigh }, PEAK_UTC);
+    if (low !== null && high !== null) usd = [Math.min(low, high), Math.max(low, high)];
+  }
+  const fmt = (n) => n.toLocaleString("en-US");
+  const suffix = "\u7C97\u7565\u4F30\u7B97\uFF0C\u4E0D\u542B\u601D\u8003\u8FC7\u7A0B\u3001\u91CD\u8BD5\u6216\u7B2C\u4E09\u65B9\u4E2D\u8F6C\u5DEE\u4EF7\uFF1BDeepSeek \u5CF0/\u8C37\u6BB5\u4EF7\u683C\u4E0D\u540C";
+  const note2 = usd ? `\u8D39\u7528\u7C97\u4F30\uFF1A\u8F93\u5165\u7EA6 ${fmt(inLow)}\u2013${fmt(inHigh)} Token\u3001\u8F93\u51FA\u7EA6 ${fmt(outLow)}\u2013${fmt(outHigh)} Token\uFF0C\u53C2\u8003\u7EA6 $${usd[0].toFixed(4)}\u2013$${usd[1].toFixed(4)}\uFF08${suffix}\uFF09\u3002` : `\u8D39\u7528\u7C97\u4F30\uFF1A\u8F93\u5165\u7EA6 ${fmt(inLow)}\u2013${fmt(inHigh)} Token\u3001\u8F93\u51FA\u7EA6 ${fmt(outLow)}\u2013${fmt(outHigh)} Token\uFF08\u8BE5\u6A21\u578B\u65E0\u5185\u7F6E\u5355\u4EF7\u8868\uFF1B${suffix}\uFF09\u3002`;
+  return { model, inputTokens: [inLow, inHigh], outputTokens: [outLow, outHigh], usd, note: note2 };
+}
 var opt = (id2, title3, active3 = "") => `<option value="${esc16(id2)}"${id2 === active3 ? " selected" : ""}>${esc16(title3)}</option>`;
 var choices2 = (active3 = "") => Object.entries(kinds).map(([k, v]) => opt(k, v, active3)).join("");
 var selectModel = (label4, key2, optional = false) => `<label>${label4}<select id="at-${key2}">
@@ -71966,6 +73437,7 @@ async function openAtlas(host2, engine2, receive, supplement) {
   dialog.innerHTML = `<header><b>${symbol("graph")} \u4E16\u754C\u89E3\u6790\u4E2D\u5FC3</b>
   <span id="at-scope-label">${esc16(set.title)}</span><button data-do="help" aria-pressed="false">\u7528\u6CD5\u8BF4\u660E</button>
   <button data-do="close" aria-label="\u5173\u95ED">${symbol("close")}</button></header>
+  <div id="at-rules-mismatch" class="ws-audit ws-error" role="alert"${serverRulesMismatch() ? "" : " hidden"}>\u63D0\u793A\uFF1A\u540E\u53F0\u89E3\u6790\u63D2\u4EF6\u4E0E\u5F53\u524D\u7F51\u9875\u63D2\u4EF6\u7248\u672C\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u540C\u6B65\u91CD\u65B0\u6253\u5305\u540E\u53F0\u63D2\u4EF6\u5E76\u91CD\u542F\u9152\u9986\u540E\u518D\u8FD0\u884C\u540E\u53F0\u4EFB\u52A1\u3002</div>
   <div id="at-help-text" hidden role="status"></div>
   <nav aria-label="\u89E3\u6790\u6B65\u9AA4"><button data-pane="0">1\u3000\u914D\u7F6E</button><button data-step="run">2\u3000\u6267\u884C</button><button data-pane="1">3\u3000\u5BA1\u6838</button><button data-step="apply">4\u3000\u5E94\u7528</button><button class="at-proof-tab" data-pane="2">\u539F\u6587</button></nav>
   <main><section class="ws-input">
@@ -71993,7 +73465,7 @@ async function openAtlas(host2, engine2, receive, supplement) {
   <div class="at-models">
   ${selectModel("\u63D0\u53D6\u6A21\u578B", "model")}
   ${selectModel("\u72EC\u7ACB\u7EC8\u5BA1\u6A21\u578B", "review")}
-  <button data-do="fast" data-hint="\u4E34\u65F6\u8BBE\u7F6E\u63D0\u53D6\u548C\u7EC8\u5BA1\u5404\u6700\u591A 2500 \u8DEF\uFF0C\u9010\u6BB5\u63D0\u53D6\u3001\u9010\u6BB5\u7EC8\u5BA1\uFF0C\u5F00\u542F\u8865\u67E5\u3002\u4E0D\u4F1A\u6539\u52A8\u5DF2\u4FDD\u5B58\u7684\u6A21\u578B\u548C\u8BBE\u7F6E\u3002">DeepSeek Flash \xB7 \u5168\u901F\u7CBE\u8BFB</button>
+  <button id="at-fast" data-do="fast" data-hint="\u4E34\u65F6\u8BBE\u7F6E\u63D0\u53D6\u548C\u7EC8\u5BA1\u5404\u6700\u591A 2500 \u8DEF\uFF0C\u9010\u6BB5\u63D0\u53D6\u3001\u9010\u6BB5\u7EC8\u5BA1\uFF0C\u5F00\u542F\u8865\u67E5\u3002\u4E0D\u4F1A\u6539\u52A8\u5DF2\u4FDD\u5B58\u7684\u6A21\u578B\u548C\u8BBE\u7F6E\u3002">DeepSeek Flash \xB7 \u5168\u901F\u7CBE\u8BFB</button>
   <small id="at-speed"></small>
   </div>
   <details class="at-config"><summary>\u5206\u7EC4\u3001\u5E76\u53D1\u548C\u8F93\u51FA</summary>
@@ -72111,7 +73583,7 @@ async function openAtlas(host2, engine2, receive, supplement) {
     find("header b").textContent = "\u8865\u5168\u7B80\u7EBF \xB7 \u4FDD\u7559\u539F\u8349\u7A3F";
   }
   const inside = (u) => !focus2.enabled || reasons.has(u.hash);
-  let ac, dirty = false, action3;
+  let ac, dirty = false, action3, findTimer;
   const errors2 = /* @__PURE__ */ new Map();
   if (Array.isArray(prior)) {
     for (const hash of prior) if (typeof hash === "string" && (!cache[hash]?.reviewed || priorMessages?.[hash]))
@@ -72188,16 +73660,18 @@ async function openAtlas(host2, engine2, receive, supplement) {
     })) tick2(id2).value = String(v);
     for (const id2 of ["limitAll", "roundAll", "fill", "split"]) tick2(id2).checked = true;
     tick2("limit").disabled = tick2("round").disabled = true;
+    const noCap = !(Number(value("usd")) > 0);
     schedule();
     coverage();
     step2("run");
-    status2("\u5DF2\u4E34\u65F6\u5F00\u542F\u5168\u901F\u7CBE\u8BFB\uFF0C\u4ECD\u4F7F\u7528\u5DF2\u9009\u6A21\u578B\u3002\u8BF7\u786E\u8BA4\u8BF7\u6C42\u91CF\u540E\u542F\u52A8\u3002");
+    status2("\u5DF2\u4E34\u65F6\u5F00\u542F\u5168\u901F\u7CBE\u8BFB\uFF0C\u4ECD\u4F7F\u7528\u5DF2\u9009\u6A21\u578B\u3002\u8BF7\u786E\u8BA4\u8BF7\u6C42\u91CF\u540E\u542F\u52A8\u3002" + (noCap ? " \u63D0\u793A\uFF1A\u5F53\u524D\u8D39\u7528\u6682\u505C\u7EBF\u4E3A 0\uFF0C\u5EFA\u8BAE\u5148\u5728\u300C\u8D39\u7528\u3001\u91CD\u8BD5\u4E0E\u9650\u901F\u300D\u4E2D\u586B\u5199\u8D39\u7528\u4E0A\u9650\u3002" : ""));
   }
   function ask(title3, message, label5, fn) {
     action3 = fn;
     layer.hidden = false;
     find("article h3").textContent = title3;
     find(".ws-message").textContent = message;
+    btn7("yes").hidden = false;
     btn7("yes").disabled = false;
     btn7("yes").textContent = label5;
     lock2();
@@ -72206,8 +73680,10 @@ async function openAtlas(host2, engine2, receive, supplement) {
   function dismiss() {
     layer.hidden = true;
     action3 = void 0;
+    btn7("yes").hidden = false;
     layer.querySelector(".ws-options [role=alert]")?.remove();
     layer.querySelector(".at-line")?.remove();
+    layer.querySelector(".at-coverage-panel")?.remove();
     lock2();
   }
   function guard2(fn) {
@@ -72430,13 +73906,25 @@ async function openAtlas(host2, engine2, receive, supplement) {
       btn7("recoverRead").title = "\u5305\u62EC\u91CD\u8BFB\u65F6\u4FDD\u7559\u65E7\u7ED3\u679C\u7684\u7247\u6BB5\u3002\u590D\u7528\u670D\u52A1\u5668\u6709\u6548\u8349\u7A3F\uFF0C\u53EA\u91CD\u8BD5\u51FA\u9519\u7684\u6B65\u9AA4\u3002";
     }
   }
+  function flushFind() {
+    if (findTimer === void 0) return;
+    clearTimeout(findTimer);
+    findTimer = void 0;
+    if (!live()) return;
+    picked.clear();
+    page = 0;
+    drawList();
+    list2.scrollTop = 0;
+  }
   function select(mode) {
+    flushFind();
     for (const { hash } of filtered) if (mode === "clear" || mode === "reverse" && picked.has(hash)) picked.delete(hash);
     else picked.add(hash);
     for (const el of list2.querySelectorAll("input[data-pick]")) el.checked = picked.has(el.dataset.pick);
     tally();
   }
   function batchEdit(op) {
+    flushFind();
     const chosen = filtered.filter((u) => picked.has(u.hash));
     const affected = chosen.filter((u) => op === "accept" ? canPass(u) : op === "restore" ? cache[u.hash]?.deleted : !cache[u.hash]?.omitted);
     const title3 = op === "accept" ? "\u6279\u91CF\u901A\u8FC7" : op === "restore" ? "\u6062\u590D\u9009\u4E2D" : "\u6279\u91CF\u5220\u9664";
@@ -72575,7 +74063,16 @@ async function openAtlas(host2, engine2, receive, supplement) {
     btn7("draft").disabled = btn7("save").disabled = !canExport || !full;
     btn7("draft").hidden = canExport && !full;
     btn7("save").hidden = !!supplement || canExport && !full;
-    find("#at-glance").textContent = scan ? units.length + " \u6BB5 \xB7 " + blocks.filter((b) => b?.reviewed && !b.omitted).length + " \u6BB5\u5DF2\u7EC8\u5BA1 \xB7 " + ok + " \u6BB5\u5DF2\u786E\u8BA4" : "\u8BF7\u626B\u63CF\u4E16\u754C\u4E66";
+    const mismatchBanner = dialog.querySelector("#at-rules-mismatch");
+    if (mismatchBanner) mismatchBanner.hidden = !serverRulesMismatch();
+    const glance = find("#at-glance");
+    if (scan) {
+      const reviewedCount = blocks.filter((b) => b?.reviewed && !b.omitted).length;
+      const pct = scan.total ? Math.round(scan.accepted / scan.total * 100) : 0;
+      glance.innerHTML = "<span>" + esc16("\u603B\u6761\u76EE " + scan.total + " \u2192 \u7EB3\u5165 " + scan.accepted + "\uFF08" + pct + "%\uFF09 \u2192 \u7EC8\u5BA1 " + reviewedCount + " \u2192 \u786E\u8BA4 " + ok) + '</span> <button type="button" data-do="coverageCheck">\u8986\u76D6\u68C0\u67E5</button>';
+    } else {
+      glance.textContent = "\u8BF7\u626B\u63CF\u4E16\u754C\u4E66";
+    }
     if (job) btn7("refreshRead").disabled = !ready || !job.enabled() || !units.some(refreshable);
     btn7("partialDraft").hidden = !canExport || full;
     btn7("partialSave").hidden = !canExport || full || !!supplement;
@@ -72671,6 +74168,7 @@ async function openAtlas(host2, engine2, receive, supplement) {
       settings.summary,
       ...rows.some((c) => c.unit.gate) ? ["\u542B\u89E3\u9501\u6761\u4EF6\u53CA\u5BF9\u5E94\u5267\u60C5\uFF0C\u4EC5\u4EA4\u7ED9\u7C97\u8BFB\u6A21\u578B\u5206\u6790\uFF0C\u4E0D\u542B\u5F53\u524D\u53D8\u91CF\u503C\u3002"] : [],
       "\u53D1\u9001 " + rows.length + " \u6BB5\u672A\u5B9A\u539F\u6587\uFF08" + rows.reduce((n, c) => n + c.unit.body.length, 0) + " \u5B57\u7B26\uFF09\u3001\u6807\u9898\u3001\u5173\u952E\u8BCD\u53CA " + refs + " \u6761\u5019\u9009\u5267\u60C5\u77ED\u6458\uFF08\u542B\u91CD\u590D\uFF09\u3002",
+      estimateRunCost(name4, rows.reduce((n, c) => n + c.unit.body.length, 0), batches2.length).note,
       "\u77ED\u6458\u6765\u81EA\u52FE\u9009\u7684\u6765\u6E90\uFF0C\u53EF\u80FD\u5305\u542B\u7CBE\u8BFB\u8303\u56F4\u5916\u7684\u5267\u60C5\u4E0E\u5267\u900F\u3002\u53EA\u627E\u65F6\u95F4\u7EBF\u7D22\uFF0C\u4E0D\u4F1A\u81EA\u52A8\u53D1\u8D77\u7CBE\u8BFB\u3002",
       (sync ? "\u7C97\u8BFB\u5EFA\u8BAE\u4E0E\u5F15\u6587\u4F1A\u540C\u6B65\u5230\u672C\u8D26\u6237\u7684\u79C1\u4EBA\u89E3\u6790\u8FDB\u5EA6\u3002" : "") + "\u5EFA\u8BAE\u4EC5\u4F9B\u9009\u6BB5\u3002\u8BF7\u6838\u5BF9\u5F15\u6587\uFF0C\u91C7\u7EB3\u540E\u4ECD\u9700\u5355\u72EC\u7CBE\u8BFB\u3001\u5BA1\u67E5\u548C\u786E\u8BA4\u3002"
     ].join("\n"), "\u5F00\u59CB AI \u7C97\u8BFB", async () => {
@@ -72817,6 +74315,10 @@ async function openAtlas(host2, engine2, receive, supplement) {
       focus2.enabled ? "\u672C\u8F6E\u53EA\u53D1\u7CBE\u8BFB\u8303\u56F4\u5185\u7684\u7247\u6BB5\u3002\u8303\u56F4\u5916\u7B80\u7EBF\u4E0D\u4F1A\u63D0\u4F9B\u7ED9\u6A21\u578B\u3002" : "\u5168\u4E66\u7CBE\u8BFB \xB7 \u6309\u672C\u8F6E\u7EC4\u6570\u4E0A\u9650\u53D1\u9001\u3002",
       count2 + " \u6BB5\u539F\u6587\uFF0C\u5171 " + chars + " \u5B57\u7B26\u3002\u63D0\u53D6 " + fresh2.length + " \u7EC4\uFF0C\u7EC8\u5BA1 " + batches2.length + " \u7EC4\uFF0C\u9884\u8BA1 " + (requestCount(batches2, settings.merge) - fresh2.length) + " \u6279\u3002",
       details,
+      (() => {
+        const totalReq = requestCount(batches2, settings.merge), namesList = [...new Set(models2.values())], estModel = namesList.find((n) => /pro/i.test(n)) || namesList[0] || "";
+        return estimateRunCost(estModel, chars * (fresh2.length && totalReq > fresh2.length ? 2 : 1), totalReq).note;
+      })(),
       ...batches2.some((b) => b.units.some((u) => u.gate)) ? ["\u5305\u542B\u5C1A\u672A\u89E3\u9501\u7684\u4F5C\u8005\u8D44\u6599\u53CA\u6761\u4EF6\uFF0C\u786E\u8BA4\u540E\u4F1A\u53D1\u7ED9\u89E3\u6790\u6A21\u578B\u3002\u4E0D\u4F1A\u53D1\u9001\u5F53\u524D\u53D8\u91CF\u503C\u3002"] : [],
       ...[...routes].map(([l, m]) => l + " \xB7 " + models2.get(m) + " \xB7 " + routeInfo(ctx(), m, settings.channels.extract).info),
       "\u7EC8\u5BA1 \xB7 " + models2.get(review) + " \xB7 " + routeInfo(ctx(), review, settings.channels.review).info,
@@ -72980,6 +74482,10 @@ async function openAtlas(host2, engine2, receive, supplement) {
     });
   }
   function close() {
+    if (findTimer !== void 0) {
+      clearTimeout(findTimer);
+      findTimer = void 0;
+    }
     job?.stop();
     sync?.destroy();
     dialog.close();
@@ -73122,6 +74628,70 @@ async function openAtlas(host2, engine2, receive, supplement) {
       }
     }
   }
+  function showCoverage() {
+    if (!scan) throw Error("\u8BF7\u5148\u626B\u63CF\u4E16\u754C\u4E66\u3002");
+    const camp = host2.getCampaign();
+    const originDate = camp ? camp.binding.originDate : origin === void 0 ? null : parseOriginLabel(dateText(origin));
+    const cands = originalCandidates(units, cache, originDate, (id2) => !!sync?.blocked(id2));
+    const savedLine = camp?.originalLine || [];
+    const orderedIds = new Set(camp?.originalOrder?.ids || []);
+    const sideIds = new Set(savedLine.filter((r) => r.story?.kind === "side").map((r) => r.id));
+    const candIds = new Set(cands.list.map((c) => c.row.id));
+    const ledgerCands = [
+      ...cands.list.map((c) => ({ id: c.row.id, hash: c.hash, source: c.row.source, row: c.row })),
+      ...savedLine.filter((r) => !candIds.has(r.id)).map((r) => ({ id: r.id, source: r.source, row: r }))
+    ];
+    const ledger = buildCoverageLedger({ scan, candidates: ledgerCands, orderedIds, sideIds });
+    const sum = summarizeLedger(ledger);
+    const entryByKey = new Map(ledger.entries.map((e) => [JSON.stringify([e.book, e.uid]), e]));
+    const dropCodes = ["", "disabled", "mechanism", "format", "empty", "unsafe", "held_all", "held_portion", "duplicate"];
+    const dropLabels = { "": "\u5168\u90E8\u539F\u56E0", disabled: "\u5DF2\u505C\u7528", mechanism: "\u673A\u5236/\u811A\u672C", format: "\u7EAF\u6392\u7248", empty: "\u7A7A\u6761\u76EE", unsafe: "\u542B\u4E0D\u5B89\u5168\u5B8F/\u811A\u672C", held_all: "\u6574\u6761\u6682\u5B58", held_portion: "\u90E8\u5206\u6682\u5B58", duplicate: "\u91CD\u590D\u6761\u76EE" };
+    ask("\u8986\u76D6\u68C0\u67E5 \xB7 \u96F6\u6A21\u578B\u8C03\u7528", "", "", () => {
+    });
+    btn7("yes").hidden = true;
+    const wrap = document.createElement("div");
+    wrap.className = "at-coverage-panel";
+    wrap.innerHTML = '<div class="ws-audit" style="display:flex;flex-wrap:wrap;gap:8px"><span>\u603B\u542F\u7528 <b>' + sum.totalEntries + "</b></span><span>\u5267\u60C5\u6761\u76EE <b>" + sum.storyEntries + "</b></span><span>\u5DF2\u5165\u987A\u4F4D <b>" + sum.ordered + "</b></span><span>\u5DF2\u5165\u652F\u7EBF <b>" + sum.side + "</b></span><span>\u6682\u5B58 <b>" + sum.held + "</b></span><span>\u8DF3\u8FC7 <b>" + sum.dropped + "</b></span><span>\u544A\u8B66 <b>" + sum.warningCount + '</b></span></div><label class="at-tick" style="margin:8px 0"><input type="checkbox" id="at-cov-story-only" checked>\u4EC5\u770B\u5267\u60C5\u7AE0\u8282\u544A\u8B66\uFF08\u9690\u85CF\u7EAF\u5730\u70B9/\u77ED\u6761\u76EE\uFF09</label><div id="at-cov-warnings"></div><hr style="margin:10px 0"><div class="ws-row"><strong>\u8DF3\u8FC7/\u6682\u5B58\u6E05\u5355\uFF08' + sum.totalDrops + ' \u6761\uFF09</strong><select id="at-cov-drop-filter" aria-label="\u6309\u8DF3\u8FC7\u539F\u56E0\u7B5B\u9009">' + dropCodes.map((c) => '<option value="' + esc16(c) + '">' + esc16(dropLabels[c] || c) + "</option>").join("") + '</select></div><small>\u4EC5\u663E\u793A\u6761\u76EE\u6807\u9898\u4E0E\u539F\u56E0\uFF0C\u4E0D\u5C55\u793A\u6B63\u6587\u3002</small><div id="at-cov-drops"></div><div class="ws-row" id="at-cov-pages"><button type="button" data-cnav="-1">\u4E0A\u4E00\u9875</button><small id="at-cov-page"></small><button type="button" data-cnav="1">\u4E0B\u4E00\u9875</button></div>';
+    find(".ws-message").replaceChildren(wrap);
+    const storyOnly2 = wrap.querySelector("#at-cov-story-only");
+    const dropFilter = wrap.querySelector("#at-cov-drop-filter");
+    const warnBox = wrap.querySelector("#at-cov-warnings");
+    const dropBox = wrap.querySelector("#at-cov-drops");
+    const pageLabel = wrap.querySelector("#at-cov-page");
+    const [prevBtn, nextBtn] = wrap.querySelectorAll("#at-cov-pages button");
+    let dPage = 0;
+    const renderWarnings = () => {
+      const shown = storyOnly2.checked ? sum.warnings.filter((w) => {
+        const e = entryByKey.get(JSON.stringify([w.book, w.uid]));
+        return !!e && e.storyLike && e.chars >= 1500;
+      }) : sum.warnings;
+      warnBox.innerHTML = shown.length ? shown.slice(0, 200).map((w) => '<div class="ws-audit" style="margin:4px 0"><b>' + esc16(w.title || "#" + w.uid) + "</b><small>" + esc16(w.detail) + "</small></div>").join("") : "<small>\u5F53\u524D\u7B5B\u9009\u4E0B\u65E0 0 \u5165\u987A\u4F4D\u544A\u8B66\u3002</small>";
+    };
+    const renderDrops = (reset2 = false) => {
+      if (reset2) dPage = 0;
+      const code = dropFilter.value;
+      const records = code ? ledger.drops.filter((d) => d.code === code) : ledger.drops;
+      const pages = Math.max(1, Math.ceil(records.length / 40));
+      dPage = Math.max(0, Math.min(dPage, pages - 1));
+      const slice = records.slice(dPage * 40, dPage * 40 + 40);
+      dropBox.innerHTML = slice.length ? slice.map((d) => '<div style="padding:3px 0;border-bottom:1px solid rgba(255,255,255,.08)"><b>' + esc16(d.title || (d.uid ? "#" + d.uid : "\u672A\u547D\u540D\u6761\u76EE")) + "</b> <small>[" + esc16(dropLabels[d.code] || d.code) + "] " + esc16(d.detail) + "</small></div>").join("") : "<small>\u5F53\u524D\u7B5B\u9009\u4E0B\u65E0\u8DF3\u8FC7/\u6682\u5B58\u8BB0\u5F55\u3002</small>";
+      pageLabel.textContent = dPage + 1 + " / " + pages + " \u9875 \xB7 " + records.length + " \u6761";
+      prevBtn.disabled = dPage <= 0;
+      nextBtn.disabled = dPage + 1 >= pages;
+    };
+    storyOnly2.onchange = renderWarnings;
+    dropFilter.onchange = () => renderDrops(true);
+    prevBtn.onclick = () => {
+      dPage--;
+      renderDrops();
+    };
+    nextBtn.onclick = () => {
+      dPage++;
+      renderDrops();
+    };
+    renderWarnings();
+    renderDrops(true);
+  }
   function original() {
     const camp = host2.getCampaign();
     if (camp && (!camp.enabled || !engine2.current)) throw Error("\u8BF7\u7B49\u672C\u5C40\u5C31\u7EEA\u540E\u518D\u8865\u5165\u539F\u4F5C\u7EBF\u3002");
@@ -73137,8 +74707,14 @@ async function openAtlas(host2, engine2, receive, supplement) {
     const retained = old.filter((row2) => !ids.has(row2.id));
     const head = "\u5DF2\u6574\u7406 " + list3.length + " \u4E2A\u6709\u5F15\u6587\u7684\u5386\u53F2\u4E8B\u4EF6\u3002\u8DF3\u8FC7 " + locked2 + " \u4E2A\u6761\u4EF6\u7247\u6BB5\u3001" + pending2 + " \u4E2A\u5F85\u5904\u7406\u6216\u9694\u79BB\u7247\u6BB5\u3001" + invalid2 + " \u4E2A\u7F3A\u5C11\u4F9D\u636E\u7684\u4E8B\u4EF6\u3002";
     const linked = /* @__PURE__ */ new Set([...camp?.originalOrder?.ids ?? [], ...old.flatMap((r) => r.causeId ? [r.causeId, r.id] : [])]);
+    const selectedIds = /* @__PURE__ */ new Set();
+    const lockedIds = /* @__PURE__ */ new Set();
+    for (const { row: row2, confirmed } of list3) {
+      if (prior2.has(row2.id) || confirmed && !camp?.originalOmissions?.includes(row2.id)) selectedIds.add(row2.id);
+      if (prior2.has(row2.id) && linked.has(row2.id)) lockedIds.add(row2.id);
+    }
     ask("\u6838\u5BF9\u539F\u4F5C\u65F6\u95F4\u7EBF\uFF08\u542B\u5267\u900F\uFF09", head + (camp ? "\n\u8FD9\u91CC\u53EA\u589E\u51CF\u5386\u53F2\u53C2\u8003\uFF0C\u4E0D\u5207\u6362\u63A8\u8FDB\u65B9\u5F0F\u3002\u5DF2\u6709\u987A\u4F4D\u548C\u56E0\u679C\u8FDE\u63A5\u7684\u4E8B\u4EF6\u8BF7\u5728\u300CAI \u7F16\u6392\u539F\u4F5C\u7EBF\u300D\u4E2D\u8C03\u6574\u3002\u53D6\u6D88\u52FE\u9009\u4F1A\u79FB\u9664\u5BF9\u5E94\u53C2\u8003\uFF0C\u8303\u56F4\u5916\u4FDD\u7559 " + retained.length + " \u6761\u3002\u4E0D\u91CD\u8BFB\u65E7\u6D88\u606F\u3001\u4E0D\u8C03\u7528\u6A21\u578B\u3001\u4E0D\u6539\u539F\u4E66\u3002" : "\n\u8BF7\u6838\u5BF9\u540E\u52FE\u9009\u3002\u5C06\u6240\u9009\u5386\u53F2\u4E8B\u4EF6\u9001\u5230\u5DE5\u4F5C\u53F0\u6210\u4E3A\u72EC\u7ACB\u8349\u7A3F\uFF0C\u4E0D\u81EA\u52A8\u786E\u8BA4\u5176\u4ED6\u8D44\u6599\uFF0C\u4E0D\u542F\u7528\u804A\u5929\u3002"), camp ? "\u4FDD\u5B58\u9009\u4E2D\u7684\u53C2\u8003" : "\u7528\u6240\u9009\u4E8B\u4EF6\u751F\u6210\u8349\u7A3F", async () => {
-      const chosen = list3.filter((_, i) => inputs[i].checked);
+      const chosen = list3.filter((x) => selectedIds.has(x.row.id));
       const rows = [...retained, ...chosen.map((x) => old.find((r) => r.id === x.row.id) ?? x.row)].sort((a, b) => a.tick - b.tick);
       await sync?.beforeEdit(chosen.map((x) => x.hash));
       check3();
@@ -73161,42 +74737,84 @@ async function openAtlas(host2, engine2, receive, supplement) {
     const text2 = find(".ws-message");
     const items3 = document.createElement("div");
     items3.className = "at-original";
-    items3.innerHTML = list3.map(({ row: row2, quote: quote2, when: when2, confirmed, issues: issues2 }) => '<label><input type="checkbox" ' + (prior2.has(row2.id) || confirmed && !camp?.originalOmissions?.includes(row2.id) ? "checked" : "") + "><span><b>" + (row2.story ? storyLabels[row2.story.kind] + " \xB7 " : "") + esc16(when2) + " \xB7 " + esc16(row2.title) + "</b><small>" + esc16(row2.timeNote) + " \xB7 " + esc16(row2.source) + "</small>" + esc16(row2.summary) + "<small>\u539F\u6587 \xB7 " + esc16(quote2) + "</small>" + (issues2 ? "<strong>\u5F85\u6838\u5BF9 \xB7 " + esc16(issues2) + "</strong>" : "") + "</span></label>").join("");
-    const inputs = [...items3.querySelectorAll("input")];
-    inputs.forEach((input2, i) => {
-      if (prior2.has(list3[i].row.id) && linked.has(list3[i].row.id)) input2.disabled = true;
-    });
     if (list3.length) {
-      let update2 = function() {
-        const q = search2.value.trim().toLowerCase(), mode = filter.value;
-        let shown = 0, total = 0;
-        for (const [i, item3] of list3.entries()) {
-          const match = mode === "clear" ? !item3.issues : mode === "estimated" ? item3.estimated : mode === "issues" ? !!item3.issues : mode === "chosen" ? inputs[i].checked : true;
-          const visible = match && words4[i].includes(q);
-          labels5[i].hidden = !visible;
-          if (visible) shown++;
-          if (inputs[i].checked) total++;
-        }
-        tools2.querySelector("small").textContent = "\u5F53\u524D\u663E\u793A " + shown + " \u6761 \xB7 \u5171\u52FE\u9009 " + total + " \u6761\uFF08\u542B\u7B5B\u9009\u5916\uFF09";
-      };
-      var update = update2;
       const tools2 = document.createElement("div");
       tools2.className = "ws-row at-choose";
       tools2.innerHTML = '<input type="search" aria-label="\u67E5\u627E\u539F\u4F5C\u4E8B\u4EF6" placeholder="\u641C\u7D22\u4EBA\u540D\u3001\u65E5\u671F\u3001\u539F\u6587"><select aria-label="\u7B5B\u9009\u539F\u4F5C\u4E8B\u4EF6"><option value="">\u5168\u90E8\u5019\u9009</option><option value="clear">\u6CA1\u6709\u7591\u70B9</option><option value="estimated">\u542B\u63A8\u5B9A\u65F6\u95F4</option><option value="issues">\u6709\u7591\u70B9</option><option value="chosen">\u5DF2\u9009\u4E2D</option></select><button type="button">\u52FE\u9009\u7B5B\u9009\u4E2D\u65E0\u7591\u70B9\u7684\u4E8B\u4EF6</button><button type="button">\u53D6\u6D88\u52FE\u9009\u7B5B\u9009\u7ED3\u679C</button><small></small>';
       const search2 = tools2.querySelector("input"), filter = tools2.querySelector("select");
-      const labels5 = [...items3.querySelectorAll("label")];
-      const words4 = labels5.map((l) => l.textContent.toLowerCase());
-      search2.oninput = filter.onchange = items3.onchange = update2;
+      const words4 = list3.map(({ row: row2, quote: quote2, when: when2, issues: issues2 }) => [row2.story ? storyLabels[row2.story.kind] : "", when2, row2.title, row2.timeNote, row2.source, row2.summary, quote2, issues2 || ""].join(" ").toLowerCase());
+      const pager = document.createElement("div");
+      pager.className = "ws-row at-orig-pages";
+      pager.innerHTML = '<button type="button" data-onav="-1">\u4E0A\u4E00\u9875</button><small></small><button type="button" data-onav="1">\u4E0B\u4E00\u9875</button>';
+      const [prevBtn, nextBtn] = pager.querySelectorAll("button");
+      const pageInfo = pager.querySelector("small");
+      const counter = tools2.querySelector("small");
+      let origPage = 0, matchedIdx = [], origTimer;
+      const syncCounter = () => {
+        counter.textContent = "\u5F53\u524D\u663E\u793A " + matchedIdx.length + " \u6761 \xB7 \u5171\u52FE\u9009 " + selectedIds.size + " \u6761\uFF08\u542B\u7B5B\u9009\u5916\uFF09";
+      };
+      const renderOrig = (reset2 = false) => {
+        if (origTimer !== void 0) {
+          clearTimeout(origTimer);
+          origTimer = void 0;
+        }
+        const q = search2.value.trim().toLowerCase(), mode = filter.value;
+        matchedIdx = [];
+        for (const [i, entry2] of list3.entries()) {
+          const match = mode === "clear" ? !entry2.issues : mode === "estimated" ? entry2.estimated : mode === "issues" ? !!entry2.issues : mode === "chosen" ? selectedIds.has(entry2.row.id) : true;
+          if (match && words4[i].includes(q)) matchedIdx.push(i);
+        }
+        if (reset2) origPage = 0;
+        const pages = Math.max(1, Math.ceil(matchedIdx.length / 50));
+        origPage = Math.max(0, Math.min(origPage, pages - 1));
+        const slice = matchedIdx.slice(origPage * 50, origPage * 50 + 50);
+        items3.innerHTML = slice.map((i) => {
+          const { row: row2, quote: quote2, when: when2, issues: issues2 } = list3[i], id2 = row2.id;
+          return '<label><input type="checkbox" data-oid="' + esc16(id2) + '"' + (selectedIds.has(id2) ? " checked" : "") + (lockedIds.has(id2) ? " disabled" : "") + "><span><b>" + (row2.story ? storyLabels[row2.story.kind] + " \xB7 " : "") + esc16(when2) + " \xB7 " + esc16(row2.title) + "</b><small>" + esc16(row2.timeNote) + " \xB7 " + esc16(row2.source) + "</small>" + esc16(row2.summary) + "<small>\u539F\u6587 \xB7 " + esc16(quote2) + "</small>" + (issues2 ? "<strong>\u5F85\u6838\u5BF9 \xB7 " + esc16(issues2) + "</strong>" : "") + "</span></label>";
+        }).join("") || "<small>\u5F53\u524D\u7B5B\u9009\u4E0B\u6CA1\u6709\u5339\u914D\u7684\u539F\u4F5C\u4E8B\u4EF6\u3002</small>";
+        syncCounter();
+        pageInfo.textContent = origPage + 1 + " / " + pages + " \u9875 \xB7 " + matchedIdx.length + " \u6761";
+        pager.hidden = pages <= 1;
+        prevBtn.disabled = origPage <= 0;
+        nextBtn.disabled = origPage + 1 >= pages;
+      };
+      search2.oninput = () => {
+        if (origTimer !== void 0) clearTimeout(origTimer);
+        origTimer = setTimeout(() => renderOrig(true), 180);
+      };
+      filter.onchange = () => renderOrig(true);
+      items3.onchange = (ev) => {
+        const cb = ev.target, id2 = cb.dataset?.oid;
+        if (!id2 || lockedIds.has(id2)) return;
+        if (cb.checked) selectedIds.add(id2);
+        else selectedIds.delete(id2);
+        if (filter.value === "chosen") renderOrig();
+        else syncCounter();
+      };
       tools2.querySelectorAll("button").forEach((button3, i) => button3.onclick = () => {
-        inputs.forEach((input2, j) => {
-          if (!input2.disabled && !labels5[j].hidden && (i || !list3[j].issues)) input2.checked = i === 0;
-        });
-        update2();
+        if (origTimer !== void 0) renderOrig(true);
+        for (const j of matchedIdx) {
+          const id2 = list3[j].row.id;
+          if (lockedIds.has(id2)) continue;
+          if (i === 0) {
+            if (!list3[j].issues) selectedIds.add(id2);
+          } else selectedIds.delete(id2);
+        }
+        renderOrig();
       });
-      update2();
-      text2.append(tools2);
+      prevBtn.onclick = () => {
+        origPage--;
+        renderOrig();
+      };
+      nextBtn.onclick = () => {
+        origPage++;
+        renderOrig();
+      };
+      renderOrig(true);
+      text2.append(tools2, items3, pager);
+    } else {
+      text2.append(items3);
     }
-    text2.append(items3);
     if (old.length && camp) {
       const remove = document.createElement("button");
       remove.textContent = "\u79FB\u9664\u672C\u5C40\u5168\u90E8\u9644\u52A0\u53C2\u8003";
@@ -73322,8 +74940,12 @@ async function openAtlas(host2, engine2, receive, supplement) {
     acceptMany: () => batchEdit("accept"),
     deleteMany: () => batchEdit("delete"),
     restoreMany: () => batchEdit("restore"),
-    writeMany: () => compile(true, approvedUnits().filter((u) => picked.has(u.hash))),
+    writeMany: () => {
+      flushFind();
+      return compile(true, approvedUnits().filter((u) => picked.has(u.hash)));
+    },
     fast,
+    coverageCheck: showCoverage,
     fixProof: () => prepare(void 0, "evidence"),
     recoverRead: () => prepare(void 0, "recover"),
     refreshRead: () => prepare(void 0, "refresh"),
@@ -73434,7 +75056,14 @@ async function openAtlas(host2, engine2, receive, supplement) {
     const el = e.target;
     if (live()) rememberField(el);
     if (editor.contains(el)) dirty = true;
-    if (el.id === "at-find" || el.id === "at-filter") {
+    if (el.id === "at-find") {
+      if (findTimer !== void 0) clearTimeout(findTimer);
+      findTimer = setTimeout(flushFind, 180);
+    } else if (el.id === "at-filter") {
+      if (findTimer !== void 0) {
+        clearTimeout(findTimer);
+        findTimer = void 0;
+      }
       picked.clear();
       page = 0;
       drawList();
@@ -73601,7 +75230,7 @@ async function openAtlas(host2, engine2, receive, supplement) {
       }));
       return;
     }
-    if (op && actions[op]) void run2(() => ["approve", "add", "next", "prev", "saveChannel", "exportPrefs", "resetPrefs"].includes(op) ? actions[op]() : guard2(actions[op]));
+    if (op && actions[op]) void run2(() => ["approve", "add", "next", "prev", "saveChannel", "exportPrefs", "resetPrefs", "coverageCheck"].includes(op) ? actions[op]() : guard2(actions[op]));
   };
   dialog.oncancel = (e) => {
     e.preventDefault();
@@ -73761,10 +75390,11 @@ function studioReadings(sources2) {
       readings.push({ id: id2, kind, title: title3, locator, notes });
       continue;
     }
-    if (!/^fiction_[a-f0-9]{24}$/.test(id2) || !title3.startsWith(storyLabels.fiction + " \xB7 ")) continue;
+    const prefix3 = /^fiction_[a-f0-9]{24}$/.test(id2) ? storyLabels.fiction + " \xB7 " : /^dream_[a-f0-9]{24}$/.test(id2) ? "\u68A6\u5883\u5E7B\u8C61 \xB7 " : "";
+    if (!prefix3 || !title3.startsWith(prefix3)) continue;
     try {
       const data = JSON.parse(notes), r = data?.record;
-      if (data?.version !== 1 || data.gate !== void 0 || !r || r.exclude || !["history", "quest", "person", "org", "place", "item", "relation", "rule"].includes(r.kind) || typeof r.name !== "string" || title3 !== storyLabels.fiction + " \xB7 " + r.name || typeof r.text !== "string" || !r.text.trim() || typeof r.result !== "string" || typeof r.condition !== "string") continue;
+      if (data?.version !== 1 || data.gate !== void 0 || !r || r.exclude || !["history", "quest", "person", "org", "place", "item", "relation", "rule"].includes(r.kind) || typeof r.name !== "string" || title3 !== prefix3 + r.name || typeof r.text !== "string" || !r.text.trim() || typeof r.result !== "string" || typeof r.condition !== "string") continue;
       if (r.kind === "quest") {
         if (!/^原作进程(?:·.+)?$/.test(r.condition) || /如果|假如|分支|选择|好感|变量|解锁|(?:getvar|stat_data|unlock|branch|choice)\b|[><≥≤=!&|{}]/i.test(r.condition)) continue;
       } else if (r.condition) continue;
@@ -74605,6 +76235,66 @@ var graphPanel = null;
 var resumeStudio;
 var packPreview = null;
 var esc18 = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+var confirmSeq = 0;
+function confirmDialog(message, title3 = "\u8BF7\u786E\u8BA4") {
+  const fallback2 = () => Promise.resolve(typeof globalThis.confirm === "function" ? globalThis.confirm(message) : false);
+  if (typeof document === "undefined" || typeof document.createElement !== "function" || !document.body) return fallback2();
+  const dialog = document.createElement("dialog");
+  if (typeof dialog.showModal !== "function") return fallback2();
+  const headingId = `ce-confirm-title-${++confirmSeq}`;
+  dialog.className = "ce-confirm-dialog";
+  dialog.setAttribute("aria-modal", "true");
+  dialog.setAttribute("aria-labelledby", headingId);
+  const heading2 = document.createElement("h3");
+  heading2.id = headingId;
+  heading2.textContent = title3;
+  const header = document.createElement("header");
+  header.append(heading2);
+  const body2 = document.createElement("div");
+  body2.className = "ce-confirm-body";
+  body2.textContent = message;
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "ce-confirm-cancel";
+  cancel.textContent = "\u53D6\u6D88";
+  const ok = document.createElement("button");
+  ok.type = "button";
+  ok.className = "ce-confirm-ok";
+  ok.textContent = "\u786E\u8BA4";
+  const footer = document.createElement("footer");
+  footer.append(cancel, ok);
+  dialog.append(header, body2, footer);
+  const active3 = document.activeElement;
+  const prior = active3 && typeof active3.focus === "function" ? active3 : null;
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      if (dialog.open && typeof dialog.close === "function") dialog.close();
+      dialog.remove?.();
+      prior?.focus?.();
+      resolve(value);
+    };
+    cancel.addEventListener("click", () => finish(false));
+    ok.addEventListener("click", () => finish(true));
+    dialog.addEventListener("cancel", (ev) => {
+      ev.preventDefault();
+      finish(false);
+    });
+    dialog.addEventListener("close", () => finish(false));
+    document.body.append(dialog);
+    try {
+      dialog.showModal();
+    } catch {
+      settled = true;
+      dialog.remove?.();
+      resolve(typeof globalThis.confirm === "function" ? globalThis.confirm(message) : false);
+      return;
+    }
+    cancel.focus?.();
+  });
+}
 function mountUi(engine2, host2, settings, lock2) {
   E = engine2;
   H = host2;
@@ -75307,7 +76997,7 @@ async function onSettingsClick(ev) {
     } else if (act === "lib-del") {
       const e = libEntry();
       if (!e) return;
-      if (!confirm(`${t("libDelete")}: ${e.title} v${e.version}?${E.campaign()?.packHash === e.hash ? "\n\n" + t("libDeleteInUse") : "\n\n" + t("libDeleteOther")}`)) return;
+      if (!await confirmDialog(`${t("libDelete")}: ${e.title} v${e.version}?${E.campaign()?.packHash === e.hash ? "\n\n" + t("libDeleteInUse") : "\n\n" + t("libDeleteOther")}`, t("libDelete"))) return;
       await removeFromLibrary(e);
     } else if (act === "graph") openGraph();
     else if (act === "inspect") toggleInspector(true);
@@ -75316,13 +77006,13 @@ async function onSettingsClick(ev) {
       toast("info", "OK");
     } else if (act === "retry") await E.retry();
     else if (act === "export") {
-      if (!confirm(t("backupWarning"))) return;
+      if (!await confirmDialog(t("backupWarning"), "\u5BFC\u51FA\u5907\u4EFD")) return;
       download2(`canon-backup-${(H.chatId() || "chat").replace(/[^\w.-]+/g, "_")}.json`, E.exportBackup());
     } else if (act === "toggle") {
       const c = E.campaign();
       if (c) await E.setEnabled(!c.enabled);
     } else if (act === "unbind") {
-      if (!confirm(t("unbind") + "?")) return;
+      if (!await confirmDialog(t("unbind") + "?", t("unbind"))) return;
       H.setCampaign(null);
       await H.save();
     }
@@ -75440,7 +77130,7 @@ function openBindWizard(text2) {
     }
     const o = el.querySelector(".canon-origin").value.trim().match(/^(\d{1,6})-(\d{1,2})-(\d{1,2})$/);
     const startRaw = el.querySelector(".canon-start").value;
-    if (origin0 && o && (Number(o[1]) !== origin0.y || Number(o[2]) !== origin0.m || Number(o[3]) !== origin0.d) && !confirm(t("originMismatch"))) return;
+    if (origin0 && o && (Number(o[1]) !== origin0.y || Number(o[2]) !== origin0.m || Number(o[3]) !== origin0.d) && !await confirmDialog(t("originMismatch"), "\u786E\u8BA4\u57FA\u51C6\u65E5\u671F")) return;
     const startTick = parseTickLabel(startRaw) ?? parseDateLabel(startRaw, o ? { y: Number(o[1]), m: Number(o[2]), d: Number(o[3]) } : null);
     const status2 = el.querySelector(".canon-wizard-status");
     if (startTick === null) {
@@ -75477,8 +77167,8 @@ function openBindWizard(text2) {
         refreshUi();
       });
     } catch (e) {
-      const confirm2 = el.querySelector(".canon-confirm");
-      if (confirm2 && !H.getCampaign()) confirm2.disabled = false;
+      const confirm = el.querySelector(".canon-confirm");
+      if (confirm && !H.getCampaign()) confirm.disabled = false;
       status2.innerHTML = `<div class="canon-note err">${esc18(e.message)}</div>`;
     }
     refreshUi();

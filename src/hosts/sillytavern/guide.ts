@@ -10,7 +10,7 @@ type Actions={
   settings():StSettings;refresh():void;studio():void;bridge():void;
   bind(text:string):void;profiles():string;applyProfile(id:string):void;
 };
-const escape=(s:unknown)=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const escape=(s:unknown)=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const button=(act:string,text:string,primary=false)=>`<button type="button" data-guide="${act}" class="${primary?'cg-primary':''}">${text}</button>`;
 const note=(text:string,warn=false)=>`<aside class="${warn?'cg-cost':''}">${text}</aside>`;
 const steps=(...lines:string[])=>'<ol>'+lines.map(x=>'<li>'+x+'</li>').join('')+'</ol>';

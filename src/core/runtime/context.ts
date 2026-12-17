@@ -181,6 +181,8 @@ export interface PacketInput {
   storyRecall?: string;
   /** The unmodified source of both the rendered section and evaluate's engagement field. */
   decisionLines?: string[];
+  /** Suppress false PACK COVERAGE ENDED notices when the campaign runs on a reviewed original line. */
+  hasOriginalLine?: boolean;
   pack: LoadedPack;
   index: WorldIndex;
   retrieval: Retrieval;
@@ -620,7 +622,7 @@ export function buildPacket(inp: PacketInput, compact = false): Packet {
   required.push(`[CANON ENGINE CONTEXT — persisted engine data for this request. Categories are distinct; do not print them.]`);
   required.push(`CLOCK & SCENE: committed story time ${formatStoryTime(index.state.clock, inp.origin)}. ${inp.sceneLabel}`);
   if (inp.leap && !inp.review) required.push(inp.leap);
-  if (checkpointTick > pack.coverage.end) required.push(`PACK COVERAGE ENDED at ${formatTick(pack.coverage.end, inp.origin)}: there is no further scheduled canon. Do not invent canonical events; continue only from actual history and the user's choices.`);
+  if (checkpointTick > pack.coverage.end && pack.events.size > 0 && !inp.hasOriginalLine) required.push(`PACK COVERAGE ENDED at ${formatTick(pack.coverage.end, inp.origin)}: there is no further scheduled canon. Do not invent canonical events; continue only from actual history and the user's choices.`);
   // Actual history
   const occIds = [...retrieval.occurrences.keys()].filter((id) => index.state.occurrences.has(id));
   occIds.sort((a, b) => index.state.occurrences.get(a)!.time.lo - index.state.occurrences.get(b)!.time.lo);

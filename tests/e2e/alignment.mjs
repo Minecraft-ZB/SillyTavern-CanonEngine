@@ -108,6 +108,7 @@ try {
     assert.match(await $('.wa-omitted').innerText(),/未发生/);
     assert.equal(await $('.wa-omitted .wa-row').count(),0);
     await $('.cg-q').fill('不可见的消息');
+    await page.waitForTimeout(250);
     assert.equal(await $('.wa-cell').count(),0);
     await act('overview-now'); await aligned();
     await played.tap();

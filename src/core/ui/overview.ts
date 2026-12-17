@@ -20,7 +20,7 @@ function readLayout(key:string):Layout{
   }catch{return fresh()}
 }
 const action=(id:string,label:string,extra='')=>`<button type="button" data-wo="${id}" ${extra}>${safe(label)}</button>`;
-const labelOf=(l:OverviewLane)=>l.title.split(' · 可')[0];
+export const labelOf=(l:OverviewLane)=>l.title.replace(' · 可加入顺位',' · 可加入');
 const titleOf=(n:OverviewNode)=>[n.caption,n.title].filter(Boolean).join(' · ');
 const phaseTitle={next:'下一幕',before:'起点前暂放',pending:'待推进',done:'已推进'};
 const desc=(kind:string,back:boolean)=>kind==='enacted'?(back?'对应原作':'本局证据'):
@@ -335,6 +335,24 @@ export function mountOverview(canvas:HTMLElement,data:OverviewData,initial:strin
   }};
 }
 
+export function aggregateOverviewLinks<S extends {x:number;y:number;line:number}>(
+  edges:readonly {from:string;to:string;kind:string}[],
+  where:ReadonlyMap<string,S>,
+  selectedId?:string,
+){
+  const groups=new Map<string,{a:S;b:S;active:boolean;count:number;enacted:boolean}>();
+  for(const edge of edges){
+    const a=where.get(edge.from),b=where.get(edge.to);
+    if(!a||!b||a===b)continue;
+    const id=[a.line,a.x,b.line,b.x].join('/');
+    const active=!!selectedId&&(edge.from===selectedId||edge.to===selectedId);
+    const pair=groups.get(id);
+    if(pair){pair.count++;pair.active||=active;pair.enacted||=edge.kind==='enacted'}
+    else groups.set(id,{a,b,count:1,active,enacted:edge.kind==='enacted'});
+  }
+  return groups;
+}
+
 /** Aggregate links at the current scale. Hidden or off-screen endpoints never
  * acquire a substitute. Full links stay navigable in each event's detail. */
 function drawLinks(panes:HTMLElement,tracks:LaneViewer[],data:OverviewData,show:boolean,selected?:OverviewNode){
@@ -354,16 +372,7 @@ function drawLinks(panes:HTMLElement,tracks:LaneViewer[],data:OverviewData,show:
       for(const id of s.ids)where.set(id,p);
     }
   }
-  const groups=new Map<string,{a:Spot;b:Spot;active:boolean;count:number;enacted:boolean}>();
-  for(const edge of data.edges){
-    const a=where.get(edge.from),b=where.get(edge.to);
-    if(!a||!b||a===b)continue;
-    const id=[a.line,a.x,b.line,b.x].join('/');
-    const active=!!selected&&(edge.from===selected.id||edge.to===selected.id);
-    const pair=groups.get(id);
-    if(pair){pair.count++;pair.active||=active}
-    else groups.set(id,{a,b,count:1,active,enacted:edge.kind==='enacted'});
-  }
+  const groups=aggregateOverviewLinks(data.edges,where,selected?.id);
   let html='<defs><marker id="wo-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0 6 3 0 6Z" fill="context-stroke"/></marker></defs>';
   for(const {a,b,active,count,enacted} of groups.values()){
     const height=Math.min(60,Math.abs(a.x-b.x)*.1+20);

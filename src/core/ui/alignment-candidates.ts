@@ -24,9 +24,19 @@ function words(text:string) {
 }
 
 export function candidateIndex(c:StoryContext){
-  const refs=c.original.filter(n=>n.phase!=='next' && n.phase!=='pending' &&
-    (!n.rank || n.phase==='before' || n.phase==='done') && /^(ref|pack):/.test(n.id))
-    .sort((a,b)=>(a.rank??Infinity)-(b.rank??Infinity));
+  const ahead=typeof c.lookahead==='number'&&Number.isFinite(c.lookahead)&&c.lookahead>0?Math.floor(c.lookahead):0;
+  const base=c.original.filter(n=>n.phase!=='next' && n.phase!=='pending' &&
+    (!n.rank || n.phase==='before' || n.phase==='done') && /^(ref|pack):/.test(n.id));
+  let future:OverviewNode[]=[];
+  if(ahead>0){
+    const seen=new Set(base.map(n=>n.id));
+    const pool=c.original.filter(n=>!!n.rank && /^(ref|pack):/.test(n.id) && !seen.has(n.id) &&
+      (n.phase==='next' || n.phase==='pending'));
+    const nexts=pool.filter(n=>n.phase==='next').sort((a,b)=>a.rank!-b.rank!);
+    const pendings=pool.filter(n=>n.phase==='pending').sort((a,b)=>a.rank!-b.rank!);
+    future=[...nexts,...pendings].slice(0,ahead);
+  }
+  const refs=[...base,...future].sort((a,b)=>(a.rank??Infinity)-(b.rank??Infinity));
   const byId=new Map(refs.map(n=>[n.id,n]));
   const order=refs.filter(n=>n.rank);
   const byRank=new Map(order.map(n=>[n.rank!,n]));

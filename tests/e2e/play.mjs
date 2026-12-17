@@ -30,7 +30,13 @@ try {
   await mock('/control', { mainQueue: ['港口的晨雾里，钟声缓缓响起。远处传来商贩的叫卖。你要做什么？', '你沿着码头走去，几艘渔船正在卸货。', '雾更浓了，码头上的人影一个个隐没。'] });
   const page = await (await browser.newContext({ locale: 'zh-CN', viewport: { width: 1280, height: 860 } })).newPage();
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`http://127.0.0.1:8766/play/?base=${encodeURIComponent(MOCK_URL + '/v1')}&model=mock-main&key=test`, { waitUntil: 'load' });
+  await page.addInitScript(({ baseUrl }) => {
+    localStorage.setItem('canon-play-settings', JSON.stringify({
+      story: { baseUrl, model: 'mock-main', apiKey: 'test' },
+      tasks: null,
+    }));
+  }, { baseUrl: MOCK_URL + '/v1' });
+  await page.goto('http://127.0.0.1:8766/play/', { waitUntil: 'load' });
 
   // a new game
   await page.selectOption('#pack', '../data/demo.canon.json');

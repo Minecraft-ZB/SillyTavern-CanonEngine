@@ -405,6 +405,8 @@ export interface LedgerRecord {
   enactedStepIds?: string[];
   /** Optional original-line milestones evidenced by this occurrence. Never enact planner steps. */
   orderStepIds?: string[];
+  /** Optional side-line objectives evidenced by this occurrence. Never enact planner steps or advance originalOrder. */
+  sideStepIds?: string[];
   /** kind engagement: the player's decision. */
   engagement?: EngagementInfo;
   /** kind world_contact: a contact that reached the player. */

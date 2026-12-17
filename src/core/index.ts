@@ -12,11 +12,13 @@ export { playerIdentityId, playerIdentitySource } from './runtime/player-identit
 export {gateLabel,unlocked,type Gate,type Scalar,type SharedValues} from './runtime/unlock';
 export * from './runtime/card-bridge';
 export { fixedDate, makeOrder, compactScenes } from './runtime/original-order';
+export { effectiveEdges, validateStoryEdges, checkEventGuards, ORDER_RELATIONS, BLOCKING_RELATIONS, unavailableStatusReason, type EventGuardContext, type EventGuardResult } from './runtime/story-edges';
+export { sideStepKey, sideLineStates, sideLineCues, sideLinesFromOptionalRows, type SideLineState, type SideLineContext, type SideLineScene } from './runtime/side-lines';
 export { classifyStory, storyLabels, sameWorld, type StoryKind, type StoryClass, type StoryReality, type StoryDomain, type StoryTrackKind } from './runtime/story-class';
 export type { OverviewEdit, OverviewEditPreview } from './runtime/overview-edit';
 export type { AlignmentMark, AlignmentChange } from './runtime/alignment-marks';
 export type { OverviewData } from './ui/overview-model';
-export { ENGINE_RELEASE, type OriginalOrder, type OriginalEvent, type CampaignData, type Interpretation, type OpType, type SourceEntry } from './runtime/types';
+export { ENGINE_RELEASE, type OriginalOrder, type OriginalEvent, type StoryEdgeRelation, type StoryEdge, type SideLineCategory, type SideLineStatus, type SideLineObjective, type SideLineIntersection, type SideLine, type CampaignData, type Interpretation, type OpType, type SourceEntry } from './runtime/types';
 export { diagnosticReport } from './ui/diagnostic-report';
 export {redactDiagnostic, type MonitorStart, type MonitorSink, type MonitorResult, type MonitorFinish} from './runtime/diagnostics';
 export type { LoreEntry } from './runtime/lore';
@@ -46,3 +48,4 @@ export { createInspector } from './ui/inspector';
 export { t, setLang, getLang } from './ui/i18n';
 
 export * from './runtime/prompt-policy';
+export { scanCampaignIntegrity, migrateCampaign189, type IntegrityIssue, type IntegrityCounts, type IntegrityReport, type MigrationRule, type MigrationChange, type MigrationReport, type MigrationResult } from './runtime/migrate-189';
