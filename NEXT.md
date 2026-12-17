@@ -1,10 +1,10 @@
 # 世界织机 2.0 交接
 
-**2026-12-17　·　世界织机 1.89.0 仅本机，公开订阅版 1.74.0 仅同步改名。**
+**2026-12-17　·　世界织机 1.89.0 已作为首版稳定版发布至公开订阅分支 `main`（标签 `v1.89.0`）。**
 
 ## 从这里继续
 
-**1.89.0（仅本机）**　已完成 M0（安全止血与防重复计费）、M1（解析分类/覆盖账本/缓存保活/梦境与规则隔离）、M2（独立支线/6 类因果边/沙盒核心谓词/顺位与对齐前瞻/总览缓存）及 M3（界面与移动端体验、五步安全迁移工具 `scripts/migrate-save.mjs`、统一单引号转义、CI 与文档同步）。版本号已升至 `1.89.0`。**待办**：由主流程统一执行 `npm run build`、同步打包 `node scripts/build.mjs --server <仓库外绝对目录>`（保留既有 `dist/checkpoint.local.json` 与 `plugins/canon-memory/scope.json`）、全量单元测试与真实宿主/真实模型/实体手机验收；若本机密钥槽仍沿用旧标签，需在 `canonEngine.flashCredentialLabel` 中配置或改名为 `WorldLoom - Flash`；旧存档建议在克隆副本上先执行 `--scan` 与 `--diff` 核对后再决定是否迁移。
+**1.89.0（首版稳定版，已发布 `main`）**　已完成 M0（安全止血与防重复计费）、M1（解析分类/覆盖账本/缓存保活/梦境与规则隔离）、M2（独立支线/6 类因果边/沙盒核心谓词/顺位与对齐前瞻/总览缓存）、M3（界面与移动端体验、五步安全迁移工具 `scripts/migrate-save.mjs`、统一单引号转义、CI 与文档同步）及 6 处浏览器实测 UI/防抖修复。已完成本地全量单元测试（160/160 文件、1,358 项）、26 项 Playwright 浏览器测试（含真实临时 PostgreSQL 与后台任务联动）、旧存档安全迁移与回滚演练，以及 Luker 本机桌面端只读直连巡检（与 `TavernHelper`、`EjsTemplate` 共存，零报错）。**待继续实测/提醒**：真实付费模型调用、实体手机真机触控手感与实际推进对话；升级后如使用后台服务，请同步运行 `node scripts/build.mjs --server <仓库外绝对目录>`（保留 `dist/checkpoint.local.json` 与 `plugins/canon-memory/scope.json`）；若沿用旧快模型密钥槽，请在 `canonEngine.flashCredentialLabel` 中配置或改名为 `WorldLoom - Flash`。
 
 **1.88.0（仅本机）**　原作顺位新增本机剧情分类预览。分类在编排结果和已有手改合并后计算，写入时使用可选字段 story。旧局不自动迁移。仅补分类标签时 originalReviewVersion 沿用原核对版本，原作内容或顺位变化后失效。不要因升级重跑已付费批次。仅前端更新，无服务端迁移。分类测试见 v188-story、v188-pack、story-preview、story-editor-188、studio-readings-188。
 
