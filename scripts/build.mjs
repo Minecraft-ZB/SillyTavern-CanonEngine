@@ -4,8 +4,22 @@ import { basename, dirname, isAbsolute, relative, join, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 const [, , mode, file, output, extra] = process.argv;
 // Both processes must replay the same asset journal, including any new operation fields.
-const rules = {__CANON_ASSET_RULES__: JSON.stringify(createHash('sha256')
-  .update(readFileSync('src/core/runtime/assets.ts','utf8').replace(/\r\n/g,'\n')).digest('hex'))};
+const hashFiles = (...files) => {
+  const h = createHash('sha256');
+  for (const f of files) h.update(f + '\0').update(readFileSync(f, 'utf8').replace(/\r\n/g, '\n')).update('\0');
+  return h.digest('hex');
+};
+const rules = {
+  __CANON_ASSET_RULES__: JSON.stringify(createHash('sha256')
+    .update(readFileSync('src/core/runtime/assets.ts','utf8').replace(/\r\n/g,'\n')).digest('hex')),
+  __CANON_SERVER_RULES__: JSON.stringify(hashFiles(
+    'src/core/runtime/assets.ts',
+    'src/hosts/sillytavern/atlas-original.ts',
+    'src/hosts/sillytavern/atlas-chronology.ts',
+    'src/hosts/sillytavern/atlas-sequence.ts',
+    'src/core/runtime/story-class.ts',
+  )),
+};
 let outfile = 'dist/index.js';
 let define = {__CANON_CHECKPOINT__:JSON.stringify(''),__CANON_FAMILY__:JSON.stringify(''),__CANON_CHARACTER__:JSON.stringify('')};
 if(mode==='--server'){

@@ -4,7 +4,7 @@ import { observePrompt } from './prompt-samples';
 import { hasPromptEvidence } from './prompt-evidence';
 import { assetRows, sha256, type CanonEngine, type CampaignData } from '../../core';
 import { ctx, gen, costOf, deepseekCost, type StHost } from './st';
-import { abortable, binding, credentialLabel, parallel, planLanes, termsFor, verifyIndex, laneKey, laneName, shortlist, QUESTION_MS, type LiveInput, type Run, type Lane } from './live-recall';
+import { abortable, binding, flashCredentialLabel, parallel, planLanes, termsFor, verifyIndex, laneKey, laneName, shortlist, QUESTION_MS, type LiveInput, type Run, type Lane } from './live-recall';
 import {symbol} from './symbol';
 import { MonitorCenter } from './monitor-ui';
 import type { Recording } from './monitor-model';
@@ -46,12 +46,41 @@ export function rootOf(c:CampaignData,expected=family){
     sha256(JSON.stringify([c.sessionId,id,c.packHash]))===expected)||undefined;
 }
 let accountSpace='';
+let serverVerify=false;
+let serverRules='';
+let boundHost:StHost|undefined;
+export function memoryServerRules(){return serverRules;}
+function attachVerify(host:StHost){
+  host.verifyToken=async(character,file,token)=>{
+    if(!serverVerify||!character||!file)return undefined;
+    try{
+      const resp=await fetch('/api/plugins/canon-memory/verify',{
+        method:'POST',signal:AbortSignal.timeout(4000),redirect:'error',credentials:'same-origin',cache:'no-store',
+        headers:ctx().getRequestHeaders(),
+        body:JSON.stringify({character,file}),
+      });
+      if(!resp.ok)return undefined;
+      const data=await resp.json();
+      if(data?.ok===true)return data.saveToken===token?{ok:true,detail:'ok'}:{ok:false,detail:'older engine data on the server'};
+      if(data?.ok===false)return {ok:false,detail:typeof data.detail==='string'&&data.detail?data.detail:'verify failed'};
+      return undefined;
+    }catch{return undefined;}
+  };
+}
 export async function discoverMemory(){
   accountSpace='';
+  serverVerify=false;
+  serverRules='';
+  if(boundHost)boundHost.verifyToken=undefined;
   if(!probeMemory)return;
   try{
     const result=await post('plugins/canon-memory/capabilities',AbortSignal.timeout(2400),{});
     if(result?.version===2&&typeof result.namespace==='string'&&/^[a-f0-9]{64}$/.test(result.namespace))accountSpace=result.namespace;
+    if(result?.verify===true){
+      serverVerify=true;
+      if(boundHost)attachVerify(boundHost);
+    }
+    if(typeof result?.serverRules==='string')serverRules=result.serverRules;
   }catch{/* An older or absent service keeps its original behaviour. */}
 }
 export function memoryBinding(){return liveBuild||accountSpace;}
@@ -308,7 +337,8 @@ async function recall(host:StHost, engine:CanonEngine, input:LiveInput, mode:Run
       (deferred.length?' · 受预算限制未派发 '+deferred.length+' 项，保留其原始候选':'')+' · 限时 35 秒');
     pending=record?.begin('credential');
     const store = needsAI?await abortable(ac.signal,()=>post('secrets/read',ac.signal)):{};
-    const keys = store.api_key_deepseek?.filter((row:{id?:string;label?:string}) => connection?row.id===connection:row.label===credentialLabel);
+    const targetLabel = flashCredentialLabel(ctx().extensionSettings);
+    const keys = store.api_key_deepseek?.filter((row:{id?:string;label?:string}) => connection?row.id===connection:row.label===targetLabel);
     if (needsAI && (keys?.length!==1 || !keys[0].id)) {
       run.error = '请在记忆协作中选择可用的 DeepSeek 连接。本次未调用协作模型';
       pending?.('fallback',run.error);
@@ -379,6 +409,8 @@ async function recall(host:StHost, engine:CanonEngine, input:LiveInput, mode:Run
 
 export function installCheckpoint(host:StHost,engine:CanonEngine) {
   if (!memoryBinding()) return;
+  boundHost=host;
+  if(serverVerify)attachVerify(host);
   host.observeSave=attempt=>{
     const rec=center?.current;
     if(!rec||rec.entry.ended||!matches(host)||['local','probe'].includes(rec.entry.op))return;

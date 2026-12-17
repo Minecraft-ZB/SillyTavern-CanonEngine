@@ -147,8 +147,37 @@ export function registerJobs(router,db,config,models){
     }
     need(hex.test(space)&&typeof space==='string');
     need(['start','status','pause','resume','cancel'].includes(action));
-    let launch;
+    let launch,resolved;
     const submitted=action==='start'?normalizePlan(body.plan):null;
+    // Resolve saved model endpoints and dynamic host imports outside the DB transaction
+    // so we never hold a FOR UPDATE lock or pool client during disk/module I/O.
+    if(action==='start'||action==='resume'){
+      need(typeof id==='string'&&/^job_[a-f0-9]{24}$/.test(id));
+      let early=false,prep;
+      const check=await lock(db,owner,space,async({c,args,h,out})=>{
+        const row=await readJob(c,args,action==='resume');
+        const s=row?.state;
+        if(action==='start'&&s?.id===id){out.job=summary(s);early=true;return;}
+        if(action==='resume')need(s?.id===id&&s.epoch===epoch&&!terminal(s),'stale');
+        need(!running.has(space),'busy');
+        if(submitted){
+          need(!h.busy&&(!s||terminal(s)),'busy');
+          need(body.rev===h.rev,'stale');
+          const prefs=await c.query(`SELECT rev::text FROM ce.sync_head WHERE owner=$1 AND space='user' FOR SHARE`,[owner]);
+          need(prefs.rows[0]?.rev===body.prefsRev,'stale');
+          unrelated(submitted,h);
+          prep={routes:submitted.routes,pinned:null};
+        }else{
+          need(s.phase==='paused'&&row.plan&&h.holder?.startsWith('job:'),'stale');
+          const pending=ownPending(s,h);
+          need(!pending.length||Array.isArray(body.confirm)&&pending.length===body.confirm.length&&pending.every(k=>body.confirm.includes(k)),'uncertain');
+          checkBudget(s);
+          prep={routes:JSON.parse(row.plan).routes,pinned:s.pins};
+        }
+      });
+      if(early)return check;
+      resolved=await models(user,prep.routes,prep.pinned);
+    }
     const result=await lock(db,owner,space,async({c,args,h,out})=>{
       const row=await readJob(c,args,action==='resume');
       let s=row?.state;
@@ -216,7 +245,7 @@ export function registerJobs(router,db,config,models){
         need(book.parts.some(k=>!answers[k]),'stale');
         if(!submitted)need(book.parts.every(k=>!s.finished[k]||answers[k]),'stale');
       }else extracted=validateRemaining(plan,cache,notes,submitted?{}:s.finished);
-      const {pins,senders}=await models(user,plan.routes,submitted?null:s.pins);
+      const {pins,senders}=resolved;
       const token='job:'+randomUUID();
       if(submitted){
         const settings=plan.settings;

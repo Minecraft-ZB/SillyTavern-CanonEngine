@@ -10,6 +10,7 @@ import {sceneOrder,type LineBook,type LineEntry} from './atlas-sequence';
 export function classifyEntries(book:LineBook,entries:LineEntry[]){
   const units=new Map(book.safe.map(u=>[u.hash,u]));
   for(const e of entries){
+    if(e.row.story)continue;
     const u=units.get(e.cue.hash);
     if(!u||u.gate)continue;
     const story=classifyStory(e.row,{heading:u.refs[0].title,body:u.body,quote:e.cue.quote});
@@ -28,7 +29,7 @@ export function preserveApplied(entries:LineEntry[],old:OriginalLine,missing:Set
        prior.title!==e.row.title||prior.summary!==e.row.summary)continue;
     if(e.cue.check.day==='text'&&Math.floor(prior.tick/1440)!==Math.floor(e.row.tick/1440)||
        e.cue.check.clock==='text'&&(prior.tick-e.row.tick)%1440!==0)continue;
-    e.row={...prior};
+    e.row={...prior,...(prior.story?{story:{...prior.story}}:{})};
     e.reason='本批缺少编排结果，保留本局已应用的日期和前因。'+(prior.editNote??'');
     if(e.state==='fallback'&&prior.timeNote.includes('AI 推定'))e.state='ai';
   }
@@ -36,7 +37,7 @@ export function preserveApplied(entries:LineEntry[],old:OriginalLine,missing:Set
 
 /** Project the already reviewed scenes. Never use a guessed date, a numeric
  * world-book UID or a request batch number as evidence of a chapter order. */
-export function chapterOrder(book:LineBook,cache:Cache,entries:LineEntry[]){
+export function chapterOrder(book:LineBook,cache:Cache,entries:LineEntry[],baseline?:ReadonlySet<string>){
   const units=new Map(book.safe.map((u,i)=>[u.hash,{u,i}]));
 
   const meta=new Map(book.list.map((cue,i)=>[cue.row.id,book.timing[i]]));
@@ -51,12 +52,16 @@ export function chapterOrder(book:LineBook,cache:Cache,entries:LineEntry[]){
     if(!t)return [];
     return [{row:e.row,u,i,t,route:item?.kind==='quest',index:e.cue.index,reason:e.reason}];
   });
-  return orderChapters(scenes);
+  return orderChapters(scenes,baseline);
+}
+
+function isVerifiedMain(row:OriginalLine[number],story:ReturnType<typeof classifyStory>,baseline?:ReadonlySet<string>){
+  return story.kind==='main'&&!!(story.manual||row.story?.kind==='main'&&(/核对/.test(row.story.reason||'')||baseline?.has(row.id)));
 }
 
 /** Both a newly compiled line and an old save resolve duplicates and explicit
  * predecessors in the same order, before assigning plot ranks. */
-export function orderChapters(input:{row:OriginalLine[number];u:Unit;i:number;t:Chronology;route:boolean;index:number;reason:string}[]){
+export function orderChapters(input:{row:OriginalLine[number];u:Unit;i:number;t:Chronology;route:boolean;index:number;reason:string}[],baseline?:ReadonlySet<string>){
   const books=new Map([...new Set(input.map(s=>s.u.refs[0].book))].map((name,i)=>[name,i]));
   const first=new Map<string,number>();
   const headings=new Map<string,Map<string,number>>();
@@ -77,7 +82,8 @@ export function orderChapters(input:{row:OriginalLine[number];u:Unit;i:number;t:
     if(u.gate)return [];
     const story=classifyStory(row,{heading:ref.title,body:u.body,route});
     if(story.kind!=='main')return [];
-    if(!story.manual&&(row.timeNote.includes('原文时距推定')||reason.includes('保留旧事时间')||
+    const verified=isVerifiedMain(row,story,baseline);
+    if(!verified&&(row.timeNote.includes('原文时距推定')||reason.includes('保留旧事时间')||
       !route&&!storySection(u)&&!(t.plot&&t.stage!=null)))return [];
     // Some cards encode version, part and synopsis only in a section tag.
     // Decode it here, without changing the fingerprints of the paid batches.
@@ -90,7 +96,7 @@ export function orderChapters(input:{row:OriginalLine[number];u:Unit;i:number;t:
     const thread=t.thread||(tag?JSON.stringify([ref.book,true,stage,false]):'');
     const key=JSON.stringify([ref.book,ref.uid]);
     first.set(key,Math.min(i,first.get(key)??i));
-    return [{cue:{hash:u.hash,row,index},beat:explicitBeat(u,row.title),at:t.at,ref,key,book:books.get(ref.book)!,stage,part,overview,thread,route:route||!!story.manual}];
+    return [{cue:{hash:u.hash,row,index},beat:explicitBeat(u,row.title),at:t.at,ref,key,book:books.get(ref.book)!,stage,part,overview,thread,route:route||verified}];
   });
   // Never make a chapter synopsis another prerequisite for its detailed scenes.
   const detailed=new Set(scenes.filter(s=>!s.overview).map(s=>s.thread).filter(Boolean));
@@ -152,6 +158,7 @@ export function previewOrder(options:OrderPreview,entries:LineEntry[],start=opti
   const {preferred,previous,retained}=options;
   const rows=[...retained,...entries.filter(e=>!e.omit).map(e=>e.row)];
   const keep=new Set(retained.map(r=>r.id)),chosen=new Set(preferred);
+  for(const e of entries)if(!e.omit&&!chosen.has(e.row.id)&&e.row.story?.kind==='main')keep.add(e.row.id);
   const preceding=new Map<string,string[]>();
   let rest:string[]=[];
   for(const id of previous?.ids??[]){

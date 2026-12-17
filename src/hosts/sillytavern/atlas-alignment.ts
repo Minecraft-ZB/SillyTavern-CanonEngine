@@ -195,7 +195,7 @@ export function previewLine(book:LineBook,cache:Cache,saved:PartMap,old:Original
   const prior=anchors.length?[]:old;
   const entries=recoverScenes(book,cache,arrange(book,saved,prior,omissions),omissions,old);
   const controls=alignment(book,cache,entries);
-  if(anchors.length){
+  if(old.length){
     const index=new Map(entries.map(e=>[e.row.id,e]));
     for(const anchor of anchors){
       const scene=index.get(anchor.id);
@@ -203,9 +203,15 @@ export function previewLine(book:LineBook,cache:Cache,saved:PartMap,old:Original
     }
     for(const row of old){
       const e=index.get(row.id);
-      if(!e||!row.edited)continue;
-      e.row={...row};e.state='edited';e.reason=row.editNote||'手动修改';
-      e.omit=omissions.includes(row.id);delete e.merge;
+      if(!e)continue;
+      if(row.edited){
+        if(!anchors.length)continue;
+        e.row={...row,...(row.story?{story:{...row.story}}:{})};e.state='edited';e.reason=row.editNote||'手动修改';
+        e.omit=omissions.includes(row.id);delete e.merge;
+      }else if(row.story){
+        e.row={...e.row,story:{...row.story}};
+        e.omit=!!e.merge||omissions.includes(row.id);
+      }
     }
   }
   entries.sort((a,b)=>a.row.tick-b.row.tick);

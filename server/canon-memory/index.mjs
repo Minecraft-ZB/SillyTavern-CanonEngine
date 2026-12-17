@@ -2,17 +2,43 @@ import {registerJobs} from './jobs.mjs';
 import {lukerModels} from './job-models.mjs';
 import {registerSync} from './sync.mjs';
 import { createHash } from 'node:crypto';
-import { readFile, realpath } from 'node:fs/promises';
+import { open, readFile, realpath } from 'node:fs/promises';
 import { resolve, sep, basename } from 'node:path';
 import pg from 'pg';
 import { searchRows } from '../../src/v2/search-index.ts';
 import { assetRows } from '../../src/core/runtime/assets.ts';
 import { validatePackText } from '../../src/core/domain/pack.ts';
 
-export const info={id:'canon-memory',name:'Canon local memory',description:'Private, rebuildable checkpoint retrieval index'};
+export const info={id:'canon-memory',name:'Canon local memory',description:'Private PostgreSQL store (7 tables in ce schema, including non-rebuildable world_atlas and sync_part paid caches; do not drop)'};
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const assetRules=typeof __CANON_ASSET_RULES__==='string'?__CANON_ASSET_RULES__:'';
+const serverRules=typeof __CANON_SERVER_RULES__==='string'?__CANON_SERVER_RULES__:'';
 let pool,stopJobs;
+export async function readFirstLine(file,maxBytes=64*1024*1024){
+  const fh=await open(file,'r');
+  try{
+    const chunks=[];
+    let total=0,offset=0;
+    while(true){
+      const size=Math.min(65536,maxBytes-total+1);
+      const buf=Buffer.allocUnsafe(size);
+      const {bytesRead}=await fh.read(buf,0,size,offset);
+      if(!bytesRead)break;
+      const slice=buf.subarray(0,bytesRead);
+      const nl=slice.indexOf(0x0a);
+      if(nl!==-1){
+        if(total+nl>maxBytes)throw Error('header too large');
+        chunks.push(slice.subarray(0,nl));
+        break;
+      }
+      total+=bytesRead;
+      if(total>maxBytes)throw Error('header too large');
+      chunks.push(slice);
+      offset+=bytesRead;
+    }
+    return Buffer.concat(chunks).toString('utf8').replace(/\r$/,'');
+  }finally{await fh.close();}
+}
 const ddl=`CREATE TABLE IF NOT EXISTS ce.checkpoint_event(
   scope text NOT NULL, id text NOT NULL, seq integer NOT NULL, source text NOT NULL, body text NOT NULL,
   keys text[] NOT NULL, PRIMARY KEY(scope,id));
@@ -56,8 +82,8 @@ export async function search(pool, config, directory, terms,request=config,readI
   try {
     await client.query('BEGIN');
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[scope]);
-    const raw=await readFile(file,'utf8');
-    const c=JSON.parse(raw.slice(0,raw.indexOf('\n')).replace(/^\uFEFF/,'')).chat_metadata.canonEngine;
+    const first=await readFirstLine(file);
+    const c=JSON.parse(first.replace(/^\uFEFF/,'')).chat_metadata?.canonEngine;
     verifyFamily(config,t,c);
     const rows=searchRows(c.ledgerRecords);
     const proof=hash(rows);
@@ -91,8 +117,8 @@ export async function search(pool, config, directory, terms,request=config,readI
   } finally {client.release();}
 }
 export function makePool(){
-  const db=new pg.Pool({host:'/run/canon-memory',user:'ce_index',port:5432,database:'canon_memory',max:2,
-    connectionTimeoutMillis:1200,statement_timeout:2500, idle_in_transaction_session_timeout:5000});
+  const db=new pg.Pool({host:'/run/canon-memory',user:'ce_index',port:5432,database:'canon_memory',max:6,
+    connectionTimeoutMillis:3000,statement_timeout:15000, idle_in_transaction_session_timeout:5000});
   db.on('error',()=>console.warn('[canon-memory] connection unavailable'));
   return db;
 }
@@ -133,6 +159,45 @@ export function registerAtlas(router,db,config){
     }catch{return res.status(503).json({error:'atlas_unavailable'});}
   });
 }
+export function registerVerify(router,config){
+  router.post('/verify',async(req,res)=>{
+    res.set('Cache-Control','no-store');
+    const owner=req.user?.profile?.handle;
+    if(!owner||owner!==config.owner||!req.user?.directories?.chats||!req.body)return res.sendStatus(403);
+    const {character,file}=req.body;
+    if(typeof character!=='string'||typeof file!=='string')return res.sendStatus(400);
+    let chat;
+    try{
+      const verifyScope=typeof config.scope==='string'&&/^[0-9a-f]{64}$/.test(config.scope)?config.scope:'0'.repeat(64);
+      chat=target(config,{character,file,scope:verifyScope});
+    }catch{return res.sendStatus(403);}
+    try{
+      const root=await realpath(req.user.directories.chats);
+      const filePath=resolve(root,chat.character,chat.file);
+      if(!filePath.startsWith(root+sep))return res.sendStatus(403);
+      let real;
+      try{real=await realpath(filePath);}catch(e){
+        if(e?.code==='ENOENT'||e?.code==='ENOTDIR')return res.json({ok:false,detail:'chat not found on the server'});
+        throw e;
+      }
+      if(!real.startsWith(root+sep)||real!==filePath)return res.sendStatus(403);
+      let header;
+      try{
+        const first=await readFirstLine(filePath);
+        header=JSON.parse(first.replace(/^\uFEFF/,''));
+      }catch{return res.json({ok:false,detail:'invalid chat header'});}
+      const c=header?.chat_metadata?.canonEngine;
+      if(!c||typeof c!=='object')return res.json({ok:false,detail:'chat has no engine data'});
+      if(config.universal!==true&&config.family&&(chat.character!==config.character||chat.file!==config.file)){
+        if(![c.checkpointRoot,c.branchId,c.parentBranch].some(id=>id&&hash([c.sessionId,id,c.packHash])===config.family))return res.sendStatus(403);
+      }
+      return res.json({ok:true,saveToken:typeof c.saveToken==='string'?c.saveToken:null});
+    }catch(e){
+      if(e?.code==='ENOENT'||e?.code==='ENOTDIR')return res.json({ok:false,detail:'chat not found on the server'});
+      return res.status(503).json({error:'verify_unavailable'});
+    }
+  });
+}
 export async function init(router) {
   const config=JSON.parse(await readFile(new URL('./scope.json',import.meta.url),'utf8'));
   pool=makePool();
@@ -140,8 +205,9 @@ export async function init(router) {
   router.post('/capabilities',(req,res)=>{
     res.set('Cache-Control','no-store');
     if(!req.user?.directories?.chats||req.user.profile?.handle!==config.owner)return res.sendStatus(403);
-    return res.json({version:2,namespace:config.universal===true?hash(['owner',config.owner]):null});
+    return res.json({version:2,namespace:config.universal===true?hash(['owner',config.owner]):null,verify:true,serverRules});
   });
+  registerVerify(router,config);
   registerAtlas(router,pool,config);
   stopJobs=registerJobs(router,pool,config,lukerModels);
   registerSync(router,pool,config,true);

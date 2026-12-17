@@ -58,10 +58,15 @@ function loadSettings(): PlaySettings {
 }
 let settings = loadSettings();
 const saveSettings = () => { try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch { /* the session keeps them */ } };
-// lets a test or a link point the page at a server: ?base=…&model=…&key=…
+// Never accept API keys or endpoint overrides from URL query parameters; strip them from the address bar.
 {
   const q = new URLSearchParams(location.search);
-  if (q.get('base')) { settings.story = { ...settings.story, baseUrl: q.get('base')!, model: q.get('model') || settings.story.model, apiKey: q.get('key') ?? settings.story.apiKey }; settings.tasks = null; }
+  if (q.has('key') || q.has('base')) {
+    q.delete('key');
+    q.delete('base');
+    const clean = q.toString();
+    try { history.replaceState(null, '', location.pathname + (clean ? '?' + clean : '') + location.hash); } catch { /* ignore */ }
+  }
 }
 lang = settings.lang || ((navigator.languages || [navigator.language]).some((l) => /^zh\b/i.test(l)) ? 'zh' : 'en');
 setLang(lang);

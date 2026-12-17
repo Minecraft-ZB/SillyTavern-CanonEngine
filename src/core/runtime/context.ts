@@ -738,8 +738,8 @@ export function buildPacket(inp: PacketInput, compact = false): Packet {
   const frames = framesSection(pack, index.state, checkpointTick, inp.origin, [...starting.map((u) => u.event.id), ...underWay.map((u) => u.id), ...dueSoon.map((h) => h.event.id), ...openEvents.map((t) => t.id), ...canon.map((c) => c.packEventId)]);
   if (frames) required.splice(2, 0, frames);
   if (inp.review && inp.verifiedAssets) required.push(inp.verifiedAssets);
-  if (inp.review) optional.length = 0;
   optional.unshift(...sandboxHints(inp));
+  if (inp.review) optional.length = 0;
   const reqText = required.join('\n\n');
   let text = reqText;
   let truncated = false;

@@ -101,7 +101,10 @@ it('does not invalidate review versions on preview or identical confirmation',as
   expect(c.originalVersion).toBe(version!+1);
   await engine.setOriginalLine(rows,c,[],order);
   expect(c.originalVersion).toBe(version!+2);
-  expect(c.originalReviewVersion).toBeUndefined();
+  // Clearing an unrelated omission ID does not touch before/done or referenced scenes.
+  expect(c.originalReviewVersion).toBe(version);
   expect(c.originalOmissions).toBeUndefined();
+  await engine.setOriginalLine(rows,c,undefined,null);
+  expect(c.originalReviewVersion).toBeUndefined();
   expect(model.calls.length).toBe(calls);
 });

@@ -27,7 +27,10 @@ export interface Run {
 }
 
 export const modelName='deepseek-flash';
-export const credentialLabel='Canon Engine - Checkpoint 1 - Flash 1214';
+export const credentialLabel = 'WorldLoom - Flash';
+export function flashCredentialLabel(extSettings?: { canonEngine?: { flashCredentialLabel?: unknown } }): string {
+  return String(extSettings?.canonEngine?.flashCredentialLabel || '').trim() || credentialLabel;
+}
 export function binding(chat:string, session:string, branch:string, pack:string) {
   return sha256(JSON.stringify([chat.replace(/\.jsonl$/i,''),session,branch,pack]));
 }

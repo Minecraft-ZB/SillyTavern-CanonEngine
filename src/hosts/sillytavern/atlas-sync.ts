@@ -211,7 +211,7 @@ export class AtlasSync{
     }catch(e){throw this.stop(e,run);}
     try{return await send();}
     catch(e){
-      if(/超时|断开|连接中断|取消|timeout|network|aborted|failed to fetch|HTTP 5\d\d|仅收到 Luker 任务回执/i.test(String((e as Error)?.message))){
+      if(/超时|断开|连接中断|取消|timeout|network|aborted|failed to fetch|HTTP (?:5\d\d|408|499)|未收到服务响应|未收到有效 JSON|仅收到 Luker 任务回执/i.test(String((e as Error)?.message))){
         for(const k of keys)this.faults.add(k);
         throw this.stop(Error('请求可能已发送，回执不明。请先刷新进度并核对，已禁止自动重发。'),run);
       }

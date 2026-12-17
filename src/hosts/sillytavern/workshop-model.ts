@@ -4,7 +4,7 @@ import {ctx,costOf,deepseekCost} from './st';
 import {applyChannel,defaultChannel,routeInfo,submission,submitResult,atlasCalls,atlasText,decodeAtlasText,usageInfo,type Channels} from './atlas-channel';
 import type {Stage,Usage,Status} from './atlas-run';
 import {post} from './checkpoint';
-import {credentialLabel,modelName} from './live-recall';
+import {flashCredentialLabel,modelName} from './live-recall';
 import {clean,type Recording} from './monitor-model';
 
 export type ModelChoice={model:string;mode:'tools'|'native'|'json'|'read'};
@@ -84,7 +84,8 @@ export async function openAI(signal:AbortSignal,rec?:Recording,choice:ModelChoic
   let secret:string|undefined;
   if(model==='flash'){
     const store=await post('secrets/read',signal);
-    const keys=store.api_key_deepseek?.filter((row:{label?:string})=>row.label===credentialLabel);
+    const targetLabel=flashCredentialLabel(ctx().extensionSettings);
+    const keys=store.api_key_deepseek?.filter((row:{label?:string})=>row.label===targetLabel);
     if(keys?.length!==1||!keys[0].id)throw Error('未找到唯一的工作台协作连接');
     secret=keys[0].id;
   }

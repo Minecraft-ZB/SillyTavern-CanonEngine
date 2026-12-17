@@ -5,21 +5,21 @@ import {lineFields} from '../../src/hosts/sillytavern/atlas-sequence.ts';
 import {connection} from '../../src/hosts/sillytavern/atlas-route.ts';
 import {applyChannel,submission,submitResult,atlasCalls,atlasText,decodeAtlasText,usageInfo} from '../../src/hosts/sillytavern/atlas-channel.ts';
 import {costOf,deepseekCost} from '../../src/hosts/sillytavern/inference-cost.ts';
-import {redactDiagnostic} from '../../src/core/runtime/diagnostics.ts';
 
 const digest=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
+const maxReplyBytes=32*1024*1024;
 const host=file=>import(new URL('../../src/'+file,import.meta.url).href);
 const sources={deepseek:'DEEPSEEK',custom:'CUSTOM',openai:'OPENAI',makersuite:'MAKERSUITE',claude:'CLAUDE',mistralai:'MISTRALAI',xai:'XAI',groq:'GROQ',cohere:'COHERE',moonshot:'MOONSHOT'};
 const reject=()=>{throw Object.assign(Error('模型连接不可用或已改变'),{publicCode:'model',status:409});};
 
 // Resolve from the authenticated user's saved configuration. Never accept URLs,
 // API keys, headers, arbitrary tools or raw model requests from the browser.
-export async function lukerModels(user,routes,pinned){
+export async function lukerModels(user,routes,pinned,load=host){
   try{
     const {directories}=user;
     const [s,{SecretManager,SECRET_KEYS},{createDispatchContext},{selectChatCompletionDispatch}]=await Promise.all([
       readFile(join(directories.root,'settings.json'),'utf8').then(JSON.parse),
-      host('endpoints/secrets.js'),host('luker-dispatch/context.js'),host('endpoints/backends/chat-completions.js')]);
+      load('endpoints/secrets.js'),load('luker-dispatch/context.js'),load('endpoints/backends/chat-completions.js')]);
     const cm=s.extension_settings?.connectionManager,story=s.oai_settings;
     const state=new SecretManager(directories).getSecretState();
     const pins={},senders={};
@@ -35,7 +35,8 @@ export async function lukerModels(user,routes,pinned){
       if(!Object.hasOwn(sources,source)||source!==r.source||r.model!==endpoint.model||
         r.fingerprint!==digest([source,endpoint.model,endpoint.base_url,endpoint.custom_url,endpoint.secret_id]))reject();
       const key=SECRET_KEYS[sources[source]];
-      const slots=(state[key]||[]).filter(k=>flash?k.label==='Canon Engine - Checkpoint 1 - Flash 1214':
+      const flashLabel=String(s.extension_settings?.canonEngine?.flashCredentialLabel||'').trim()||'WorldLoom - Flash';
+      const slots=(state[key]||[]).filter(k=>flash?k.label===flashLabel:
         endpoint.secret_id?k.id===endpoint.secret_id:k.active);
       if(slots.length!==1||!slots[0].id)reject();
       endpoint.secret_id=slots[0].id;
@@ -46,10 +47,16 @@ export async function lukerModels(user,routes,pinned){
       senders[lane]=async(body,abortController)=>{
         const request={body:{...endpoint,...body},user};
         const chunks=[];
-        let status=0,ended=false,failed=false,sent=false;
+        let status=0,ended=false,failed=false,sent=false,bytes=0,tooLarge=false;
         const ctx=createDispatchContext({request,abortController,onEmit:e=>{
           if(e.kind==='head')status=e.data.status;
-          if(e.kind==='chunk')chunks.push(Buffer.from(e.data));
+          if(e.kind==='chunk'){
+            if(tooLarge)return;
+            const buf=Buffer.from(e.data);
+            bytes+=buf.length;
+            if(bytes>maxReplyBytes){tooLarge=true;chunks.length=0;abortController.abort(Error('模型响应超过 32 MB 上限'));return;}
+            chunks.push(buf);
+          }
           if(e.kind==='error')failed=true;
           if(e.kind==='end')ended=true;
         }});
@@ -67,7 +74,8 @@ export async function lukerModels(user,routes,pinned){
           sent=true;
           return fetch(url,{...opts,redirect:'error',signal:abortController.signal});
         };
-        await dispatch(ctx);
+        try{await dispatch(ctx);}catch(e){if(tooLarge)throw Error('模型响应超过 32 MB 上限');throw e;}
+        if(tooLarge)throw Error('模型响应超过 32 MB 上限');
         if(failed||!ended||!status)throw Error('未收到完整回执');
         if(status!==200)return {status};
         return {status,data:JSON.parse(Buffer.concat(chunks).toString('utf8'))};
@@ -81,7 +89,7 @@ export function modelRequest(stage,r,settings,messages){
   const ch=settings.channels[stage];
   const effort=ch.effort==='default'?(r.source==='deepseek'?'off':'auto'):ch.effort;
   const limit=stage==='review'?settings.audit:settings.output;
-  const input=messages.map(({role,content})=>({role,content:redactDiagnostic(content.replace(/\[CANON_ENGINE_TASK:[a-z_]+\]/gi,''))}));
+  const input=messages.map(({role,content})=>({role,content:content.replace(/\[CANON_ENGINE_TASK:[a-z_]+\]/gi,'')}));
   const tool=submission(stage);
   if(settings.line){
     tool.function.description='提交原作时间编排和因果建议';

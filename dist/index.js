@@ -36052,7 +36052,7 @@ ${lines2.join("\n")}`;
 
 // src/core/runtime/diagnostics.ts
 function redactDiagnostic(text2) {
-  return String(text2 ?? "").replace(/; ends with: .*/gi, "; [response excerpt omitted]").replace(/(?:https?|wss?):\/\/[^\s"'<>()]+/gi, "[URL]").replace(/(?:[A-Z]:[\\/]|\/(?:home|Users)\/)[^\r\n"<>]+/gi, "[path]").replace(/((?:authorization|proxy-authorization|cookie|set-cookie)["']?\s*[:=]\s*)[^\r\n]+/gi, "$1[redacted]").replace(/((?:api[-_ ]?key|access[-_ ]?token|refresh[-_ ]?token|token|secret|password|passwd|x-auth-token)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;&}]+)/gi, "$1[redacted]").replace(/\b(?:Bearer|Basic)\s+\S+|\b(?:sk-|gh[pousr]_|github_pat_)[\w.-]+/gi, "[redacted]");
+  return String(text2 ?? "").replace(/; ends with: .*/gi, "; [response excerpt omitted]").replace(/(?:https?|wss?):\/\/[^\s"'<>()]+/gi, "[URL]").replace(/(?:[A-Z]:[\\/]|\/(?:home|Users)\/)[^\r\n"<>]+/gi, "[path]").replace(/((?:authorization|proxy-authorization|cookie|set-cookie)["']?\s*[:=]\s*)[^\r\n]+/gi, "$1[redacted]").replace(/((?:api[-_ ]?key|access[-_ ]?token|refresh[-_ ]?token|token|secret|password|passwd|x-auth-token)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;&}]+)/gi, "$1[redacted]").replace(/\b(?:Bearer|Basic)\s+\S+|\b(?:sk-|gh[pousr]_|github_pat_)[\w.-]+/gi, "[redacted]").replace(/\b(?:AIza[0-9A-Za-z_-]{20,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|xoxb-[0-9A-Za-z-]+|gsk_[0-9A-Za-z_-]{16,}|ghp_[0-9A-Za-z]{20,}|xai-[0-9A-Za-z_-]{16,})/g, "[redacted]");
 }
 var active = /* @__PURE__ */ new WeakMap();
 function turnLog(port) {
@@ -40480,7 +40480,7 @@ function readAlignmentMarks(engine2, data) {
   const prior = views2.get(data);
   if (prior && (prior.engine !== engine2 || prior.campaign !== c || prior.current !== engine2.current || prior.lanes !== lanes3)) return [];
   if (!prior) views2.set(data, { engine: engine2, campaign: c, current: engine2.current, stamp: stamp(engine2, c), lanes: lanes3 });
-  if (!c.alignmentMarks?.length && !c.alignmentReview?.rows.length || earliestChange(c.manifest, engine2.host.readTranscript()) !== -1) return [];
+  if (!c.alignmentMarks?.length && !c.alignmentReview?.rows.length || earliestChange(c.manifest, engine2.activeTranscript()) !== -1) return [];
   const live = endpoints(engine2, c, lanes3);
   if (!live) return [];
   const out = [];
@@ -48548,8 +48548,8 @@ function buildPacket(inp, compact = false) {
   const frames = framesSection(pack2, index.state, checkpointTick, inp.origin, [...starting.map((u) => u.event.id), ...underWay.map((u) => u.id), ...dueSoon.map((h) => h.event.id), ...openEvents.map((t2) => t2.id), ...canon.map((c) => c.packEventId)]);
   if (frames) required.splice(2, 0, frames);
   if (inp.review && inp.verifiedAssets) required.push(inp.verifiedAssets);
-  if (inp.review) optional.length = 0;
   optional.unshift(...sandboxHints(inp));
+  if (inp.review) optional.length = 0;
   const reqText = required.join("\n\n");
   let text2 = reqText;
   let truncated2 = false;
@@ -50537,12 +50537,19 @@ function writtenMinutes(text2) {
     }
     return cn2[s] ?? 0;
   };
-  const unit2 = { \u5206\u949F: 1, \u5C0F\u65F6: 60, \u949F\u5934: 60, \u5929: 1440, \u5468: 10080, \u661F\u671F: 10080, \u6708: 43200, minute: 1, hour: 60, day: 1440, week: 10080, month: 43200 };
+  const unit2 = { \u5206\u949F: 1, \u5206: 1, \u5C0F\u65F6: 60, \u949F\u5934: 60, \u5929: 1440, \u591C: HALF_DAY, \u5468: 10080, \u661F\u671F: 10080, \u6708: 43200, minute: 1, hour: 60, day: 1440, week: 10080, month: 43200 };
   const en = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, ten: 10, twenty: 20, thirty: 30, several: 3, "a few": 3 };
   let sum = 0;
-  for (const m of t2.matchAll(/(\d+|[一二两三四五六七八九十半几]+)\s*(?:个)?(半)?(分钟|小时|钟头|天|周|星期|月)(半)?|半(小时)/g)) {
-    if (m[3]) sum += (n(m[1]) + (m[2] || m[4] ? 0.5 : 0)) * unit2[m[3]];
-    else if (m[5]) sum += 30;
+  for (const m of t2.matchAll(/(\d+|[一二两三四五六七八九十半几]+)\s*(?:个)?(半)?(分钟|分|小时|钟头|天|夜|周|星期|月)(半)?|半(小时)/g)) {
+    if (m[3]) {
+      if (m[3] === "\u5206") {
+        const at = m.index ?? 0;
+        const before = t2.slice(Math.max(0, at - 2), at);
+        const after = t2.slice(at + m[0].length);
+        if (/点[零〇]?$/.test(before) || after.startsWith("\u4E4B")) continue;
+      }
+      sum += (n(m[1]) + (m[2] || m[4] ? 0.5 : 0)) * unit2[m[3]];
+    } else if (m[5]) sum += 30;
   }
   for (const m of t2.matchAll(/\b(\d+|an?|one|two|three|four|five|six|ten|twenty|thirty|several|a few) (minute|hour|day|week|month)s?\b|\b(half an hour)\b/gi)) {
     if (m[3]) sum += 30;
@@ -52125,6 +52132,10 @@ var CanonEngine = class _CanonEngine {
     if (opts.excludeLastAssistant && all.length && all[all.length - 1].role === "gm") return all.slice(0, -1);
     return all;
   }
+  /** Transcript prefix matching the active replay (excludes the replaced GM reply during a swipe). */
+  activeTranscript() {
+    return this.transcriptFor({ excludeLastAssistant: this.opActive?.op === "swipe" });
+  }
   async reconcileInner(reason, opts) {
     if (opts.signal) return this.reconcileBody(reason, opts);
     const ac = new AbortController();
@@ -53227,7 +53238,7 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
       gaps: gate.coverageGaps,
       attempt: a.attempt ?? 0
     } : null;
-    return { text: a.text, gate, evaluation, retrieval, manifest, facts: packet.facts, packetText: packet.text, claims, refs, names: names5 };
+    return { text: a.text, gate, evaluation, retrieval, manifest, facts: packet.facts, packetText: packet.text, claims, refs, names: names5, timeWarnings: told.warnings };
   }
   /** Plain-text report of a turn: error, every attempt's problems, resent calls, step timings. With drafts (debug
    *  mode) also each draft's text and the reviewer's notes that did not block it. */
@@ -53715,7 +53726,7 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
         const packed = log.watch("assemble");
         Object.assign(packetArgs, { storyRecall: recallNote });
         let packet = buildPacket(packetArgs);
-        if (op === "normal" && lastIsUser && userEntry && !privateScene && !leapTo && !jumpTo && !this.inOtherFrame()) {
+        if ((op === "normal" || op === "swipe" || op === "regenerate") && !continuing && lastIsUser && userEntry && !privateScene && !leapTo && !jumpTo && !this.inOtherFrame()) {
           try {
             const names5 = uniq([...prevGmInterp?.present || [], ...userInterp?.sceneEntities || [], ...sceneSeeds]).filter((id2) => playerIdentityId(rIndex, id2) !== (prof?.profile.playerId || rIndex.playerId)).map((id2) => rIndex.entityName(id2)).filter(Boolean);
             const hint = alignmentReminder(this, (orderStep?.action || "") + " " + this.ooc(userEntry.text).story, names5);
@@ -53801,7 +53812,9 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
             const stagedIndex = this.readIndex(pack2, this.overlay(rIndex.state, adj.records.filter((r) => r.storyTime.lo <= end.lo)));
             const stagedHard = new Map([...lp?.stagedHard || [], ...adj.stagedHard]);
             review = await this.reviewCandidate({ text: candidate2, verifiedAssets, orderStep, index: stagedIndex, userEntry: lastIsUser || op !== "continue" ? userEntry : null, operationId, signal: abort.signal, mode: "draft", plan: plan3, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: [...lp?.notes || [], ...adj.notes], stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept });
+            const stagedTimeBound = review.gate.timeBound;
             review.gate = runGate({
+              orderStepIds: orderStep ? [orderStep.step_id] : void 0,
               pack: pack2,
               index: stagedIndex,
               text: review.text,
@@ -53833,6 +53846,8 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
               names: review.names,
               accept: !!turn?.accept
             });
+            if (review.timeWarnings?.length) review.gate.warnings.push(...review.timeWarnings);
+            review.gate.timeBound = stagedTimeBound;
             this.checkFences(fences, excludeLast);
           }
           const violations = [...review.gate.violations, ...review.gate.coverageGaps.map((g) => `Coverage gap: ${g}`)];
@@ -55416,8 +55431,42 @@ ${lines2.join("\n")}`;
     if (samePlan && JSON.stringify(previous) === JSON.stringify(nextLine)) return;
     const reviewVersion = c.originalReviewVersion;
     const evidence3 = ({ story, ...rest }) => rest;
-    if (samePlan && previous && nextLine && version !== void 0 && JSON.stringify(previous.map(evidence3)) === JSON.stringify(nextLine.map(evidence3)))
-      c.originalReviewVersion = reviewVersion ?? version;
+    const sameRef = (a, b) => !!a && !!b && JSON.stringify([a.id, a.title, a.summary, a.source]) === JSON.stringify([b.id, b.title, b.summary, b.source]);
+    const reviewCompatible = () => {
+      if (!previous || !nextLine || version === void 0) return false;
+      if (samePlan && JSON.stringify(previous.map(evidence3)) === JSON.stringify(nextLine.map(evidence3))) return true;
+      if (reviewVersion === void 0 && !c.alignmentReview?.rows.length && !c.alignmentReview?.pending.length) return false;
+      if (!previousOrder || !nextOrder || previousOrder.startId !== nextOrder.startId || (previousOrder.restart || "") !== (nextOrder.restart || "")) return false;
+      const prevStart = previousOrder.ids.indexOf(previousOrder.startId), nextStart = nextOrder.ids.indexOf(nextOrder.startId);
+      if (prevStart < 0 || nextStart !== prevStart) return false;
+      const prevById = new Map(previous.map((r) => [r.id, r])), nextById = new Map(nextLine.map((r) => [r.id, r]));
+      let prefixEnd = prevStart;
+      if (this.current?.replay) {
+        prefixEnd = orderProgress(previous, previousOrder, this.current.replay.applied).at;
+      } else {
+        const keys4 = new Set(c.ledgerRecords.flatMap((r) => r.evidenceKind === "direct" && !r.triggerCommitId && r.orderStepIds?.length && r.occurrences?.some((o) => !o.undated && !o.inProgressOf && (o.origin === "gm" || o.origin === "player")) ? r.orderStepIds : []));
+        while (prefixEnd < previousOrder.ids.length) {
+          const row2 = prevById.get(previousOrder.ids[prefixEnd]);
+          if (!row2 || !keys4.has(stepKey(row2, previousOrder))) break;
+          prefixEnd++;
+        }
+      }
+      const guarded = /* @__PURE__ */ new Set();
+      for (let i = 0; i < prefixEnd; i++) {
+        const id2 = previousOrder.ids[i];
+        if (nextOrder.ids[i] !== id2 || !sameRef(prevById.get(id2), nextById.get(id2))) return false;
+        guarded.add(id2);
+      }
+      for (const r of c.alignmentReview?.rows || []) if (r.originalId?.startsWith("ref:")) guarded.add(r.originalId.slice(4));
+      for (const p of c.alignmentReview?.pending || []) if (p.first?.originalId?.startsWith("ref:")) guarded.add(p.first.originalId.slice(4));
+      for (const id2 of guarded) if (!sameRef(prevById.get(id2), nextById.get(id2))) return false;
+      if (omissions !== void 0) {
+        const prevOmit = new Set(excluded || []), currOmit = new Set(nextOmissions || []);
+        for (const id2 of guarded) if (prevOmit.has(id2) !== currOmit.has(id2)) return false;
+      }
+      return true;
+    };
+    if (reviewCompatible()) c.originalReviewVersion = reviewVersion ?? version;
     else delete c.originalReviewVersion;
     if (nextOrder) c.originalOrder = nextOrder;
     else delete c.originalOrder;
@@ -58283,6 +58332,7 @@ var StHost = class {
   historyPlan;
   monitor;
   observeSave;
+  verifyToken;
   reviewText(text2) {
     return storyForReview(text2, this.settings?.()?.affinityTags, this.promptPolicy?.());
   }
@@ -58428,7 +58478,7 @@ var StHost = class {
           observed?.("ok", "\u8BFB\u56DE\u7ED3\u679C\u4E0E\u5F53\u524D\u5B58\u6863\u4E00\u81F4");
           return;
         }
-        observed?.(attempt > delays.length ? "failed" : "retry", req + " \xB7 " + v.detail + (attempt <= delays.length ? " \xB7 " + delays[attempt] + " ms \u540E\u518D\u8BD5" : ""));
+        observed?.(attempt > delays.length ? "failed" : "retry", req + " \xB7 " + v.detail + (attempt <= delays.length ? " \xB7 " + delays[attempt - 1] + " ms \u540E\u518D\u8BD5" : ""));
         seen.push(`attempt ${attempt}: ${req}; read-back: ${v.detail}`);
         console.warn("[CanonEngine] save not verified", seen[seen.length - 1]);
         if (attempt > delays.length) break;
@@ -58442,44 +58492,55 @@ var StHost = class {
   }
   /** Runs ST's save while recording what happened to its /api/chats/save request (ST swallows errors). */
   async watchSaveRequest(run2) {
-    const orig = window.fetch;
     let info = "SillyTavern sent no save request (save skipped: another save still running, or no chat file)";
-    const wrapped = async (input2, init2) => {
-      const url = typeof input2 === "string" ? input2 : input2 instanceof URL ? input2.href : input2.url;
-      const isSave = /\/api\/chats\/save/.test(url);
-      try {
-        const r = await orig(input2, init2);
-        if (isSave) {
-          const size2 = typeof init2?.body === "string" ? init2.body.length : init2?.body?.size ?? 0;
-          let body2 = "";
-          if (!r.ok) {
-            try {
-              body2 = (await r.clone().text()).slice(0, 160);
-            } catch {
-            }
-          }
-          info = `save request HTTP ${r.status}${r.statusText ? " " + r.statusText : ""} (${Math.round(size2 / 1024)} KB${init2?.headers?.["Content-Encoding"] ? ", compressed" : ""})${body2 ? ": " + body2 : ""}`;
-        }
-        return r;
-      } catch (e) {
-        if (isSave) info = `save request failed: ${e.message}`;
-        throw e;
+    let pending2;
+    let seq = 0;
+    const stop = observeFetch((url, init2, r, err) => {
+      if (!/\/api\/chats\/save/.test(url)) return;
+      const id2 = ++seq;
+      if (err !== void 0) {
+        info = `save request failed: ${err?.message ?? String(err)}`;
+        return;
       }
-    };
-    window.fetch = wrapped;
+      if (!r) return;
+      const size2 = typeof init2?.body === "string" ? init2.body.length : init2?.body?.size ?? 0;
+      const head = `save request HTTP ${r.status}${r.statusText ? " " + r.statusText : ""} (${Math.round(size2 / 1024)} KB${init2?.headers?.["Content-Encoding"] ? ", compressed" : ""})`;
+      info = head;
+      if (!r.ok) {
+        const clone = r.clone();
+        pending2 = clone.text().then((txt) => {
+          if (id2 !== seq) return;
+          const body2 = txt.slice(0, 160);
+          if (body2) info = `${head}: ${body2}`;
+        }, () => {
+        });
+      }
+    });
     try {
       await run2();
     } finally {
-      if (window.fetch === wrapped) window.fetch = orig;
+      stop();
     }
+    await pending2;
     return info;
   }
   async verifySaved(token, expected) {
     const c = ctx();
     const ch = c.characters?.[c.characterId];
     if (!ch) return { ok: false, detail: "no current character" };
+    const fileName = String(ch.chat || "").replace(/\.jsonl$/i, "");
+    if (!expected && this.verifyToken && fileName) {
+      const character2 = String(ch.avatar || "").replace(/\.[^.]+$/, "") || String(ch.name || "");
+      if (character2) {
+        try {
+          const fast = await this.verifyToken(character2, `${fileName}.jsonl`, token);
+          if (fast) return fast;
+        } catch {
+        }
+      }
+    }
     try {
-      const resp = await fetch("/api/chats/get", { method: "POST", headers: c.getRequestHeaders(), cache: "no-cache", body: JSON.stringify({ ch_name: ch.name, file_name: String(ch.chat || "").replace(/\.jsonl$/, ""), avatar_url: ch.avatar }) });
+      const resp = await fetch("/api/chats/get", { method: "POST", headers: c.getRequestHeaders(), cache: "no-cache", body: JSON.stringify({ ch_name: ch.name, file_name: fileName, avatar_url: ch.avatar }) });
       if (!resp.ok) return { ok: false, detail: `HTTP ${resp.status} reading chat "${ch.chat}"` };
       const data = await resp.json();
       if (!Array.isArray(data) || !data.length) return { ok: false, detail: `chat "${ch.chat}" not found on the server` };
@@ -58662,6 +58723,25 @@ var StHost = class {
 };
 var usage = { input: 0, output: 0, calls: 0, unreported: 0, storyInput: 0, storyOutput: 0, costUsd: 0, storyCostUsd: 0, costUnreported: 0, diem: 0, byTask: {} };
 var usageTapped = false;
+var fetchObservers = /* @__PURE__ */ new Set();
+function notifyFetch(url, init2, res, err) {
+  for (const obs of [...fetchObservers]) {
+    try {
+      obs(url, init2, res, err);
+    } catch {
+    }
+  }
+}
+function observeFetch(obs) {
+  tapUsage();
+  fetchObservers.add(obs);
+  return () => {
+    fetchObservers.delete(obs);
+  };
+}
+function isStreamUnsupported(text2) {
+  return /stream|sse|text\/event-stream/i.test(text2) && /unsupported|not\s+(?:supported|allowed)|does\s+not\s+support|invalid|unknown|unrecognized|disallowed/i.test(text2);
+}
 function sseToCompletion(text2) {
   let content = "", reasoning = "", finish = null, usage2, id2, model, seen = false, cost, unlid;
   const calls2 = [];
@@ -58823,15 +58903,18 @@ function tapUsage() {
           const text2 = await readStream(r, ctrl, stallMs);
           const done = sseToCompletion(text2);
           res = done ? new Response(JSON.stringify(done), { status: 200, headers: { "Content-Type": "application/json" } }) : new Response(text2, { status: r.status, statusText: r.statusText, headers: r.headers });
-        } else if (r.status < 400 || r.status >= 500) res = r;
-        else complete?.({ error: "HTTP " + r.status + " \xB7 \u8F6C\u666E\u901A\u8BF7\u6C42" });
-      } catch (e) {
-        complete?.({ error: e instanceof StreamStall ? "\u6D41\u5F0F\u54CD\u5E94\u8D85\u65F6" : ctrl.signal.aborted ? "\u8BF7\u6C42\u4E2D\u6B62" : "\u6D41\u5F0F\u8BF7\u6C42\u5931\u8D25\uFF0C\u8F6C\u666E\u901A\u8BF7\u6C42" });
-        if (e instanceof StreamStall) {
-          if (body0.includes("[CANON ENGINE CONTEXT")) lastDraftStall = e.message;
-          throw e;
+        } else if (r.status === 400) {
+          const errText = await r.clone().text().catch(() => "");
+          if (isStreamUnsupported(errText)) complete?.({ error: "HTTP 400 \xB7 \u8F6C\u666E\u901A\u8BF7\u6C42" });
+          else res = r;
+        } else {
+          res = r;
         }
-        if (e?.name === "AbortError" || init2?.signal?.aborted) throw e;
+      } catch (e) {
+        complete?.({ error: e instanceof StreamStall ? "\u6D41\u5F0F\u54CD\u5E94\u8D85\u65F6" : ctrl.signal.aborted ? "\u8BF7\u6C42\u4E2D\u6B62" : "\u6D41\u5F0F\u8BF7\u6C42\u5931\u8D25" });
+        if (e instanceof StreamStall && body0.includes("[CANON ENGINE CONTEXT")) lastDraftStall = e.message;
+        notifyFetch(url0, init2, void 0, e);
+        throw e;
       }
       if (!res) complete = observe();
     }
@@ -58841,6 +58924,7 @@ function tapUsage() {
         res = await orig(input2, init2);
       } catch (err) {
         complete?.({ error: init2?.signal?.aborted ? "\u8BF7\u6C42\u4E2D\u6B62" : "\u7F51\u7EDC\u8BF7\u6C42\u5931\u8D25" });
+        notifyFetch(url0, init2, void 0, err);
         throw err;
       }
     }
@@ -58902,6 +58986,7 @@ function tapUsage() {
     } catch {
       complete?.({ error: "\u65E0\u6CD5\u8BFB\u53D6\u54CD\u5E94\u7EDF\u8BA1" });
     }
+    notifyFetch(url0, init2, res);
     return res;
   });
 }
@@ -59070,32 +59155,7 @@ var StModel = class {
       const rmod = await loadReasoningModule();
       gen.lastDraftReasoning = "";
       gen.lastDraftInfo = null;
-      const origFetch = window.fetch;
       const capturedReply = {};
-      const tap = async (input2, init2) => {
-        const res = await origFetch(input2, init2);
-        try {
-          const url = typeof input2 === "string" ? input2 : input2 instanceof URL ? input2.href : input2.url;
-          if (url.includes("/api/backends/chat-completions/generate") && typeof init2?.body === "string" && init2.body.includes("[CANON ENGINE CONTEXT") && res.ok) {
-            let maxTokens;
-            try {
-              const b = JSON.parse(init2.body);
-              maxTokens = Number(b.max_tokens ?? b.max_completion_tokens) || void 0;
-            } catch {
-            }
-            const body2 = res.clone().json().catch(() => null);
-            capturedReply.tool = body2.then((d) => toolCallReply(d?.choices?.[0]?.message)).catch(() => null);
-            capturedReply.reasoning = body2.then((d) => {
-              const u = d?.usage || {};
-              gen.lastDraftInfo = { finish: d?.choices?.[0]?.finish_reason || void 0, outputTokens: u.completion_tokens, reasoningTokens: u.completion_tokens_details?.reasoning_tokens, maxTokens };
-              return String(rmod.extractReasoningFromData?.(d) || "");
-            }).catch(() => "");
-          }
-        } catch {
-        }
-        return res;
-      };
-      window.fetch = tap;
       c.setExtensionPrompt(EXT_PROMPT_KEY, req.engineContext, mod.extension_prompt_types.IN_CHAT, 1, false, mod.extension_prompt_roles.SYSTEM);
       c.setExtensionPrompt(EXT_LENGTH_KEY, req.lengthNote || "", mod.extension_prompt_types.IN_CHAT, 0, false, mod.extension_prompt_roles.SYSTEM);
       c.setExtensionPrompt(EXT_INSTRUCTION_KEY, req.instruction || "", mod.extension_prompt_types.IN_CHAT, 0, false, mod.extension_prompt_roles.SYSTEM);
@@ -59108,6 +59168,22 @@ var StModel = class {
         }
       };
       req.signal?.addEventListener("abort", onAbort, { once: true });
+      const stopTap = observeFetch((url, init2, res) => {
+        if (!res || !res.ok || !url.includes("/api/backends/chat-completions/generate") || typeof init2?.body !== "string" || !init2.body.includes("[CANON ENGINE CONTEXT")) return;
+        let maxTokens;
+        try {
+          const b = JSON.parse(init2.body);
+          maxTokens = Number(b.max_tokens ?? b.max_completion_tokens) || void 0;
+        } catch {
+        }
+        const body2 = res.clone().json().catch(() => null);
+        capturedReply.tool = body2.then((d) => toolCallReply(d?.choices?.[0]?.message)).catch(() => null);
+        capturedReply.reasoning = body2.then((d) => {
+          const u = d?.usage || {};
+          gen.lastDraftInfo = { finish: d?.choices?.[0]?.finish_reason || void 0, outputTokens: u.completion_tokens, reasoningTokens: u.completion_tokens_details?.reasoning_tokens, maxTokens };
+          return String(rmod.extractReasoningFromData?.(d) || "");
+        }).catch(() => "");
+      });
       try {
         lastDraftStall = null;
         let out;
@@ -59138,7 +59214,7 @@ var StModel = class {
         gen.lastDraftReasoning = [(capturedReply.reasoning ? await capturedReply.reasoning : "") || parsed, viaTool?.reasoning || ""].filter(Boolean).join("\n\n");
         return text2;
       } finally {
-        if (window.fetch === tap) window.fetch = origFetch;
+        stopTap();
         req.signal?.removeEventListener("abort", onAbort);
         c.setExtensionPrompt(EXT_PROMPT_KEY, "", mod.extension_prompt_types.IN_CHAT, 1, false, mod.extension_prompt_roles.SYSTEM);
         c.setExtensionPrompt(EXT_LENGTH_KEY, "", mod.extension_prompt_types.IN_CHAT, 0, false, mod.extension_prompt_roles.SYSTEM);
@@ -59852,7 +59928,7 @@ var AtlasSync = class {
     try {
       return await send();
     } catch (e) {
-      if (/超时|断开|连接中断|取消|timeout|network|aborted|failed to fetch|HTTP 5\d\d|仅收到 Luker 任务回执/i.test(String(e?.message))) {
+      if (/超时|断开|连接中断|取消|timeout|network|aborted|failed to fetch|HTTP (?:5\d\d|408|499)|未收到服务响应|未收到有效 JSON|仅收到 Luker 任务回执/i.test(String(e?.message))) {
         for (const k of keys4) this.faults.add(k);
         throw this.stop(Error("\u8BF7\u6C42\u53EF\u80FD\u5DF2\u53D1\u9001\uFF0C\u56DE\u6267\u4E0D\u660E\u3002\u8BF7\u5148\u5237\u65B0\u8FDB\u5EA6\u5E76\u6838\u5BF9\uFF0C\u5DF2\u7981\u6B62\u81EA\u52A8\u91CD\u53D1\u3002"), run2);
       }
@@ -60335,7 +60411,10 @@ var MAX_PARENTS = 6;
 var laneName = (l) => l.actor ? l.actor + "\u7684\u8BB0\u5FC6" : { world: "\u4E16\u754C\u7EBF", memory: "\u8F83\u65E9\u7684\u516C\u5F00\u4E8B\u4EF6", assets: "\u7269\u54C1\u4E0E\u4EA4\u6613", relation: "\u4EBA\u7269\u5173\u7CFB", promise: "\u7EA6\u5B9A\u4E0E\u4F0F\u7B14", scene: "\u5730\u70B9\u4E0E\u573A\u666F" }[l.role] || l.role;
 var laneKey = (l) => "lane_" + (l.role === "memory" && !l.actor ? "archive" : l.role);
 var modelName = "deepseek-flash";
-var credentialLabel = "Canon Engine - Checkpoint 1 - Flash 1214";
+var credentialLabel = "WorldLoom - Flash";
+function flashCredentialLabel(extSettings) {
+  return String(extSettings?.canonEngine?.flashCredentialLabel || "").trim() || credentialLabel;
+}
 function binding(chat, session2, branch2, pack2) {
   return sha256(JSON.stringify([chat.replace(/\.jsonl$/i, ""), session2, branch2, pack2]));
 }
@@ -61292,12 +61371,46 @@ function rootOf(c, expected = family) {
   return [c.checkpointRoot, c.branchId, c.parentBranch].find((id2) => id2 && sha256(JSON.stringify([c.sessionId, id2, c.packHash])) === expected) || void 0;
 }
 var accountSpace = "";
+var serverVerify = false;
+var serverRules = "";
+var boundHost;
+function attachVerify(host2) {
+  host2.verifyToken = async (character2, file, token) => {
+    if (!serverVerify || !character2 || !file) return void 0;
+    try {
+      const resp = await fetch("/api/plugins/canon-memory/verify", {
+        method: "POST",
+        signal: AbortSignal.timeout(4e3),
+        redirect: "error",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: ctx().getRequestHeaders(),
+        body: JSON.stringify({ character: character2, file })
+      });
+      if (!resp.ok) return void 0;
+      const data = await resp.json();
+      if (data?.ok === true) return data.saveToken === token ? { ok: true, detail: "ok" } : { ok: false, detail: "older engine data on the server" };
+      if (data?.ok === false) return { ok: false, detail: typeof data.detail === "string" && data.detail ? data.detail : "verify failed" };
+      return void 0;
+    } catch {
+      return void 0;
+    }
+  };
+}
 async function discoverMemory() {
   accountSpace = "";
+  serverVerify = false;
+  serverRules = "";
+  if (boundHost) boundHost.verifyToken = void 0;
   if (!probeMemory) return;
   try {
     const result = await post("plugins/canon-memory/capabilities", AbortSignal.timeout(2400), {});
     if (result?.version === 2 && typeof result.namespace === "string" && /^[a-f0-9]{64}$/.test(result.namespace)) accountSpace = result.namespace;
+    if (result?.verify === true) {
+      serverVerify = true;
+      if (boundHost) attachVerify(boundHost);
+    }
+    if (typeof result?.serverRules === "string") serverRules = result.serverRules;
   } catch {
   }
 }
@@ -61559,7 +61672,8 @@ async function recall2(host2, engine2, input2, mode) {
     record?.add("lane_plan", "ok", "\u5E76\u53D1\u4E0A\u9650 2 \xB7 \u6A21\u578B\u8BF7\u6C42 " + chosen.length + " / " + limit2 + " \xB7 " + chosen.map((l) => l.actor ? "\u4EBA\u7269\u8BB0\u5FC6" : laneName(l)).join("\u3001") + (deferred.length ? " \xB7 \u53D7\u9884\u7B97\u9650\u5236\u672A\u6D3E\u53D1 " + deferred.length + " \u9879\uFF0C\u4FDD\u7559\u5176\u539F\u59CB\u5019\u9009" : "") + " \xB7 \u9650\u65F6 35 \u79D2");
     pending2 = record?.begin("credential");
     const store = needsAI ? await abortable(ac.signal, () => post("secrets/read", ac.signal)) : {};
-    const keys4 = store.api_key_deepseek?.filter((row2) => connection ? row2.id === connection : row2.label === credentialLabel);
+    const targetLabel = flashCredentialLabel(ctx().extensionSettings);
+    const keys4 = store.api_key_deepseek?.filter((row2) => connection ? row2.id === connection : row2.label === targetLabel);
     if (needsAI && (keys4?.length !== 1 || !keys4[0].id)) {
       run2.error = "\u8BF7\u5728\u8BB0\u5FC6\u534F\u4F5C\u4E2D\u9009\u62E9\u53EF\u7528\u7684 DeepSeek \u8FDE\u63A5\u3002\u672C\u6B21\u672A\u8C03\u7528\u534F\u4F5C\u6A21\u578B";
       pending2?.("fallback", run2.error);
@@ -61648,6 +61762,8 @@ async function recall2(host2, engine2, input2, mode) {
 }
 function installCheckpoint(host2, engine2) {
   if (!memoryBinding()) return;
+  boundHost = host2;
+  if (serverVerify) attachVerify(host2);
   host2.observeSave = (attempt) => {
     const rec = center?.current;
     if (!rec || rec.entry.ended || !matches(host2) || ["local", "probe"].includes(rec.entry.op)) return;
@@ -63447,7 +63563,8 @@ async function openAI(signal, rec, choice3 = defaults, init2 = false, atlas) {
   let secret;
   if (model === "flash") {
     const store = await post("secrets/read", signal);
-    const keys4 = store.api_key_deepseek?.filter((row2) => row2.label === credentialLabel);
+    const targetLabel = flashCredentialLabel(ctx().extensionSettings);
+    const keys4 = store.api_key_deepseek?.filter((row2) => row2.label === targetLabel);
     if (keys4?.length !== 1 || !keys4[0].id) throw Error("\u672A\u627E\u5230\u552F\u4E00\u7684\u5DE5\u4F5C\u53F0\u534F\u4F5C\u8FDE\u63A5");
     secret = keys4[0].id;
   }
@@ -66673,6 +66790,7 @@ function lineAudit(book, entries) {
 function classifyEntries(book, entries) {
   const units = new Map(book.safe.map((u) => [u.hash, u]));
   for (const e of entries) {
+    if (e.row.story) continue;
     const u = units.get(e.cue.hash);
     if (!u || u.gate) continue;
     const story = classifyStory(e.row, { heading: u.refs[0].title, body: u.body, quote: e.cue.quote });
@@ -66686,12 +66804,12 @@ function preserveApplied(entries, old, missing) {
     const prior = saved.get(e.row.id);
     if (!prior || !missing.has(e.row.id) || e.omit || e.row.edited || prior.source !== e.row.source || prior.title !== e.row.title || prior.summary !== e.row.summary) continue;
     if (e.cue.check.day === "text" && Math.floor(prior.tick / 1440) !== Math.floor(e.row.tick / 1440) || e.cue.check.clock === "text" && (prior.tick - e.row.tick) % 1440 !== 0) continue;
-    e.row = { ...prior };
+    e.row = { ...prior, ...prior.story ? { story: { ...prior.story } } : {} };
     e.reason = "\u672C\u6279\u7F3A\u5C11\u7F16\u6392\u7ED3\u679C\uFF0C\u4FDD\u7559\u672C\u5C40\u5DF2\u5E94\u7528\u7684\u65E5\u671F\u548C\u524D\u56E0\u3002" + (prior.editNote ?? "");
     if (e.state === "fallback" && prior.timeNote.includes("AI \u63A8\u5B9A")) e.state = "ai";
   }
 }
-function chapterOrder(book, cache, entries) {
+function chapterOrder(book, cache, entries, baseline) {
   const units = new Map(book.safe.map((u, i) => [u.hash, { u, i }]));
   const meta = new Map(book.list.map((cue, i) => [cue.row.id, book.timing[i]]));
   const scenes = entries.flatMap((e) => {
@@ -66704,9 +66822,12 @@ function chapterOrder(book, cache, entries) {
     if (!t2) return [];
     return [{ row: e.row, u, i, t: t2, route: item3?.kind === "quest", index: e.cue.index, reason: e.reason }];
   });
-  return orderChapters(scenes);
+  return orderChapters(scenes, baseline);
 }
-function orderChapters(input2) {
+function isVerifiedMain(row2, story, baseline) {
+  return story.kind === "main" && !!(story.manual || row2.story?.kind === "main" && (/核对/.test(row2.story.reason || "") || baseline?.has(row2.id)));
+}
+function orderChapters(input2, baseline) {
   const books = new Map([...new Set(input2.map((s) => s.u.refs[0].book))].map((name4, i) => [name4, i]));
   const first = /* @__PURE__ */ new Map();
   const headings2 = /* @__PURE__ */ new Map();
@@ -66727,7 +66848,8 @@ function orderChapters(input2) {
     if (u.gate) return [];
     const story = classifyStory(row2, { heading: ref.title, body: u.body, route });
     if (story.kind !== "main") return [];
-    if (!story.manual && (row2.timeNote.includes("\u539F\u6587\u65F6\u8DDD\u63A8\u5B9A") || reason.includes("\u4FDD\u7559\u65E7\u4E8B\u65F6\u95F4") || !route && !storySection(u) && !(t2.plot && t2.stage != null))) return [];
+    const verified = isVerifiedMain(row2, story, baseline);
+    if (!verified && (row2.timeNote.includes("\u539F\u6587\u65F6\u8DDD\u63A8\u5B9A") || reason.includes("\u4FDD\u7559\u65E7\u4E8B\u65F6\u95F4") || !route && !storySection(u) && !(t2.plot && t2.stage != null))) return [];
     const tag3 = storyTag.exec(u.body) ?? storyTag.exec(ref.title);
     const stage = t2.stage ?? (tag3 ? Number(tag3[1]) * 1e4 + Number(tag3[2]) : null);
     const part = t2.part || (tag3?.[3] ? Number(tag3[3]) : 0);
@@ -66735,7 +66857,7 @@ function orderChapters(input2) {
     const thread = t2.thread || (tag3 ? JSON.stringify([ref.book, true, stage, false]) : "");
     const key2 = JSON.stringify([ref.book, ref.uid]);
     first.set(key2, Math.min(i, first.get(key2) ?? i));
-    return [{ cue: { hash: u.hash, row: row2, index }, beat: explicitBeat(u, row2.title), at: t2.at, ref, key: key2, book: books.get(ref.book), stage, part, overview: overview2, thread, route: route || !!story.manual }];
+    return [{ cue: { hash: u.hash, row: row2, index }, beat: explicitBeat(u, row2.title), at: t2.at, ref, key: key2, book: books.get(ref.book), stage, part, overview: overview2, thread, route: route || verified }];
   });
   const detailed = new Set(scenes.filter((s) => !s.overview).map((s) => s.thread).filter(Boolean));
   const candidates3 = scenes.filter((s) => !s.overview || !s.thread || !detailed.has(s.thread));
@@ -66773,6 +66895,7 @@ function previewOrder(options2, entries, start2 = options2.previous?.startId) {
   const { preferred, previous, retained } = options2;
   const rows = [...retained, ...entries.filter((e) => !e.omit).map((e) => e.row)];
   const keep = new Set(retained.map((r) => r.id)), chosen = new Set(preferred);
+  for (const e of entries) if (!e.omit && !chosen.has(e.row.id) && e.row.story?.kind === "main") keep.add(e.row.id);
   const preceding = /* @__PURE__ */ new Map();
   let rest = [];
   for (const id2 of previous?.ids ?? []) {
@@ -69740,7 +69863,7 @@ function lineEditor(root, yes, book, entries, bound, alignment2, options2) {
   }
   refreshOrder();
   const initial = entries.slice().sort(compare);
-  let active3 = index.get(start2.value) ?? initial[0], page = Math.floor(initial.indexOf(active3) / 40);
+  let active3 = index.get(start2.value) ?? initial[0], page = active3 ? Math.max(0, Math.floor(initial.indexOf(active3) / 40)) : 0;
   method.onchange = () => {
     if (editor.querySelector(":invalid")) {
       method.value = ordered ? "order" : "calendar";
@@ -69760,7 +69883,7 @@ function lineEditor(root, yes, book, entries, bound, alignment2, options2) {
     startId = order.startId = start2.value;
     active3 = index.get(startId) ?? active3;
     search2.value = filter.value = "";
-    page = Math.floor(entries.slice().sort(compare).indexOf(active3) / 40);
+    page = active3 ? Math.max(0, Math.floor(entries.slice().sort(compare).indexOf(active3) / 40)) : 0;
     edit();
     render();
     list2.scrollTop = 0;
@@ -69772,7 +69895,7 @@ function lineEditor(root, yes, book, entries, bound, alignment2, options2) {
     const shown = entries.filter((e) => (!mode2 || (mode2 === "cause" ? !!e.row.causeId : mode2 === "omit" ? e.omit : mode2.startsWith("story-") ? mode2 === "story-" + e.row.story?.kind : e.state === mode2)) && [e.row.title, e.row.summary, label4(e), e.cue.quote, e.row.source].join(" ").toLowerCase().includes(q)).sort(compare);
     if (reset) page = 0;
     const pages = Math.max(1, Math.ceil(shown.length / 40));
-    page = Math.min(page, pages - 1);
+    page = Math.max(0, Math.min(page, pages - 1));
     const slice = shown.slice(page * 40, page * 40 + 40);
     const bad = selected.filter(invalidCause).length;
     const invalid2 = !!editor.querySelector(":invalid");
@@ -69786,13 +69909,18 @@ function lineEditor(root, yes, book, entries, bound, alignment2, options2) {
     if (reset) list2.scrollTop = 0;
   }
   function edit() {
+    if (!active3) {
+      editor.replaceChildren();
+      editor.oninput = null;
+      return;
+    }
     const e = active3, r = e.row;
     function causes() {
       const prior = entries.filter((v) => v !== e && !v.omit && sameWorld(r, v.row) && (ordered && rank.has(r.id) && rank.has(v.row.id) ? compare(v, e) < 0 : v.row.tick < r.tick)).sort((a, b) => compare(b, a));
       return '<option value="">\u6CA1\u6709\u76F4\u63A5\u524D\u56E0</option>' + prior.map((v) => '<option value="' + esc15(v.row.id) + '" ' + (r.causeId === v.row.id ? "selected" : "") + ">" + esc15(label4(v) + " \xB7 " + v.row.title) + "</option>").join("") + (r.causeId && !prior.some((v) => v.row.id === r.causeId) ? '<option selected value="' + esc15(r.causeId) + '">' + (invalidCause(e) ? "\u65F6\u95F4\u51B2\u7A81\u6216\u524D\u56E0\u5DF2\u6392\u9664\uFF0C\u5C06\u89E3\u9664\u8FDE\u7EBF" : esc15(index.get(r.causeId)?.row.title || "\u5DF2\u4FDD\u7559\u672C\u6B21\u8303\u56F4\u5916\u7684\u524D\u56E0")) + "</option>" : "");
     }
     const dayLabel2 = calendar(e).split(" ")[0];
-    editor.innerHTML = '<button class="al-return">\u8FD4\u56DE\u5217\u8868</button><div class="al-badge">' + esc15(r.timeNote) + "</div><small>" + esc15(e.reason) + "</small>" + (r.story ? '<label>\u5267\u60C5\u5206\u7C7B<select data-f="kind">' + kinds2.map((k) => '<option value="' + k + '" ' + (k === r.story.kind ? "selected" : "") + ">" + storyLabels[k] + "</option>").join("") + '</select></label><small class="al-kind">' + esc15(r.story.reason) + "</small><small>\u53EA\u6709\u4E3B\u7EBF\u53C2\u4E0E\u81EA\u52A8\u63A8\u8FDB\u3002\u652F\u7EBF\u3001\u5F80\u4E8B\u3001\u4F5C\u54C1\u5185\u60C5\u8282\u548C\u5F85\u786E\u8BA4\u9879\u4FDD\u7559\u4E3A\u53C2\u8003\u3002\u6539\u5206\u7C7B\u540E\u70B9\u5E94\u7528\u624D\u4FDD\u5B58\u3002</small>" : "") + '<label>\u4E8B\u4EF6\u6807\u9898<input data-f="title" required maxlength="180" value="' + esc15(r.title) + '"></label>' + (ordered ? "<small>\u8865\u6392\u7684\u65E5\u671F\u53EA\u4F9B\u5BF9\u7167\u3002\u624B\u52A8\u6539\u65E5\u671F\u4F1A\u628A\u8FD9\u6761\u56FA\u5B9A\u5728\u65E5\u5386\u4E0A\uFF0C\u9000\u51FA\u987A\u4F4D\u3002</small>" : "") + '<div class="ws-pair"><label>' + (book.origin ? "\u65E5\u671F\u6216\u76F8\u5BF9\u5929\u6570" : "\u76F8\u5BF9\u7B2C 0 \u5929") + '<input data-f="day" required value="' + esc15(book.origin && /^\d{3,6}-/.test(dayLabel2) ? dayLabel2 : "D" + day(r.tick)) + '"></label><label>\u65F6\u523B<input type="time" data-f="time" required value="' + stamp3(r.tick) + '"></label></div>' + (!ordered && alignment2?.canAnchor(e) ? '<button class="al-open" title="\u6309\u7AE0\u8282\u987A\u5E8F\u4E00\u8D77\u5E73\u79FB\u672C\u4E66\u7684\u63A8\u5B9A\u65E5\u671F\u3002\u539F\u6587\u65E5\u671F\u3001\u65E7\u4E8B\u548C\u624B\u52A8\u4FEE\u6539\u4FDD\u6301\u4E0D\u52A8\u3002">\u4EE5\u8FD9\u5E55\u5BF9\u9F50\u672C\u5C40\u5F00\u573A\u65E5</button><small role="status" class="al-moved">' + (r.openingDay != null ? "\u8FD9\u5E55\u5DF2\u5BF9\u9F50\u672C\u5C40\u5F00\u573A\u65E5\u3002" : "\u4EC5\u8C03\u6574\u672C\u4E66\u6709\u7AE0\u8282\u7F16\u53F7\u7684\u63A8\u5B9A\u65E5\u671F\uFF0C\u8FD4\u56DE\u53EF\u653E\u5F03\u3002") + "</small>" : "") + '<label>\u5267\u60C5\u548C\u7ED3\u679C<textarea data-f="story" rows="4" required maxlength="4000">' + esc15(r.summary) + '</textarea></label><label>\u76F4\u63A5\u524D\u56E0\uFF08\u53EA\u80FD\u9009\u62E9\u8F83\u65E9\u7684\u4E8B\u4EF6\uFF09<select data-f="cause">' + causes() + '</select></label><small class="al-cause">' + esc15(r.causeNote || "") + '</small><label class="at-tick"><input type="checkbox" data-f="omit" ' + (e.omit ? "checked" : "") + ">\u4E0D\u91C7\u7528\u8FD9\u6761\u4E8B\u4EF6</label><details><summary>\u67E5\u770B\u539F\u6587\u548C\u65E7\u7248\u6838\u5BF9\u610F\u89C1</summary><small>" + esc15(r.source) + "</small><p>" + esc15(e.cue.quote) + "</p><small>" + esc15(e.cue.issues || "\u672A\u8BB0\u5F55\u5176\u4ED6\u610F\u89C1") + '</small></details><button class="al-reset">\u64A4\u9500\u672C\u6B21\u5BF9\u8FD9\u4E00\u6761\u7684\u4FEE\u6539</button>';
+    editor.innerHTML = '<button type="button" class="al-return">\u8FD4\u56DE\u5217\u8868</button><div class="al-badge">' + esc15(r.timeNote) + "</div><small>" + esc15(e.reason) + "</small>" + (r.story ? '<label>\u5267\u60C5\u5206\u7C7B<select data-f="kind">' + kinds2.map((k) => '<option value="' + k + '" ' + (k === r.story.kind ? "selected" : "") + ">" + storyLabels[k] + "</option>").join("") + '</select></label><small class="al-kind">' + esc15(r.story.reason) + "</small><small>\u53EA\u6709\u4E3B\u7EBF\u53C2\u4E0E\u81EA\u52A8\u63A8\u8FDB\u3002\u652F\u7EBF\u3001\u5F80\u4E8B\u3001\u4F5C\u54C1\u5185\u60C5\u8282\u548C\u5F85\u786E\u8BA4\u9879\u4FDD\u7559\u4E3A\u53C2\u8003\u3002\u6539\u5206\u7C7B\u540E\u70B9\u5E94\u7528\u624D\u4FDD\u5B58\u3002</small>" : "") + '<label>\u4E8B\u4EF6\u6807\u9898<input data-f="title" required maxlength="180" value="' + esc15(r.title) + '"></label>' + (ordered ? "<small>\u8865\u6392\u7684\u65E5\u671F\u53EA\u4F9B\u5BF9\u7167\u3002\u624B\u52A8\u6539\u65E5\u671F\u4F1A\u628A\u8FD9\u6761\u56FA\u5B9A\u5728\u65E5\u5386\u4E0A\uFF0C\u9000\u51FA\u987A\u4F4D\u3002</small>" : "") + '<div class="ws-pair"><label>' + (book.origin ? "\u65E5\u671F\u6216\u76F8\u5BF9\u5929\u6570" : "\u76F8\u5BF9\u7B2C 0 \u5929") + '<input data-f="day" required value="' + esc15(book.origin && /^\d{3,6}-/.test(dayLabel2) ? dayLabel2 : "D" + day(r.tick)) + '"></label><label>\u65F6\u523B<input type="time" data-f="time" required value="' + stamp3(r.tick) + '"></label></div>' + (!ordered && alignment2?.canAnchor(e) ? '<button class="al-open" title="\u6309\u7AE0\u8282\u987A\u5E8F\u4E00\u8D77\u5E73\u79FB\u672C\u4E66\u7684\u63A8\u5B9A\u65E5\u671F\u3002\u539F\u6587\u65E5\u671F\u3001\u65E7\u4E8B\u548C\u624B\u52A8\u4FEE\u6539\u4FDD\u6301\u4E0D\u52A8\u3002">\u4EE5\u8FD9\u5E55\u5BF9\u9F50\u672C\u5C40\u5F00\u573A\u65E5</button><small role="status" class="al-moved">' + (r.openingDay != null ? "\u8FD9\u5E55\u5DF2\u5BF9\u9F50\u672C\u5C40\u5F00\u573A\u65E5\u3002" : "\u4EC5\u8C03\u6574\u672C\u4E66\u6709\u7AE0\u8282\u7F16\u53F7\u7684\u63A8\u5B9A\u65E5\u671F\uFF0C\u8FD4\u56DE\u53EF\u653E\u5F03\u3002") + "</small>" : "") + '<label>\u5267\u60C5\u548C\u7ED3\u679C<textarea data-f="story" rows="4" required maxlength="4000">' + esc15(r.summary) + '</textarea></label><label>\u76F4\u63A5\u524D\u56E0\uFF08\u53EA\u80FD\u9009\u62E9\u8F83\u65E9\u7684\u4E8B\u4EF6\uFF09<select data-f="cause">' + causes() + '</select></label><small class="al-cause">' + esc15(r.causeNote || "") + '</small><label class="at-tick"><input type="checkbox" data-f="omit" ' + (e.omit ? "checked" : "") + ">\u4E0D\u91C7\u7528\u8FD9\u6761\u4E8B\u4EF6</label><details><summary>\u67E5\u770B\u539F\u6587\u548C\u65E7\u7248\u6838\u5BF9\u610F\u89C1</summary><small>" + esc15(r.source) + "</small><p>" + esc15(e.cue.quote) + "</p><small>" + esc15(e.cue.issues || "\u672A\u8BB0\u5F55\u5176\u4ED6\u610F\u89C1") + '</small></details><button type="button" class="al-reset">\u64A4\u9500\u672C\u6B21\u5BF9\u8FD9\u4E00\u6761\u7684\u4FEE\u6539</button>';
     const field3 = (name4) => editor.querySelector("[data-f=" + name4 + "]");
     const when2 = field3("day"), clock = field3("time"), cause = field3("cause"), title3 = field3("title"), story = field3("story");
     editor.oninput = (ev) => {
@@ -69817,8 +69945,10 @@ function lineEditor(root, yes, book, entries, bound, alignment2, options2) {
         cause.innerHTML = causes();
       }
       if (t2 !== r.tick) {
-        const [dateLabel, clockLabel] = r.timeNote.split("\u3000");
-        r.timeNote = (day(t2) === day(r.tick) ? dateLabel : "\u65E5\u671F \xB7 \u624B\u52A8\u4FEE\u6539") + "\u3000" + (stamp3(t2) === stamp3(r.tick) ? clockLabel : "\u65F6\u523B \xB7 \u624B\u52A8\u4FEE\u6539");
+        const [dateLabel, clockLabel] = (r.timeNote || "").split("\u3000");
+        const nextDate = day(t2) === day(r.tick) ? dateLabel : "\u65E5\u671F \xB7 \u624B\u52A8\u4FEE\u6539";
+        const nextClock = stamp3(t2) === stamp3(r.tick) ? clockLabel : "\u65F6\u523B \xB7 \u624B\u52A8\u4FEE\u6539";
+        r.timeNote = nextClock === void 0 ? nextDate : nextDate ? nextDate + "\u3000" + nextClock : nextClock;
         r.tick = t2;
         cause.innerHTML = causes();
       }
@@ -69839,7 +69969,7 @@ function lineEditor(root, yes, book, entries, bound, alignment2, options2) {
       }
       if (ordered && target.dataset.f === "title") {
         const option6 = [...start2.options].find((o) => o.value === r.id);
-        if (option6) option6.textContent = rank.get(r.id) + " \xB7 " + r.title.slice(0, 60);
+        if (option6) option6.textContent = rank.get(r.id) + " \xB7 " + (options2?.done?.has(r.id) ? "\u5DF2\u53D1\u751F \xB7 " : "") + r.title.slice(0, 60);
       }
       editor.querySelector(".al-badge").textContent = r.timeNote;
       render();
@@ -69877,7 +70007,9 @@ function lineEditor(root, yes, book, entries, bound, alignment2, options2) {
       list2.scrollTop = 0;
       return;
     }
-    active3 = index.get(button3.dataset.entry);
+    const next = index.get(button3.dataset.entry);
+    if (!next) return;
+    active3 = next;
     container.classList.add("editing");
     edit();
     render();
@@ -70160,7 +70292,7 @@ function previewLine(book, cache, saved, old = [], omissions = []) {
   const prior = anchors.length ? [] : old;
   const entries = recoverScenes(book, cache, arrange2(book, saved, prior, omissions), omissions, old);
   const controls = alignment(book, cache, entries);
-  if (anchors.length) {
+  if (old.length) {
     const index = new Map(entries.map((e) => [e.row.id, e]));
     for (const anchor of anchors) {
       const scene = index.get(anchor.id);
@@ -70168,12 +70300,18 @@ function previewLine(book, cache, saved, old = [], omissions = []) {
     }
     for (const row2 of old) {
       const e = index.get(row2.id);
-      if (!e || !row2.edited) continue;
-      e.row = { ...row2 };
-      e.state = "edited";
-      e.reason = row2.editNote || "\u624B\u52A8\u4FEE\u6539";
-      e.omit = omissions.includes(row2.id);
-      delete e.merge;
+      if (!e) continue;
+      if (row2.edited) {
+        if (!anchors.length) continue;
+        e.row = { ...row2, ...row2.story ? { story: { ...row2.story } } : {} };
+        e.state = "edited";
+        e.reason = row2.editNote || "\u624B\u52A8\u4FEE\u6539";
+        e.omit = omissions.includes(row2.id);
+        delete e.merge;
+      } else if (row2.story) {
+        e.row = { ...e.row, story: { ...row2.story } };
+        e.omit = !!e.merge || omissions.includes(row2.id);
+      }
     }
   }
   entries.sort((a, b) => a.row.tick - b.row.tick);

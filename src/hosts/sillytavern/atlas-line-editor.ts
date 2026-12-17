@@ -85,7 +85,7 @@ export function lineEditor(root:HTMLElement,yes:HTMLButtonElement,book:LineBook,
   }
   refreshOrder();
   const initial=entries.slice().sort(compare);
-  let active=index.get(start.value)??initial[0],page=Math.floor(initial.indexOf(active)/40);
+  let active:LineEntry|undefined=index.get(start.value)??initial[0],page=active?Math.max(0,Math.floor(initial.indexOf(active)/40)):0;
   method.onchange=()=>{
     if(editor.querySelector(':invalid')){method.value=ordered?'order':'calendar';return;}
     ordered=method.value==='order';
@@ -97,7 +97,7 @@ export function lineEditor(root:HTMLElement,yes:HTMLButtonElement,book:LineBook,
     startId=order.startId=start.value;
     active=index.get(startId)??active;
     search.value=filter.value='';
-    page=Math.floor(entries.slice().sort(compare).indexOf(active)/40);
+    page=active?Math.max(0,Math.floor(entries.slice().sort(compare).indexOf(active)/40)):0;
     edit();render();list.scrollTop=0;
   };
   function render(reset=false){
@@ -108,7 +108,7 @@ export function lineEditor(root:HTMLElement,yes:HTMLButtonElement,book:LineBook,
       [e.row.title,e.row.summary,label(e),e.cue.quote,e.row.source].join(' ').toLowerCase().includes(q)).sort(compare);
     if(reset)page=0;
     const pages=Math.max(1,Math.ceil(shown.length/40));
-    page=Math.min(page,pages-1);
+    page=Math.max(0,Math.min(page,pages-1));
     const slice=shown.slice(page*40,page*40+40);
     const bad=selected.filter(invalidCause).length;
     const invalid=!!editor.querySelector(':invalid');
@@ -130,6 +130,7 @@ export function lineEditor(root:HTMLElement,yes:HTMLButtonElement,book:LineBook,
     if(reset)list.scrollTop=0;
   }
   function edit(){
+    if(!active){editor.replaceChildren();editor.oninput=null;return;}
     const e=active,r=e.row;
     function causes(){
       const prior=entries.filter(v=>v!==e&&!v.omit&&sameWorld(r,v.row)&&(ordered&&rank.has(r.id)&&rank.has(v.row.id)?compare(v,e)<0:v.row.tick<r.tick)).sort((a,b)=>compare(b,a));
@@ -139,7 +140,7 @@ export function lineEditor(root:HTMLElement,yes:HTMLButtonElement,book:LineBook,
           (invalidCause(e)?'时间冲突或前因已排除，将解除连线':esc(index.get(r.causeId)?.row.title||'已保留本次范围外的前因'))+'</option>':'');
     }
     const dayLabel=calendar(e).split(' ')[0];
-    editor.innerHTML='<button class="al-return">返回列表</button><div class="al-badge">'+esc(r.timeNote)+'</div><small>'+esc(e.reason)+'</small>'+
+    editor.innerHTML='<button type="button" class="al-return">返回列表</button><div class="al-badge">'+esc(r.timeNote)+'</div><small>'+esc(e.reason)+'</small>'+
       (r.story?'<label>剧情分类<select data-f="kind">'+kinds.map(k=>'<option value="'+k+'" '+(k===r.story!.kind?'selected':'')+'>'+storyLabels[k]+'</option>').join('')+
        '</select></label><small class="al-kind">'+esc(r.story.reason)+'</small><small>只有主线参与自动推进。支线、往事、作品内情节和待确认项保留为参考。改分类后点应用才保存。</small>':'')+
       '<label>事件标题<input data-f="title" required maxlength="180" value="'+esc(r.title)+'"></label>'+
@@ -152,7 +153,7 @@ export function lineEditor(root:HTMLElement,yes:HTMLButtonElement,book:LineBook,
       '<small class="al-cause">'+esc(r.causeNote||'')+'</small>'+
       '<label class="at-tick"><input type="checkbox" data-f="omit" '+(e.omit?'checked':'')+'>不采用这条事件</label>'+
       '<details><summary>查看原文和旧版核对意见</summary><small>'+esc(r.source)+'</small><p>'+esc(e.cue.quote)+'</p><small>'+esc(e.cue.issues||'未记录其他意见')+'</small></details>'+
-      '<button class="al-reset">撤销本次对这一条的修改</button>';
+      '<button type="button" class="al-reset">撤销本次对这一条的修改</button>';
     const field=(name:string)=>editor.querySelector<HTMLInputElement>('[data-f='+name+']')!;
     const when=field('day'),clock=field('time'),cause=field('cause'),title=field('title'),story=field('story');
     editor.oninput=ev=>{
@@ -172,8 +173,10 @@ export function lineEditor(root:HTMLElement,yes:HTMLButtonElement,book:LineBook,
         refreshOrder();cause.innerHTML=causes();
       }
       if(t!==r.tick){
-        const [dateLabel,clockLabel]=r.timeNote.split('　');
-        r.timeNote=(day(t)===day(r.tick)?dateLabel:'日期 · 手动修改')+'　'+(stamp(t)===stamp(r.tick)?clockLabel:'时刻 · 手动修改');
+        const [dateLabel,clockLabel]=(r.timeNote||'').split('　');
+        const nextDate=day(t)===day(r.tick)?dateLabel:'日期 · 手动修改';
+        const nextClock=stamp(t)===stamp(r.tick)?clockLabel:'时刻 · 手动修改';
+        r.timeNote=nextClock===undefined?nextDate:nextDate?nextDate+'　'+nextClock:nextClock;
         r.tick=t;cause.innerHTML=causes();
       }
       if((r.causeId||'')!==cause.value){
@@ -185,7 +188,7 @@ export function lineEditor(root:HTMLElement,yes:HTMLButtonElement,book:LineBook,
       if(ordered&&['omit','day','cause'].includes(target.dataset.f)){refreshOrder();cause.innerHTML=causes();}
       if(ordered&&target.dataset.f==='title'){
         const option=[...start.options].find(o=>o.value===r.id);
-        if(option)option.textContent=rank.get(r.id)+' · '+r.title.slice(0,60);
+        if(option)option.textContent=rank.get(r.id)+' · '+(options?.done?.has(r.id)?'已发生 · ':'')+r.title.slice(0,60);
       }
       editor.querySelector('.al-badge')!.textContent=r.timeNote;
       render();
@@ -215,7 +218,8 @@ export function lineEditor(root:HTMLElement,yes:HTMLButtonElement,book:LineBook,
     const button=(ev.target as HTMLElement).closest('button');
     if(!button||editor.querySelector(':invalid'))return;
     if(button.dataset.nav){page+=Number(button.dataset.nav);render();list.scrollTop=0;return;}
-    active=index.get(button.dataset.entry!)!;container.classList.add('editing');edit();render();
+    const next=index.get(button.dataset.entry!);if(!next)return;
+    active=next;container.classList.add('editing');edit();render();
   };
   search.oninput=filter.onchange=()=>render(true);
   edit();render();

@@ -29,9 +29,11 @@ function validRow(user,name,value){
   if(name==='focus')requireValue(Array.isArray(value.focus?.pins)&&Array.isArray(value.focus?.ranges));
   if(user&&!name.startsWith('dates.')||name==='channels'){
     // Deliberately exclude connection bodies, authorization headers and keys.
-    const allowed=/^(?:model|mode|order|temporal|table|labels|light|enabled|maxCalls|count|method|review|scout-model|lane[0-4]|parallel|audit|merge|reviewChars|workers|limit|round|output|reviewOutput|scoutOutput|timeout|retries|rpm|calls|usd|size|brief|limitAll|roundAll|split|isolate|fill|(?:effort|prefix|tools)-(?:extract|review|scout))$/;
+    const allowed=/^(?:model|mode|order|temporal|table|labels|light|enabled|maxCalls|connection|count|method|review|scout-model|lane[0-4]|parallel|audit|merge|reviewChars|workers|limit|round|output|reviewOutput|scoutOutput|timeout|retries|rpm|calls|usd|size|brief|limitAll|roundAll|split|isolate|fill|(?:effort|prefix|tools)-(?:extract|review|scout))$/;
     if(user)requireValue(Object.entries(value).every(([k,v])=>allowed.test(k)&&['string','boolean','number'].includes(typeof v)));
-    requireValue(!/(?:\bsk-[a-z0-9_-]{16,}|\bbearer\s+[^\s"]{10,}|"(?:api_?key|secret_id|access_token|authorization|proxy_password|password)"\s*:)/i.test(JSON.stringify(value)),'credential');
+    const raw=JSON.stringify(value);
+    requireValue(!/(?:\b(?:sk-|xai-)[a-z0-9_-]{16,}|\b(?:gsk_|ghp_)[a-z0-9_-]{16,}|\bxoxb-[a-z0-9-]{6,}|\bbearer\s+[^\s"]{10,}|"(?:api_?key|secret_id|access_token|authorization|proxy_password|password)"\s*:)/i.test(raw)&&
+      !/(?:\bAIza[0-9A-Za-z_-]{20,}|\bAKIA[0-9A-Z]{16}|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/.test(raw),'credential');
   }
 }
 function progress(v){

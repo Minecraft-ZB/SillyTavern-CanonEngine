@@ -1,4 +1,4 @@
-import { orderCue, orderProgress, validateOrder, fixedDate, type OrderStep } from './original-order';
+import { orderCue, orderProgress, stepKey, validateOrder, fixedDate, type OrderStep } from './original-order';
 import { drivesStory } from './story-class';
 import { previewOverviewEdit, verifyOverviewEdit, type OverviewEdit, type OverviewEditPreview } from './overview-edit';
 import { readAlignmentMarks, writeAlignmentMark, type AlignmentChange } from './alignment-marks';
@@ -746,6 +746,11 @@ export class CanonEngine {
     const all = this.host.readTranscript();
     if (opts.excludeLastAssistant && all.length && all[all.length - 1].role === 'gm') return all.slice(0, -1);
     return all;
+  }
+
+  /** Transcript prefix matching the active replay (excludes the replaced GM reply during a swipe). */
+  activeTranscript(): SourceEntry[] {
+    return this.transcriptFor({ excludeLastAssistant: this.opActive?.op === 'swipe' });
   }
 
   private async reconcileInner(reason: string, opts: { allowModel?: boolean; signal?: AbortSignal; excludeLastAssistant?: boolean }): Promise<ReplayResult | null> {
@@ -1742,7 +1747,7 @@ export class CanonEngine {
       packHash: c.packHash, operationId: a.operationId, candidateHash: sha256(input.text), sceneCheckpoint: gate.sceneEnd || index.state.clock,
       overlayHash: hashObject(a.stagedNotes), entries: gate.coverage, suppliedContextHash: sha256(packet.text), complete: gate.coverageGaps.length === 0, gaps: gate.coverageGaps, attempt: a.attempt ?? 0,
     } : null;
-    return { text: a.text, gate, evaluation, retrieval, manifest, facts: packet.facts, packetText: packet.text, claims, refs, names };
+    return { text: a.text, gate, evaluation, retrieval, manifest, facts: packet.facts, packetText: packet.text, claims, refs, names, timeWarnings: told.warnings };
   }
 
   /** Plain-text report of a turn: error, every attempt's problems, resent calls, step timings. With drafts (debug
@@ -2202,7 +2207,7 @@ export class CanonEngine {
         let packet = buildPacket(packetArgs);
         // A comparison note is optional. Do not displace mandatory memory or
         // fall back to a separate model call when the packet is already full.
-        if(op==='normal'&&lastIsUser&&userEntry&&!privateScene&&!leapTo&&!jumpTo&&!this.inOtherFrame()){
+        if((op==='normal'||op==='swipe'||op==='regenerate')&&!continuing&&lastIsUser&&userEntry&&!privateScene&&!leapTo&&!jumpTo&&!this.inOtherFrame()){
           try{
             const names=uniq([...(prevGmInterp?.present||[]),...(userInterp?.sceneEntities||[]),...sceneSeeds])
               .filter(id=>playerIdentityId(rIndex,id)!==(prof?.profile.playerId||rIndex.playerId))
@@ -2289,13 +2294,17 @@ export class CanonEngine {
             const stagedIndex = this.readIndex(pack, this.overlay(rIndex.state, adj.records.filter((r) => r.storyTime.lo <= end.lo)));
             const stagedHard = new Map([...(lp?.stagedHard || []), ...adj.stagedHard]);
             review = await this.reviewCandidate({ text: candidate, verifiedAssets, orderStep, index: stagedIndex, userEntry: lastIsUser || op !== 'continue' ? userEntry : null, operationId, signal: abort.signal, mode: 'draft', plan, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: [...(lp?.notes || []), ...adj.notes], stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept });
+            const stagedTimeBound = review.gate.timeBound;
             // Gate HARD crossing with staged offscreen occurrences against the committed clock
             review.gate = runGate({
+              orderStepIds: orderStep ? [orderStep.step_id] : undefined,
               pack, index: stagedIndex, text: review.text, userText: userEntry?.text || '', userSource: userEntry ? { messageId: userEntry.messageId, contentHash: userEntry.contentHash } : null,
               evaluation: review.evaluation, retrieval: review.retrieval, claims: review.claims, plan, clockTick: clock, stagedHard, mode: 'draft', forced: planInfo.forced, voice: playerVoice(this.settings.playerVoice), bindingDecisions: (() => { const e = engagementView(stagedIndex.state, pack), t = stagedIndex.state.clock.lo; return e.binding(t).length + e.answers(t).length; })(), hasOoc: this.ooc(userEntry?.text).ooc.length > 0, playerId: prof?.profile.playerId || null, personaName: prof?.profile.personaName, offered, required, chanceCompanions: chance, chanceBlocking: attempt === 0, leap: !!leapTo,
               combat: combatReview(pack, { leap: !!leapTo, draft: true, ruling, failed: combatFailed }),
               hostility: { due: hostile, playerId: prof?.profile.playerId || null }, names: review.names, accept: !!turn?.accept,
             });
+            if (review.timeWarnings?.length) review.gate.warnings.push(...review.timeWarnings);
+            review.gate.timeBound = stagedTimeBound;
             this.checkFences(fences, excludeLast);
           }
           const violations = [...review.gate.violations, ...review.gate.coverageGaps.map((g) => `Coverage gap: ${g}`)];
@@ -3789,12 +3798,51 @@ export class CanonEngine {
       (!omissions||JSON.stringify(excluded)===JSON.stringify(nextOmissions));
     if(samePlan&&JSON.stringify(previous)===JSON.stringify(nextLine))return;
     // Keep the optimistic edit lock independent from the content version.
-    // Only ignore top-level classification tags, never titles, evidence or ranks.
+    // Preserve paid alignment review stamps for classification-only edits, or in ordered
+    // mode when startId/restart, before/done prefix, referenced ref: entries and their
+    // omission status are all unchanged (so editing future scenes or unrelated entries
+    // does not invalidate existing reviews).
     const reviewVersion=c.originalReviewVersion;
     const evidence=({story,...rest}:typeof rows[number])=>rest;
-    if(samePlan&&previous&&nextLine&&version!==undefined&&
-       JSON.stringify(previous.map(evidence))===JSON.stringify(nextLine.map(evidence)))
-      c.originalReviewVersion=reviewVersion??version;
+    const sameRef=(a?:typeof rows[number],b?:typeof rows[number])=>!!a&&!!b&&
+      JSON.stringify([a.id,a.title,a.summary,a.source])===JSON.stringify([b.id,b.title,b.summary,b.source]);
+    const reviewCompatible=()=>{
+      if(!previous||!nextLine||version===undefined)return false;
+      if(samePlan&&JSON.stringify(previous.map(evidence))===JSON.stringify(nextLine.map(evidence)))return true;
+      if(reviewVersion===undefined&&!c.alignmentReview?.rows.length&&!c.alignmentReview?.pending.length)return false;
+      if(!previousOrder||!nextOrder||previousOrder.startId!==nextOrder.startId||
+        (previousOrder.restart||'')!==(nextOrder.restart||''))return false;
+      const prevStart=previousOrder.ids.indexOf(previousOrder.startId),nextStart=nextOrder.ids.indexOf(nextOrder.startId);
+      if(prevStart<0||nextStart!==prevStart)return false;
+      const prevById=new Map(previous.map(r=>[r.id,r])),nextById=new Map(nextLine.map(r=>[r.id,r]));
+      let prefixEnd=prevStart;
+      if(this.current?.replay){
+        prefixEnd=orderProgress(previous,previousOrder,this.current.replay.applied).at;
+      }else{
+        const keys=new Set(c.ledgerRecords.flatMap(r=>r.evidenceKind==='direct'&&!r.triggerCommitId&&r.orderStepIds?.length&&
+          r.occurrences?.some(o=>!o.undated&&!o.inProgressOf&&(o.origin==='gm'||o.origin==='player'))?r.orderStepIds:[]));
+        while(prefixEnd<previousOrder.ids.length){
+          const row=prevById.get(previousOrder.ids[prefixEnd]);
+          if(!row||!keys.has(stepKey(row,previousOrder)))break;
+          prefixEnd++;
+        }
+      }
+      const guarded=new Set<string>();
+      for(let i=0;i<prefixEnd;i++){
+        const id=previousOrder.ids[i];
+        if(nextOrder.ids[i]!==id||!sameRef(prevById.get(id),nextById.get(id)))return false;
+        guarded.add(id);
+      }
+      for(const r of c.alignmentReview?.rows||[])if(r.originalId?.startsWith('ref:'))guarded.add(r.originalId.slice(4));
+      for(const p of c.alignmentReview?.pending||[])if(p.first?.originalId?.startsWith('ref:'))guarded.add(p.first.originalId.slice(4));
+      for(const id of guarded)if(!sameRef(prevById.get(id),nextById.get(id)))return false;
+      if(omissions!==undefined){
+        const prevOmit=new Set(excluded||[]),currOmit=new Set(nextOmissions||[]);
+        for(const id of guarded)if(prevOmit.has(id)!==currOmit.has(id))return false;
+      }
+      return true;
+    };
+    if(reviewCompatible())c.originalReviewVersion=reviewVersion??version;
     else delete c.originalReviewVersion;
     if(nextOrder)c.originalOrder=nextOrder;else delete c.originalOrder;
     if(nextLine)c.originalLine=nextLine;else delete c.originalLine;
@@ -4665,6 +4713,8 @@ export interface ReviewResult {
   refs: RefInput[];
   /** 称呼 the reading of the reply found (the gate writes them with it). */
   names: NameBinding[];
+  /** Warnings from checking time_evidence against the text. */
+  timeWarnings?: string[];
 }
 
 

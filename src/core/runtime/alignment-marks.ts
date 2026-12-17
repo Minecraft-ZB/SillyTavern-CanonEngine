@@ -105,7 +105,7 @@ export function readAlignmentMarks(engine:CanonEngine,data:OverviewData):Alignme
   const prior=views.get(data);
   if(prior && (prior.engine!==engine || prior.campaign!==c || prior.current!==engine.current || prior.lanes!==lanes)) return [];
   if(!prior) views.set(data,{engine,campaign:c,current:engine.current,stamp:stamp(engine,c),lanes});
-  if((!c.alignmentMarks?.length&&!c.alignmentReview?.rows.length) || earliestChange(c.manifest,engine.host.readTranscript())!==-1) return [];
+  if((!c.alignmentMarks?.length&&!c.alignmentReview?.rows.length) || earliestChange(c.manifest,engine.activeTranscript())!==-1) return [];
   const live=endpoints(engine,c,lanes);
   if(!live) return [];
   const out:AlignmentMark[]=[];
