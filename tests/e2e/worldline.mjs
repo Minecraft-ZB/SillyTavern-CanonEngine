@@ -28,13 +28,15 @@ const data = { nodes, arcs:[{id:'a', title:'旧港纪事'}],origin:{y:2026,m:6,d
  edges: [{from:'e2',to:'e3',kind:'cause'},{from:'e3',to:'e4',kind:'enables'}] };
 let sp = false;
 const panel = new GraphPanel(()=>({current: sp ? data : {...data,nodes:nodes.map(n=>n.id==='secret'?{...n,title:'???',summary:'',masked:true}:n)},
-  pack:{...data,nodes:nodes.filter(n=>n.lane!=='RUNTIME').map(n=>({...n,status:undefined,account:undefined}))},spoilers:sp}),v=>sp=v,
+  pack:{...data,order:window.testOrder,nodes:nodes.filter(n=>n.lane!=='RUNTIME').map(n=>({...n,status:undefined,account:undefined}))},spoilers:sp}),v=>sp=v,
   async(action,id)=>window.actions.push([action,id]),()=>[],
   ()=>({now:[{name:'商船队',leader:'信使',members:['船长','守塔人'],status:'巡航'}],changes:[],hidden:0}),
   ()=>({people:[{name:'信使',versions:[]}],hidden:0}),
   (spoilers,scope)=>scope==='canon' ? {rows:[{a:'先代船长',b:'镇长',source:'pack',bond:'原作邻居',state:'now'}],hidden:0}
     : scope==='shared' ? {rows:[{a:'船长',b:'守塔人',source:'shared',state:'now',bond:'',shared:{count:2,recent:['昨日 · 灯塔熄灭']}}],hidden:0}
     : ({rows:[{a:'船长',b:'信使',ids:['p2','p1'],playerId:'p2',player:true,source:'panel',panel:{affinity:52,trust:80,bond:'旧识',floor:15},bond:'旧识',state:'now',ab:{sees:'可靠的同伴',address:[{term:'老朋友',use:'always'}]},ba:{sees:'对港口很熟悉。'},together:'两人共同调查了潮汐记录。'.repeat(10)}],hidden:0}));
+window.preferences={};
+panel.configureView({light:false},value=>Object.assign(window.preferences,value));
 window.actions=[];window.panel=panel;window.data=data;panel.toggle(true);
 `,resolveDir:process.cwd() },write:false,platform:'browser',bundle:true}).outputFiles[0].text;
 const browser=await chromium.launch({headless:true});
@@ -52,7 +54,47 @@ try {
     const shot = async name=>{
       if(process.env.CANON_PREVIEW && [390,1366,320,844,2514].includes(width))await page.screenshot({path:resolve(process.env.CANON_PREVIEW,name+'-'+width+'.png')});
     };
+    assert.ok(await $('.wo-app').isVisible());
+    await click('list');
     await shot('events');
+    await click('compare');
+    await click('alignment-toggle');
+    assert.ok(await $('.wo-double').isVisible());
+    await click('map');
+    const tracks=$('.cg-track .cg-svg');
+    assert.equal(await tracks.count(),2);
+    const aligned=async()=>{
+      const boxes=await tracks.evaluateAll(ss=>ss.map(s=>[s.viewBox.baseVal.x,s.viewBox.baseVal.width,s.querySelector('.cg-now').getAttribute('x1')]));
+      assert.deepEqual(boxes[0],boxes[1]);
+      return boxes[0];
+    };
+    const initial=await aligned();
+    assert.equal(await $('.cg-track[data-track=play] .cg-node[data-id="play:secret"]').count(),0);
+    assert.equal(await $('.cg-track[data-track=play] .cg-edge-enables').count(),0);
+    await shot('compare-plot');
+    await click('in');
+    assert.ok((await aligned())[1]<initial[1]);
+    await click('now');
+    await click('list');
+    assert.equal(await $('.cg-comparison').count(),1);
+    assert.equal(await $('.cg-comparison article section').count()%2,0);
+    assert.equal(await $('.cg-comparison').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+    await shot('compare');
+    await click('map');
+    assert.equal(await tracks.count(),2);
+    await $('.cg-q').fill('旧航道');
+    await $('.cg-node[data-id="play:e3"]').tap();
+    assert.match(await $('.cg-detail').innerText(),/本局经历/);
+    assert.match(await $('.cg-detail').innerText(),/提前打开/);
+    assert.doesNotMatch(await $('.cg-detail').innerText(),/等到天亮/);
+    assert.equal(await $('.cg-detail [data-act=force]').count(),0);
+    await click('back');
+    await $('.cg-node[data-id="pack:e3"]').tap();
+    assert.match(await $('.cg-detail').innerText(),/原作参考/);
+    assert.match(await $('.cg-detail').innerText(),/等到天亮/);
+    assert.doesNotMatch(await $('.cg-detail').innerText(),/提前打开/);
+    await click('back');
+    await $('[data-mode=current]').click();
     const bounds=async sel=>page.locator(sel).evaluateAll(xs=>xs.filter(e=>e.offsetWidth).map(e=>e.getBoundingClientRect()).every(r=>r.left>=-1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1));
     const layout='.cg-pages button,.cg-head > button,.cg-source,.cg-bar > *, .cg-body';
     assert.ok(await bounds(layout), 'layout '+width);
@@ -113,6 +155,7 @@ try {
     await $('[data-mode=pack]').click();
     assert.ok(await $('.cn-node').filter({hasText:'镇长'}).count());
     await click('classic');
+    assert.equal(await page.evaluate(()=>preferences.table),true);
     assert.match(await $('.cg-relations').innerText(),/原作邻居/);
     await $('[data-mode=current]').click();
     await $('.cn-scope').selectOption('story');
@@ -126,7 +169,16 @@ try {
       return e.scrollTop>0&&bar.getBoundingClientRect().bottom<=e.getBoundingClientRect().top+1;
     }),'pagination must stay outside the scrolling list '+width);
     assert.ok(await $('.cg-memberswrap').evaluate(e=>e.scrollWidth<=e.clientWidth+1),'no horizontal table '+width);
-    await click('nature');await click('members');
+    await click('nature');
+    // A launcher added later by the host must not intercept taps on the last tab.
+    await $('.cg-members-btn').evaluate(el=>{
+      const b=el.getBoundingClientRect(),ball=document.createElement('div');
+      ball.id='test-floating-launcher';
+      ball.style.cssText='position:fixed;z-index:9999;width:52px;height:52px;left:'+(b.left+b.width/2-26)+'px;top:'+(b.top+b.height/2-26)+'px';
+      document.body.append(ball);
+    });
+    await click('members');
+    await $('#test-floating-launcher').evaluate(el=>el.remove());
     await $('.cg-q').fill('商船');
     assert.match(await $('.cg-memberswrap').innerText(),/商船队/);
     await click('list');
@@ -171,6 +223,10 @@ try {
     await click('net-center');
     await click('net-focus');
     if(!await $('.cn-sidebar').isVisible())await click('layers');
+    assert.equal(await $('[data-layer=light]').isChecked(),false);
+    await $('[data-layer=light]').check();await $('[data-layer=labels]').uncheck();
+    assert.deepEqual(await page.evaluate(()=>[preferences.light,preferences.labels]),[true,false]);
+    await $('[data-layer=labels]').check();
     await $('[data-layer=Place]').uncheck();
     assert.equal(await $('.cn-node.cn-Place').count(),0);
     await click('all-layers');
@@ -198,6 +254,14 @@ try {
     assert.notEqual((await box()).split(' ')[2],d.split(' ')[2]);
     await click('classic');
     assert.ok(await $('.cg-node').count()>0);
+    await click('compare');
+    await click('map');
+    assert.equal(await tracks.count(),2);
+    await click('net-focus');
+    assert.equal(await $('.cg-source').isVisible(),false);
+    await click('net-focus');
+    await $('[data-mode=current]').click();
+    assert.equal(await $('.cg-svg').count(),1);
     await click('list');
     await $('[data-mode=pack]').click();
     assert.equal(await $('.cg-event').count(),5);
@@ -236,13 +300,71 @@ try {
       assert.deepEqual(await page.evaluate(()=>window.actions),[]);
       await click('force');
       assert.deepEqual(await page.evaluate(()=>window.actions),[['force','e5']]);
+      await click('back');
+      await page.evaluate(()=>{
+        const g=window.data;
+        // Large reference set, a far past prologue, several dozen events at once.
+        for(let i=0;i<1804;i++)g.nodes.push({...g.nodes[0],id:'past'+i,status:'pending',lane:'FREE',tick:i?i*720:-1e9});
+        for(let i=0;i<90;i++)g.nodes.push({...g.nodes[0],id:'active'+i,status:'runtime',lane:'RUNTIME',tick:795});
+        window.panel.refresh();
+      });
+      await click('compare');
+      await click('map');
+      const start=await aligned();
+      assert.ok(await $('.cg-node').count()<250);
+      const upper=await tracks.first().getAttribute('viewBox');
+      const lower=await tracks.last().getAttribute('viewBox');
+      await tracks.last().press('ArrowDown');
+      assert.notEqual(lower,await tracks.last().getAttribute('viewBox'));
+      assert.equal(upper,await tracks.first().getAttribute('viewBox'));
+      const pane=await tracks.last().boundingBox();
+      const anchor={x:pane.x+100,y:pane.y+50};
+      await touch('touchStart',anchor);
+      await touch('touchMove',{...anchor,x:anchor.x-65});
+      await touch('touchEnd');
+      assert.notEqual((await aligned())[0],start[0]);
+      await click('fit');
+      assert.ok(await $('.cg-far').count()>0);
+      await click('now');
+      assert.equal((await aligned())[1],start[1]);
+      assert.ok(await $('.cg-track[data-track=play] .cg-node').count()>0);
+      assert.deepEqual(await page.evaluate(()=>window.actions),[['force','e5']]);
     }
     await click('close');
     assert.equal(await $('.canon-graph-panel').isVisible(),false);
+    assert.equal(await page.evaluate(()=>typeof preferences.temporal),'boolean');
     await page.evaluate(()=>{ window.setLang('en');window.panel.toggle(true); });
+    await click('list');
     assert.ok(await bounds(layout), 'English layout '+width);
     await $('.cg-filters summary').click();
     assert.ok(await bounds('.cg-filters .cg-options'),'English filters '+width);
+    await click('close');
+    await page.evaluate(()=>{
+      window.setLang('zh');
+      window.testOrder={start:5,at:9,scenes:Array.from({length:28},(_,i)=>({
+        title:'序幕'+i,summary:'密约'+i+'<img src=x onerror=bad()>',source:'剧本',
+      }))};
+      window.panel.toggle(true);
+    });
+    assert.equal(await $('.cg-story-strip').count(),0);
+    await click('compare');
+    await click('alignment-toggle');
+    assert.ok(await $('[data-track-id=order]').isVisible());
+    await click('map');
+    assert.equal(await $('.cg-story-scene').count(),6);
+    assert.match(await $('.cg-story-steps [aria-current]').textContent(),/序幕9/);
+    await $('.cg-story-steps [aria-current]').click();
+    assert.equal(await $('.cg-detail img').count(),0);
+    assert.match(await $('.cg-detail').innerText(),/密约9/);
+    await click('back');
+    assert.ok(await bounds('.cg-story-strip,.cg-story-stack,.cg-body'),'ordered comparison '+width);
+    await $('.cg-story-strip header button').last().click();
+    assert.match(await $('.cg-story-steps').textContent(),/序幕14/);
+    await $('.cg-q').fill('密约27');
+    assert.equal(await $('.cg-story-scene').count(),1);
+    assert.match(await $('.cg-story-steps').textContent(),/序幕27/);
+    await $('.cg-q').fill('');
+    await shot('order');
     await click('close');
     await page.close();
     console.log('ok',width,height);

@@ -27,6 +27,7 @@ try {
       assert.ok(await page.locator('[data-do=copy]').evaluate(e=>e.getBoundingClientRect().bottom<=innerHeight+1));
     };
     await page.evaluate(()=>{
+      window.SillyTavern={getContext:()=>({currentUser:{handle:'monitor-test'}})};
       Harness.setLang('zh');
       Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>{window.copied=value;}}});
       window.openTest=()=>{window.center=new Harness.MonitorCenter('sample',()=> '已连接本局索引');center.show();};
@@ -81,6 +82,7 @@ try {
     await page.evaluate(async()=>{window.copied='';await center.quickCopy();});
     assert.equal(await page.evaluate(()=>window.copied),report);
     await page.evaluate(()=>center.show());
+    await order.selectOption('duration');
     const download=page.waitForEvent('download');
     await click('[data-do=download]');
     assert.match((await download).suggestedFilename(),/\.txt$/);
@@ -90,6 +92,7 @@ try {
     await shot('copy');
     await click('[data-do=close]');
     await page.evaluate(()=>openTest());
+    assert.equal(await order.inputValue(),'duration');
     await click('[data-tab="3"]');
     await click('[data-kind="剧情"]');
     assert.equal(await page.locator('[data-history]').count(),1);

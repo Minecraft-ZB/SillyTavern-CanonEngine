@@ -1,3 +1,4 @@
+import {panelStore} from './panel-preferences';
 import { type MonitorStart } from '../../core';
 import { Recording, progressRows, historyKind, generationStage, type ProgressOrder, type Entry, type Step, label, states, report, duration, firstIssue, issue, reasonHelp, describeCall, stopped, outcome, opName, amount, money, caption } from './monitor-model';
 import {symbol} from './symbol';
@@ -52,6 +53,7 @@ export class MonitorCenter {
   private tab=0;
   private selected?:string;
   private order:ProgressOrder='focus';
+  private prefs=panelStore('monitor');
   private historyFilter='全部';
   private problemsOnly=false;
   private preview=false;
@@ -61,6 +63,8 @@ export class MonitorCenter {
   private epoch=0;
   current?:Recording;
   constructor(scope:string,private status:()=>string){
+    const order=this.prefs.read()?.order;
+    if(order==='start'||order==='duration')this.order=order;
     this.storage='canon-monitor.v2.'+scope;
     try{
       const raw=JSON.parse(localStorage.getItem(this.storage)||'[]');
@@ -130,16 +134,16 @@ export class MonitorCenter {
   refresh(){
     for(const fn of this.observers)fn(false);
     if(typeof document==='undefined')return;
-    const b=document.querySelector<HTMLElement>('#canon-engine-status [data-act="monitor"]');
+    const b=document.querySelector<HTMLElement>('#ce-hub [data-act="monitor"]');
     if(b){
       b.title=this.buttonLabel();
       b.dataset.state=!this.latest?.ended&&this.latest?'running':this.needsAttention?'issue':'idle';
-      const track=document.querySelector<HTMLElement>('#canon-engine-status .canon-track');
-      const stages=this.stages();
-      if(track&&track.innerHTML!==stages)track.innerHTML=stages;
-      const stage=document.querySelector<HTMLElement>('#canon-engine-status [data-stage]');
-      if(stage)stage.textContent=this.liveLabel();
     }
+    const track=document.querySelector<HTMLElement>('#canon-engine-status .canon-track');
+    const stages=this.stages();
+    if(track&&track.innerHTML!==stages)track.innerHTML=stages;
+    const stage=document.querySelector<HTMLElement>('#canon-engine-status [data-stage]');
+    if(stage)stage.textContent=this.liveLabel();
     const copy=document.querySelector<HTMLElement>('#canon-engine-status [data-act="monitor-copy"]');
     if(copy)copy.style.display=this.needsAttention?'inline-flex':'none';
     if(this.dialog && this.frame===undefined)this.frame=requestAnimationFrame(()=>{this.frame=undefined;this.render();});
@@ -184,7 +188,9 @@ export class MonitorCenter {
       <button data-do="preview">预览</button><button data-do="download">下载 TXT</button><button class="primary" data-do="copy">${symbol("copy")}复制完整诊断</button></footer>`;
     const sort=d.querySelector('select')!;
     sort.value=this.order;
-    sort.onchange=()=>{this.order=sort.value as ProgressOrder;this.render();d.querySelector('.body')!.scrollTop=0;};
+    sort.onchange=()=>{this.order=sort.value as ProgressOrder;
+      if(!this.prefs.write({order:this.order}))sort.title='浏览器未能保存排序，下次打开时可能恢复默认。';
+      this.render();d.querySelector('.body')!.scrollTop=0;};
     d.addEventListener('click',evt=>{
       const b=(evt.target as Element)?.closest('button');
       if(b)void this.click(b);

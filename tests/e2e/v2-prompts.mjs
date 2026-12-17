@@ -55,8 +55,10 @@ try{
       if(process.env.MONITOR_SNAPSHOTS)await page.screenshot({path:join(process.env.MONITOR_SNAPSHOTS,'prompt-'+width+'-'+id+'.png')});
       assert.deepEqual(overflow,[]);
     };
-    const open=()=>page.locator('#canon-engine-status [data-act=prompts]').click();
-    await page.locator('#canon-engine-status [data-act=more]').click();
+    const open=async()=>{
+      await page.locator('#canon-engine-top-button').click();
+      await page.locator('#ce-hub[open] [data-act=prompts]').click();
+    };
     await open();await shot('overview');
     assert.match(await pc.locator('.cp-applied').innerText(),/协作叙事/);
     assert.match(await pc.locator('.cp-alert').textContent(),/面板/);

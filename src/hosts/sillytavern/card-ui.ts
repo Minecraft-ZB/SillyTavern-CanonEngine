@@ -2,7 +2,7 @@ import {assetState,sha256,type CanonEngine} from '../../core';
 import {ctx,type StHost} from './st';
 import type {StSettings} from './settings';
 import {symbol} from './symbol';
-import {catalog,emptyProfile,fieldId,frame,groupFor,groups,localValue,mappingKey,pathOf,pointer,
+import {mappedClock,catalog,emptyProfile,fieldId,frame,groupFor,groups,localValue,mappingKey,pathOf,pointer,
   readCard,sources,validTag,valueAt,verifyProfile,type Field,type Group,type Profile} from './card-map';
 
 const esc=(s:unknown)=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
@@ -10,7 +10,7 @@ const option=(k:string,t:string,v:string)=>`<option value="${k}" ${k===v?'select
 const sourceName=(f:Field)=>f.source==='panel'?'状态栏 · '+f.tag:sources[f.source];
 const money='资金与借贷',items='物品与装备';
 const ownership=(k:'money'|'items')=>`<label>${k==='money'?money:items}<select data-owner="${k}">
-  <option value="">编年史维护</option><option value="card">原卡维护</option></select></label>`;
+  <option value="">世界织机维护</option><option value="card">原卡维护</option></select></label>`;
 export function openCardBridge(host:StHost,engine:CanonEngine,settings:()=>StSettings,refresh:()=>void){
   if(document.getElementById('ce-bridge'))return;
   const start=ctx(),key=mappingKey(start),chat=host.chatId(),store=settings();
@@ -19,7 +19,7 @@ export function openCardBridge(host:StHost,engine:CanonEngine,settings:()=>StSet
   document.body.append(dialog);
   dialog.onclose=()=>dialog.remove();
   if(!key||!chat){
-    dialog.innerHTML='<header><b>角色卡兼容与变量桥接中心</b><button>关闭</button></header><section>请先打开单人角色卡的聊天。无需绑定编年史存档即可检查变量。</section>';
+    dialog.innerHTML='<header><b>角色卡兼容与变量桥接中心</b><button>关闭</button></header><section>请先打开单人角色卡的聊天。无需绑定世界织机存档即可检查变量。</section>';
     dialog.querySelector('button')!.onclick=()=>dialog.close();dialog.showModal();return;
   }
   let saved=JSON.stringify(store.cardBridges?.[key]||emptyProfile());
@@ -45,10 +45,13 @@ export function openCardBridge(host:StHost,engine:CanonEngine,settings:()=>StSet
       <input type="search" id="cb-search" placeholder="搜索字段、路径或状态栏" aria-label="搜索字段">
       <div id="cb-list"></div><button data-do="more">显示更多</button>
     </section>
-    <section class="cb-config"><h3>玩家资产由谁维护</h3>
+    <section class="cb-config"><h3>剧情时钟</h3>
+      <label>MVU 时间路径<input id="cb-clock" placeholder="自动识别，例 /世界/当前时间"></label>
+      <small id="cb-time-note"></small><p>独立于资产桥接。留空自动识别完整日期和时刻，输入 off 停用。只使用选中回复的时间，供本局时间线与剧情参考，不写回原卡。</p>
+      <h3>玩家资产由谁维护</h3>
       <div class="cb-two">${ownership('money')}${ownership('items')}</div>
       <p id="cb-rule"></p><h3>已选字段 <small id="cb-count"></small></h3>
-      <p>默认仅本机显示。勾选共享后，编年史可向正文与审核模型提供对应值。原卡自身的世界书、聊天原文与提示词仍按原设置发送。</p>
+      <p>默认仅本机显示。勾选共享后，世界织机可向正文与审核模型提供对应值。原卡自身的世界书、聊天原文与提示词仍按原设置发送。</p>
       <div id="cb-chosen"></div>
     </section></main>
     <footer><span role="status"></span><button data-do="reset">撤回编辑</button><button class="cb-primary" data-do="save">检查并保存</button></footer>
@@ -90,8 +93,10 @@ export function openCardBridge(host:StHost,engine:CanonEngine,settings:()=>StSet
   }
   function draw(){
     input('enable').checked=p.enabled;
+    input('clock').value=p.clock||'';
+    el('#cb-time-note').textContent=mappedClock(ctx(),p)||'未识别到唯一日期和时刻，沿用世界织机。';
     for(const k of ['money','items'] as const)el<HTMLSelectElement>('[data-owner="'+k+'"]').value=p[k]?'card':'';
-    el('#cb-rule').textContent=p.money||p.items?'原卡维护的类别会暂停玩家对应账本，即使字段缺失也保持保护。已有记录保留，切回编年史时请核对旧值。':'编年史维护资产。原卡的资产字段仅供本机对照，不会导入或同步。';
+    el('#cb-rule').textContent=p.money||p.items?'原卡维护的类别会暂停玩家对应账本，即使字段缺失也保持保护。已有记录保留，切回世界织机时请核对旧值。':'世界织机维护资产。原卡的资产字段仅供本机对照，不会导入或同步。';
     el('#cb-count').textContent=p.fields.length+' / 24';
     el('#cb-chosen').innerHTML=p.fields.map((f,i)=>{
       const v=valueAt(sample,f),text=localValue(v),locked=f.group!=='status'&&!p[f.group];
@@ -132,11 +137,12 @@ export function openCardBridge(host:StHost,engine:CanonEngine,settings:()=>StSet
       const b=readCard(ctx(),p),c=host.getCampaign(),ledger=c&&assetState(c);
       const shared=b?.rows.filter(r=>r.shared)||[];
       el('.cb-check').textContent=[
+        '时钟 · '+(mappedClock(ctx(),p)||'沿用世界织机')+' · 只读取日期和时刻',
         label+' · 当前账户下该卡的所有聊天、分支与检查点。只保存字段路径、名称和选项。',
-        b?'启用 '+b.rows.length+' 个字段 · 本条缺失 '+b.rows.filter(r=>r.value===undefined).length+' 个。':'桥接关闭。恢复编年史原有的资产视图和结算规则，请核对旧账。',
-        b?'玩家资金与借贷由'+(p.money?'原卡':'编年史')+'维护，物品与装备由'+(p.items?'原卡':'编年史')+'维护。':'',
+        b?'启用 '+b.rows.length+' 个字段 · 本条缺失 '+b.rows.filter(r=>r.value===undefined).length+' 个。':'桥接关闭。恢复世界织机原有的资产视图和结算规则，请核对旧账。',
+        b?'玩家资金与借贷由'+(p.money?'原卡':'世界织机')+'维护，物品与装备由'+(p.items?'原卡':'世界织机')+'维护。':'',
         ledger&&b&&(p.money||p.items)?'本局全部角色共有 '+ledger.accounts.length+' 个账户、'+ledger.items.length+' 条物品。受保护的玩家旧记录保留在账本和数据库，不参与当前结算。':'',
-        b?'模型共享 '+shared.length+' 项。仅在编年史接管剧情时使用，后续回复按字段自动刷新。':'',
+        b?'模型共享 '+shared.length+' 项。仅在世界织机接管剧情时使用，后续回复按字段自动刷新。':'',
         ...shared.map(r=>r.label+' · '+r.value),
         b?.rows.some(r=>!r.shared)&&p.fields.some((f,i)=>f.share&&!b?.rows[i].shared)?'部分勾选项本条不可用，后续值符合要求时可共享。':'',
         '不会写入 MVU、变更聊天或自动合并余额。需保留原卡的变量和显示机制。'
@@ -151,6 +157,10 @@ export function openCardBridge(host:StHost,engine:CanonEngine,settings:()=>StSet
   }
   dialog.oninput=e=>{
     const x=e.target as HTMLInputElement;
+    if(x===input('clock')){
+      p.clock=x.value.trim();
+      el('#cb-time-note').textContent=mappedClock(ctx(),p)||'未识别到唯一日期和时刻，沿用世界织机。';
+    }
     if(x===input('search')){limit=50;renderList();}
     if(x.dataset.key==='label')p.fields[Number(x.closest<HTMLElement>('[data-row]')!.dataset.row)].label=x.value;
   };

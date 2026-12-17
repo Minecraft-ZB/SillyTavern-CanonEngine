@@ -20,7 +20,7 @@ export function diagnosticReport(rs: RecoveryState, action?: string): string {
   const where = d?.step || action || (rs.status === 'unsaved' ? 'save' : kind.startsWith('pack_') || kind === 'invalid_pack' ? 'pack'
     : rs.status === 'conflict' ? 'reconcile' : undefined);
   const lines = [
-    'Canon Engine ' + (d?.version || ENGINE_RELEASE) + ' · ' + t('diagnostic'),
+    '世界织机 ' + (d?.version || ENGINE_RELEASE) + ' · ' + t('diagnostic'),
     line(zh ? '停止位置' : 'Stopped at', [d && name('phase_', d.phase), where ? step(where) : (zh ? '未记录' : 'Not recorded')].filter(Boolean).join(' → ')),
     line(zh ? '错误类型' : 'Error kind', kind),
     line(zh ? '停止原因' : 'Reason', reason),

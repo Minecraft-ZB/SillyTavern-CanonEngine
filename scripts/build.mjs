@@ -8,6 +8,11 @@ const rules = {__CANON_ASSET_RULES__: JSON.stringify(createHash('sha256')
   .update(readFileSync('src/core/runtime/assets.ts','utf8').replace(/\r\n/g,'\n')).digest('hex'))};
 let outfile = 'dist/index.js';
 let define = {__CANON_CHECKPOINT__:JSON.stringify(''),__CANON_FAMILY__:JSON.stringify(''),__CANON_CHARACTER__:JSON.stringify('')};
+if(mode==='--server'){
+  if(!file||!isAbsolute(file)||output)throw Error('Use --server <absolute output directory>');
+  await build({entryPoints:['server/canon-memory/index.mjs'],outfile:join(file,'index.mjs'),format:'esm',platform:'node',bundle:true,external:['pg'],define:rules});
+  process.exit(0);
+}
 if (mode === '--checkpoint') {
   if (!file || !output || !isAbsolute(output) || !relative(process.cwd(),output).startsWith('..'+sep) ||
       !output.endsWith('.js') || !file.endsWith('.jsonl')) {

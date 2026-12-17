@@ -1,8 +1,14 @@
+import {modelId,panelStore} from './panel-preferences';
+import {reviewChannel,reviewModels} from './alignment-channel';
+import {reviewBooks} from './alignment-books';
 import { openPrompts, activePrompts } from './prompt-ui';
 import {mountOverview} from './overview';
+import {readAssetReference} from './asset-reference';
+import { openPlayerIdentity } from './player-identity-ui';
+import { openOriginalOrder } from './original-order-ui';
 import {openCardBridge} from './card-ui';
 import {createGuide,chatSize,guideKey} from './guide';
-import {mappingKey,readCard,guardCardText} from './card-map';
+import {mappedClock,mappingKey,readCard,guardCardText} from './card-map';
 // Small persistent UI: status pill near the composer, settings drawer, binding wizard,
 // on-demand inspector (spoilers behind a toggle), per-variant banners and conflict markers.
 import { VOICE_KINDS, playerVoice, labelForError, formatUsd, interpretationsFor, baseKey, parseTickLabel, parseDateLabel, parseOriginLabel, formatTick, parseLeapTime, t, setLang, getLang, COPILOT_GUIDE_EN, COPILOT_GUIDE_ZH, GraphPanel, packGraph, currentGraph, createInspector, validatePackText, type CanonEngine, type EngineSettings, type LoadedPack, timelineData } from '../../core';
@@ -15,9 +21,11 @@ import type { WriterLock } from '../browser/lock';
 import { primeNotifications, systemNotificationsAvailable } from './notify';
 import { listLibrary, saveToLibrary, loadFromLibrary, removeFromLibrary, type LibraryEntry } from './library';
 
-import { liveBuild, recallLabel, showRecall, monitorCenter } from './checkpoint';
+import { memoryBinding, recallLabel, showRecall, monitorCenter } from './checkpoint';
 import {symbol} from './symbol';
 import {openWorkshop} from './workshop';
+import {openAtlas} from './atlas-ui';
+import type {Draft} from './world-draft';
 import {openWorldStudio} from './world-studio';
 import {applyLocal} from './workshop-session';
 export { t };
@@ -48,6 +56,7 @@ const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '
 export function mountUi(engine: CanonEngine, host: StHost, settings: typeof getSettings, lock: typeof getLock) {
   E = engine; H = host; getSettings = settings; getLock = lock;
   host.promptPolicy=()=>activePrompts(host,settings());
+  host.cardDate=floor=>{const c=ctx();return mappedClock(c,settings().cardBridges?.[mappingKey(c)],floor);};
   host.cardBridge=entries=>{
     const c=ctx(),profiles=settings().cardBridges;
     return profiles&&readCard(c,profiles[mappingKey(c)],entries);
@@ -75,7 +84,8 @@ export function mountUi(engine: CanonEngine, host: StHost, settings: typeof getS
   mountStatus();
   mountTopButton();
   overview?.destroy();
-  overview=liveBuild?mountOverview(E,(target)=>openWorkshop(H,E,getSettings,true,target),()=>host.cardBridge?.(),()=>openCardBridge(H,E,getSettings,refreshUi)):undefined;
+  overview=memoryBinding()?mountOverview(E,(target)=>openWorkshop(H,E,getSettings,true,target),()=>host.cardBridge?.(),()=>openCardBridge(H,E,getSettings,refreshUi),
+    ()=>{const saved=E.campaign();return saved?readAssetReference(ctx(),saved):undefined;}):undefined;
   inspector = createInspector({
     engine: () => E, settings: () => getSettings(), saveSettings: () => ctx().saveSettingsDebounced?.(), refreshUi, toast, tip,
     lastDraftPrompt: () => gen.lastDraftPrompt,
@@ -86,7 +96,7 @@ export function mountUi(engine: CanonEngine, host: StHost, settings: typeof getS
 // ---------------------------------------------------------------------------------------------
 // Top-bar button + history graph panel
 function mountTopButton() {
-  if (document.getElementById('canon-engine-top-button')) return;
+  if (graphPanel) return;
   graphPanel = new GraphPanel((sp) => {
     void sp;
     if (packPreview) { const pg = packGraph(packPreview.pack, packPreview.origin); return { pack: pg, current: null, spoilers: true, preview: packPreview.label }; }
@@ -105,41 +115,75 @@ function mountTopButton() {
       else await E.undoForce(id);
     } catch (e) { reportError('graph', e); }
   }, (id) => { try { return E.linkCandidates(id); } catch { return []; } }, () => { try { return E.membershipView(!!E.campaign()?.uiPreferences.spoilers); } catch { return null; } }, () => { try { return E.natureView(!!E.campaign()?.uiPreferences.spoilers); } catch { return null; } }, (spoilers,scope) => E.relationshipMap(scope,spoilers));
+  const graphPrefs=panelStore('graph');
+  graphPanel.alignmentEditor={
+    review:async data=>{
+      // "graph.model" is part of the existing account sync contract.
+      const id=graphPrefs.read()?.model;
+      const campaign=E.campaign(),chat=H.chatId();
+      const sources=await reviewBooks(data);
+      if(E.campaign()!==campaign||H.chatId()!==chat)throw Error('读取原文时切换了聊天，请重新打开对照。');
+      return E.reviewAlignment(data,{
+        ...sources,
+        models:reviewModels, preferred:modelId(id)?id:'flash',
+        async open(model,signal){
+          const channel=await reviewChannel(model,signal,H);
+          if(modelId(model)&&model!==id)graphPrefs.write({model});
+          return channel;
+        }
+      });
+    },
+    read:data=>E.alignmentMarks(data),
+    save:(mark,data)=>E.saveAlignmentMark(mark,data,true),
+  };
+  graphPanel.overviewEditor={
+    preview:(edits,base)=>E.previewOverviewEdit(edits,base),
+    save:preview=>E.saveOverviewEdit(preview,true),
+  };
+  graphPanel.configureView(graphPrefs.read(),view=>graphPrefs.write(view));
   graphPanel.onPreviewEnd = () => {
     packPreview = null;
     const back = resumeStudio;
     resumeStudio = undefined;
     if (back) queueMicrotask(() => { if (graphPanel?.isOpen()) graphPanel.toggle(false); back(); });
   };
-  const holder = document.getElementById('top-settings-holder');
-  const btn = document.createElement('div');
-  btn.id = 'canon-engine-top-button';
-  btn.className = 'drawer';
-  btn.innerHTML = `<div class="drawer-toggle drawer-header canon-top-toggle"><div class="drawer-icon fa-solid fa-diagram-project fa-fw closedIcon" title="${t('graphTitle')}"></div></div>`;
-  graphPanel.onToggle = (open) => {
-    btn.querySelector('.drawer-icon')!.classList.toggle('openIcon', open);
-    btn.querySelector('.drawer-icon')!.classList.toggle('closedIcon', !open);
-    if (!open) renderInspector();
-  };
-  btn.querySelector('.canon-top-toggle')!.addEventListener('click', (ev) => { ev.stopPropagation(); graphPanel!.toggle(); });
-  // Sit immediately left of the Persona and Character icons when they exist.
-  const before = document.getElementById('persona-management-button') || document.getElementById('rightNavHolder');
-  if (holder && before?.parentElement === holder) holder.insertBefore(btn, before);
-  else if (holder) holder.appendChild(btn);
-  else document.body.appendChild(btn);
+  graphPanel.onToggle = (open) => { if(!open)renderInspector(); };
+
 }
 
 export function openGraph() { graphPanel?.toggle(true); }
 
-function studio(){
+function studio(draft?:Draft){
   openWorldStudio(H,E,{refresh:refreshUi,configured:()=>!!getSettings().taskProfileId,start:openBindWizard,preview(pack,back){
     packPreview={label:pack.pack.title,pack,origin:parseOriginLabel(pack.pack.calendar.origin_label)};
     resumeStudio=back;
     openGraph();
-  }});
+  }},draft);
 }
 
-// ---------------------------------------------------------------------------------------------
+function showHub(){
+  const folded=document.getElementById('ce-atlas-resume');
+  if(folded){folded.click();return;}
+  const dialog=document.querySelector<HTMLDialogElement>('#ce-hub')!;
+  if(dialog.open)return;
+  const camp=E.campaign(),monitor=camp&&monitorCenter(H);
+  const act=(key:Parameters<typeof symbol>[0],label:string,action:string=key,desc='')=>
+    `<button type="button" data-act="${action}">${symbol(key)}<span>${esc(label)}${desc?'<small>'+esc(desc)+'</small>':''}</span></button>`;
+  dialog.innerHTML=`<header><b>世界织机</b><span>${camp?.enabled?'已启用 · 本局':'未启用'}</span><button type="button" data-act="close" aria-label="关闭">${symbol('close')}</button></header>
+    <div class="ch-main">${act('graph','世界书解析','atlas','选择模型 → 解析 → 批量审核 → 应用')}
+      ${act('graph','世界线工作台','studio','导入或编辑资料包')}
+      ${act('workshop',camp?'使用教程':'启用本局','guide','新手引导与连接设置')}
+    </div>
+    ${camp?`<h4>本局</h4><div>${act('graph',t('wlTitle'))}
+    ${camp.enabled?act('clock','原作顺位','original-order',(camp.originalOrder?'按剧情推进':'按日历参考')+' · 含剧透')+act('inspect','玩家身份','player-identity',camp.playerIdentity?'查看或解除关联':'核对同名人物'):''}${monitor?act('assets','资产')+act('workshop','AI 工作台')+act('monitor','运行监控')+act('recall',recallLabel()):''}${act('inspect',t('inspect'))}
+    ${!E.isBusy()&&camp.enabled&&(getLock()?.isOwner()??true)?(E.pendingLeap()?act('leap',t('leapNext'),'leap-next'):'')+act('leap',t('leap')):''}</div>`:''}
+    <h4>偏好与工具</h4><div>${act('prompts','提示词管理')}${act('graph','变量桥接','bridge')}
+    ${monitor?act('overview','本局速览')+act('power',overview?.enabled?'关闭悬浮窗':'启用悬浮窗','overview-switch'):''}
+    </div>`;
+  const toggle=dialog.querySelector<HTMLButtonElement>('[data-act=overview-switch]');
+  if(toggle){toggle.setAttribute('role','switch');toggle.setAttribute('aria-checked',String(!!overview?.enabled));}
+  dialog.showModal();
+}
 function mountStatus() {
   if (document.getElementById('canon-engine-status')) return;
   const el = document.createElement('div');
@@ -148,14 +192,27 @@ function mountStatus() {
   const anchor = document.getElementById('send_form');
   if (anchor?.parentElement) anchor.parentElement.insertBefore(el, anchor);
   else document.body.appendChild(el);
-  el.addEventListener('click', (ev) => {
+  const hub=document.createElement('dialog');
+  hub.id='ce-hub';hub.className='canon-status';hub.setAttribute('aria-label','世界织机');
+  document.body.append(hub);
+  el.addEventListener('click', handle);
+  hub.addEventListener('click', handle);
+  function handle(ev:MouseEvent){
     const b = (ev.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
     if (!b) return;
     const act = b.dataset.act;
-    if (act === 'more') { b.setAttribute('aria-expanded', String(b.getAttribute('aria-expanded') !== 'true')); return; }
+    if(act==='hub'){showHub();return;}
+    if(hub.open)hub.close();
+    if(act==='atlas')void openAtlas(H,E,studio).catch(e=>reportError('atlas',e));
     if (act === 'prompts') openPrompts(H,E,getSettings);
     if (act === 'studio') studio();
     if (act === 'guide') guide?.open();
+    if (act === 'player-identity') {
+      try { openPlayerIdentity(E); } catch (err) { reportError('player-identity',err); }
+    }
+    if (act === 'original-order') {
+      try { openOriginalOrder(E); } catch (err) { reportError('original-order',err); }
+    }
     if (act === 'bridge') openCardBridge(H,E,getSettings,refreshUi);
     if (act === 'graph') openGraph();
     if (act === 'recall') showRecall(H, E);
@@ -183,7 +240,7 @@ function mountStatus() {
     if (act === 'branch') void branchFromConflict();
     if (act === 'leap') openLeapDialog();
     if (act === 'leap-next') { const p = E.pendingLeap(); openLeapDialog(p ? { final: p.final, description: p.description } : undefined); }
-  });
+  }
 }
 
 /** 时间跳跃: a target time and what the character does meanwhile, written into the reply box as {{time_leap:…}} plus the
@@ -260,13 +317,19 @@ function renderStatus() {
   const el = document.getElementById('canon-engine-status');
   if (!el) return;
   const camp = E.campaign();
-  if (!camp) { overview?.update(undefined); el.style.display = 'none'; return; }
+  const launch=`<button type="button" id="canon-engine-top-button" class="canon-btn canon-top-toggle" data-act="hub" aria-haspopup="dialog" aria-controls="ce-hub">${symbol('graph')}世界织机</button>`;
+  if (!camp) {
+    overview?.update(undefined);
+    el.style.display=guideKey(H)?'':'none';el.dataset.phase='disabled';
+    el.innerHTML=launch+'<small class="ce-welcome">世界书解析 · 本局未启用</small>';
+    return;
+  }
   el.style.display = '';
   const st = E.status;
   const phase = camp.enabled ? (H.isGroup() ? 'disabled' : st.phase) : 'disabled';
   const busy = E.isBusy() || !!st.canCancel || st.phase === 'reconciling';
   const lockOk = getLock()?.isOwner() ?? true;
-  const conflict = camp.recoveryState.status === 'conflict';
+  const conflict = !busy && camp.recoveryState.status === 'conflict';
   // The previous turn's failure stays in recoveryState until a turn succeeds; while a new operation runs,
   // show its progress, not the old error (live finding: "生成中" next to the last turn's Gateway Timeout).
   const err = phase === 'error' || (!busy && (camp.recoveryState.status === 'error' || camp.recoveryState.status === 'unsaved'));
@@ -300,15 +363,16 @@ function renderStatus() {
   overview?.update(monitor);
   const act=(key:Parameters<typeof symbol>[0],label:string,extra='',action:string=key)=>
     `<button type="button" class="canon-btn" data-act="${action}" ${extra}>${symbol(key)}<span>${esc(label)}</span></button>`;
-  const more=!!el.querySelector('[data-act="more"][aria-expanded="true"]');
+
   const actions=`${busy && st.canCancel!==false?act('close',t('cancel'),'','cancel'):''}
     ${!busy&&(err||conflict)?`<button class="canon-btn" data-act="retry">${t('retry')}</button>
       <button class="canon-btn" data-act="diagnostic" title="${esc(t('diagnostic'))}">${t('reportOpen')}</button>`:''}
     ${monitor?`<button class="canon-btn" data-act="monitor-copy" style="display:${monitor.needsAttention?'inline-flex':'none'}">复制诊断</button>`:''}`;
   const focus=el.contains(document.activeElement)?(document.activeElement as HTMLElement).dataset.act:undefined;
-  el.innerHTML = `<div class="canon-line">
-    <span class="canon-flag"><span class="canon-dot"></span><b>Canon</b><span class="canon-phase">${esc(t('phase_' + (conflict ? 'conflict' : phase)))}</span></span>
+  el.innerHTML = `${launch}<div class="canon-line">
+    <span class="canon-flag"><span class="canon-dot"></span><span class="canon-phase">${esc(t('phase_' + (conflict ? 'conflict' : phase)))}</span></span>
     <span class="canon-msg" role="status" title="${esc(msg)}"><span data-stage>${esc(monitor?.liveLabel()||'')}</span><span>${esc(msg)}</span></span>
+    ${!camp.enabled?'<small class="ce-welcome"></small>':''}
     ${timing && tm ? `<details class="canon-stats" ${el.querySelector('.canon-stats[open]') ? 'open' : ''}><summary title="${t('wlDuration')}">${t('lastTurn')} ${dur(tm.totalMs)}${rp?.finish === 'length' ? ' · ' + t('cutOff') : ''}</summary>${timing}</details>` : ''}
     ${actions}
       ${!busy && ((err && camp.recoveryState.details) || (conflict && camp.recoveryState.reason) || (E.settings.debug && E.lastReport)) ? `<button class="menu_button canon-btn" data-act="details">${t('details')}</button>` : ''}
@@ -316,20 +380,7 @@ function renderStatus() {
       ${E.copilot.phase !== 'idle' || (!busy && E.stuck()) ? `<button class="menu_button canon-btn${E.copilot.phase === 'pending' ? ' canon-cp-wait' : ''}" data-act="copilot" title="${esc(t('cpTip'))}">${t(E.copilot.phase === 'pending' ? 'cpPendingBtn' : 'cpBtn')}</button>` : ''}
     </div>
     ${monitor?'<div class="canon-track" aria-label="本轮生成阶段">'+monitor.stages()+'</div>':''}
-    <div class="canon-actions">
-      ${act('graph',t('wlTitle'))}
-      ${monitor ? act('assets','资产')+act('workshop','AI 工作台')+act('monitor','运行监控','title="'+esc(monitor.buttonLabel())+'" data-state="'+(monitor.latest&&!monitor.latest.ended?'running':monitor.needsAttention?'issue':'idle')+'"'):act('inspect',t('inspect'))}
-      ${act('more',t('wlMore'),'aria-controls="canon-more-actions" aria-expanded="'+more+'"')}
-      <div class="canon-secondary" id="canon-more-actions">
-      ${act('workshop','新手教程','','guide')}
-      ${act('graph','世界线工作台','','studio')}
-      ${act('graph','变量桥接','','bridge')}
-      ${act('prompts','提示词管理')}
-      ${monitor?act('overview','本局速览')+act('power',overview?.enabled?'悬浮窗 · 开':'悬浮窗 · 关','role="switch" aria-label="显示悬浮窗" aria-checked="'+!!overview?.enabled+'"','overview-switch')+act('recall',recallLabel())+act('inspect',t('inspect')):''}
-      ${!busy && !conflict && camp.enabled && lockOk && E.pendingLeap() ? `<button class="menu_button canon-btn" data-act="leap-next" title="${esc(t('leapNextTip'))}">${t('leapNext')}</button>` : ''}
-      ${!busy && !conflict && camp.enabled && lockOk ? `<button class="menu_button canon-btn" data-act="leap" title="${esc(t('leapTip'))}">${symbol('leap')}${t('leap')}</button>` : ''}
-      </div>
-    </div>`;
+    `;
   if(focus)el.querySelector<HTMLElement>('[data-act="'+focus+'"]')?.focus({preventScroll:true});
 }
 
@@ -444,8 +495,8 @@ function renderSettings() {
   const advanced = !!body.querySelector('.canon-adv[open]');
   const libOpen = !!body.querySelector('details.canon-lib[open]');
   // The development lab never receives the current chat, settings or credentials.
-  if (!liveBuild && ['localhost', '127.0.0.1'].includes(location.hostname)) {
-    out.push('<details class="canon-note"><summary>Canon Engine 2.0 · 隔离试验</summary>' +
+  if (!memoryBinding() && ['localhost', '127.0.0.1'].includes(location.hostname)) {
+    out.push('<details class="canon-note"><summary>世界织机 2.0 · 隔离试验</summary>' +
       '<p>仅供本机开发测试。先运行 npm run v2:lab，再打开码头样例。使用模拟请求，不读取当前聊天。</p>' +
       '<a href="http://127.0.0.1:18762/" target="_blank" rel="noopener noreferrer">打开记忆试验</a></details>');
   }
@@ -717,7 +768,7 @@ function openBindWizard(text: string) {
     ${p.warnings.length ? `<details><summary>${t('warnings')} (${p.warnings.length})</summary><ul class="canon-list">${p.warnings.map((w) => `<li>${esc(w.path)} ${esc(w.message)}</li>`).join('')}</ul></details>` : ''}
     ${horae && (horae.date || horae.time) ? `<div class="canon-note">${t('horaeDetected')}: ${esc(horae.date || '')} ${esc(horae.time || '')} ${esc(horae.location || '')}</div>` : ''}
     ${existing ? `<div class="canon-note">${t('existingChat')}</div>` : ''}
-    <div class="canon-note warn">${esc(intendedChat)} · ${chatLen} 条消息。确认后会写入本局，分析已有剧情可能产生多次模型费用。开局时间按第一段剧情填写。</div>
+    <div class="canon-note warn">${esc(intendedChat)} · ${chatLen} 条消息。确认后会写入本局。${existing?'如有玩家人设，将先让模型读取人设，再分析旧消息，可能产生多次模型费用。':''}开局时间按第一段剧情填写。</div>
     <label>${t('startTime')} <input class="text_pole canon-start" value="${esc(startDefault)}" placeholder="${esc(t('startPlaceholder'))}"></label>
     <label>${t('startBefore')} <select class="canon-start-ev"><option value="">—</option>${evOptions}</select></label>
     <label>${t('originDate')} <input class="text_pole canon-origin" placeholder="YYYY-MM-DD" value="${esc(originDefault)}"></label>
@@ -754,10 +805,11 @@ function openBindWizard(text: string) {
       const camp = E.campaign()!;
       el.querySelector('.canon-modal')!.innerHTML = `<h3>${t('bindingSummary')}</h3>
         <div>${t('startTime')}: ${esc(camp.binding.startLabel)} · ${esc(E.packInfo()?.packId || '')}@${esc(camp.packVersion)}</div>
-        <div>${t('examined')}: ${res.examined}</div>
+        <div>${t('examined')}: ${camp.manifest.length} / ${res.examined}</div>
         <div>${t('deviations')}: ${insp?.deviations.length ? insp.deviations.map((d) => esc(`${d.title}: ${d.disposition}`)).join('; ') : '—'}</div>
         <div>${t('unresolved')}: ${[...res.unresolved, camp.recoveryState.status !== 'ok' ? camp.recoveryState.reason : ''].filter(Boolean).map(esc).join('; ') || '—'}</div>
-        <div class="canon-row"><button class="menu_button" data-close>${t('keep')}</button><button class="menu_button canon-follow">保留并继续教程</button><button class="menu_button canon-undo">${t('undoBind')}</button></div>`;
+        <div class="canon-row">${E.playerIdentityView()?.candidates.some(p=>p.matched)?'<button class="menu_button canon-identify">核对与玩家同名的人物</button>':''}<button class="menu_button" data-close>${t('keep')}</button><button class="menu_button canon-follow">保留并继续教程</button><button class="menu_button canon-undo">${t('undoBind')}</button></div>`;
+      el.querySelector('.canon-identify')?.addEventListener('click',()=>{if(E.campaign()===camp)openPlayerIdentity(E);});
       el.querySelector('.canon-follow')!.addEventListener('click',()=>{el.remove();guide?.open(4);});
       el.querySelector('.canon-undo')!.addEventListener('click', async () => { H.setCampaign(null); await H.save(); el.remove(); refreshUi(); });
     } catch (e) {
@@ -908,7 +960,7 @@ function toast(level: 'info' | 'error' | 'warning', msg: string, report?: () => 
   const open = () => showFailureReport(report?.() ?? diagnosticReport({ status: 'error', reason: msg, at }, 'ui'), true);
   // Errors stay until closed (a long turn often fails while nobody is watching); warnings linger longer than info.
   const opts = level === 'error' ? { timeOut: 0, extendedTimeOut: 0, closeButton: true, tapToDismiss: false, onclick: open, escapeHtml: true } : level === 'warning' ? { timeOut: 15000, closeButton: true } : {};
-  if (tr) tr[level === 'error' ? 'error' : level === 'warning' ? 'warning' : 'info'](level === 'error' ? msg + '\n' + t('reportHint') : msg, 'Canon Engine', opts);
+  if (tr) tr[level === 'error' ? 'error' : level === 'warning' ? 'warning' : 'info'](level === 'error' ? msg + '\n' + t('reportHint') : msg, '世界织机', opts);
   else if (level === 'error') open();
   else console.log('[CanonEngine]', msg);
 }
@@ -1077,7 +1129,7 @@ function markTab() {
   const tm = E.lastTimings;
   if (!tm || tm.totalMs < 30000 || !document.hidden) return;
   baseTitle = baseTitle || document.title;
-  document.title = `${tm.ok ? '✔' : '✖'} Canon ${tm.ok ? t('tabDone') : t('tabFailed')} · ${baseTitle}`;
+  document.title = `${tm.ok ? '✔' : '✖'} 世界织机 ${tm.ok ? t('tabDone') : t('tabFailed')} · ${baseTitle}`;
   const restore = () => { if (!document.hidden) { document.title = baseTitle; baseTitle = ''; document.removeEventListener('visibilitychange', restore); } };
   document.addEventListener('visibilitychange', restore);
 }
@@ -1095,7 +1147,7 @@ export function refreshUi() {
   // a proposal that waits for the player is put in front of them
   if (E.copilot.phase === 'pending' && !copilotOpen() && copilotShown !== E.copilot.proposal?.id) { copilotShown = E.copilot.proposal?.id || ''; showCopilot(); }
   renderCopilot();
-  if (graphPanel) { const c = E.campaign(); const st = (() => { try { return E.graphSource()?.state; } catch { return null; } })(); graphPanel.refreshIfChanged(`${c?.chatId || ''}|${c?.branchId || ''}|${c?.transcriptFingerprint || ''}|${getSettings().affinityTags || ''}|${c?.packHash || ''}|${st?.lastSeq ?? ''}|${st?.clock.lo ?? ''}|${c?.uiPreferences.spoilers ? 1 : 0}`); }
+  if (graphPanel) { const c = E.campaign(); const st = (() => { try { return E.graphSource()?.state; } catch { return null; } })(); graphPanel.refreshIfChanged(`${c?.chatId || ''}|${c?.branchId || ''}|${c?.transcriptFingerprint || ''}|${getSettings().affinityTags || ''}|${c?.packHash || ''}|${st?.lastSeq ?? ''}|${E.storyNow() ?? ''}|${c?.playerIdentity?.sourceId||''}|${c?.originalVersion??c?.originalLine?.length??0}|${c?.alignmentVersion??0}|${c?.uiPreferences.spoilers ? 1 : 0}`); }
   if (E.noticeSeq > lastNoticeCount) {
     const fresh = Math.min(E.noticeSeq - lastNoticeCount, E.notices.length);
     for (const n of E.notices.slice(-fresh)) {

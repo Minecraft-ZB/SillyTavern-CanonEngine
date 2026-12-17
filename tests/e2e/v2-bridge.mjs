@@ -14,7 +14,7 @@ try{
     const url=r.request().url();
     if(r.request().method()==='POST')writes.push(url);
     if(url===base+'checkpoint.local.json')return r.fulfill({status:404});
-    if(url===base+'index.js')return r.fulfill({contentType:'text/javascript',body:readFileSync('dist/index.js','utf8')});
+    if(url===base+'index.js')return r.fulfill({contentType:'text/javascript',body:readFileSync(process.argv[2]||'dist/index.js','utf8')});
     if(url.endsWith('.js'))return r.fulfill({contentType:'text/javascript',body:'export {}'});
     if(url==='http://localhost/')return r.fulfill({contentType:'text/html',body:'<html><head><meta charset="utf-8"></head><body><main id="sheld"><div id="send_form"></div></main><div id="extensions_settings"></div></body></html>'});
     return r.fulfill({json:[]});

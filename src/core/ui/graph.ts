@@ -13,6 +13,13 @@ import { defaultFilter, filteredGraph, orderedEvents, dayLabel, eventTime, views
 import { getLang, t } from './i18n';
 import { deltaText } from '../domain/delta';
 import type { FactDelta } from '../domain/types';
+import { comparisonData, filterComparison, mountComparison } from './comparison';
+import { causeLabel, originalLinks, projectedTracks, sequenceGuides, type Projection } from './comparison-projection';
+import { mountStory } from './comparison-story';
+import { mountOverview, type OverviewEditor } from './overview';
+import { buildOverview, alignmentEvidence } from './overview-model';
+import { mountAligned, type AlignmentEditor } from './alignment-view';
+import { installWorldlineSplits } from './worldline-split';
 
 export type GStatus = 'occurred' | 'diverged' | 'omitted' | 'pending' | 'future' | 'unresolved' | 'unscheduled' | 'runtime';
 export interface GNode {
@@ -24,11 +31,16 @@ export interface GNode {
   tickHi?: number;
   /** Second line of the box (set by the renderer). */
   sub?: string;
+  /** Display-only alignment. These IDs are never causal edges. */
+  paired?: string[];
+  projection?: Projection;
   when: string;
   short?: string;
   summary: string;
   /** What happened in play, distinct from the original pack summary. */
   account?: string;
+  /** An occurrence can move relative to its pack window. Used only on the actual side of a comparison. */
+  actual?: { tick:number; tickHi:number; when:string; short:string };
   refs?: Reference[];
   required?: string | null;
   arc?: string | null;
@@ -57,6 +69,8 @@ export interface GNode {
 }
 export interface GEdge { from: string; to: string; kind: string; note?: string }
 export interface GraphData {
+  overview?:import('./overview-model').OverviewData;
+  order?:{start:number;at:number;scenes:{title:string;summary:string;source:string;cause?:string}[]};
   nodes: GNode[]; edges: GEdge[]; nowTick: number | null; arcs: { id: string; title: string }[]; origin?: { y: number; m: number; d: number } | null;
   /** Time frames (packs that have them): the frames for the legend, and the scene's frame now (current view). */
   frames?: { list: { id: string; name: string; idx: number }[]; now?: { id: string; name: string; local: string | null; main: boolean } | null };
@@ -139,7 +153,11 @@ export function currentGraph(L: LoadedPack, s: WorldState, origin: { y: number; 
       const occ = d.occurrenceId ? s.occurrences.get(d.occurrenceId) : undefined;
       const actual = occ?.outcome.length ? [t('g_actualOutcome') + occ.outcome.map((x) => (x.op === 'unset' ? `${name(L, x.entity_id, s)}.${x.predicate} ${t('g_unknownValue')}` : deltaText(x, (id) => name(L, id, s)))).join(t('g_semi'))] : [];
       if (occ?.account) n.account = occ.account;
-      if (occ) n.refs = sceneRefs(L,s,[occ]);
+      if (occ) {
+        n.refs = sceneRefs(L,s,[occ]);
+        n.actual = { tick:occ.undated ? occ.time.hi : occ.time.lo, tickHi:occ.time.hi,
+          when:occurrenceTime(occ,origin,getLang()), short:occ.undated ? t('g_timeUnknown') : shortRange(occ.time.lo,occ.time.hi,origin) };
+      }
       else if (d.disposition !== 'occurred') n.refs = [];
       if (occ?.origin === 'intervention') n.forced = true;
       if (occ?.linkedFrom?.length) n.linked = true;
@@ -262,12 +280,14 @@ interface Placed extends GNode { x: number; y: number; w: number; inside: boolea
 /** Pixels between two adjacent boundaries `dt` minutes apart. */
 const gapPx = (dt: number) => (dt <= 0 ? 0 : 10 + 26 * Math.log2(1 + dt / 60));
 const textW = (s: string, px: number) => [...s].reduce((a, c) => a + (/[\u0000-ÿ]/.test(c) ? px * 0.56 : px), 0);
+const boxTextWidth = (n:GNode,title:string,sub:string) => n.paired?.length
+  ? Math.max(textW(title,13.5),textW(sub,12)) : Math.max(textW(title,12.5),textW(sub,10.5));
 
-export function timeScale(ticks: number[], x0: number): { x: (t: number) => number; end: number } {
+export function timeScale(ticks: number[], x0: number, spacing = 0): { x: (t: number) => number; end: number } {
   const bps = [...new Set(ticks.filter(Number.isFinite))].sort((a, b) => a - b);
   const xs: number[] = [];
   let x = x0;
-  bps.forEach((t, i) => { if (i) x += gapPx(t - bps[i - 1]); xs.push(x); });
+  bps.forEach((t, i) => { if (i) x += spacing + gapPx(t - bps[i - 1]); xs.push(x); });
   const at = (t: number) => {
     if (!bps.length) return x0;
     if (t <= bps[0]) return xs[0] - gapPx(bps[0] - t);
@@ -279,7 +299,7 @@ export function timeScale(ticks: number[], x0: number): { x: (t: number) => numb
   return { x: at, end: xs.length ? xs[xs.length - 1] : x0 };
 }
 
-export function layout(g: GraphData): { placed: Placed[]; width: number; height: number; laneY: Record<string, [number, number]>; ticks: { x: number; label: string; major: boolean }[]; nowX: number | null; axisStart: number } {
+export function layout(g: GraphData, shared?: ReturnType<typeof comparisonAxis>): { placed: Placed[]; width: number; height: number; laneY: Record<string, [number, number]>; ticks: { x: number; label: string; major: boolean }[]; nowX: number | null; axisStart: number } {
   // events at the same time (several of one day whose order alone is known) are stacked in the order they come in —
   // the pack's order, which the nodes keep — never by title (live: "其中第 5/8 件" drawn above 4/8, 3/8, 6/8 …)
   const seq = new Map(g.nodes.map((n, i) => [n.id, i]));
@@ -287,10 +307,10 @@ export function layout(g: GraphData): { placed: Placed[]; width: number; height:
   const unknown = sorted.filter((n) => !Number.isFinite(n.tick));
   // undated background events sit in their own column left of the axis
   const unkRows = Math.max(...LANES.map((l) => unknown.filter((n) => n.lane === l).length), 0);
-  const axisStart = LEFT + (unknown.length ? UNK_W + 40 : 0);
+  const axisStart = shared?.axisStart ?? LEFT + (unknown.length ? UNK_W + 40 : 0);
   const bounds = sorted.filter((n) => Number.isFinite(n.tick)).flatMap((n) => [n.tick, n.tickHi ?? n.tick]);
   if (g.nowTick !== null) bounds.push(g.nowTick);
-  const sc = timeScale(bounds, axisStart + 10);
+  const sc = shared?.sc ?? timeScale(bounds, axisStart + 10);
   const rowsByLane: Record<string, number[]> = { HARD: [], SOFT: [], FREE: [], RUNTIME: [] };
   const geo = new Map<string, { x: number; w: number; row: number; inside: boolean; title2: string; sub2: string }>();
   const unkIdx: Record<string, number> = { HARD: 0, SOFT: 0, FREE: 0, RUNTIME: 0 };
@@ -304,7 +324,7 @@ export function layout(g: GraphData): { placed: Placed[]; width: number; height:
     const x = sc.x(n.tick);
     const w = Math.max(MIN_BAR, sc.x(n.tickHi ?? n.tick) - x);
     const title2 = clip(n.title, 16), sub2 = clip(subRaw, 28);
-    const need = Math.max(textW(title2, 12.5), textW(sub2, 10.5)) + 16;
+    const need = boxTextWidth(n,title2,sub2) + 16;
     const inside = w >= need;
     const end = x + w + (inside ? 0 : 6 + need);
     const rows = rowsByLane[n.lane];
@@ -314,7 +334,7 @@ export function layout(g: GraphData): { placed: Placed[]; width: number; height:
     geo.set(n.id, { x, w, row: r, inside, title2, sub2 });
   }
   const laneY: Record<string, [number, number]> = {};
-  let y = AXIS_H;
+  let y = shared ? 0 : AXIS_H;
   for (const l of LANES) {
     if (!g.nodes.some((n) => n.lane === l)) { laneY[l] = [y, y]; continue; }
     const rows = Math.max(1, rowsByLane[l].length, unknown.length ? unkIdx[l] : 0);
@@ -323,9 +343,9 @@ export function layout(g: GraphData): { placed: Placed[]; width: number; height:
   }
   void unkRows;
   const placed: Placed[] = sorted.map((n) => { const p = geo.get(n.id)!; return { ...n, x: p.x, w: p.w, inside: p.inside, title2: p.title2, sub2: p.sub2, y: laneY[n.lane][0] + LANE_PAD / 2 + p.row * (NODE_H + ROW_GAP) }; });
-  const ticks = axisTicks(g, sc, bounds);
+  const ticks = shared?.ticks ?? axisTicks(g, sc, bounds);
   const nowX = g.nowTick !== null ? sc.x(g.nowTick) : null;
-  const width = Math.max(sc.end, ...placed.map((p) => p.x + p.w + (p.inside ? 0 : 6 + textW(p.title2, 12.5) + 16))) + 60;
+  const width = Math.max(sc.end, ...placed.map((p) => p.x + p.w + (p.inside ? 0 : 6 + boxTextWidth(p,p.title2,p.sub2) + 16))) + 60;
   return { placed, width, height: y + 10, laneY, ticks, nowX, axisStart };
 }
 
@@ -392,45 +412,58 @@ const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '
 /** The part of the graph to draw: a window in layout coordinates, and whether text is drawn (zoomed far out it is
  *  not: thousands of labels too small to read only make panning slow). */
 export interface GraphView { x0: number; x1: number; y0: number; y1: number; detail: boolean }
-export interface GraphLayout { g: GraphData; mode: 'pack' | 'current'; L: ReturnType<typeof layout>; pos: Map<string, Placed> }
+export interface GraphLayout { g: GraphData; mode: 'pack' | 'current'; L: ReturnType<typeof layout>; pos: Map<string, Placed>; guides?:GEdge[] }
 
 /** Positions of every box (computed once per data change; drawing a window of it is cheap). */
-export function graphLayout(g: GraphData, mode: 'pack' | 'current'): GraphLayout {
+export function graphLayout(g: GraphData, mode: 'pack' | 'current', shared?:ReturnType<typeof comparisonAxis>): GraphLayout {
   // an event in another time frame shows its local time in the box (the axis keeps the main clock)
   const timeText = (n: GNode) => (n.frame ? (n.frame.linked ? `${n.frame.name} ${n.frame.local.split(' ')[0]}` : n.frame.name) : n.short || n.when.split(' · ')[0]);
   const g2 = { ...g, nodes: g.nodes.map((n) => ({ ...n, sub: mode === 'current' && n.status ? `${statusLabel(n.status)} · ${timeText(n)}` : timeText(n) })) };
-  const L = layout(g2);
+  const L = layout(g2, shared);
   return { g, mode, L, pos: new Map(L.placed.map((p) => [p.id, p])) };
 }
 
 /** The SVG's contents for a window of the layout (everything when no window is given). A very large pack (FGO: 3,747
  *  events, a 2.9 MB SVG) made the browser crawl when every box, label and link was in the page at once. */
-export function graphContent(GL: GraphLayout, view?: GraphView | null): string {
+export function graphContent(GL: GraphLayout, view?: GraphView | null, split = false): string {
   const { g, mode, L, pos } = GL;
   const v = view || { x0: -Infinity, x1: Infinity, y0: -Infinity, y1: Infinity, detail: true };
-  const boxEnd = (n: Placed) => n.x + n.w + (n.inside || !v.detail ? 0 : 6 + Math.max(textW(n.title2, 12.5), textW(n.sub2, 10.5)) + 12);
+  const boxEnd = (n: Placed) => n.x + n.w + (n.inside || !v.detail ? 0 : 6 + boxTextWidth(n,n.title2,n.sub2) + 12);
   const shown = (n: Placed) => boxEnd(n) >= v.x0 && n.x <= v.x1 && n.y + NODE_H >= v.y0 && n.y <= v.y1;
   const lanes = LANES.filter((l) => L.laneY[l][1] > L.laneY[l][0]).map((l, i) => `<rect x="0" y="${L.laneY[l][0]}" width="${L.width}" height="${L.laneY[l][1] - L.laneY[l][0]}" class="cg-lane cg-lane-${i % 2}"/><text x="${Math.max(8, Math.min(v.x0 + 8, L.width - 120))}" y="${L.laneY[l][0] + 18}" class="cg-lane-label">${laneLabel(l)}</text>`).join('');
-  const ticks = L.ticks.filter((tk) => tk.x >= v.x0 - 200 && tk.x <= v.x1).map((tk) => `<line x1="${tk.x}" y1="${AXIS_H - 6}" x2="${tk.x}" y2="${L.height}" class="cg-tick${tk.major ? ' cg-tick-major' : ''}"/><text x="${tk.x + 3}" y="${AXIS_H - 12}" class="cg-tick-label${tk.major ? ' cg-tick-major' : ''}">${esc(tk.label)}</text>`).join('')
+  const ticks = split ? (!v.detail ? '' : L.ticks.filter(tk=>tk.x>=v.x0 && tk.x<=v.x1).map(tk=>`<line x1="${tk.x}" y1="0" x2="${tk.x}" y2="${L.height}" class="cg-tick${tk.major ? ' cg-tick-major' : ''}"/>`).join(''))
+    : L.ticks.filter((tk) => tk.x >= v.x0 - 200 && tk.x <= v.x1).map((tk) => `<line x1="${tk.x}" y1="${AXIS_H - 6}" x2="${tk.x}" y2="${L.height}" class="cg-tick${tk.major ? ' cg-tick-major' : ''}"/><text x="${tk.x + 3}" y="${AXIS_H - 12}" class="cg-tick-label${tk.major ? ' cg-tick-major' : ''}">${esc(tk.label)}</text>`).join('')
     + (L.axisStart > LEFT && v.x0 <= L.axisStart ? `<text x="${LEFT}" y="${AXIS_H - 12}" class="cg-tick-label">${t('g_timeUnknown')}</text><line x1="${L.axisStart - 20}" y1="${AXIS_H - 6}" x2="${L.axisStart - 20}" y2="${L.height}" class="cg-tick cg-tick-major"/>` : '');
   // zoomed far out the links are a tangle too small to follow: boxes only
-  const edges = !v.detail ? '' : g.edges.map((e) => {
+  const edges = !v.detail ? '' : [...g.edges,...(GL.guides||[])].map((e) => {
     const a = pos.get(e.from), b = pos.get(e.to);
     if (!a || !b) return '';
     // a link is drawn when its span crosses the window
     if (Math.max(a.x + a.w, b.x + b.w) < v.x0 || Math.min(a.x, b.x) > v.x1 || Math.max(a.y, b.y) + NODE_H + 60 < v.y0 || Math.min(a.y, b.y) > v.y1) return '';
     const x1 = a.x + a.w, y1 = a.y + NODE_H / 2, x2 = b.x, y2 = b.y + NODE_H / 2;
     const dx = Math.max(40, Math.abs(x2 - x1) / 2);
-    const d = x2 >= x1 ? `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}` : `M${a.x + a.w / 2},${a.y + NODE_H} C${a.x + a.w / 2},${a.y + NODE_H + 60} ${b.x + b.w / 2},${b.y + NODE_H + 60} ${b.x + b.w / 2},${b.y + NODE_H}`;
-    return `<path d="${d}" class="cg-edge cg-edge-${esc(e.kind)}" data-from="${esc(e.from)}" data-to="${esc(e.to)}" marker-end="url(#cg-arrow-${esc(e.kind)})"><title>${esc(e.kind)}${e.note ? '：' + esc(e.note) : ''}</title></path>`;
+    // Two scenes may share the same occurrence. Route outside their bars
+    // so the arrowhead does not disappear under the next row.
+    const d = split&&mode==='pack'&&a.x===b.x
+      ? `M${a.x},${y1} C${a.x-42},${y1} ${b.x-42},${y2} ${b.x},${y2}`
+      : x2 >= x1 ? `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}` : `M${a.x + a.w / 2},${a.y + NODE_H} C${a.x + a.w / 2},${a.y + NODE_H + 60} ${b.x + b.w / 2},${b.y + NODE_H + 60} ${b.x + b.w / 2},${b.y + NODE_H}`;
+    const original=split&&mode==='pack'&&e.kind==='enables';
+    const label=original?causeLabel(e.note):e.kind==='precedes'?'顺位先后，不代表因果':e.kind;
+    const marker=original&&label==='AI 推定前因'?'inferred':e.kind;
+    return `<path d="${d}" class="cg-edge cg-edge-${esc(e.kind)}${marker!==e.kind?' cg-edge-inferred':''}" data-from="${esc(e.from)}" data-to="${esc(e.to)}" marker-end="url(#cg-arrow-${split ? mode+'-' : ''}${esc(marker)})"><title>${esc(label)}${e.note ? ' · ' + esc(e.note) : ''}</title></path>`;
   }).join('');
-  const clsOf = (n: Placed) => (mode === 'pack' ? `cg-c-${n.lane}` : `cg-c-${n.lane} cg-s-${n.status}`);
+  const clsOf = (n: Placed) => (mode === 'pack' ? `cg-c-${n.lane}` : `cg-c-${n.lane} cg-s-${n.status}`)
+    + (n.paired?.length?' cg-paired':'') + (n.projection?' cg-projected cg-projected-'+n.projection.kind:'');
   // zoomed far out: one path per kind of box instead of one element per box. In SillyTavern every element added to
   // the page is seen by other observers; 12,000 of them blocked the page for seconds (the same SVG alone painted in a
   // frame). A click there zooms in on the box under the pointer.
   const far = () => {
     const groups = new Map<string, string[]>();
-    for (const n of L.placed) if (shown(n)) groups.set(clsOf(n), [...(groups.get(clsOf(n)) || []), `M${n.x.toFixed(1)},${n.y}h${n.w.toFixed(1)}v${NODE_H}h${(-n.w).toFixed(1)}z`]);
+    for (const n of L.placed) if (shown(n)) {
+      const cls=clsOf(n);
+      if(!groups.has(cls)) groups.set(cls,[]);
+      groups.get(cls)!.push(`M${n.x.toFixed(1)},${n.y}h${n.w.toFixed(1)}v${NODE_H}h${(-n.w).toFixed(1)}z`);
+    }
     return [...groups].map(([cls, ds]) => `<g class="cg-far ${cls}"><path class="cg-agg" d="${ds.join('')}"/></g>`).join('');
   };
   const nodes = !v.detail ? far() : L.placed.filter(shown).map((n) => {
@@ -439,18 +472,18 @@ export function graphContent(GL: GraphLayout, view?: GraphView | null): string {
     const tc = n.inside ? '' : ' cg-out';
     const head = `<g class="cg-node ${cls}${n.inside ? '' : ' cg-narrow'}" data-id="${esc(n.id)}" transform="translate(${n.x},${n.y})"><rect width="${n.w}" height="${NODE_H}" rx="${Math.min(7, n.w / 2)}"/>`
       + (n.frame ? `<rect class="cg-frame cg-frame-${n.frame.idx % 8}" width="${n.w}" height="5" rx="2"/>` : '');
-    const tip = `<title>${esc(n.title)} · ${esc(n.when)}${n.frame ? ` · ${esc(n.frame.name)} ${t('g_local')} ${esc(n.frame.local)}` : ''}</title></g>`;
+    const tip = `<title>${esc(n.title)} · ${n.projection ? esc(n.projection.label)+' · ' : ''}${esc(n.when)}${n.frame ? ` · ${esc(n.frame.name)} ${t('g_local')} ${esc(n.frame.local)}` : ''}</title></g>`;
     // a long bar repeats its title so it stays readable wherever it is in view (only the copies near the window)
     const repeats = n.inside && n.w > 1400 ? Array.from({ length: Math.floor((n.w - 400) / 1000) }, (_, k) => 8 + (k + 1) * 1000).filter((x) => n.x + x >= v.x0 - 1000 && n.x + x <= v.x1) : [];
     return head
-      + (n.inside ? '' : `<rect class="cg-hit" x="${n.w}" width="${Math.max(textW(n.title2, 12.5), textW(n.sub2, 10.5)) + 12}" height="${NODE_H}"/>`)
+      + (n.inside ? '' : `<rect class="cg-hit" x="${n.w}" width="${boxTextWidth(n,n.title2,n.sub2) + 12}" height="${NODE_H}"/>`)
       + `<text x="${tx}" y="18" class="cg-node-title${tc}">${esc(n.title2)}</text><text x="${tx}" y="36" class="cg-node-sub${tc}">${esc(n.sub2)}</text>`
       + repeats.map((x) => `<text x="${x}" y="18" class="cg-node-title">${esc(n.title2)}</text>`).join('')
       + tip;
   }).join('');
   const now = L.nowX !== null ? `<line x1="${L.nowX}" y1="0" x2="${L.nowX}" y2="${L.height}" class="cg-now"/><text x="${L.nowX + 4}" y="12" class="cg-now-label">${esc(nowLabel(g))}</text>` : '';
-  const markers = ['enables', 'motivates', 'precedes', 'related', 'cause'].map((k) => `<marker id="cg-arrow-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="cg-arrow-${k}"/></marker>`).join('');
-  return `<defs>${markers}</defs>${lanes}${ticks}${edges}${nodes}${now}`;
+  const markers = ['enables', 'motivates', 'precedes', 'related', 'cause', 'inferred'].map((k) => `<marker id="cg-arrow-${split ? mode+'-' : ''}${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="cg-arrow-${k}"/></marker>`).join('');
+  return `<defs>${markers}</defs>${lanes}${ticks}${edges}${split ? now+nodes : nodes+now}`;
 }
 
 export function renderGraphSvg(g: GraphData, mode: 'pack' | 'current', view?: GraphView | null, GL?: GraphLayout): string {
@@ -459,16 +492,33 @@ export function renderGraphSvg(g: GraphData, mode: 'pack' | 'current', view?: Gr
   return `<svg class="cg-svg" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMinYMin meet" data-w="${L.width}" data-h="${L.height}" viewBox="0 0 ${Math.min(L.width, 1600)} ${L.height}">${graphContent(lay, view)}</svg>`;
 }
 
-/** Interactive panel controller (pan/zoom, selection, filters). */
+type ProfileBrief = import('../runtime/views').ProfileBrief;
+function profileLabel(b?: ProfileBrief) {
+  if (!b) return '';
+  const source = getLang() === 'zh'
+    ? {player: '玩家设定', play: '本局记录', pack: '剧本资料'}
+    : {player: 'Persona', play: 'Story', pack: 'Pack'};
+  const count = !b.appearances ? '' : getLang() === 'zh' ? ' · 本局提及 ' + b.appearances + ' 次' : ' · Story mentions: ' + b.appearances;
+  return '<span class="cg-hint"> · ' + source[b.source] + count + '</span>';
+}
+function profileBody(b?: ProfileBrief) {
+  if (!b) return '';
+  const zh = getLang() === 'zh';
+  const field = (k: string, x?: string) => x ? '<div class="cg-nfield"><b>' + k + '</b>' + esc(x) + '</div>' : '';
+  return field(zh ? '简档' : 'Profile', b.description)
+    + field(zh ? '最近提及' : 'Last mention', b.last)
+    + field(zh ? '出处' : 'Source', b.reference);
+}
+
 export interface MembersView {
-  now: { id: string; name: string; leader: string | null; members: string[]; status: string | null; statusSince?: string | null }[];
+  now: { id: string; name: string; brief?: ProfileBrief; leader: string | null; members: string[]; status: string | null; statusSince?: string | null }[];
   changes: { when: string; event: string; org: string; what: 'members' | 'leader'; op: string; names: string[]; state: 'occurred' | 'diverged' | 'pending' | 'future' }[];
   hidden: number;
 }
 
 /** 常态 of the pack's people as the timeline shows them (see CanonEngine.natureView). */
 export interface NatureView {
-  people: { id: string; name: string; player?: boolean; mind?: { deliberation: string; sharpness: string; approach: string; thinks_hard_about?: string; pushed?: string; notices?: string; blind?: string; speaks?: string }; versions: { from: string | null; until: string | null; why?: string; habits: string; uses: string; others: string; limits: string; perceives?: { kinds: string[]; how?: string }; state: 'now' | 'ended' | 'later' }[]; }[];
+  people: { id: string; name: string; player?: boolean; brief?: ProfileBrief; mind?: { deliberation: string; sharpness: string; approach: string; thinks_hard_about?: string; pushed?: string; notices?: string; blind?: string; speaks?: string }; versions: { from: string | null; until: string | null; why?: string; habits: string; uses: string; others: string; limits: string; perceives?: { kinds: string[]; how?: string }; state: 'now' | 'ended' | 'later' }[]; }[];
   hidden: number;
 }
 
@@ -480,7 +530,93 @@ export function addressText(list: { term: string; use: string; when?: string }[]
   return list.map((f) => `「${f.term}」（${t('addrUse_' + f.use)}${f.when ? `：${f.when}` : ''}）`).join('；');
 }
 
+// Both tracks use exactly the same boundaries and spacing. Build marks from the
+// event dates themselves: a gap of millennia costs no more than a single day.
+function comparisonAxis(g:GraphData) {
+  const axisStart = g.nodes.some(n=>!Number.isFinite(n.tick)) ? LEFT + UNK_W + 40 : 0;
+  const bounds = g.nodes.flatMap(n=>[n.tick,n.tickHi ?? n.tick]).filter(Number.isFinite);
+  if(g.nowTick!==null) bounds.push(g.nowTick);
+  const sc=timeScale(bounds,axisStart+14,48);
+  let previousDay:number|undefined;
+  const ticks=[...new Set(bounds)].sort((a,b)=>a-b).map(tick=>{
+    const day=Math.floor(tick/1440), major=day!==previousDay;
+    previousDay=day;
+    const [date,time]=formatTick(tick,g.origin).split(' ');
+    return {x:sc.x(tick),label:date+' '+time,major};
+  });
+  return {axisStart,sc,ticks};
+}
+
+export function comparisonLayout(pack:GraphData,current:GraphData,q:string,source=projectedTracks(pack,current)) {
+  const [above,below]=filterComparison(source,q);
+  // A search can hide the representative occurrence of a multi-pair scene.
+  if(q.trim()&&pack.overview)originalLinks(above,pack.overview);
+  const both={...below,nodes:[...above.nodes,...below.nodes],edges:[...above.edges,...below.edges]};
+  const shared=comparisonAxis(both);
+  const tracks=[graphLayout(above,'pack',shared),graphLayout(below,'current',shared)];
+  tracks[0].guides=sequenceGuides(above);
+  return {both,tracks};
+}
+
+/** Cross-track navigation is separate from the cause/effect list. */
+function pairDetails(g:GraphData,n:GNode){
+  if(!n.paired?.length)return '';
+  const peers=new Map(g.nodes.map(node=>[node.id,node]));
+  const rows=n.paired.map(id=>{
+    const other=peers.get(id);
+    const p=n.projection||other?.projection;
+    if(!other||!p)return '';
+    return `<div><button type="button" data-related="${esc(id)}"><span>${esc(p.label)}</span>${esc(other.title)}<b>›</b></button>
+      <small>${esc(p.reason)}</small>${p.impact?'<small>影响 · '+esc(p.impact)+'</small>':''}</div>`;
+  }).join('');
+  const more=n.projection?g.nodes.filter(node=>node.id!==n.id&&node.projection?.originalId===n.projection!.originalId).map(node=>{
+    const play=peers.get(node.paired![0]);
+    return play?`<button type="button" data-related="${esc(node.id)}">${esc(play.title)} · ${esc(play.when)}<b>›</b></button>`:'';
+  }).join(''):'';
+  return `<section class="cg-rel cg-pair-info"><b>${n.projection?'对应本局经历':'对应原作'} · 仅对照，不表示因果</b>
+    ${rows}${more?'<b>同一条原作的其他对应</b>'+more:''}</section>`;
+}
+
+/** Plot rank has no calendar units. Keep the sequence separate from both date scales. */
+export function orderStrip(order:NonNullable<GraphData['order']>,query:string,focus=order.at,project=false){
+  const q=query.trim().toLowerCase();
+  const ids=order.scenes.flatMap((r,i)=>!q||[r.title,r.summary,r.source,'第'+(i+1)+'幕','第 '+(i+1)+' 幕'].some(s=>s.toLowerCase().includes(q))?[i]:[]);
+  const index=Math.max(0,Math.min(ids.length-1,ids.findIndex(i=>i>=focus)<0?ids.length-1:ids.findIndex(i=>i>=focus)));
+  const from=Math.max(0,Math.min(index-1,ids.length-6));
+  const nav=(label:string,pos:number)=>'<button type="button" data-order-pos="'+pos+'" '+(pos<0?'disabled':'')+'>'+label+'</button>';
+  return '<header><b>原作顺位 · '+(order.at<order.scenes.length?'下一幕 '+(order.at+1)+' / '+order.scenes.length:'已走完')+'</b>'+
+    '<small>'+(project?'已对应的幕借本局时间对齐，不改变原作进度。':'下方只列有日期的事件。点标题看摘要。')+'</small><button type="button" data-act="overview">查看全部剧情</button>'+
+    nav('前一组',from?ids[Math.max(0,from-4)]:-1)+nav('回到下一幕',order.at)+nav('后一组',ids[from+6]??-1)+'</header>'+
+    '<div class="cg-story-steps">'+(ids.slice(from,from+6).map(i=>{
+      const r=order.scenes[i],state=i<order.start?'起点前':i<order.at?'已推进':i===order.at?'下一幕':'待推进';
+      return '<details '+(i===order.at?'aria-current="step"':'')+'><summary><small>第 '+(i+1)+' 幕 · '+state+'</small>'+
+        esc(r.title)+'</summary><p>'+esc(r.summary)+'</p>'+(r.cause?'<small>前因参考 · '+esc(r.cause)+'</small>':'')+
+        '<small>'+esc(r.source)+'</small></details>';
+    }).join('')||'<small>顺位中没有匹配的剧情。</small>')+'</div>';
+}
+
+export function compareLines(pack:GraphData,current:GraphData,query:string){
+  const days=new Map<number,[GNode[],GNode[]]>();
+  for(const [side,g] of comparisonData(pack,current,query).entries()){
+    for(const node of g.nodes){
+      const day=Number.isFinite(node.tick)?Math.floor(node.tick/1440):-Infinity;
+      if(!days.has(day))days.set(day,[[],[]]);
+      days.get(day)![side].push(node);
+    }
+  }
+  const row=(a:GNode[],side:number)=>'<section><strong>'+(side?'本局经历':'原作参考')+' · '+a.length+'</strong>'+
+    (a.sort((x,y)=>x.tick-y.tick).map(n=>'<details><summary><small>'+esc(n.when||n.short)+' '+(side&&n.status==='diverged'?'· 发生偏离':'')+'</small>'+esc(n.title)+'</summary><p>'+esc(n.summary)+'</p>'+
+    (side?'':(n.detail||[]).map(v=>'<small>'+esc(v)+'</small>').join(''))+'</details>').join('')||'<p>当天没有对应记录</p>')+'</section>';
+  const now=current.nowTick===null?null:Math.floor(current.nowTick/1440);
+  return '<div class="cg-comparison"><p>按同一天并排查看。时间接近不代表两件事相同。点标题查看详情。</p>'+
+    (pack.order?'<p>顺位剧情请看上方，日期不会推动它们。</p>':!pack.nodes.length?'<p>本局未载入原作事件。请到世界解析中心打开「原作时间线」，核对后加入本局。</p>':'')+
+    [...days].sort(([a],[b])=>a-b).map(([d,[a,b]])=>'<article '+(d===now?'data-today':'')+'><h3>'+
+    (Number.isFinite(d)?esc(formatTick(d*1440,pack.origin).split(' ')[0]):'日期待定')+(d===now?' · 当前日':'')+'</h3>'+row(a,0)+row(b,1)+'</article>').join('')+
+    (days.size?'':'<p>没有匹配的记录</p>')+'</div>';
+}
+
 export class GraphPanel {
+  private comparing=false;
   el: HTMLElement;
   private data: { pack: GraphData | null; current: GraphData | null } = { pack: null, current: null };
   private mode: 'pack' | 'current' = 'current';
@@ -499,7 +635,7 @@ export class GraphPanel {
   private armed: string | null = null;
   /** A preview has no game to act on: no game actions (force, link, digest...) are offered. */
   private preview = false;
-  private acts() { return this.mode === 'current' && !this.preview; }
+  private acts() { return this.mode === 'current' && !this.preview && !this.comparing; }
   /** The current layout and the window of it that is drawn (see graphContent). */
   private GL: GraphLayout | null = null;
   private drawn: GraphView | null = null;
@@ -537,6 +673,7 @@ export class GraphPanel {
     this.el.addEventListener('keydown', (ev) => {
       if (ev.key !== 'Escape' || ev.isComposing) return;
       ev.stopPropagation();
+      if(this.overview?.escape())return;
       const open = this.el.querySelector<HTMLDetailsElement>('.cg-popup[open]');
       if (open) open.open = false;
       else if (this.diagram && this.el.querySelector('.cg-detail:not([hidden])')) this.closeDetail();
@@ -564,12 +701,18 @@ export class GraphPanel {
   private start = 0;
   private end = 0;
   private mapControl?: (op: string) => void;
+  private projectionTracks?:GraphData[];
+  private story?:ReturnType<typeof mountStory>;
   private resize?: ResizeObserver;
   private loaded?: ReturnType<GraphPanel['getData']>;
-  private panel: 'list' | 'map' | 'members' | 'nature' | 'relations' = 'list';
+  private panel: 'overview' | 'list' | 'map' | 'members' | 'nature' | 'relations' = 'overview';
+  overviewEditor?:OverviewEditor;
+  alignmentEditor?:AlignmentEditor;
+  private aligned=true;
+  private overview?:ReturnType<typeof mountOverview>|ReturnType<typeof mountAligned>;
   private relationPage = 0;
-  private lastEvents: 'list' | 'map' = 'list';
-  private get events() { return this.panel === 'list' || this.panel === 'map'; }
+  private lastEvents: 'overview' | 'list' | 'map' = 'overview';
+  private get events() { return this.panel === 'list' || this.panel === 'map'||this.panel==='overview'; }
   private get activeFilters() {
     return Number(!!this.filter.arc) + Number(this.filter.lanes.size !== LANES.length) + Number(this.filter.view !== 'all');
   }
@@ -589,8 +732,11 @@ export class GraphPanel {
       this.returnFocus?.focus({ preventScroll: true });
       this.returnFocus = null;
       this.resetView();
+      this.comparing=false;
+      this.aligned=true;
       this.mode = 'current';
-      this.panel = this.lastEvents = 'list';
+      this.panel = this.lastEvents = 'overview';
+      this.overview?.dispose();this.overview=undefined;
       this.filter = defaultFilter();
       this.el.classList.remove('cg-focus-mode');
       this.el.replaceChildren();
@@ -600,6 +746,8 @@ export class GraphPanel {
       this.list = this.filtered = this.GL = null;
       this.data = { current: null, pack: null };
       this.mapControl = undefined;
+      this.projectionTracks=undefined;
+      this.story=undefined;
     }
   }
 
@@ -607,8 +755,16 @@ export class GraphPanel {
   private network?: Network;
   private temporal = false;
   private table = false;
+  private saveView?: (settings:Record<string,boolean>)=>void;
+  configureView(settings:Record<string,unknown>|undefined,save:(settings:Record<string,boolean>)=>void){
+    this.saveView=save;
+    if(typeof settings?.light==='boolean')this.netSettings.light=settings.light;
+    if(typeof settings?.labels==='boolean')this.netSettings.labels=settings.labels;
+    if(typeof settings?.temporal==='boolean')this.temporal=settings.temporal;
+    if(typeof settings?.table==='boolean')this.table=settings.table;
+  }
   private get diagram() { return this.panel === 'map' || this.panel === 'relations'; }
-  private get web() { return this.panel === 'map' ? !this.temporal : this.panel === 'relations' && !this.table; }
+  private get web() { return !this.comparing && (this.panel === 'map' ? !this.temporal : this.panel === 'relations' && !this.table); }
   private resetNetwork() {
     const { light, labels } = this.netSettings;
     this.netSettings = { ...netDefaults(), light, labels, fold:this.narrow() || this.el.classList.contains('cg-focus-mode') };
@@ -664,6 +820,11 @@ export class GraphPanel {
   private networkBar() {
     if (!this.diagram) return '';
     const focus = this.el.classList.contains('cg-focus-mode');
+    if(this.comparing) return `<div class="cn-bar cg-compare-bar">
+      <strong>上下对照</strong><span>横向同步移动，纵向各自浏览。点事件查看对应，位置接近不代表存在因果。</span>
+      <button data-act="out" aria-label="${t('wlOut')}">−</button><button data-act="in" aria-label="${t('wlIn')}">＋</button>
+      <button data-act="fit">${t('graphFit')}</button><button data-act="net-focus">${t(focus ? 'netExit':'netFocus')}</button>
+    </div>`;
     return `<div class="cn-bar">
       <div class="cn-views"><button data-act="web" aria-pressed="${this.web}">${t('netGraph')}</button>
       <button data-act="classic" aria-pressed="${!this.web}">${t(this.panel==='map'?'netTime':'netTable')}</button></div>
@@ -684,14 +845,16 @@ export class GraphPanel {
     if (!this.isOpen()) return;
     const d = this.getData(false);
     if (this.preview !== !!d.preview || (d.preview && d.preview !== this.loaded?.preview)) {
+      this.comparing=false;
       this.mode = d.preview ? 'pack' : 'current';
-      this.panel = this.lastEvents = 'list';
+      this.panel = this.lastEvents = 'overview';
       this.filter = defaultFilter();
       this.resetView();
     }
     this.loaded = d;
     this.data = { pack: d.pack, current: d.current };
     this.preview = !!d.preview;
+    if(!d.pack || !d.current) this.comparing=false;
     if (!d.current && d.pack) this.mode = 'pack';
     if (!d.pack && d.current) this.mode = 'current';
     this.renderPanel();
@@ -699,15 +862,17 @@ export class GraphPanel {
 
   private renderPanel() {
     this.relations = undefined;
+    this.projectionTracks=undefined;
     const d = this.loaded!;
     const g = this.data[this.mode];
     const current = this.mode === 'current';
-    const tabs = [['list','wlList'], ['map','wlMap'], ...(!d.preview ? [['relations','wlPeople'], ['nature','wlNature'], ['members','wlOrgs']] : [])];
+    const overview=this.panel==='overview';
+    const tabs = [['overview','wlOverview'],['list','wlList'], ['map','wlMap'], ...(!d.preview ? [['relations','wlPeople'], ['nature','wlNature'], ['members','wlOrgs']] : [])];
     const qLabel = t(this.panel === 'map' ? 'netSearch' : this.events ? 'graphSearch' : this.panel==='relations' ? 'relSearch' : 'wlSearch');
     const tool = (act: string, label: string, extra = '') => `<button type="button" data-act="${act}" ${extra}>${label}</button>`;
     const time = g && g.nowTick !== null ? formatTick(g.nowTick, g.origin).split(' ').slice(0, 2).join(' ') : '';
     const choices = ['wlAll','wlStory','wlDiverged','wlPending','wlFollowing'];
-    const tools = this.acts() && d.current && this.events
+    const tools = !this.comparing && this.acts() && d.current && this.events
       ? `<details class="cg-popup cg-tools"><summary>${t('wlTools')}</summary><div class="cg-options">
         ${d.current.frames?.now ? this.frameSelect(d.current) : ''}
         ${tool('digest', t('digest'), 'class="cg-digest"')}<small>${esc(t('digestTip'))}</small>
@@ -722,18 +887,21 @@ export class GraphPanel {
       <div class="cg-source">
       ${d.preview ? `<span class="cg-preview">${t('libViewing')} · ${esc(d.preview)}</span>${tool('preview-exit',t('libViewExit'))}` :
         `<div class="cg-tabs">
-          <button data-mode="current" aria-pressed="${current}" ${d.current ? '' : 'disabled'}>${t('wlCurrent')}</button>
+          <button data-mode="current" aria-pressed="${current&&!this.comparing}" ${d.current ? '' : 'disabled'}>${t('wlCurrent')}</button>
           <button data-mode="pack" aria-pressed="${!current}" ${d.pack ? '' : 'disabled'}>${t('wlPack')}</button>
+          ${d.current&&d.pack?tool('compare','两线对照（含剧透）','title="上方原作，下方本局。可切换剧情总览、按日列表和日期图，含剧透" aria-pressed="'+this.comparing+'"'):''}
         </div>
-        ${d.current && (this.panel==='relations' ? !current : current || !this.events) ? `<label class="cg-lanechk" title="${esc(t('spoilers'))}"><input type="checkbox" class="cg-spoil" ${d.spoilers ? 'checked' : ''}>${t('ciSpoilers')}</label>` : ''}`}
+        ${!this.comparing && d.current && (this.panel==='relations' ? !current : current || !this.events) ? `<label class="cg-lanechk" title="${esc(t('spoilers'))}"><input type="checkbox" class="cg-spoil" ${d.spoilers ? 'checked' : ''}>${t('ciSpoilers')}</label>` : ''}`}
       </div>
-      <nav class="cg-pages">${tabs.map(([id,key]) => tool(id,t(key),`class="cg-${id}-btn" aria-pressed="${this.panel === id}"`)).join('')}</nav>
+      <nav class="cg-pages">${tabs.map(([id,key]) => tool(id,this.comparing && id==='list' ? '按日列表' : t(key),`class="cg-${id}-btn" aria-pressed="${this.panel === id}"`)).join('')}</nav>
       <div class="cg-bar">
         ${this.panel==='relations' && current ? `<select class="cn-scope" aria-label="${t('relScope')}">
           <option value="story" ${!this.sharedOnly?'selected':''}>${t('relStory')}</option>
           <option value="shared" ${this.sharedOnly?'selected':''}>${t('relShared')}</option></select>` : ''}
         <input type="search" class="text_pole cg-q" placeholder="${qLabel}" aria-label="${qLabel}" value="${esc(this.filter.q)}">
-        ${this.events && g ? `<details class="cg-popup cg-filters"><summary>${t('wlFilter')}${this.activeFilters ? ' · ' + this.activeFilters : ''}</summary>
+        ${overview?'<button type="button" data-act="overview-now">定位当前</button>':''}
+        ${!overview&&this.comparing && g && g.nowTick!==null ? tool('now',t('wlNow')) : ''}
+        ${!overview&&!this.comparing && this.events && g ? `<details class="cg-popup cg-filters"><summary>${t('wlFilter')}${this.activeFilters ? ' · ' + this.activeFilters : ''}</summary>
           <div class="cg-options">
           ${current ? `<div class="cg-picks">${views.map((v,i) => `<button data-scope="${v}" aria-pressed="${v === this.filter.view}">${t(choices[i])}</button>`).join('')}</div>` : ''}
           <select class="text_pole cg-arc" aria-label="${t('graphAllArcs')}"><option value="">${t('graphAllArcs')}</option>${g.arcs.map((a) => `<option value="${esc(a.id)}" ${a.id === this.filter.arc ? 'selected' : ''}>${esc(a.title)}</option>`).join('')}</select>
@@ -742,22 +910,43 @@ export class GraphPanel {
           ${g.nowTick !== null ? tool('now',t('wlNow')) : ''}` : ''}
       </div>
       ${this.networkBar()}
-      <div class="cg-body"><div class="cg-canvas"></div><div class="cg-detail" hidden></div></div>`;
+      <div class="cg-body">${!overview&&d.pack?.order&&(!current||this.comparing)&&this.events?
+          '<div class="cg-story-stack"><section class="cg-story-strip" aria-label="原作剧情顺位"></section><div class="cg-canvas"></div></div>':
+          '<div class="cg-canvas"></div>'}<div class="cg-detail" hidden></div></div>`;
     this.draw(previous);
   }
 
   private draw(previous?: number) {
+    this.overview?.dispose();this.overview=undefined;
+    installWorldlineSplits(this.el);
     const d = this.loaded!;
     const g = this.data[this.mode];
     this.resize?.disconnect();
     this.mapControl = undefined;
+    this.story=undefined;
     this.GL = null;
     this.network = undefined;
     this.list = null;
-    this.filtered = this.events && g ? filteredGraph(g, this.filter, this.panel === 'map') : null;
+    this.filtered = this.panel!=='overview'&&this.events && g ? filteredGraph(g, this.filter, this.panel === 'map') : null;
     const view = this.filtered;
     const canvas = this.el.querySelector<HTMLElement>('.cg-canvas')!;
     const detail = this.el.querySelector<HTMLElement>('.cg-detail')!;
+    const strip=this.el.querySelector<HTMLElement>('.cg-story-strip');
+    const order=d.pack?.order;
+    if(strip&&order&&!(this.comparing&&this.panel==='map')){
+      const render=(pos?:number)=>{
+        strip.innerHTML=orderStrip(order,this.filter.q,pos,this.comparing&&this.panel==='map');
+        const row=strip.querySelector<HTMLElement>('.cg-story-steps')!;
+        const active=row.querySelector<HTMLElement>('[aria-current=step]');
+        if(active)row.scrollLeft=active.offsetLeft-row.offsetLeft;
+        strip.scrollTop=0;
+      };
+      strip.onclick=e=>{
+        const btn=(e.target as HTMLElement).closest<HTMLElement>('[data-order-pos]');
+        if(btn)render(Number(btn.dataset.orderPos));
+      };
+      render(this.filter.q?0:undefined);
+    }
     const oldTop = this.keepView ? previous : undefined;
     this.el.dataset.panel = this.panel;
     this.el.classList.toggle('cg-diagram', this.diagram);
@@ -765,6 +954,43 @@ export class GraphPanel {
     detail.hidden = true;
     detail.replaceChildren();
     if (!view?.nodes.some(n => n.id === this.selected)) this.selected = null;
+    if(this.panel==='overview'){
+      const data=buildOverview(d.pack,d.current,this.comparing?'compare':this.mode);
+      const clear=()=>{this.filter.q='';this.el.querySelector<HTMLInputElement>('.cg-q')!.value=''};
+      if(this.comparing&&this.aligned){
+        this.overview=mountAligned(canvas,data,alignmentEvidence(d.pack,d.current,data),this.filter.q,
+          this.preview?undefined:this.alignmentEditor,()=>this.refresh(),clear);
+        return;
+      }
+      this.overview=mountOverview(canvas,data,this.filter.q,
+        !this.preview&&(this.comparing||this.mode==='pack')?this.overviewEditor:undefined,
+        ()=>this.refresh(),clear,this.comparing);
+      return;
+    }
+    if(this.comparing&&d.pack&&d.current){
+      if(this.panel==='map'){
+        this.projectionTracks??=projectedTracks(d.pack,d.current,this.preview?undefined:data=>this.alignmentEditor?.read(data)||[]);
+        const {both,tracks}=comparisonLayout(d.pack,d.current,this.filter.q,this.projectionTracks);
+        this.filtered=both;
+        this.dragged=false;
+        if(strip&&order){
+          this.story=mountStory(strip,d.pack,tracks[0].g,this.filter.q,rank=>this.openStory(rank));
+        }
+        const viewer=mountComparison(canvas,tracks,graphContent,{
+          searching:!!this.filter.q.trim(), selected:()=>this.selected,
+          highlight:id=>this.highlight(id), drag:flag=>this.dragged=flag,
+          select:id=>this.select(id,true),
+        });
+        this.resize=viewer.resize;
+        this.mapControl=viewer.control;
+        return;
+      }
+      canvas.innerHTML=compareLines(d.pack,d.current,this.filter.q);
+      const scroller=canvas.querySelector<HTMLElement>('.cg-comparison')!;
+      const today=scroller.querySelector<HTMLElement>('[data-today]');
+      if(today&&!this.filter.q)scroller.scrollTop=today.offsetTop;
+      return;
+    }
     if (this.panel === 'relations' && this.web) {
       const q = this.filter.q.trim().toLowerCase();
       const data = this.relationRows(d.spoilers);
@@ -775,7 +1001,7 @@ export class GraphPanel {
     else if (this.panel === 'nature') canvas.innerHTML = this.natureHtml(d.spoilers);
     else if (this.panel === 'members') canvas.innerHTML = this.membersHtml(d.spoilers);
     else if (!view || !view.nodes.length) {
-      canvas.innerHTML = `<div class="cg-empty">${t(view ? 'wlEmpty' : 'graphNoData')}
+      canvas.innerHTML = `<div class="cg-empty">${this.mode==='pack'&&g&&!g.nodes.length?g.order?'原作剧情见上方顺位，当前没有单独按日期排列的事件。':'原作事件为空。请在世界解析中心打开「原作时间线」，核对后加入本局。':t(view ? 'wlEmpty' : 'graphNoData')}
         ${view && (this.activeFilters || this.filter.q) ? `<button data-act="reset">${t('wlReset')}</button>` : ''}</div>`;
     } else if (this.web) {
       this.drawNetwork(canvas,view,[]);
@@ -875,24 +1101,32 @@ export class GraphPanel {
     let m = this.getMembers(spoilers);
     if (!m) return `<div class="cg-empty">${t('graphNoData')}</div>`;
     const q = this.filter.q.trim().toLowerCase();
-    if (q) m = { ...m, now: m.now.filter(o => [o.name,o.leader,...o.members].some(x => x?.toLowerCase().includes(q))),
+    if (q) m = { ...m, now: m.now.filter(o => [o.name,o.leader,...o.members,o.brief?.description,o.brief?.reference,o.brief?.last].some(x => x?.toLowerCase().includes(q))),
       changes: m.changes.filter(c => [c.org,c.event,...c.names].some(x=> x.toLowerCase().includes(q))) };
-    const now = m.now.length
-      ? `<table class="canon-table cg-members"><tr><th>${t('membersOrg')}</th><th>${t('membersLeader')}</th><th>${t('membersList')}</th><th>${t('membersStatus')}</th></tr>${m.now.map((o) => `<tr><td>${esc(o.name)}</td><td>${esc(o.leader || '—')}</td><td>${esc(o.members.join('、') || '—')}</td><td>${esc(o.status || '')}${o.statusSince ? ` <span class="cg-since">(${t('membersSince')} ${esc(o.statusSince)})</span>` : ''}</td></tr>`).join('')}</table>`
-      : `<div class="cg-empty">${t('membersNone')}</div>`;
+    const zh = getLang() === 'zh';
+    const roster = m.now.filter(o => o.leader || o.members.length || o.status);
+    const known = m.now.filter(o => !o.leader && !o.members.length && !o.status);
+    const briefs = known.length ? `<div class="cg-hint">${zh ? '已收录下列组织，暂未记载成员名单。' : 'Known organizations without a recorded roster.'}</div>` +
+      known.map(o => {
+        const title = esc(o.name) + profileLabel(o.brief), body = profileBody(o.brief);
+        return body ? `<details class="cg-nperson"${known.length <= 3 ? ' open' : ''}><summary>${title}</summary>${body}</details>` : `<div class="cg-nperson">${title}</div>`;
+      }).join('') : '';
+    const now = roster.length
+      ? `<table class="canon-table cg-members"><tr><th>${t('membersOrg')}</th><th>${t('membersLeader')}</th><th>${t('membersList')}</th><th>${t('membersStatus')}</th></tr>${roster.map((o) => `<tr><td>${esc(o.name)}${profileLabel(o.brief)}${profileBody(o.brief)}</td><td>${esc(o.leader || '—')}</td><td>${esc(o.members.join('、') || '—')}</td><td>${esc(o.status || '')}${o.statusSince ? ` <span class="cg-since">(${t('membersSince')} ${esc(o.statusSince)})</span>` : ''}</td></tr>`).join('')}</table>`
+      : m.now.length ? '' : `<div class="cg-empty">${q ? t('ciNoMatch') : zh ? '暂无可见的组织记录。' : 'No visible organizations yet.'}</div>`;
     const ch = m.changes.length
       ? `<table class="canon-table cg-members"><tr><th>${t('membersWhen')}</th><th>${t('membersEvent')}</th><th>${t('membersOrg')}</th><th>${t('membersChange')}</th><th></th></tr>${m.changes.map((c) => `<tr class="cg-mstate-${c.state}"><td>${esc(c.when)}</td><td>${esc(c.event)}</td><td>${esc(c.org)}</td><td>${esc(memberChange(c))}</td><td><span class="cg-key cg-s-${c.state}">${statusLabel(c.state as GStatus)}</span></td></tr>`).join('')}</table>`
       : '';
-    return `<div class="cg-memberswrap"><h4>${t('membersNowTitle')}</h4>${now}<h4>${t('membersChangesTitle')}</h4>${ch || `<div class="cg-empty">${t('membersNoChanges')}</div>`}${m.hidden ? `<div class="cg-hint">${t('membersHidden').replace('{n}', String(m.hidden))}</div>` : ''}</div>`;
+    return `<div class="cg-memberswrap"><h4>${t('membersNowTitle')}</h4>${now}${briefs}<h4>${t('membersChangesTitle')}</h4>${ch || `<div class="cg-empty">${t('membersNoChanges')}</div>`}${m.hidden ? `<div class="cg-hint">${t('membersHidden').replace('{n}', String(m.hidden))}</div>` : ''}</div>`;
   }
 
   /** 常态: each person's versions, the one in force in this game marked; the search box filters by name. */
   private natureHtml(spoilers: boolean): string {
     const v = this.getNature(spoilers);
     if (!v) return `<div class="cg-empty">${t('graphNoData')}</div>`;
-    if (!v.people.length) return `<div class="cg-empty">${t('natureNone')}</div>`;
+    if (!v.people.length) return `<div class="cg-empty">${getLang() === 'zh' ? '暂无可见的角色记录。' : 'No visible characters yet.'}</div>`;
     const q = this.filter.q.trim().toLowerCase();
-    const people = v.people.filter((p) => !q || p.name.toLowerCase().includes(q));
+    const people = v.people.filter((p) => !q || [p.name,p.brief?.description,p.brief?.reference,p.brief?.last].some(x => x?.toLowerCase().includes(q)));
     if (!people.length) return `<div class="cg-empty">${t('ciNoMatch')}</div>`;
     const field = (k: string, x: string) => (x.trim() ? `<div class="cg-nfield"><b>${t(k.startsWith('mind_') ? k : 'nature_' + k)}</b>${esc(x)}</div>` : '');
     const ver = (x: NatureView['people'][number]['versions'][number], player = false) => {
@@ -900,7 +1134,11 @@ export class GraphPanel {
       return `<div class="cg-nver cg-nver-${x.state}"><div class="cg-nhead">${esc(head)} <span class="cg-key cg-nstate-${x.state}">${t('natureState_' + x.state)}</span>${x.why ? `<span class="cg-nwhy">${esc(x.why)}</span>` : ''}</div>${field('habits', x.habits)}${field('uses', x.uses)}${field('others', x.others)}${field('limits', x.limits)}${x.perceives?.kinds.length ? field('perceives', x.perceives.kinds.map((k) => t('perceive_' + k)).join('、') + (x.perceives.how ? `（${x.perceives.how}）` : '')) : ''}</div>`;
     };
     const mind = (m: NonNullable<NatureView['people'][number]['mind']>) => `<div class="cg-nver cg-nmind"><div class="cg-nhead">${t('mindTitle')} <span class="cg-key">${t('mindDelib_' + m.deliberation)} · ${t('mindSharp_' + m.sharpness)}</span></div>${(['approach', 'thinks_hard_about', 'pushed', 'notices', 'blind', 'speaks'] as const).map((k) => field('mind_' + k, m[k] || '')).join('')}</div>`;
-    return `<div class="cg-memberswrap cg-naturewrap"><div class="cg-hint">${t('natureNote').replace('{n}', String(people.length))}</div>${people.map((p) => `<details class="cg-nperson"${people.length <= 3 ? ' open' : ''}><summary>${esc(p.name)}${p.player ? ` <span class="cg-hint">${t('naturePlayer')}</span>` : ''}${p.versions.length > 1 ? ` <span class="cg-hint">${t('natureVersions').replace('{n}', String(p.versions.length))}</span>` : ''}</summary>${p.versions.map((x) => ver(x, !!p.player)).join('')}${p.mind ? mind(p.mind) : ''}</details>`).join('')}${v.hidden ? `<div class="cg-hint">${t('natureHidden').replace('{n}', String(v.hidden))}</div>` : ''}</div>`;
+    return `<div class="cg-memberswrap cg-naturewrap"><div class="cg-hint">${t('natureNote').replace('{n}', String(people.length))}</div>${people.map((p) => {
+      const body = profileBody(p.brief);
+      if (!p.versions.length && !p.mind && !body) return `<div class="cg-nperson">${esc(p.name)}${profileLabel(p.brief)}</div>`;
+      return `<details class="cg-nperson"${people.length <= 3 ? ' open' : ''}><summary>${esc(p.name)}${p.player ? ` <span class="cg-hint">${t('naturePlayer')}</span>` : ''}${p.versions.length > 1 ? ` <span class="cg-hint">${t('natureVersions').replace('{n}', String(p.versions.length))}</span>` : ''}${profileLabel(p.brief)}</summary>${body}${p.versions.map((x) => ver(x, !!p.player)).join('')}${p.mind ? mind(p.mind) : ''}</details>`;
+    }).join('')}${v.hidden ? `<div class="cg-hint">${t('natureHidden').replace('{n}', String(v.hidden))}</div>` : ''}</div>`;
   }
 
   /** 角色关系: a table, one row a relation — in force in this game now, or (spoilers) a pack stage still to come; the
@@ -1000,7 +1238,7 @@ export class GraphPanel {
     const center = (id?: string) => {
       const node = id && this.GL?.L.placed.find(n => n.id === id);
       const x = node ? node.x : this.GL?.L.nowX ?? 0;
-      this.vb = { x: Math.max(0,x - cw * .46), y: node ? Math.max(0,node.y - ch * .4) : 0, w: cw, h: ch };
+      this.vb = { x: W<cw?(W-cw)/2:Math.max(0,Math.min(W-cw,x-cw*.46)), y: node ? Math.max(0,node.y - ch * .4) : 0, w: cw, h: ch };
       apply();
     };
     const zoom = (factor: number, x = cw / 2, y = ch / 2) => {
@@ -1011,7 +1249,7 @@ export class GraphPanel {
     this.mapControl = op => {
       if (op === 'fit') {
         const k = Math.max(W / cw,H / ch,net ? 0 : 1);
-        this.vb = { x: net ? (W-cw*k)/2 : 0, y: net ? (H-ch*k)/2 : 0, w: cw*k, h: ch*k };
+        this.vb = { x: (W-cw*k)/2, y: (H-ch*k)/2, w: cw*k, h: ch*k };
         apply();
       } else if (op === 'now') center();
       else if (op === 'selected') center(this.selected || undefined);
@@ -1087,6 +1325,7 @@ export class GraphPanel {
     if (tg.classList.contains('cg-q')) {
       if ((ev as InputEvent).isComposing || tg.value === this.filter.q) return;
       this.filter.q = tg.value;
+      if(this.overview){this.overview.search(tg.value);return;}
       this.resetView();
       this.draw();
       return;
@@ -1101,6 +1340,7 @@ export class GraphPanel {
     const layer=tg.dataset.layer;
     if (layer) {
       if (layer==='light' || layer==='labels') {
+        if(this.netSettings[layer]!==tg.checked)this.saveView?.({[layer]:tg.checked});
         this.netSettings[layer]=tg.checked;
         this.el.querySelector<HTMLElement>('.cn-work')!.dataset[layer]=String(tg.checked);
       } else {
@@ -1135,16 +1375,45 @@ export class GraphPanel {
   }
 
   private lastScroll = 0;
+  private openStory(rank:number){
+    const order=this.loaded?.pack?.order;
+    if(!this.story||!order?.scenes[rank-1])return;
+    if(this.filter.q&&!this.story.has(rank)){
+      this.filter.q='';
+      this.el.querySelector<HTMLInputElement>('.cg-q')!.value='';
+      this.draw();
+      if(!this.story)return;
+    }
+    const paired=this.story.first(rank);
+    if(paired){
+      this.select(paired.id,true);
+      this.mapControl?.('selected');
+      return;
+    }
+    const html=this.story.preview(rank);
+    if(!html)return;
+    this.story.focus(rank);
+    this.selected=null;
+    this.mapControl?.('clear-pair');
+    this.el.querySelectorAll('.cg-sel,.cg-hl').forEach(el=>el.classList.remove('cg-sel','cg-hl'));
+    const detail=this.el.querySelector<HTMLElement>('.cg-detail')!;
+    detail.innerHTML=html;
+    detail.hidden=false;
+    detail.scrollTop=0;
+    if(this.narrow())detail.querySelector('button')?.focus({preventScroll:true});
+  }
   private closeDetail() {
     this.markVertex(-1);
     const detail = this.el.querySelector<HTMLElement>('.cg-detail')!;
-    detail.hidden = true;
     const stream = this.el.querySelector<HTMLElement>('.cg-stream');
-    if (stream && this.narrow()) stream.scrollTop = this.lastScroll;
+    const scroll = this.narrow() ? this.lastScroll : stream?.scrollTop;
+    detail.hidden = true;
+    if (stream && scroll!==undefined) stream.scrollTop = scroll;
     this.el.querySelector<HTMLElement>('.cg-event[aria-pressed="true"]')?.focus({preventScroll:true});
     this.el.querySelectorAll('.cg-event[aria-pressed="true"]').forEach(x=> x.setAttribute('aria-pressed','false'));
     this.el.querySelectorAll('.cg-sel, .cg-hl').forEach(x=>x.classList.remove('cg-sel','cg-hl'));
     this.armed = this.selected = null;
+    this.story?.focus();
     if (this.diagram) this.el.focus({preventScroll:true});
   }
 
@@ -1170,9 +1439,20 @@ export class GraphPanel {
 
   private onClick(ev: Event) {
     const tg = ev.target as HTMLElement;
+    const jump=tg.closest<HTMLElement>('[data-story-target]');
+    if(this.story&&jump){
+      ev.preventDefault();
+      this.openStory(Number(jump.dataset.storyTarget));
+      return;
+    }
     for (const pop of this.el.querySelectorAll<HTMLDetailsElement>('.cg-popup[open]')) if (!pop.contains(tg)) pop.open = false;
     const b = tg.closest<HTMLElement>('[data-mode],[data-act],[data-scope],[data-index],[data-related]');
     const act = b?.dataset.act;
+    if(act==='overview-now'){this.overview?.now();return;}
+    if(act==='alignment-toggle'&&this.comparing){
+      this.aligned=!this.aligned;
+      this.renderPanel();return;
+    }
     const vertex = tg.closest<HTMLElement>('[data-vertex]');
     if (vertex) {
       if (!this.dragged || vertex.tagName === 'BUTTON') this.openVertex(Number(vertex.dataset.vertex));
@@ -1181,6 +1461,7 @@ export class GraphPanel {
     if (act === 'web' || act === 'classic') {
       if (this.panel==='map') this.temporal=act==='classic';
       else this.table=act==='classic';
+      this.saveView?.({[this.panel==='map'?'temporal':'table']:act==='classic'});
       this.resetView();
       this.renderPanel();
       return;
@@ -1209,6 +1490,17 @@ export class GraphPanel {
       this.draw();
       return;
     }
+    if(act==='compare'){
+      this.aligned=true;this.comparing=true;this.mode='current';this.panel='overview';this.filter=defaultFilter();
+      this.resetView();this.renderPanel();return;
+    }
+    if(this.comparing && (act==='list'||act==='map'||act==='overview')){
+      this.panel=act;
+      this.resetView();this.renderPanel();return;
+    }
+    if(this.comparing&&(b?.dataset.mode||['members','nature','relations'].includes(act||''))){
+      this.comparing=false;this.resetView();
+    }
     if (b?.dataset.mode) {
       this.mode = b.dataset.mode as 'pack' | 'current';
       if(this.panel!=='relations') this.panel = this.lastEvents;
@@ -1220,11 +1512,11 @@ export class GraphPanel {
     if (act === 'close') { this.toggle(false); return; }
     if (act === 'back') { this.closeDetail(); return; }
     if (act === 'preview-exit') { this.onPreviewEnd?.(); this.refresh(); return; }
-    if (act === 'list' || act === 'map' || act === 'members' || act === 'nature' || act === 'relations') {
+    if (act === 'overview'||act === 'list' || act === 'map' || act === 'members' || act === 'nature' || act === 'relations') {
       const wasEvents = this.events;
       if ((this.events || act==='relations') && this.panel === act) return;
       this.panel = act === this.panel ? this.lastEvents : act;
-      if (this.panel === 'list' || this.panel === 'map') this.lastEvents = this.panel;
+      if (this.panel==='overview'||this.panel==='list'||this.panel==='map') this.lastEvents = this.panel;
       if (!wasEvents || !this.events) { this.filter.q = ''; this.resetView(); }
       if (this.diagram) {
         const anchor = this.selected;
@@ -1321,7 +1613,11 @@ export class GraphPanel {
     }
     if (tg.closest('.cn-svg') && !this.dragged) { this.closeDetail(); return; }
     const node = tg.closest('.cg-node') as SVGGElement | null;
-    if (node && !this.dragged) { this.select(node.dataset.id!, true); return; }
+    if (node && !this.dragged) {
+      this.select(node.dataset.id!, true);
+      if(this.comparing)this.mapControl?.(node.classList.contains('cg-paired')?'selected':'clear-pair');
+      return;
+    }
     if (tg.closest('.cg-far') && !this.dragged) this.zoomTo(ev as MouseEvent);
   }
 
@@ -1353,6 +1649,8 @@ export class GraphPanel {
     const n = g?.nodes.find((x) => x.id === id);
     if (!g || !n) return;
     this.selected = id;
+    const rank=n.projection?.rank??(n.paired?.length?g.nodes.find(x=>x.id===n.paired![0])?.projection?.rank:undefined);
+    this.story?.focus(rank);
     this.armed = null;
     this.highlight(id);
     this.el.querySelectorAll('.cg-event[aria-pressed="true"]').forEach(x=>x.setAttribute('aria-pressed','false'));
@@ -1361,19 +1659,22 @@ export class GraphPanel {
     const relation = (other: string, kind: string) => {
       const item = g.nodes.find(x => x.id === other);
       if (!item) return '';
+      // Ranked neighbours already appear in the scene navigator with their provenance.
+      if(this.story&&n.projection?.rank&&item.projection?.rank&&kind==='enables')return '';
       const label = ['enables','motivates','precedes','related','cause'].includes(kind) ? t('g_rel_'+kind) : kind;
       return `<button data-related="${esc(other)}"><span>${esc(label)}</span>${esc(item.masked ? t('wlHidden') : item.title)}<b>›</b></button>`;
     };
-    const ins = g.edges.filter((e) => e.to === id).map((e) => relation(e.from,e.kind));
-    const outs = g.edges.filter((e) => e.from === id).map((e) => relation(e.to,e.kind));
+    const ins = g.edges.filter((e) => e.to === id).map((e) => relation(e.from,e.kind)).filter(Boolean);
+    const outs = g.edges.filter((e) => e.from === id).map((e) => relation(e.to,e.kind)).filter(Boolean);
     const detail = this.el.querySelector<HTMLElement>('.cg-detail')!;
     if (detail.hidden) this.lastScroll = this.el.querySelector('.cg-stream')?.scrollTop || 0;
     detail.hidden = false;
     detail.innerHTML = `
-      <div class="cg-detailbar"><button data-act="back">‹ ${t('wlBack')}</button><b>${t('wlDetail')}</b></div>
+      <div class="cg-detailbar"><button data-act="back">‹ ${t('wlBack')}</button><b>${this.comparing ? (id.startsWith('play:')?'本局经历':'原作参考')+' · ':''}${t('wlDetail')}</b></div>
       <h3>${esc(n.title)}</h3>
-      <div class="cg-badges"><span class="cg-key cg-c-${n.lane}">${laneLabel(n.lane)}</span>${n.status && n.status !== 'runtime' ? `<span class="cg-key cg-s-${n.status}">${statusLabel(n.status)}</span>` : ''}</div>
+      <div class="cg-badges"><span class="cg-key cg-c-${n.lane}">${n.projection?esc(n.projection.label):laneLabel(n.lane)}</span>${n.status && n.status !== 'runtime' ? `<span class="cg-key cg-s-${n.status}">${statusLabel(n.status)}</span>` : ''}</div>
       <div class="cg-when">${esc(n.masked ? n.short : n.when)}</div>
+      ${pairDetails(g,n)}
       ${n.required ? `<div class="cg-req"><b>${t('g_required')}</b>${esc(n.required)}</div>` : ''}
       ${n.account && !n.masked ? `<section class="cg-account"><b>${t('wlActual')}</b><p>${esc(n.account)}</p></section>` : ''}
       ${this.acts() && n.lane !== 'RUNTIME' && !n.masked ? `<section class="cg-original"><b>${t('wlOriginal')}</b><p>${esc(n.summary)}</p></section>` : `<p style="white-space:pre-line">${esc(n.summary)}</p>`}
@@ -1382,8 +1683,9 @@ export class GraphPanel {
       ${this.acts() && n.forced ? `<button class="menu_button cg-unforce" data-act="unforce" data-id="${esc(n.id)}">${n.concluded ? t('unconclude') : n.linked ? t('unlink') : t('unforce')}</button>` : ''}
       ${this.acts() && n.lane !== 'RUNTIME' && !n.forced && (n.inProgress || n.status === 'pending' || n.status === 'unresolved') ? `<button class="menu_button cg-conclude" data-act="conclude" data-id="${esc(n.id)}" title="${esc(t('concludeTip'))}">${t('conclude')}</button>` : ''}
       ${this.acts() && n.lane !== 'RUNTIME' && !n.forced ? `<button class="menu_button cg-linkopen" data-act="linkopen" data-id="${esc(n.id)}" title="${esc(t('linkTip'))}">${t('link')}</button><div class="cg-linkpick"></div>` : ''}
-      ${this.mode === 'current' && n.reanalyzable && !n.forced ? `<button class="menu_button cg-reanalyze" data-act="reanalyze" data-id="${esc(n.id)}" title="${esc(t(n.members ? 'reanalyzeOccTip' : 'reanalyzeTip'))}">${t('reanalyze')}</button>` : ''}
+      ${this.acts() && n.reanalyzable && !n.forced ? `<button class="menu_button cg-reanalyze" data-act="reanalyze" data-id="${esc(n.id)}" title="${esc(t(n.members ? 'reanalyzeOccTip' : 'reanalyzeTip'))}">${t('reanalyze')}</button>` : ''}
       ${(n.detail || []).filter(x=>!n.account || x !== t('g_account') + n.account).map((x) => `<div class="cg-line">${esc(x)}</div>`).join('')}
+      ${this.story&&n.projection?.rank?this.story.neighbours(n.projection.rank):''}
       ${ins.length ? `<div class="cg-rel"><b>${t('wlEarlier')}</b>${ins.join('')}</div>` : ''}
       ${outs.length ? `<div class="cg-rel"><b>${t('wlLater')}</b>${outs.join('')}</div>` : ''}`;
     detail.scrollTop = 0;

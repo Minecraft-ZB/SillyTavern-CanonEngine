@@ -1,4 +1,5 @@
 import { observePrompt } from './prompt-samples';
+import { hasPromptEvidence } from './prompt-evidence';
 // SillyTavern adapter (verified against ST 1.19.0 @ 06bde939, see COMPATIBILITY.md).
 // - managed generation: native Generate is intercepted for bound chats and aborted; the engine
 //   then generates a PRIVATE draft with Generate('quiet') (full native prompt assembly, never
@@ -8,7 +9,7 @@ import { observePrompt } from './prompt-samples';
 //   neutralized by restoring the exact task messages at CHAT_COMPLETION_PROMPT_READY.
 import { TASK_TAG, isTransient, newId, sha256, deepClone, EngineError, type HostPort, type Persona, type PublishRequest, type LoreEntry, type CampaignData, type Interpretation, type OpType, type SourceEntry, type ChatMsg, type DraftRequest, type ModelPort, type TaskName } from '../../core';
 import { HoraeAdapter } from './horae';
-import { storyForReview } from './story';
+import { narrativeIdentity, storyForReview } from './story';
 import { parseAffinity } from './affinity';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -117,9 +118,23 @@ export function contentHashOf(role: string, name: string, text: string, attach: 
   return sha256(`${role}\u0000${name}\u0000${text}\u0000${attach}`);
 }
 
+// Old manifests were hashed with illustration text. Preserve their exact
+// identity for the same swipe; only a byte-identical legacy record can seed it.
+export function transcriptHash(role:string,name:string,text:string,attach:string,id:any,expected?:string){
+  if(role!=='gm')return contentHashOf(role,name,text,attach);
+  const body=narrativeIdentity(text);
+  const key=contentHashOf(role,name,body,attach);
+  if(expected&&body!==text&&expected===contentHashOf(role,name,text,attach)&&expected!==key){
+    id.displayBase={key,legacy:expected,vid:id.vid};
+  }
+  const old=id.displayBase;
+  return old?.key===key&&old.vid===id.vid&&expected&&old.legacy===expected?old.legacy:key;
+}
+
 export class StHost implements HostPort {
   promptPolicy?: HostPort['promptPolicy'];
   cardBridge?: HostPort['cardBridge'];
+  cardDate?: HostPort['cardDate'];
   guardCardText?:(before:string,after:string)=>void;
   inheritPrompts?: HostPort['inheritPrompts'];
   recallForTurn?: HostPort['recallForTurn'];
@@ -131,11 +146,19 @@ export class StHost implements HostPort {
     const settings=this.settings?.();
     return forRecord && settings?.recordPanelTies===false ? [] : parseAffinity(text,settings?.affinityTags);
   }
+  originalHash(index:number,applied:Pick<SourceEntry,'messageId'|'variantId'|'contentHash'>){
+    const m=ctx().chat?.[index];
+    if(!m?.mes?.includes?.('<bbi_image')||m.is_user)return;
+    const text=this.selectedReply(index,applied);
+    if(text==null)return;
+    const clean=narrativeIdentity(text);
+    return clean===text?undefined:contentHashOf('gm',String(m.name||''),clean,attachmentIdentity(m));
+  }
   selectedReply(index:number, applied:Pick<SourceEntry,'messageId'|'variantId'|'contentHash'>) {
     const m=ctx().chat?.[index], id=m?.extra?.[NS];
     if (!id || id.mid!==applied.messageId || (id.vid || 'v0')!==applied.variantId || m.is_user || isGenuineSystem(m)) return null;
     const text=String(m.mes ?? '');
-    return contentHashOf('gm',String(m.name || ''),text,attachmentIdentity(m))===applied.contentHash ? text : null;
+    return transcriptHash('gm',String(m.name || ''),text,attachmentIdentity(m),id,applied.contentHash)===applied.contentHash ? text : null;
   }
   sceneTracker: HoraeAdapter | null;
   /** Set when SillyTavern hands its World Info scan to extensions (本局设定 then rewrites the scan itself). */
@@ -170,6 +193,8 @@ export class StHost implements HostPort {
     const c = ctx();
     const chat: any[] = c.chat || [];
     const out: SourceEntry[] = [];
+    const saved=this.getCampaign();
+    const previous=new Map(saved?.manifest?.map(m=>[m.messageId,m]));
     const seen = new Set<string>();
     // setting: the first message, when it is the character's (a greeting), is not story for Canon
     const skipGreeting = !!c.extensionSettings?.[NS]?.ignoreFirstMessage;
@@ -192,7 +217,15 @@ export class StHost implements HostPort {
       }
       seen.add(id.mid);
       const text = String(m.mes ?? '');
-      out.push({ index, messageId: id.mid, variantId: id.vid || 'v0', contentHash: contentHashOf(role, String(m.name || ''), text, attachmentIdentity(m)), role, name: String(m.name || ''), text });
+      const old=previous.get(id.mid);
+      let expected=old?.variantId===(id.vid||'v0')?old?.contentHash:undefined;
+      if(!expected&&role==='gm'&&saved?.interpretations&&(id.displayBase||/<bbi_image\b/i.test(text))){
+        const raw=contentHashOf(role,String(m.name||''),text,attachmentIdentity(m));
+        const prefix=id.mid+':'+(id.vid||'v0')+':';
+        if(saved.interpretations[prefix+raw]?.length)expected=raw;
+        else if(id.displayBase&&saved.interpretations[prefix+id.displayBase.legacy]?.length)expected=id.displayBase.legacy;
+      }
+      out.push({ index, messageId: id.mid, variantId: id.vid || 'v0', contentHash: transcriptHash(role,String(m.name || ''),text,attachmentIdentity(m),id,expected), role, name: String(m.name || ''), text });
     });
     return out;
   }
@@ -206,7 +239,7 @@ export class StHost implements HostPort {
   }
 
   hashAssistant(text: string): string {
-    return contentHashOf('gm', String(ctx().name2 || ''), text, '');
+    return contentHashOf('gm', String(ctx().name2 || ''), narrativeIdentity(text), '');
   }
 
   getCampaign(): CampaignData | null {
@@ -305,7 +338,8 @@ export class StHost implements HostPort {
   }
 
   workshopHash(e:SourceEntry,text:string){
-    return contentHashOf(e.role,e.name,text,attachmentIdentity(ctx().chat[e.index]));
+    const m=ctx().chat[e.index];
+    return transcriptHash(e.role,e.name,text,attachmentIdentity(m),m.extra?.[NS]||{},e.contentHash);
   }
 
   async publish(req: PublishRequest, _interp: Interpretation): Promise<void> {
@@ -527,45 +561,8 @@ export function toolCallReply(message: any): { text: string; reasoning: string }
 }
 
 /** The request's cost as the provider reports it in the response, in USD (null when it reports none). */
-export function costOf(d: any): { usd: number | null; diem: number } {
-  const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : typeof x === 'string' && x.trim() !== '' && Number.isFinite(Number(x)) ? Number(x) : null);
-  const diem = num(d?.cost?.diem) || 0;
-  const usd = num(d?.cost?.usd) ?? num(d?.cost) ?? num(d?.unlid?.cost_usd) ?? num(d?.usage?.cost) ?? num(d?.usage?.cost_usd) ?? num(d?.usage?.total_cost);
-  return { usd, diem };
-}
-
-/** DeepSeek's official API reports tokens but no cost, so the cost is computed from its published prices (USD per
- *  1M tokens at peak; off-peak is half). Checked 2026-10-21 at api-docs.deepseek.com/quick_start/pricing.
- *  Update here when DeepSeek changes them. */
-const DEEPSEEK_PRICES: { match: RegExp; hit: number; miss: number; out: number }[] = [
-  { match: /pro/i, hit: 0.044, miss: 1.32, out: 3.96 },
-  { match: /./, hit: 0.006, miss: 0.3, out: 1.2 }, // deepseek-flash; legacy names are billed at the Flash price
-];
-
-/** The request goes to DeepSeek's official API: ST's DeepSeek source, or a custom endpoint at api.deepseek.com. */
-export function isDeepSeekOfficial(b: any): boolean {
-  return b?.chat_completion_source === 'deepseek' || (b?.chat_completion_source === 'custom' && /^(https?:\/\/)?api\.deepseek\.com(\/|$)/i.test(String(b?.custom_url || '').trim()));
-}
-
-/** DeepSeek's peak hours: 01:00-04:00 and 06:00-10:00 UTC, Monday to Friday (Chinese public holidays, which are
- *  off-peak, are not known here, so a holiday is priced at the peak rate). */
-export function deepseekPeak(at: Date): boolean {
-  const d = at.getUTCDay(), h = at.getUTCHours();
-  return d >= 1 && d <= 5 && ((h >= 1 && h < 4) || (h >= 6 && h < 10));
-}
-
-/** USD cost of one DeepSeek call from its usage (cache hit / miss input, output incl. reasoning), or null. */
-export function deepseekCost(model: string, u: any, at: Date): number | null {
-  const n = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : null);
-  const out = n(u?.completion_tokens), prompt = n(u?.prompt_tokens);
-  if (out === null && prompt === null) return null;
-  const hit = n(u?.prompt_cache_hit_tokens) ?? 0;
-  const miss = n(u?.prompt_cache_miss_tokens) ?? Math.max(0, (prompt ?? 0) - hit);
-  const p = DEEPSEEK_PRICES.find((x) => x.match.test(model))!;
-  const k = deepseekPeak(at) ? 1 : 0.5;
-  return ((hit * p.hit + miss * p.miss + (out ?? 0) * p.out) * k) / 1e6;
-}
-
+import {costOf,deepseekCost,isDeepSeekOfficial} from './inference-cost';
+export {costOf,deepseekCost,isDeepSeekOfficial,deepseekPeak} from './inference-cost';
 /** Request body for streaming a non-streamed Canon request to a custom (OpenAI-compatible) endpoint, or null. */
 export function streamedBody(body: string): string | null {
   let b: any;
@@ -587,7 +584,7 @@ class StreamStall extends Error {}
 let lastDraftStall: string | null = null;
 
 function stallError(ms: number, what: string) {
-  return new StreamStall(`the provider sent nothing for ${Math.round(ms / 1000)}s (${what}); the connection stalled, so Canon Engine stopped waiting. Check the provider's status or request log; try again.`);
+  return new StreamStall(`the provider sent nothing for ${Math.round(ms / 1000)}s (${what}); the connection stalled, so 世界织机 stopped waiting. Check the provider's status or request log; try again.`);
 }
 
 /** Resolve p, or abort and reject when it takes longer than ms. */
@@ -744,7 +741,7 @@ export class StModel implements ModelPort {
       const svc = (c as any).ConnectionManagerRequestService;
       if (!svc) throw new Error('the analysis connection profile needs the SillyTavern Connection Manager (Connection Profiles), which is not available');
       let profile: any;
-      try { profile = svc.getProfile(profileId); } catch { throw new Error('the connection profile chosen for Canon Engine analysis no longer exists; pick another one in the Canon Engine settings'); }
+      try { profile = svc.getProfile(profileId); } catch { throw new Error('the connection profile chosen for 世界织机 analysis no longer exists; pick another one in the 世界织机 settings'); }
       try {
         // SillyTavern builds profile requests from the ACTIVE chat settings overlaid with the profile's
         // preset, so "Include Body Parameters" (e.g. Venice's disable_thinking) would otherwise come
@@ -818,7 +815,7 @@ export class StModel implements ModelPort {
             if (!empty) throw e;
             // A content filter often answers with nothing: with a backup, one larger try is enough.
             if (hasBackup && attempt >= 2) { why = `empty reply ${attempt} times`; break; }
-            if (attempt >= 3) throw new Error(`the model returned an empty reply ${attempt} times (last budget ${budget} tokens). Usual causes: a reasoning/thinking model spending the whole budget on reasoning (lower its reasoning effort, or choose a fast non-reasoning model as the analysis connection in the Canon Engine settings), a provider content filter blocking the request, or a very small max response length.`);
+            if (attempt >= 3) throw new Error(`the model returned an empty reply ${attempt} times (last budget ${budget} tokens). Usual causes: a reasoning/thinking model spending the whole budget on reasoning (lower its reasoning effort, or choose a fast non-reasoning model as the analysis connection in the 世界织机 settings), a provider content filter blocking the request, or a very small max response length.`);
             budget = Math.min(budget * 2, 16384);
             gen.observeRetry?.(task,false,'服务商返回空内容，调整输出上限为 '+budget+' Token');
           }
@@ -894,11 +891,11 @@ export class StModel implements ModelPort {
         // ST trims in-chat injections that do not fit the model's context size. Never accept a
         // draft whose final prompt lost the engine context.
         const captured = gen.draft?.token === token ? gen.draft.captured : null;
-        if(captured&&req.requiredEvidence&&!captured.some((m:any)=>typeof m.content==='string'&&m.content.replace(/\r\n/g,'\n').includes(req.requiredEvidence!.trim().replace(/\r\n/g,'\n')))){
-          throw new EngineError('capacity','酒馆最终请求缺少本轮专项证据或资产，已停止采纳这份草稿。请检查上下文长度和预设。');
+        if(captured&&req.requiredEvidence&&!hasPromptEvidence(captured,req.requiredEvidence)){
+          throw new EngineError('capacity','正文请求中的补充记忆、资产或原作参考缺失或发生改动，已停止采纳这份草稿。请检查上下文长度和预设。');
         }
         if (captured && !captured.some((m: any) => typeof m.content === 'string' && m.content.includes('[CANON ENGINE CONTEXT'))) {
-          throw new EngineError('capacity', 'SillyTavern dropped the Canon Engine context from the prompt because it did not fit the configured context size. Increase “Context Size (tokens)” in the API settings, or lower budgetChars in Canon Engine advanced settings.');
+          throw new EngineError('capacity', 'SillyTavern dropped the 世界织机 context from the prompt because it did not fit the configured context size. Increase “Context Size (tokens)” in the API settings, or lower budgetChars in 世界织机 advanced settings.');
         }
         // Reasoning inside the text (auto-parse templates such as <think>): split it off as ST would.
         let text = String(out ?? '');

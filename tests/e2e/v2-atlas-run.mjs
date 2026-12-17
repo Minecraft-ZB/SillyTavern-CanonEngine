@@ -78,7 +78,10 @@ try{
   const a=page.locator('#ce-atlas'),s=page.locator('#ce-studio');
   const click=k=>a.locator('[data-do='+k+']').click();
   const count=()=>page.evaluate(()=>calls.length);
-  const open=async()=>{await s.locator('[data-do=atlas]').click();await a.locator('footer').getByText(/扫描完成/).waitFor();};
+  const open=async()=>{
+    await s.locator('[data-do=atlas]').click();await a.locator('footer').getByText(/扫描完成/).waitFor();
+    for(const id of ['size','pref-scope','recovery'])await a.locator('.at-config:has(#at-'+id+') > summary').click();
+  };
   const check=async()=>{
     const overflow=await a.evaluate(d=>[d,...d.querySelectorAll('main,section,header,footer,article,nav,.ws-row,#at-list')].filter(el=>el.clientWidth&&el.scrollWidth>el.clientWidth+2).map(el=>[el.tagName,el.className,el.scrollWidth,el.clientWidth]));
     assert.deepEqual(overflow,[]);
@@ -160,14 +163,27 @@ try{
   await click('report');await click('close');await open();
   plainReview=false;
   assert.equal(await a.locator('[data-do=failedOnly]').isEnabled(),true);
+  assert.match(await a.locator('#at-result').innerText(),/待核对 \d+ 段 · 失败 [1-9]\d* 段/);
+  // The failed batch is split into smaller groups. Raising the old one-group
+  // cap once must not silently change the next run.
+  assert.equal(await a.locator('#at-limit').inputValue(),'1');
+  assert.equal(await a.locator('#at-model').inputValue(),'profile:one');
+  await a.locator('#at-pref-scope').selectOption('once');
+  await a.locator('#at-limit').fill('12');
   await click('failedOnly');assert.match(await a.locator('.ws-message').innerText(),/提取 0 组/);
   await click('yes');await a.locator('footer').getByText(/本轮终审完成/).waitFor();
+  assert.equal(await a.locator('#at-pref-scope').inputValue(),'card');
+  assert.equal(await a.locator('#at-limit').inputValue(),'1');
   assert.equal(privateCalls.length,5);assert.equal(privateCalls.at(-1).tools[0].function.name,'canon_atlas_review');
   assert.equal(await a.locator('[data-do=failedOnly]').isDisabled(),true);
+  assert.match(await a.locator('#at-result').innerText(),/失败 0 段/);
   await click('clear');await click('yes');await a.locator('footer').getByText(/缓存已清除/).waitFor();
   assert.equal(await a.locator('[data-do=reviewOnly]').isDisabled(),true);
   assert.equal(await a.locator('[data-do=failedOnly]').isDisabled(),true);
   assert.equal(await count(),0);
+  await click('close');await open();
+  assert.equal(await a.locator('#at-model').inputValue(),'profile:one');
+  assert.equal(await a.locator('#at-limit').inputValue(),'1');
   await click('close');
   await page.evaluate(()=>{delete context.chatCompletionSettings;delete context.getChatCompletionModel;if(window.fetch!==window.otherPlugin)throw Error('changed fetch');context.characters[0].avatar='Harbor.png';});
   await open();await check();assert.equal(await count(),0);

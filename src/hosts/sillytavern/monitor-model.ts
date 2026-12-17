@@ -13,6 +13,7 @@ export interface Entry extends MonitorStart {
   notes:string[]; diagnosis?:string; revisionAfter?:number; metrics?:string;
 }
 const labels:Record<string,string>={
+  alignment:'AI 核对剧情',alignment_first:'按场景比对原作与本局',alignment_check:'复核剧情疑点',
   studio:'世界线整理',studio_ai:'分段提取事件',studio_check:'核对事件与原文',
   card_bridge:'读取原卡变量',studio_time:'检修事件时间',atlas_scout:'AI 粗读未定资料',atlas_extract:'世界书专项提取',atlas_review:'世界书独立终审',atlas_check:'核对世界书片段',
   work_route:'工作台工具模式',work_tools:'接收工具请求',work_evidence:'定位资产依据',work_result:'检查答复与提案',
@@ -57,7 +58,7 @@ export function progressRows(e:Entry,order:ProgressOrder,now=Date.now()){
 }
 export function historyKind(op:string){
   if(['normal','regenerate','swipe','continue'].includes(op))return '剧情';
-  if(op.startsWith('work_')||op==='studio')return '工作台';
+  if(op.startsWith('work_')||op==='studio'||op==='alignment')return '工作台';
   if(['probe','local','db_sync'].includes(op))return '检索';
   return '维护';
 }
@@ -84,6 +85,7 @@ export function outcome(e:Entry){
   if(!e.ended)return '运行中';
   if(stopped(e))return '失败';
   if(e.outcome==='cancelled'||e.outcome==='stale')return e.outcome==='stale'?'对话已切换':'已取消';
+  if(e.op==='alignment')return e.steps.some(issue)?'核对结束 · 有异常':'核对结束';
   if(e.op==='studio')return '整理完成 · 仅草稿';
   if(e.op==='work_query')return e.steps.some(s=>s.key==='work_propose'&&s.state==='ok')?'等待确认 · 未写入':'查询结束 · 无提案';
   if(e.op==='work_preview')return e.steps.some(s=>s.key==='work_preview'&&s.state==='skipped')?'预演暂停 · 未写入':'预演通过 · 未写入';
@@ -94,6 +96,8 @@ export function outcome(e:Entry){
 }
 export function reasonHelp(s:Step){
   const d=s.detail||'';
+  if(s.key.startsWith('alignment')&&/超时|请求失败|取消/.test(d))
+    return '已发出的请求可能计费，插件不会自动重发。请先核对服务商记录。';
   if(s.key==='db_sync'&&/存档已保存/.test(d))return '本批已经保存。请在工作台点「仅重试同步」，无需再次提交提案。';
   if(s.key==='save'||s.key==='publish'||s.key==='reconcile_save'||s.key==='verify_save')return '先保留当前页面，检查酒馆存储与连接。保存失败时先重试保存。';
   if(/401|403|密钥|鉴权/.test(d))return '检查该步骤所用连接和密钥权限。请勿分享密钥。';
@@ -113,7 +117,7 @@ export function describeCall(c:Call) {
 }
 export function report(e:Entry){
   const first=firstIssue(e);
-  const lines=['Canon Engine '+e.version+' · 检查点运行诊断 v2',opName(e.op)+' · '+outcome(e)+' · '+new Date(e.started).toISOString(),
+  const lines=['世界织机 '+e.version+' · 检查点运行诊断 v2',opName(e.op)+' · '+outcome(e)+' · '+new Date(e.started).toISOString(),
     '操作 '+e.id+' · 已耗时 '+duration((e.ended??Date.now())-e.started),
     '存档版本 '+e.revision+' → '+(e.revisionAfter??'—')+' · 初始消息 '+e.messages+' · 历史包版本 '+e.pack,
     e.stop?'停止位置 '+label(e.stop)+' ['+e.stop+']':'',e.reason?'停止原因 '+e.reason:'',

@@ -10,7 +10,7 @@ export interface Passage {
 }
 export interface Draft {
   world:World; passages:Passage[]; pending:string[]; fresh:boolean; expand?:boolean;
-  proof:Record<string,{quote:string;offset:number;hash:string;creative:boolean}>;
+  proof:Record<string,{quote:string;offset:number;hash:string;creative:boolean;editorial?:string}>;
   // Author-only material. Never attach this map to World, Scene, source notes or chat metadata.
   checks?:Record<string,TimeCheck>;
 }
@@ -26,6 +26,17 @@ export function emptyWorld():Draft{
     initial_state:{at:start,facts:[{fact:{entity_id:'world',predicate:'exists',value:true},source_refs:['author'],note:''}]},
     events:[],arcs:[],edges:[],combat:{none:'此世界线只记录叙事事件，未设置专用对抗规则。'}
   }};
+}
+/** A stable empty baseline. Account, card, session, branch and chat still scope every index. */
+export function chatOnlyWorld(){
+  const d=emptyWorld();
+  d.fresh=false;
+  d.world.pack_id='ce_chat_only_v1';
+  d.world.title='本局自由探索';
+  d.world.description='只记录本局实际经历。可从世界解析中心附加原作时间线。';
+  d.world.sandbox={hints:[]};
+  d.world.coverage.end.day=3650;
+  return encodeWorld(d);
 }
 export function loadWorld(text:string):Draft{
   const result=validatePackText(text);

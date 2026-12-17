@@ -28,7 +28,7 @@ export async function installedFrom(folder: string): Promise<{ branch: string; c
     if (!r.ok) return null;
     const v = await r.json();
     // This distribution publishes releases directly on main. Preserve the upstream warning for upstream installations.
-    if (/^https:\/\/github\.com\/Minecraft-ZB\/SillyTavern-CanonEngine(?:\.git)?\/?$/i.test(v.remoteUrl || '')) return null;
+    if (/^https:\/\/github\.com\/Minecraft-ZB\/SillyTavern-(?:WorldLoom|CanonEngine)(?:\.git)?\/?$/i.test(v.remoteUrl || '')) return null;
     return v?.currentBranchName ? { branch: String(v.currentBranchName), commit: String(v.currentCommitHash || '') } : null;
   } catch { return null; }
 }

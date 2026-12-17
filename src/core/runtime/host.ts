@@ -70,10 +70,12 @@ export interface HostPort {
   /** Current selected transcript with stable identities (assigns missing ids in memory). */
   readTranscript(): SourceEntry[];
   /** Narrative for analysis of a GM reply. Publication, continuation and message identity use the full text. */
+  cardDate?(floor?:number):string|undefined;
   reviewText?(text: string): string;
   /** Read a complete relationship panel independently of narrative review. */
   panelRelations?(text: string, forRecord?:boolean): PanelRelation[];
   /** Read only the selected GM variant if it still matches the replay. Never assigns new identities. */
+  originalHash?(index:number,applied:Pick<SourceEntry,'messageId'|'variantId'|'contentHash'>):string|undefined;
   selectedReply?(index:number, applied:Pick<SourceEntry,'messageId'|'variantId'|'contentHash'>): string | null;
   /** Compute the content hash the host would assign to an assistant message with this text. */
   hashAssistant(text: string): string;

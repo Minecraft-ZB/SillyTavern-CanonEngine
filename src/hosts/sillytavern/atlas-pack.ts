@@ -1,13 +1,25 @@
-import {sha256,validatePackText,gateLabel,type PackEntity,type CanonPack} from '../../core';
+import {sha256,validatePackText,gateLabel,classifyStory,storyLabels,type PackEntity,type CanonPack} from '../../core';
 import {blankScene,emptyWorld,encodeWorld,type Passage,type Draft} from './world-draft';
 import {fillTime} from './world-time';
 import {dateText,marks,type Mark} from './atlas-outline';
-import {problems,type Cache} from './atlas-pipeline';
+import {problems,type Cache,type Item} from './atlas-pipeline';
+import {linearBeat} from './atlas-original';
 import type {Unit} from './atlas-source';
 
 const id=(prefix:string,...values:unknown[])=>prefix+'_'+sha256(JSON.stringify(values)).slice(0,24);
 const union=(a:string[],b:string[])=>[...new Set([...a,...b])];
 const join=(a:string,b:string)=>a.split('\n').includes(b)?a:a+'\n'+b;
+
+// Only a public work's own name may become a world object. Never create an
+// actor, place, inventory item or relationship from the contents of the work.
+function workName(u:Unit,r:Item){
+  const heading=u.refs[0].title;
+  const quoted=r.name.match(/^《[^《》\r\n]{1,98}》/)?.[0];
+  const title=heading.match(/《[^《》\r\n]{1,98}》/)?.[0]??
+    (quoted&&u.body.includes(quoted)?quoted:undefined)??
+    (r.kind==='item'&&heading.split(/[:：]/).at(-1)?.trim()===r.name?r.name:undefined);
+  if(title&&!/[<>{}]|(?:sk-|ghp_)[\w-]{16,}/i.test(title))return title;
+}
 
 export function included(d:Draft|undefined){
   if(!d)return ()=>false;
@@ -23,7 +35,7 @@ export function atlasDraft(title:string,units:Unit[],cache:Cache,brief:{u:Unit;m
     d.expand=true;
     const fixed=marks(w.calendar.origin_label).find(m=>m.axis==='date'&&m.lo===m.hi);
     origin=fixed?.lo;
-    const replaced=new Set(units.filter(u=>!cache[u.hash]?.omitted&&cache[u.hash]?.items.some(i=>!i.exclude)).map(u=>u.hash.slice(0,24)));
+    const replaced=new Set(units.filter(u=>!cache[u.hash]?.omitted&&!cache[u.hash]?.deleted&&cache[u.hash]?.items.some(i=>!i.exclude)).map(u=>u.hash.slice(0,24)));
     w.sources=w.sources.filter(s=>!replaced.has(briefId(s)||''));
   }else{
     if(origin!==undefined)w.calendar.origin_label=dateText(origin);
@@ -48,23 +60,46 @@ export function atlasDraft(title:string,units:Unit[],cache:Cache,brief:{u:Unit;m
     return key;
   }
   const seen=new Map<string,{source_refs:string[]}>();
+  const sourceIds=new Set(w.sources.map(s=>s.id));
   for(const e of w.events)seen.set(e.id,e);
   for(const u of units){
     if(existing(u))continue;
     const b=cache[u.hash];
+    if(b?.omitted||b?.deleted)continue;
     if(!b?.reviewed||!b.approved)throw Error('请先完成所有片段的终审与确认。');
-    if(b.omitted)continue;
     const rows=b.items.filter(r=>!r.exclude);
     if(!rows.length)continue;
-    const refs=u.refs.map(ref=>{
+    const refs=union([],u.refs.map(ref=>{
       const key=id('src',ref,u.hash);
-      w.sources.push({id:key,title:ref.book,kind:'primary',locator:'条目 #'+ref.uid+' · '+ref.title+' · 第 '+ref.part+' 段',notes:''});
+      if(!sourceIds.has(key)){
+        w.sources.push({id:key,title:ref.book,kind:'primary',locator:'条目 #'+ref.uid+' · '+ref.title+' · 第 '+ref.part+' 段',notes:''});
+        sourceIds.add(key);
+      }
       return key;
-    });
+    }));
     for(const r of rows){
       const issues=problems(r,u);
       if(issues.length)throw Error(r.name+' · '+issues.join('、'));
       const kind=r.kind;
+      const ref=u.refs[0],route=/^原作进程(?:$|·)/.test(r.condition)&&linearBeat(r,u);
+      const story=classifyStory({title:r.name,summary:r.text+'\n'+r.result},
+        {heading:ref.title,body:u.body,quote:r.quote,route});
+      if(story.kind==='fiction'){
+        // Keep the approved reading in the editor, outside the playable
+        // graph and sandbox hints. Even a matching gate must not turn a
+        // fictional action into a real quest on a later turn.
+        const {quote,exclude,...record}=r;
+        const key=id('fiction',u.hash,record);
+        if(sourceIds.has(key))continue;
+        sourceIds.add(key);
+        const restricted=u.gate||kind==='secret'||r.condition&&!route;
+        const name=!restricted&&workName(u,r);
+        if(name)entity('object',name,refs,'世界内的虚构作品。');
+        w.sources.push({id:key,kind:'editorial',title:restricted?'条件资料':'虚构作品 · '+r.name,
+          locator:ref.book+' · #'+ref.uid+' · 第 '+ref.part+' 段',
+          notes:JSON.stringify({version:1,gate:u.gate,record})});
+        continue;
+      }
       if(u.gate){
         // Do not materialise locked text as a static entity, event, relationship
         // or a keyword-searchable hint. Old readers cannot trigger an empty key list.
@@ -77,6 +112,19 @@ export function atlasDraft(title:string,units:Unit[],cache:Cache,brief:{u:Unit;m
         const hint={kind:kind==='secret'?'secret' as const:'rule' as const,title:r.name,text:r.text,
           condition:r.condition,keys:[],knowers:kind==='secret'?r.people:[],source_refs:[...refs,gateId]};
         w.sandbox.hints.push(hint);seen.set(gateId,hint);continue;
+      }
+      // An optional gated quest still needs its original activation conditions.
+      // A public biography or optional chapter must not become a scheduled scene.
+      if((story.kind==='side'||story.kind==='past')&&
+         (kind==='history'&&!r.condition||route)){
+        const key=id('story',u.hash,story.kind,r.name,r.text,r.result);
+        if(!sourceIds.has(key)){
+          sourceIds.add(key);
+          w.sources.push({id:key,kind:'editorial',title:storyLabels[story.kind]+' · '+r.name,
+            locator:ref.book+' · #'+ref.uid+' · 第 '+ref.part+' 段',
+            notes:[r.text,r.result].filter(Boolean).join('\n')});
+        }
+        continue;
       }
       if(kind==='person'||kind==='place'||kind==='org'||kind==='item'){
         entity(kind==='org'?'organization':kind==='item'?'object':kind,r.name,refs,r.text);continue;
@@ -122,6 +170,9 @@ export function atlasDraft(title:string,units:Unit[],cache:Cache,brief:{u:Unit;m
     w.sources.push({kind:'editorial',id:'brief_'+u.hash.slice(0,24)+'_'+i,
       title:m.label+' · '+(ref.title||ref.book),locator:ref.book+' · #'+ref.uid+' · 第 '+ref.part+' 段',notes:m.line});
   }
+  if(!w.events.length&&!w.sandbox.hints.length&&!w.entities.some(e=>e.kind!=='world')&&
+    w.sources.some(s=>/^(?:fiction|story)_/.test(s.id)))
+    throw Error('所选片段只有参考资料，无法单独作为可游玩的世界。请一并选择主线或其他世界资料。');
   if(!base)w.pack_id=id('world',title,w.sources,w.entities,w.events,w.relations,w.sandbox);
   const result=validatePackText(encodeWorld(d));
   if(!result.ok)throw Error('无法生成世界线 · '+result.errors.slice(0,3).map(e=>e.path+' '+e.message).join(' / '));

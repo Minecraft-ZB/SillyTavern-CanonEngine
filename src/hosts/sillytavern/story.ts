@@ -2,7 +2,7 @@ import { panelTags } from './affinity';
 
 type Format={scene?:string;status?:string};
 export const validAlias=(s:string)=>/^[\p{L}_][\p{L}\d_-]{0,39}$/u.test(s)
-  && !/^(?:story_scene|locator|bbi_image|combat_driver|story_driver|memory_log|wlog|status|affinity|selection|options|think|thinking|analysis|reasoning|script|style|updatevariable|jsonpatch)$/i.test(s);
+  && !/^(?:story_scene|locator|bbi_image|combat_driver|story_driver|memory_log|wlog|status|affinity|selection|options|think|thinking|analysis|reasoning|script|style|updatevariable|statusplaceholderimpl|jsonpatch)$/i.test(s);
 export function formatAliases(format:Format={},aliases=''){
   const names=panelTags(aliases);
   const safe=(s='')=>validAlias(s)&&!names.includes(s.toLowerCase())?s.toLowerCase():'';
@@ -10,11 +10,31 @@ export function formatAliases(format:Format={},aliases=''){
   return scene&&scene===status?{scene:'',status:''}:{scene,status};
 }
 
+/** Remove completed illustration blocks only. Unknown, nested or damaged
+ * markup remains significant. Never write this projection back to the host. */
+export function narrativeIdentity(text:string){
+  if(!/<bbi_image\b/i.test(text))return text;
+  const pattern=/<bbi_image(?:\s[^<>]*)?>((?:(?!<\/?bbi_image\b)[\s\S])*)<\/bbi_image>(?:\r?\n)?/gi;
+  const out=text.replace(pattern,(whole,inner:string)=>/<(?!\/?(?:nl|characters|size)(?=[\s/>]))[\/\p{L}_!]/iu.test(inner)?whole:'');
+  return /<\/?bbi_image\b/i.test(out)||!out.trim()?text:out;
+}
+function withoutVariableFooter(text:string){
+  const body=text.replace(/<StatusPlaceHolderImpl\s*\/>\s*$/i,'');
+  const tail=body.match(/<UpdateVariable\s*>((?:(?!<\/?(?:UpdateVariable|story_scene)\b)[\s\S])*)<\/UpdateVariable\s*>(?=\s*(?:<selection(?:\s[^<>]*)?>[\s\S]*?<\/selection\s*>\s*)?$)/i);
+  if(!tail)return body.trim()?body:text;
+  if(!/<JSONPatch\s*>[\s\S]*?<\/JSONPatch\s*>/i.test(tail[1]))return text;
+  const rest=body.slice(0,tail.index);
+  return rest.trim()&&!/<\/?UpdateVariable\b/i.test(rest)?(rest+body.slice(tail.index!+tail[0].length)).trimEnd():text;
+}
+
 /** Some presets deliver a scene alongside instructions, UI fields and illustration prompts.
  *  Read only completed, known blocks. Keep unwrapped prose (including continuations), unknown
  *  markup and the locator's time/place. A partial or ambiguous reply gets the full review. */
 export function storyForReview(raw: string, aliases = '',format:Format={}): string {
   const {scene,status}=formatAliases(format,aliases);
+  const original=raw;
+  raw=withoutVariableFooter(raw);
+  if(/<\/?UpdateVariable\b/i.test(raw))return original;
   if (!/<story_scene[\s>]/i.test(raw) && (!scene || !raw.toLowerCase().includes('<'+scene))) return raw;
   const extra=[scene,status].filter(Boolean).map(s=>'|'+s).join('');
   const tags = new RegExp(String.raw`<(\/?)(story_scene|locator|bbi_image|combat_driver|story_driver|memory_log|wlog|status|${panelTags(aliases).join('|')}|selection|options${extra})(?:\s[^<>]*)?>`,'gi');

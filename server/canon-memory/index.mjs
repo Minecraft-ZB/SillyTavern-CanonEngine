@@ -1,3 +1,6 @@
+import {registerJobs} from './jobs.mjs';
+import {lukerModels} from './job-models.mjs';
+import {registerSync} from './sync.mjs';
 import { createHash } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
 import { resolve, sep, basename } from 'node:path';
@@ -9,7 +12,7 @@ import { validatePackText } from '../../src/core/domain/pack.ts';
 export const info={id:'canon-memory',name:'Canon local memory',description:'Private, rebuildable checkpoint retrieval index'};
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const assetRules=typeof __CANON_ASSET_RULES__==='string'?__CANON_ASSET_RULES__:'';
-let pool;
+let pool,stopJobs;
 const ddl=`CREATE TABLE IF NOT EXISTS ce.checkpoint_event(
   scope text NOT NULL, id text NOT NULL, seq integer NOT NULL, source text NOT NULL, body text NOT NULL,
   keys text[] NOT NULL, PRIMARY KEY(scope,id));
@@ -20,7 +23,7 @@ const component=s=>typeof s==='string'&&s!=='.'&&s!=='..'&&s.length>0&&s.length<
 export function target(config,request){
   const {scope,file=config.file,character=config.character}=request;
   if(!component(file)||!file.endsWith('.jsonl')||!component(character)||typeof scope!=='string'||!/^[0-9a-f]{64}$/.test(scope))throw Error('scope');
-  if(!config.family&&(scope!==config.scope||file!==config.file||character!==config.character))throw Error('scope');
+  if(!config.universal&&!config.family&&(scope!==config.scope||file!==config.file||character!==config.character))throw Error('scope');
   return {scope,file,character};
 }
 export function verifyFamily(config,t,c){
@@ -28,8 +31,12 @@ export function verifyFamily(config,t,c){
   if(!c?.enabled||!c.sessionId||!c.branchId||!c.packHash||c.pendingTransaction||
     c.chatId?.replace(/\.jsonl$/i,'')!==chat||!Array.isArray(c.ledgerRecords))throw Error('stale');
   const digest=hash([chat,c.sessionId,c.branchId,c.packHash]);
+  // Only a server-approved account can opt into general indexing. Recompute
+  // the entire key from the on-disk header, never from submitted ledger data.
+  if(config.universal===true&&config.owner&&t.scope===hash(['chat-v2',hash(['owner',config.owner]),t.character,digest]))return;
   const scope=t.character===config.character?digest:hash([t.character,digest]);
   if(scope!==t.scope)throw Error('scope');
+  if(!config.scope)throw Error('scope');
   if(scope===config.scope&&t.character===config.character&&t.file===config.file)return;
   // The file on disk, not a client-supplied record, must establish lineage.
   if(!config.family||![c.checkpointRoot,c.branchId,c.parentBranch].some(id=>id&&hash([c.sessionId,id,c.packHash])===config.family))throw Error('scope');
@@ -48,7 +55,7 @@ export async function search(pool, config, directory, terms,request=config,readI
   const client=await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[config.scope]);
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[scope]);
     const raw=await readFile(file,'utf8');
     const c=JSON.parse(raw.slice(0,raw.indexOf('\n')).replace(/^\uFEFF/,'')).chat_metadata.canonEngine;
     verifyFamily(config,t,c);
@@ -103,7 +110,7 @@ export function registerAtlas(router,db,config){
     if(typeof card!=='string'||!/^[a-f0-9]{64}$/.test(card)||!['save','read'].includes(action)||
       Object.keys(req.body).some(k=>!['action','card','text'].includes(k)))return res.sendStatus(400);
     if(action==='save'){
-      if(typeof text!=='string'||Buffer.byteLength(text)>8388608)return res.sendStatus(413);
+      if(typeof text!=='string'||Buffer.byteLength(text)>64*1024*1024)return res.sendStatus(413);
       try{
         const check=validatePackText(text);
         if(!check.ok||!check.loaded?.pack.sandbox)return res.sendStatus(422);
@@ -129,7 +136,15 @@ export function registerAtlas(router,db,config){
 export async function init(router) {
   const config=JSON.parse(await readFile(new URL('./scope.json',import.meta.url),'utf8'));
   pool=makePool();
+  if(typeof config.owner!=='string'||!config.owner.trim())throw Error('Missing account');
+  router.post('/capabilities',(req,res)=>{
+    res.set('Cache-Control','no-store');
+    if(!req.user?.directories?.chats||req.user.profile?.handle!==config.owner)return res.sendStatus(403);
+    return res.json({version:2,namespace:config.universal===true?hash(['owner',config.owner]):null});
+  });
   registerAtlas(router,pool,config);
+  stopJobs=registerJobs(router,pool,config,lukerModels);
+  registerSync(router,pool,config,true);
   let initialized=false;
   router.post('/search',async(req,res)=>{
     res.set('Cache-Control','no-store');
@@ -152,4 +167,4 @@ export async function init(router) {
     }
   });
 }
-export async function exit(){await pool?.end();}
+export async function exit(){await stopJobs?.();await pool?.end();}

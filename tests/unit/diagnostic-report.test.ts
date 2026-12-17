@@ -16,6 +16,32 @@ async function setup(debug = false) {
 }
 
 describe('failure diagnostics', () => {
+  it('persists a successful retry and never offers an already accepted reply again on reload',async()=>{
+    const {host,engine,model}=await setup();
+    await engine.reconcile('input');
+    const c=engine.campaign()!;
+    const diagnostic={op:'normal',step:'draft',kind:'capacity',messages:host.chat.length,at:1,revision:c.revision} as const;
+    const error={status:'error',op:'normal',errorKind:'capacity',at:1,diagnostic} as typeof c.recoveryState;
+    c.recoveryState=structuredClone(error);
+    await engine.reconcile('pending',{allowModel:false});
+    expect(c.recoveryState.status).toBe('error');
+    model.draft('The harbor falls quiet.');
+    await engine.retry();
+    expect(host.chat.at(-1)?.role).toBe('gm');
+    expect(host.persisted.campaign!.recoveryState.status).toBe('ok');
+    const count=model.calls.length;
+    // Simulate the stale error stored by the previous release.
+    c.recoveryState=structuredClone(error);
+    c.recoveryState.diagnostic!.messages--;
+    await engine.reconcile('different turn',{allowModel:false});
+    expect(c.recoveryState.status).toBe('error');
+    c.recoveryState=structuredClone(error);
+    await engine.reconcile('landed',{allowModel:false});
+    expect(c.recoveryState.status).toBe('ok');
+    expect(host.persisted.campaign!.recoveryState.status).toBe('ok');
+    expect(model.calls).toHaveLength(count);
+    expect(model.tasks('draft')).toHaveLength(1);
+  });
   it('separates a recovered analysis retry from three rejected drafts, even after reload without debug mode', async () => {
     const { engine, model, host } = await setup();
     model.rules.unshift({ task: 'discover', raw: 'PRIVATE_PROVIDER_BODY', once: true, respond: () => ({}) });

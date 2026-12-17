@@ -65,7 +65,10 @@ try{
   const a=page.locator('#ce-atlas'),s=page.locator('#ce-studio');
   const click=k=>a.locator('[data-do='+k+']').click();
   const count=()=>page.evaluate(()=>calls.length);
-  const open=async()=>{await s.locator('[data-do=atlas]').click();await a.locator('footer').getByText(/扫描完成/).waitFor();};
+  const open=async()=>{
+    await s.locator('[data-do=atlas]').click();await a.locator('footer').getByText(/扫描完成/).waitFor();
+    await a.locator('.at-config:has(#at-size) > summary').click();
+  };
   const check=async()=>{
     const overflow=await a.evaluate(d=>[d,...d.querySelectorAll('main,section,header,footer,article,nav,.ws-row,#at-list')].filter(el=>el.clientWidth&&el.scrollWidth>el.clientWidth+2).map(el=>[el.tagName,el.className,el.scrollWidth,el.clientWidth]));
     assert.deepEqual(overflow,[]);
@@ -81,16 +84,18 @@ try{
   await click('bulk');await click('yes');
   await a.locator('#at-list button').filter({hasText:'大雾'}).click();
   assert.equal(await a.locator('[data-do=draft]').isDisabled(),true);
+  await click('partialDraft');await a.locator('.ws-message').getByText(/仅采用已确认/).waitFor();await click('back');
   await shot('atlas-desktop');
   for(const [width,height] of [[390,844],[320,640],[844,390]]){
     await page.setViewportSize({width,height});
     for(const i of [0,1,2]){
-      await a.locator('nav button').nth(i).click();await check();
+      await a.locator('nav [data-pane="'+i+'"]').click();await check();
       if(width===390)await shot('atlas-mobile-'+i);
     }
   }
   await a.locator('[data-key=condition]').fill('商船在海上遭遇浓雾');
-  await click('approve');await click('save');assert.equal(saved,undefined);await click('yes');
+  await click('approve');await a.locator('nav [data-step=apply]').click();
+  await click('save');assert.equal(saved,undefined);await click('yes');
   await a.locator('footer').getByText(/资料已保存/).waitFor();
   const w=JSON.parse(saved);
   assert.equal(w.sandbox.hints[0].condition,'商船在海上遭遇浓雾');
@@ -135,7 +140,7 @@ try{
   for(const [width,height] of [[320,640],[844,390],[390,844]]){
     await page.setViewportSize({width,height});
     for(const i of [0,1,2]){
-      await a.locator('nav button').nth(i).click();await check();
+      await a.locator('nav [data-pane="'+i+'"]').click();await check();
       if(width===390&&i===1)await shot('periods-mobile');
     }
   }
@@ -143,6 +148,22 @@ try{
   await click('close');await open();
   assert.match(await a.locator('#at-cost').innerText(),/剩余约 2 次/);
   await click('run');await click('yes');await a.locator('footer').getByText(/本轮终审完成/).waitFor();
+  assert.equal(await count(),9);
+  await click('original');
+  const ref=a.locator('.at-original');
+  assert.equal(await ref.locator('label').count(),1);
+  await a.locator('.at-choose input').fill('不存在');
+  assert.equal(await ref.locator('label:visible').count(),0);
+  await a.locator('.at-choose input').fill('白帆');
+  await a.locator('.at-choose button').first().click();
+  assert.equal(await ref.locator('input').isChecked(),true);
+  for(const [width,height] of [[320,640],[844,390],[390,844]]){
+    await page.setViewportSize({width,height});await check();
+    assert.ok(await ref.locator('label span').evaluate(el=>el.clientWidth>=170&&el.parentElement.scrollWidth<=el.parentElement.clientWidth+1));
+    assert.ok(await a.locator('[data-do=yes]').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
+  }
+  await shot('original-mobile');
+  await page.setViewportSize({width:1440,height:920});await click('back');
   assert.equal(await count(),9);
   assert.equal(await page.evaluate(()=>calls.slice(7).some(x=>JSON.stringify(x).includes('渡船离港'))),false);
   await click('bulk');await click('yes');await click('save');await click('yes');
@@ -192,6 +213,7 @@ try{
   });
   await open();await click('rough');
   await a.locator('#at-period').selectOption({label:'2020 年 8 月 · 1 段'});await click('period');
+  await a.locator('.at-books > summary').click();
   assert.match(await a.locator('#at-stats').innerText(),/机制 2 条、纯排版 0 条/);
   await click('scout');assert.equal(await count(),11);
   assert.match(await a.locator('.ws-message').innerText(),/3 段未定原文/);
@@ -217,7 +239,7 @@ try{
   for(const [width,height] of [[320,640],[844,390],[390,844]]){
     await page.setViewportSize({width,height});
     for(const i of [0,1,2]){
-      await a.locator('nav button').nth(i).click();
+      await a.locator('nav [data-pane="'+i+'"]').click();
       if(i===0)await a.locator('#at-scout').evaluate(el=>el.scrollIntoView({block:'start'}));
       await check();
       if(width===390)await shot('scout-mobile-'+i);
@@ -236,6 +258,7 @@ try{
   assert.doesNotMatch(saved,/任务进度仍待核对|各个时期|旅客|stat_data|doNotRead/);
   assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(calls.slice(13))),/任务进度仍待核对|各个时期|旅客|stat_data|doNotRead/);
   assert.equal(JSON.parse(saved).sandbox.hints[0].kind,'rule');
+  await a.locator('.at-config:has(#at-recovery) > summary').click();
   await click('clear');await click('yes');await a.locator('footer').getByText(/本机解析缓存已清除/).waitFor();
   assert.match(await a.locator('#at-coverage').innerText(),/待查 3 段/);
   assert.deepEqual(errors,[]);

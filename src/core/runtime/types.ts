@@ -4,7 +4,7 @@ import type { CanonPack, FactDelta, FactValue, Id, LedgerRecord, NatureVersion, 
 export const STORAGE_VERSION = 1;
 /** Release version: shown to users, and written into campaigns and backups as the version that made them (kept equal
  *  to package.json/manifest.json by a unit test). */
-export const ENGINE_RELEASE = '1.74.0';
+export const ENGINE_RELEASE = '1.88.0';
 
 export type RecordDraft = Omit<LedgerRecord, 'sequence' | 'branchId' | 'commitId'>;
 
@@ -196,7 +196,31 @@ export interface Binding {
   mode: 'new' | 'existing';
 }
 
+/** A reviewed, optional schedule for an existing save. Never an occurrence or hard anchor. */
+export interface OriginalEvent {
+  id:string; tick:number; title:string; summary:string; source:string; timeNote:string;
+  /** Added only when a new authoring draft is accepted. Old ranks stay valid. */
+  story?:import('./story-class').StoryClass;
+  /** Optional, local to the author and this reference. Only facts and times are sent to the narrator. */
+  causeId?:string; causeNote?:string; editNote?:string; edited?:boolean; openingDay?:number;
+}
+export interface OriginalOrder {
+  version:1; ids:string[]; startId:string;
+  /** A fresh key when the user deliberately rewinds to a previously enacted step. */
+  restart?:string;
+}
 export interface CampaignData {
+  /** Display-only corrections. Never part of replay, story progress or model prompts. */
+  alignmentMarks?:import('./alignment-marks').StoredAlignmentMark[];
+  alignmentVersion?:number;
+  alignmentReview?:import('./alignment-marks').StoredReview;
+  originalOrder?:OriginalOrder;
+  originalLine?:OriginalEvent[];
+  originalOmissions?:string[];
+  originalVersion?:number;
+  /** A classification-only edit must not invalidate paid checks for this same text. */
+  originalReviewVersion?:number;
+
   storageVersion: number;
   engineVersion: string;
   enabled: boolean;
@@ -257,6 +281,8 @@ export interface CampaignData {
   /** The player's profile read from their Persona, one revision per identity change; each takes effect after
    *  its anchor message (null: from the start). Its runtime entities enter history as a persona_seed record. */
   playerProfiles?: ProfileRevision[];
+  /** Explicit, reversible link for this campaign's player. Never rewrites the pack or earlier interpretations. */
+  playerIdentity?: { playerId: Id; sourceId: Id; packHash: string };
   /** A Persona the player chose to keep out of this game (hash): no "identity changed" prompt for it. */
   personaKeptHash?: string;
   /** Derived, rebuildable cache of the narrative-integration analysis (never history). */

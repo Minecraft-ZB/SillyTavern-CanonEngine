@@ -24,6 +24,7 @@ export async function readSource(file:File){
   try{return new TextDecoder('utf-8',{fatal:true}).decode(bytes);}
   catch{return new TextDecoder('gb18030',{fatal:true}).decode(bytes);}
 }
+export const changedPanel:{save?:(key:string,data:Record<string,unknown>)=>void}={};
 export function account(){
   const c=ctx();
   return c.currentUser?.handle?sha256(c.currentUser.handle):c.accountsEnabled===false?'single':'';
@@ -49,13 +50,14 @@ export function localRecord<T>(owner:string,key:string,action:'read'|'write'|'de
 export function draftFile(owner:string,action:'read'|'write'|'delete',draft?:Draft){
   return localRecord<Draft>(owner,owner,action,draft);
 }
-// A re-opened library pack or download recovers only the local author's flags.
+// A re-opened library pack or download recovers only this account's private flags.
 // Byte-for-byte keying prevents matching a different revision by id or title.
 export async function timeIndex(owner:string,text:string,checks?:Draft['checks']){
   const key='dates:'+owner+':'+sha256(text);
   if(checks){
     const flags=Object.fromEntries(Object.entries(checks).map(([id,c])=>[id,{day:c.day,clock:c.clock,end:c.end}]));
     await localRecord(owner,key,'write',flags);
+    changedPanel.save?.('dates.'+sha256(text),flags);
     return;
   }
   return localRecord<Record<string,TimeCheck>>(owner,key,'read');

@@ -27,6 +27,32 @@ async function setup(){
   return {engine,host,model,c,config,context,st:host as unknown as StHost,cp,service};
 }
 describe('native family and independent projections',()=>{
+  it('discovers opt-in account support without an old family and rejects other accounts, cards and saves',async()=>{
+    const {context,c,st,service}=await setup();
+    vi.resetModules();
+    for(const suffix of ['CHECKPOINT','FAMILY','CHARACTER'])vi.stubGlobal('__CANON_'+suffix+'__','');
+    vi.stubGlobal('location',{origin:'https://host.test'});
+    Object.assign(context,{getRequestHeaders:()=>({})});
+    const config={owner:'tester',universal:true};
+    const fetch=vi.fn(async(url:any)=>new Response(JSON.stringify(String(url).endsWith('checkpoint.local.json')?
+      {version:2,universal:true}:{version:2,namespace:hash(['owner',config.owner])})));
+    vi.stubGlobal('fetch',fetch);
+    const cp=await import('../../src/hosts/sillytavern/checkpoint');
+    expect(cp.matches(st)).toBe(false);
+    await cp.loadLocalBinding('https://host.test/extension/dist/index.js');
+    await cp.discoverMemory();
+    const t={scope:cp.checkpointScope(st),file:c.chatId+'.jsonl',character:'character'};
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(t.scope).toHaveLength(64);
+    expect(()=>service.verifyFamily(config,t,c)).not.toThrow();
+    for(const other of [{owner:'other',universal:true},{...config,universal:false}])
+      expect(()=>service.verifyFamily(other,t,c)).toThrow();
+    for(const change of [{branchId:'changed'},{enabled:false},{pendingTransaction:{}},{chatId:'changed'}])
+      expect(()=>service.verifyFamily(config,t,{...c,...change})).toThrow();
+    context.characters[0].avatar='next.png';
+    expect(cp.checkpointScope(st)).not.toBe(t.scope);
+    expect(()=>service.verifyFamily(config,{...t,character:'next'},c)).toThrow();
+  });
   it('recognizes children, copied files with the same integrity, descendants and moves without enabling their parent',async()=>{
     const {engine,host,c,config,context,st,cp,service}=await setup();
     const root=c.branchId,keys=new Set<string>(),scopes=new Set<string>();
