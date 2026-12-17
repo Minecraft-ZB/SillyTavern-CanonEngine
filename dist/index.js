@@ -5064,7 +5064,7 @@ function assetContext(c, query, player, scene, name3) {
 // src/core/runtime/card-bridge.ts
 function authority(b) {
   const parts2 = [b?.money ? "\u8D44\u91D1\u4E0E\u501F\u8D37" : "", b?.items ? "\u7269\u54C1\u4E0E\u88C5\u5907" : ""].filter(Boolean);
-  return parts2.length ? "\u73A9\u5BB6" + parts2.join("\u3001") + "\u7531\u539F\u5361\u7EF4\u62A4\u3002\u7F16\u5E74\u53F2\u6682\u505C\u8FD9\u4E9B\u9879\u76EE\u7684\u767B\u8BB0\u3001\u7ED3\u7B97\u548C\u65E7\u503C\u5F15\u7528\u3002" : "";
+  return parts2.length ? "\u73A9\u5BB6" + parts2.join("\u3001") + "\u7531\u539F\u5361\u7EF4\u62A4\u3002\u4E16\u754C\u7EC7\u673A\u6682\u505C\u8FD9\u4E9B\u9879\u76EE\u7684\u767B\u8BB0\u3001\u7ED3\u7B97\u548C\u65E7\u503C\u5F15\u7528\u3002" : "";
 }
 function blocked(r, b, player) {
   return (!player || r.people.includes(player)) && r.refs.some((k) => k.startsWith("i") ? b.items : b.money);
@@ -44225,8 +44225,8 @@ var CanonEngine = class _CanonEngine {
     this.packUnreadable = errors.slice(0, 3).map((e) => `${e.path} ${e.message}`).join("; ");
     const what = `${c.packRef?.title || c.packRef?.packId || c.packSnapshot?.title || "?"} v${c.packVersion}`;
     return new EngineError("pack_outdated", this.tr(
-      `\u672C\u5BF9\u8BDD\u7684\u5386\u53F2\u5305\uFF08${what}\uFF09\u662F\u65E7\u683C\u5F0F\uFF0C\u8FD9\u4E00\u7248 Canon Engine \u8BFB\u4E0D\u4E86\uFF08${this.packUnreadable}\uFF09\u3002\u8BF7\u7528\u300C\u66F4\u6362\u5386\u53F2\u5305\u300D\u6362\u6210\u65B0\u7248\u5386\u53F2\u5305\uFF08\u4F1A\u5148\u5BFC\u51FA\u5907\u4EFD\uFF09\uFF1B\u5BF9\u8BDD\u91CC\u7684\u6D88\u606F\u90FD\u4E0D\u53D8\uFF0C\u6362\u5305\u540E\u6309\u65B0\u5305\u91CD\u65B0\u68C0\u67E5\u3002`,
-      `The history pack of this chat (${what}) is in an older format this version of Canon Engine does not read (${this.packUnreadable}). Use Update pack to change to a current pack (a backup is exported first); the chat's messages stay as they are and are checked again against the new pack.`
+      `\u672C\u5BF9\u8BDD\u7684\u5386\u53F2\u5305\uFF08${what}\uFF09\u662F\u65E7\u683C\u5F0F\uFF0C\u8FD9\u4E00\u7248\u4E16\u754C\u7EC7\u673A\u8BFB\u4E0D\u4E86\uFF08${this.packUnreadable}\uFF09\u3002\u8BF7\u7528\u300C\u66F4\u6362\u5386\u53F2\u5305\u300D\u6362\u6210\u65B0\u7248\u5386\u53F2\u5305\uFF08\u4F1A\u5148\u5BFC\u51FA\u5907\u4EFD\uFF09\uFF1B\u5BF9\u8BDD\u91CC\u7684\u6D88\u606F\u90FD\u4E0D\u53D8\uFF0C\u6362\u5305\u540E\u6309\u65B0\u5305\u91CD\u65B0\u68C0\u67E5\u3002`,
+      `The history pack of this chat (${what}) is in an older format this version of \u4E16\u754C\u7EC7\u673A does not read (${this.packUnreadable}). Use Update pack to change to a current pack (a backup is exported first); the chat's messages stay as they are and are checked again against the new pack.`
     ));
   }
   /** Store a pack and check the stored copy; returns its reference. */
@@ -44314,7 +44314,7 @@ var CanonEngine = class _CanonEngine {
    *  (it is cancelled: what it would work out is for the campaign as it was; rebuilds already waiting run without
    *  the model). The change does its own rebuild inside, with reconcileInner. */
   async change(fn) {
-    if (this.opActive) throw new EngineError("incompatible_adapter", "Canon Engine is working on a reply; try again when it is done.");
+    if (this.opActive) throw new EngineError("incompatible_adapter", "\u4E16\u754C\u7EC7\u673A is working on a reply; try again when it is done.");
     return this.changeNow(fn);
   }
   async changeNow(fn) {
@@ -44379,8 +44379,8 @@ var CanonEngine = class _CanonEngine {
     });
   }
   async bindNow(packText, opts, verify) {
-    if (!this.host.chatId()) throw new EngineError("incompatible_adapter", "No chat is open. Open a character chat first, then enable Canon Engine for it.");
-    if (this.host.isGroup()) throw new EngineError("incompatible_adapter", "Group chats are not supported yet (no validated designated-GM adapter). Canon Engine was not activated.");
+    if (!this.host.chatId()) throw new EngineError("incompatible_adapter", "No chat is open. Open a character chat first, then enable \u4E16\u754C\u7EC7\u673A for it.");
+    if (this.host.isGroup()) throw new EngineError("incompatible_adapter", "Group chats are not supported yet (no validated designated-GM adapter). \u4E16\u754C\u7EC7\u673A was not activated.");
     const r = validatePackText(packText);
     if (!r.ok || !r.loaded) throw new EngineError("invalid_pack", r.errors.map((e) => `${e.path}: ${e.message}`).join("\n"));
     const L = r.loaded;
@@ -44911,7 +44911,7 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
         const to = jumpOf(s);
         if (to !== null) timeJumpTo = Math.max(timeJumpTo ?? tick2, to);
       } else if (s.kind === "ooc_config_request") {
-        configRequests.push(`Out-of-character request "${s.quote}" was not applied to the engine. Use Canon Engine settings to change the binding or disable it.`);
+        configRequests.push(`Out-of-character request "${s.quote}" was not applied to the engine. Use \u4E16\u754C\u7EC7\u673A settings to change the binding or disable it.`);
       } else {
         intents.push({ quote: s.quote, summary: `[${s.kind}] ${s.summary}` });
       }
@@ -45585,7 +45585,7 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
    *  mode) also each draft's text and the reviewer's notes that did not block it. */
   failureReport(trace, tm, drafts = false) {
     const dur = (ms) => ms >= 6e4 ? `${Math.floor(ms / 6e4)}m${Math.round(ms % 6e4 / 1e3)}s` : `${Math.round(ms / 1e3)}s`;
-    const lines2 = [`Canon Engine ${ENGINE_RELEASE} \u2014 ${trace.outcome === "committed" ? "turn" : `${trace.outcome} turn`} (${trace.op}) at ${new Date(this.host.now()).toLocaleString()}, took ${dur(tm.totalMs)}`];
+    const lines2 = [`\u4E16\u754C\u7EC7\u673A ${ENGINE_RELEASE} \u2014 ${trace.outcome === "committed" ? "turn" : `${trace.outcome} turn`} (${trace.op}) at ${new Date(this.host.now()).toLocaleString()}, took ${dur(tm.totalMs)}`];
     if (trace.outcome !== "committed") lines2.push("", `Error: ${trace.error || "(unknown)"}`);
     if (!trace.attempts.length) lines2.push("", "No draft was reviewed.");
     trace.attempts.forEach((a, i) => {
@@ -45779,7 +45779,7 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
    *  "model request timed out after 300s". */
   draftTimeoutMessage() {
     const s = Math.round(this.settings.draftTimeoutMs / 1e3);
-    return `the story model did not finish the reply within ${s}s (the reply timeout, draftTimeoutMs = ${this.settings.draftTimeoutMs}). A reasoning model can think for minutes before writing: lower its reasoning effort (e.g. reasoning_effort in the story connection's extra body parameters), or raise "Reply timeout (ms)" in the Canon Engine advanced settings. The provider may still bill what it generated before the stop.`;
+    return `the story model did not finish the reply within ${s}s (the reply timeout, draftTimeoutMs = ${this.settings.draftTimeoutMs}). A reasoning model can think for minutes before writing: lower its reasoning effort (e.g. reasoning_effort in the story connection's extra body parameters), or raise "Reply timeout (ms)" in the \u4E16\u754C\u7EC7\u673A advanced settings. The provider may still bill what it generated before the stop.`;
   }
   debugLog(kind, data) {
     if (this.settings.debug) this.host.log("debug", `[${kind}]`, data);
@@ -45792,11 +45792,11 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
     const c0 = this.campaign();
     if (!c0 || !c0.enabled) return false;
     if (this.host.isGroup()) {
-      this.notice("error", "Canon Engine does not support group chats; generation was blocked to avoid an unprotected turn.");
+      this.notice("error", "\u4E16\u754C\u7EC7\u673A does not support group chats; generation was blocked to avoid an unprotected turn.");
       return false;
     }
     if (this.isBusy()) {
-      this.notice("warn", "Canon Engine is already working on a reply. Wait or cancel it first.");
+      this.notice("warn", "\u4E16\u754C\u7EC7\u673A is already working on a reply. Wait or cancel it first.");
       return false;
     }
     if (this.host.isWriter && !this.host.isWriter()) {
@@ -46795,8 +46795,8 @@ ${persona.description}`, pack2).map((l) => `${l.title}${l.via === "related" ? " 
       }
     }));
     if (unchecked.length) this.notice("warn", this.tr(
-      `\u672C\u5C40\u8BBE\u5B9A\uFF1A\u6709 ${unchecked.length} \u6761\u6CA1\u80FD\u68C0\u67E5\uFF08\u6A21\u578B\u8D85\u65F6\u6216\u8FDE\u7EED\u51FA\u9519\u4E24\u6B21\uFF09\uFF0C\u5DF2\u5217\u5728 Canon Engine \u9762\u677F\u91CC\uFF0C\u70B9\u300C\u91CD\u65B0\u68C0\u67E5\u300D\u518D\u67E5\u3002`,
-      `This game's world: ${unchecked.length} text(s) could not be checked (the model timed out or failed twice); they are listed in the Canon Engine panel \u2014 Check again checks them.`
+      `\u672C\u5C40\u8BBE\u5B9A\uFF1A\u6709 ${unchecked.length} \u6761\u6CA1\u80FD\u68C0\u67E5\uFF08\u6A21\u578B\u8D85\u65F6\u6216\u8FDE\u7EED\u51FA\u9519\u4E24\u6B21\uFF09\uFF0C\u5DF2\u5217\u5728\u4E16\u754C\u7EC7\u673A\u9762\u677F\u91CC\uFF0C\u70B9\u300C\u91CD\u65B0\u68C0\u67E5\u300D\u518D\u67E5\u3002`,
+      `This game's world: ${unchecked.length} text(s) could not be checked (the model timed out or failed twice); they are listed in the \u4E16\u754C\u7EC7\u673A panel \u2014 Check again checks them.`
     ));
     await this.flushMemo();
     const res = worldResults(items3, [known2, ...outs]);
@@ -46957,8 +46957,8 @@ ${lines2.join("\n")}`;
     if (!samePersona(latest2.profile.personaHash, persona) && !samePersona(c.personaKeptHash, persona) && this.personaNoticeHash !== h) {
       this.personaNoticeHash = h;
       this.notice("warn", this.tr(
-        `\u5F53\u524D\u7684 Persona\uFF08"${persona.name}"\uFF09\u548C\u672C\u5C40\u7684\u73A9\u5BB6\uFF08"${latest2.profile.personaName}"\uFF09\u4E0D\u540C\u3002\u672C\u5C40\u4F1A\u4FDD\u7559\u539F\u6765\u7684\u8EAB\u4EFD\uFF0C\u76F4\u5230\u4F60\u5728 Canon Engine \u9762\u677F\u91CC\u9009\u300C\u66F4\u65B0\u672C\u5C40\u8EAB\u4EFD\u300D\uFF08\u9009\u300C\u4FDD\u7559\u672C\u5C40\u8EAB\u4EFD\u300D\u5219\u4E0D\u518D\u63D0\u793A\uFF09\u3002`,
-        `The active Persona ("${persona.name}") differs from this game's player ("${latest2.profile.personaName}"). This game keeps its identity until you choose Update this game's identity in the Canon Engine panel (or Keep this game's identity to stop this notice).`
+        `\u5F53\u524D\u7684 Persona\uFF08"${persona.name}"\uFF09\u548C\u672C\u5C40\u7684\u73A9\u5BB6\uFF08"${latest2.profile.personaName}"\uFF09\u4E0D\u540C\u3002\u672C\u5C40\u4F1A\u4FDD\u7559\u539F\u6765\u7684\u8EAB\u4EFD\uFF0C\u76F4\u5230\u4F60\u5728\u4E16\u754C\u7EC7\u673A\u9762\u677F\u91CC\u9009\u300C\u66F4\u65B0\u672C\u5C40\u8EAB\u4EFD\u300D\uFF08\u9009\u300C\u4FDD\u7559\u672C\u5C40\u8EAB\u4EFD\u300D\u5219\u4E0D\u518D\u63D0\u793A\uFF09\u3002`,
+        `The active Persona ("${persona.name}") differs from this game's player ("${latest2.profile.personaName}"). This game keeps its identity until you choose Update this game's identity in the \u4E16\u754C\u7EC7\u673A panel (or Keep this game's identity to stop this notice).`
       ));
     }
   }
@@ -47004,7 +47004,7 @@ ${lines2.join("\n")}`;
   /** 重新评估 (尚未发生的可能接触): ask the world-reaction step again now, ignoring the cached result. Suggestions
    *  only — nothing is recorded; the next turn offers the GM one of the new ones. */
   async refreshIntegration() {
-    if (this.opActive) throw new EngineError("incompatible_adapter", "Canon Engine is working on a reply; try again when it is done.");
+    if (this.opActive) throw new EngineError("incompatible_adapter", "\u4E16\u754C\u7EC7\u673A is working on a reply; try again when it is done.");
     const prof = this.playerProfile();
     if (!this.campaign() || !this.current || !prof) throw new EngineError("incompatible_adapter", "Narrative integration is not active in this chat.");
     const abort = new AbortController();
@@ -47270,7 +47270,7 @@ ${lines2.join("\n")}`;
     } catch {
       throw new EngineError("invalid_pack", "backup is not valid JSON");
     }
-    if (data.format !== "canon-engine-backup" || !data.campaign) throw new EngineError("invalid_pack", "not a Canon Engine backup file");
+    if (data.format !== "canon-engine-backup" || !data.campaign) throw new EngineError("invalid_pack", "not a \u4E16\u754C\u7EC7\u673A backup file");
     if ((data.version || 0) > STORAGE_VERSION) throw new EngineError("incompatible_adapter", "backup was written by a newer storage version");
     const camp = data.campaign;
     if (!camp.packSnapshot) throw new EngineError("invalid_pack", "the backup does not contain its history pack");
@@ -47340,7 +47340,7 @@ ${lines2.join("\n")}`;
   async forceComplete(eventId) {
     const c = this.campaign();
     if (!c || !this.current) throw new EngineError("incompatible_adapter", "engine state unavailable");
-    if (this.opActive) throw new EngineError("incompatible_adapter", "Canon Engine is working on a reply; wait or cancel it first.");
+    if (this.opActive) throw new EngineError("incompatible_adapter", "\u4E16\u754C\u7EC7\u673A is working on a reply; wait or cancel it first.");
     this.assertReplayComplete();
     const state0 = this.current.replay.state;
     if (state0.dispositions.get(eventId)?.disposition === "occurred") return;
@@ -47364,14 +47364,14 @@ ${lines2.join("\n")}`;
   assertReplayComplete() {
     const issue2 = this.current?.replay.issue;
     if (!issue2) return;
-    throw new EngineError("incompatible_adapter", `Canon Engine is stopped at message ${issue2.index} (${issue2.status}): ${(issue2.reasons[0] || "").slice(0, 160)} ${this.tr(" \u2014\u2014 \u8BF7\u5148\u5904\u7406\u5B83\uFF08\u300C\u91CD\u8BD5\u300D\u4F1A\u91CD\u65B0\u68C0\u67E5\uFF09\uFF0C\u518D\u8BD5\u4E00\u6B21\u3002", " \u2014 resolve that first (Retry re-checks it), then try again.")}`);
+    throw new EngineError("incompatible_adapter", `\u4E16\u754C\u7EC7\u673A is stopped at message ${issue2.index} (${issue2.status}): ${(issue2.reasons[0] || "").slice(0, 160)} ${this.tr(" \u2014\u2014 \u8BF7\u5148\u5904\u7406\u5B83\uFF08\u300C\u91CD\u8BD5\u300D\u4F1A\u91CD\u65B0\u68C0\u67E5\uFF09\uFF0C\u518D\u8BD5\u4E00\u6B21\u3002", " \u2014 resolve that first (Retry re-checks it), then try again.")}`);
   }
   /** 当前时空: move the scene to a time frame by hand (the reviewer missed a move between frames). Anchored after the
    *  last message like 强制完成; later replies are told the new frame. */
   async setSceneFrame(frameId) {
     const c = this.campaign();
     if (!c || !this.current) throw new EngineError("incompatible_adapter", "engine state unavailable");
-    if (this.opActive) throw new EngineError("incompatible_adapter", "Canon Engine is working on a reply; wait or cancel it first.");
+    if (this.opActive) throw new EngineError("incompatible_adapter", "\u4E16\u754C\u7EC7\u673A is working on a reply; wait or cancel it first.");
     const pack2 = this.pack();
     if (frameId !== MAIN_FRAME && !pack2.frames.frames.has(frameId)) throw new EngineError("incompatible_adapter", `unknown time frame "${frameId}"`);
     this.assertReplayComplete();
@@ -47402,7 +47402,7 @@ ${lines2.join("\n")}`;
   async undoForce(eventId) {
     const c = this.campaign();
     if (!c) return;
-    if (this.opActive) throw new EngineError("incompatible_adapter", "Canon Engine is working on a reply; wait or cancel it first.");
+    if (this.opActive) throw new EngineError("incompatible_adapter", "\u4E16\u754C\u7EC7\u673A is working on a reply; wait or cancel it first.");
     await this.exclusive(async () => {
       c.manualRecords = (c.manualRecords || []).filter((m) => m.record.packEventId !== eventId);
       c.configRevisions.push({ at: this.host.now(), summary: `undid forced completion: ${eventId}` });
@@ -47419,7 +47419,7 @@ ${lines2.join("\n")}`;
   async concludeEvent(eventId) {
     const c = this.campaign();
     if (!c || !this.current) throw new EngineError("incompatible_adapter", "engine state unavailable");
-    if (this.opActive) throw new EngineError("incompatible_adapter", "Canon Engine is working on a reply; wait or cancel it first.");
+    if (this.opActive) throw new EngineError("incompatible_adapter", "\u4E16\u754C\u7EC7\u673A is working on a reply; wait or cancel it first.");
     this.assertReplayComplete();
     const pack2 = this.pack();
     const t2 = pack2.timeIndex.find((x) => x.id === eventId);
@@ -47472,7 +47472,7 @@ ${lines2.join("\n")}`;
   async linkEvent(eventId, occurrenceIds, disposition) {
     const c = this.campaign();
     if (!c || !this.current) throw new EngineError("incompatible_adapter", "engine state unavailable");
-    if (this.opActive) throw new EngineError("incompatible_adapter", "Canon Engine is working on a reply; wait or cancel it first.");
+    if (this.opActive) throw new EngineError("incompatible_adapter", "\u4E16\u754C\u7EC7\u673A is working on a reply; wait or cancel it first.");
     this.assertReplayComplete();
     if (!occurrenceIds.length) throw new EngineError("incompatible_adapter", "Choose at least one story event to link.");
     const linked = await this.withRelations(linkedCompletion(this.pack(), this.current.replay.state, eventId, occurrenceIds, disposition), "link_event");
@@ -47518,7 +47518,7 @@ ${lines2.join("\n")}`;
   async reanalyzeOccurrences(occIds) {
     const c = this.campaign();
     if (!c || !this.current) throw new EngineError("incompatible_adapter", "engine state unavailable");
-    if (this.opActive) throw new EngineError("incompatible_adapter", "Canon Engine is working on a reply; wait or cancel it first.");
+    if (this.opActive) throw new EngineError("incompatible_adapter", "\u4E16\u754C\u7EC7\u673A is working on a reply; wait or cancel it first.");
     const src = this.occurrenceSources(occIds);
     if (!src.length) throw new EngineError("incompatible_adapter", "These events were not recorded from a chat message (starting history or added by hand); there is nothing to re-analyse.");
     await this.exclusive(async () => {
@@ -47538,7 +47538,7 @@ ${lines2.join("\n")}`;
   async reanalyzeEvent(eventId) {
     const c = this.campaign();
     if (!c || !this.current) throw new EngineError("incompatible_adapter", "engine state unavailable");
-    if (this.opActive) throw new EngineError("incompatible_adapter", "Canon Engine is working on a reply; wait or cancel it first.");
+    if (this.opActive) throw new EngineError("incompatible_adapter", "\u4E16\u754C\u7EC7\u673A is working on a reply; wait or cancel it first.");
     if (this.current.index.afterStory(eventId).length) return this.mergeAfterStory(eventId);
     const src = this.reanalyzableSource(eventId);
     if (!src) throw new EngineError("incompatible_adapter", this.tr("\u8FD9\u4E2A\u7ED3\u679C\u4E0D\u662F\u4ECE\u804A\u5929\u6D88\u606F\u91CC\u8BB0\u4E0B\u7684\uFF08\u5F00\u5C40\u5386\u53F2\u6216\u300C\u5F3A\u5236\u5B8C\u6210\u300D\uFF09\uFF0C\u6CA1\u6709\u53EF\u91CD\u65B0\u5206\u6790\u7684\u5185\u5BB9\u3002", "This result was not recorded from a chat message (starting history or Force complete); there is nothing to re-analyse."));
@@ -47672,7 +47672,7 @@ ${lines2.join("\n")}`;
   async digestEvents(signal) {
     const c = this.campaign();
     if (!c || !this.current) throw new EngineError("incompatible_adapter", "engine state unavailable");
-    if (this.opActive) throw new EngineError("incompatible_adapter", "Canon Engine is working on a reply; wait or cancel it first.");
+    if (this.opActive) throw new EngineError("incompatible_adapter", "\u4E16\u754C\u7EC7\u673A is working on a reply; wait or cancel it first.");
     const state2 = this.current.replay.state;
     const origin = c.binding.originDate || null;
     const names4 = (ids) => ids.map((x) => this.current.index.entityName(x)).join("\u3001");
@@ -47773,7 +47773,7 @@ ${lines2.join("\n")}`;
    *  state of someone (null: taken away), someone's 对抗倾向 (null: back to what the pack or play says) — kept as a
    *  record after the current last message, like the panel's relation changes. */
   async editCombat(change) {
-    if (this.opActive) throw new EngineError("incompatible_adapter", "Canon Engine is working on a reply; try again when it is done.");
+    if (this.opActive) throw new EngineError("incompatible_adapter", "\u4E16\u754C\u7EC7\u673A is working on a reply; try again when it is done.");
     const c = this.campaign();
     if (!c || !this.current) return;
     const rec = panelRecord(this.current.index, change, this.current.replay.state.clock.lo, this.playerProfile()?.profile.playerId ?? null);
@@ -47797,7 +47797,7 @@ ${lines2.join("\n")}`;
   }
   /** 主动敌对 from the panel: take a grudge away, or add one; a record like any other. */
   async editHostility(change) {
-    if (this.opActive) throw new EngineError("incompatible_adapter", "Canon Engine is working on a reply; try again when it is done.");
+    if (this.opActive) throw new EngineError("incompatible_adapter", "\u4E16\u754C\u7EC7\u673A is working on a reply; try again when it is done.");
     const c = this.campaign();
     if (!c || !this.current) return false;
     const rec = hostilityPanelRecord(this.current.index, change, this.current.replay.state.clock.lo, this.playerProfile()?.profile.playerId ?? null);
@@ -47818,7 +47818,7 @@ ${lines2.join("\n")}`;
    *  (deny), or the player's own earlier word taken back (undo: the panel's record). False: nobody by that name, or
    *  nothing to take back. */
   async editNames(change) {
-    if (this.opActive) throw new EngineError("incompatible_adapter", "Canon Engine is working on a reply; try again when it is done.");
+    if (this.opActive) throw new EngineError("incompatible_adapter", "\u4E16\u754C\u7EC7\u673A is working on a reply; try again when it is done.");
     const c = this.campaign();
     if (!c || !this.current) return false;
     const idx = this.current.index;
@@ -48006,7 +48006,7 @@ ${lines2.join("\n")}`;
    *  as a UI decision after the current last message (the same stance, quote and time limit, with the flag), so it
    *  is replayed like the others and follows edits, swipes and branches. */
   async setDecisionStrong(scopeKind, scopeRef, strong) {
-    if (this.opActive) throw new EngineError("incompatible_adapter", "Canon Engine is working on a reply; try again when it is done.");
+    if (this.opActive) throw new EngineError("incompatible_adapter", "\u4E16\u754C\u7EC7\u673A is working on a reply; try again when it is done.");
     const c = this.campaign();
     const st = this.current?.replay.state;
     if (!c || !st) return;
@@ -48034,7 +48034,7 @@ ${lines2.join("\n")}`;
   /** 接受 / 拒绝 / 完成 / 重新接受 on a contact (叙事融入 panel): the player's decision on that matter, kept as a UI
    *  decision after the current last message and replayed like one in a message (scope: that contact). */
   async answerContact(recordId, stance) {
-    if (this.opActive) throw new EngineError("incompatible_adapter", "Canon Engine is working on a reply; try again when it is done.");
+    if (this.opActive) throw new EngineError("incompatible_adapter", "\u4E16\u754C\u7EC7\u673A is working on a reply; try again when it is done.");
     const c = this.campaign();
     const st = this.current?.replay.state;
     const k = st?.contacts.find((x) => x.recordId === recordId);
@@ -48062,7 +48062,7 @@ ${lines2.join("\n")}`;
   /** 允许再次接触: an explicit UI decision that reopens a scope the player declined (kept as their decision, after
    *  the current last message; replayed like a decision in a message). */
   async reopenScope(scopeKind, scopeRef, label3) {
-    if (this.opActive) throw new EngineError("incompatible_adapter", "Canon Engine is working on a reply; try again when it is done.");
+    if (this.opActive) throw new EngineError("incompatible_adapter", "\u4E16\u754C\u7EC7\u673A is working on a reply; try again when it is done.");
     const c = this.campaign();
     if (!c) return;
     if (scopeKind === "event") label3 = this.pack().events.get(scopeRef)?.title || label3;
@@ -48092,7 +48092,7 @@ ${lines2.join("\n")}`;
    *  chat); what the user gives is the whole of it — what they are to each other, each side (how they see and address
    *  the other) and how they are together — and replaces the relation there. */
   async editTie(kind, who, name3, patch) {
-    if (this.opActive) throw new EngineError("incompatible_adapter", "Canon Engine is working on a reply; try again when it is done.");
+    if (this.opActive) throw new EngineError("incompatible_adapter", "\u4E16\u754C\u7EC7\u673A is working on a reply; try again when it is done.");
     const c = this.campaign();
     name3 = String(name3 || "").trim();
     if (!c || !name3) return;
@@ -48190,7 +48190,7 @@ ${lines2.join("\n")}`;
   async undoCorrection(id2) {
     const c = this.campaign();
     if (!c) return;
-    if (this.opActive || this.copilot.phase === "working" || this.copilot.phase === "pending") throw new EngineError("busy", this.tr("Canon Engine \u6B63\u5728\u5DE5\u4F5C\uFF0C\u7A0D\u540E\u518D\u8BD5\u3002", "Canon Engine is working; try again when it is done."));
+    if (this.opActive || this.copilot.phase === "working" || this.copilot.phase === "pending") throw new EngineError("busy", this.tr("\u4E16\u754C\u7EC7\u673A\u6B63\u5728\u5DE5\u4F5C\uFF0C\u7A0D\u540E\u518D\u8BD5\u3002", "\u4E16\u754C\u7EC7\u673A is working; try again when it is done."));
     const had = (c.manualRecords || []).length;
     c.manualRecords = (c.manualRecords || []).filter((m) => m.record.correction?.id !== id2);
     if (c.manualRecords.length === had) return;
@@ -48295,7 +48295,7 @@ ${lines2.join("\n")}`;
   async correctByHand(lines2) {
     const c = this.campaign();
     if (!c || !c.enabled || !this.current) throw new EngineError("invalid_input", this.tr("\u6CA1\u6709\u8FDB\u884C\u4E2D\u7684\u6E38\u620F\u3002", "No game is running."));
-    if (this.copilot.phase === "working" || this.copilot.phase === "pending" || this.opActive) throw new EngineError("busy", this.tr("Canon Engine \u6B63\u5728\u5DE5\u4F5C\uFF0C\u7A0D\u540E\u518D\u8BD5\u3002", "Canon Engine is working; try again when it is done."));
+    if (this.copilot.phase === "working" || this.copilot.phase === "pending" || this.opActive) throw new EngineError("busy", this.tr("\u4E16\u754C\u7EC7\u673A\u6B63\u5728\u5DE5\u4F5C\uFF0C\u7A0D\u540E\u518D\u8BD5\u3002", "\u4E16\u754C\u7EC7\u673A is working; try again when it is done."));
     if (this.host.isWriter && !this.host.isWriter()) throw new EngineError("busy", "Another tab is the active writer for this campaign.");
     const index = this.current.index;
     const out = { diagnosis: "", statement: "", accept_as_is: false, corrections: lines2.map((l) => ({ entity: l.entityId, predicate: l.predicate, value: l.text === null ? null : handValue(index, l.entityId, l.predicate, l.text) })) };
@@ -48522,9 +48522,9 @@ function getLang() {
   return lang;
 }
 var D = {
-  title: { zh: "Canon Engine \u5386\u53F2\u5F15\u64CE", en: "Canon Engine" },
-  noChat: { zh: "\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A\u89D2\u8272\u5BF9\u8BDD\uFF0C\u518D\u4E3A\u8BE5\u5BF9\u8BDD\u542F\u7528 Canon Engine\u3002", en: "Open a character chat first, then enable Canon Engine for it." },
-  notBound: { zh: "\u6B64\u5BF9\u8BDD\u672A\u542F\u7528 Canon Engine\u3002", en: "Canon Engine is not enabled for this chat." },
+  title: { zh: "\u4E16\u754C\u7EC7\u673A", en: "\u4E16\u754C\u7EC7\u673A" },
+  noChat: { zh: "\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A\u89D2\u8272\u5BF9\u8BDD\uFF0C\u518D\u4E3A\u8BE5\u5BF9\u8BDD\u542F\u7528\u4E16\u754C\u7EC7\u673A\u3002", en: "Open a character chat first, then enable \u4E16\u754C\u7EC7\u673A for it." },
+  notBound: { zh: "\u6B64\u5BF9\u8BDD\u672A\u542F\u7528\u4E16\u754C\u7EC7\u673A\u3002", en: "\u4E16\u754C\u7EC7\u673A is not enabled for this chat." },
   inspect: { zh: "\u68C0\u67E5\u9762\u677F", en: "Inspector" },
   retry: { zh: "\u91CD\u8BD5", en: "Retry" },
   cancel: { zh: "\u53D6\u6D88", en: "Cancel" },
@@ -48539,9 +48539,9 @@ var D = {
   phase_error: { zh: "\u51FA\u9519", en: "Error" },
   phase_conflict: { zh: "\u9700\u8981\u5904\u7406\u51B2\u7A81", en: "Conflict needs attention" },
   phase_disabled: { zh: "\u5DF2\u505C\u7528", en: "Disabled" },
-  busy: { zh: "Canon Engine \u6B63\u5728\u5904\u7406\u4E0A\u4E00\u6761\u56DE\u590D\uFF0C\u8BF7\u7A0D\u5019\u6216\u5148\u53D6\u6D88\u3002", en: "Canon Engine is still working on a reply. Wait or cancel first." },
+  busy: { zh: "\u4E16\u754C\u7EC7\u673A\u6B63\u5728\u5904\u7406\u4E0A\u4E00\u6761\u56DE\u590D\uFF0C\u8BF7\u7A0D\u5019\u6216\u5148\u53D6\u6D88\u3002", en: "\u4E16\u754C\u7EC7\u673A is still working on a reply. Wait or cancel first." },
   notWriter: { zh: "\u53E6\u4E00\u4E2A\u6D4F\u89C8\u5668\u6807\u7B7E\u9875\u6B63\u5728\u5199\u5165\u8FD9\u4E2A\u6218\u5F79\uFF1B\u672C\u9875\u6682\u4E0D\u751F\u6210\u3002\u8BF7\u5173\u95ED\u5176\u4ED6\u6807\u7B7E\u9875\u3002", en: "Another tab is the active writer for this campaign; generation is blocked here." },
-  blockedLoud: { zh: "\u5DF2\u963B\u6B62\u4E00\u4E2A\u4F1A\u76F4\u63A5\u5199\u5165\u804A\u5929\u7684\u540E\u53F0\u751F\u6210\uFF08\u672A\u7ECF\u8FC7 Canon Engine \u68C0\u67E5\uFF09\u3002", en: "Blocked a background generation that would post directly to chat without validation." },
+  blockedLoud: { zh: "\u5DF2\u963B\u6B62\u4E00\u4E2A\u4F1A\u76F4\u63A5\u5199\u5165\u804A\u5929\u7684\u540E\u53F0\u751F\u6210\uFF08\u672A\u7ECF\u8FC7\u4E16\u754C\u7EC7\u673A\u68C0\u67E5\uFF09\u3002", en: "Blocked a background generation that would post directly to chat without validation." },
   groupUnsupported: { zh: "\u6682\u4E0D\u652F\u6301\u7FA4\u804A\uFF1A\u7FA4\u804A\u4E2D\u4E0D\u4F1A\u542F\u7528\u5F15\u64CE\u3002", en: "Group chats are not supported; the engine will not activate." },
   wizardTitle: { zh: "\u7ED1\u5B9A\u5386\u53F2\u5305", en: "Bind history pack" },
   validation: { zh: "\u6821\u9A8C\u7ED3\u679C", en: "Validation" },
@@ -48564,7 +48564,7 @@ var D = {
   unresolved: { zh: "\u672A\u89E3\u51B3\u95EE\u9898", en: "Unresolved issues" },
   keep: { zh: "\u4FDD\u7559\u7ED1\u5B9A", en: "Keep binding" },
   undoBind: { zh: "\u64A4\u9500\u7ED1\u5B9A", en: "Undo binding" },
-  graphTitle: { zh: "Canon Engine \u4E16\u754C\u7EBF", en: "Canon Engine timeline" },
+  graphTitle: { zh: "\u4E16\u754C\u7EC7\u673A \xB7 \u4E16\u754C\u7EBF", en: "\u4E16\u754C\u7EC7\u673A timeline" },
   recordPanelTies: { zh: "\u4ECE\u597D\u611F\u680F\u8865\u8BB0\u672C\u5C40\u5173\u7CFB", en: "Record explicit preset ties" },
   recordPanelTiesTip: { zh: "\u65B0\u56DE\u5408\u901A\u8FC7\u65F6\uFF0C\u53EA\u8865\u8BB0\u5728\u573A\u3001\u8EAB\u4EFD\u660E\u786E\u3001\u597D\u611F\u680F\u5199\u660E\u7684\u5173\u7CFB\u3002\u4E0D\u4F1A\u6309\u5206\u6570\u731C\u6D4B\u6216\u8986\u76D6\u624B\u52A8\u8BB0\u5F55\u3002\u5173\u95ED\u540E\u4ECD\u53EF\u5728\u300C\u5173\u7CFB\u300D\u67E5\u770B\u597D\u611F\u680F\u3002", en: "When a new reply is accepted, record explicit labels for identified participants without overriding manual changes. Viewing the panel still works when disabled." },
   relPairs: { zh: "\u4EBA\u7269\u5BF9", en: "Pairs" },
@@ -48682,9 +48682,9 @@ var D = {
   graphAllArcs: { zh: "\u5168\u90E8\u7BC7\u7AE0", en: "All arcs" },
   graphFit: { zh: "\u5168\u89C8", en: "Fit" },
   frameNow: { zh: "\u5F53\u524D\u65F6\u7A7A", en: "Scene frame" },
-  packMissing: { zh: "\u8FD9\u4E2A\u5BF9\u8BDD\u7528\u7684\u5386\u53F2\u5305\u5728\u5386\u53F2\u5305\u5E93\u91CC\u627E\u4E0D\u5230\u4E86\uFF08\u6587\u4EF6\u88AB\u5220\u9664\u6216\u79FB\u8D70\uFF09\u3002\u8BF7\u91CD\u65B0\u9009\u62E9\u540C\u4E00\u4E2A\u5386\u53F2\u5305\u6587\u4EF6\uFF0C\u5BF9\u8BDD\u4F1A\u539F\u6837\u63A5\u4E0A\uFF1B\u5728\u6B64\u4E4B\u524D Canon Engine \u65E0\u6CD5\u5DE5\u4F5C\u3002", en: "The history pack of this chat is no longer in the pack library (the file was deleted or moved). Choose the same pack file again and the chat reconnects as it was; until then Canon Engine cannot work." },
+  packMissing: { zh: "\u8FD9\u4E2A\u5BF9\u8BDD\u7528\u7684\u5386\u53F2\u5305\u5728\u5386\u53F2\u5305\u5E93\u91CC\u627E\u4E0D\u5230\u4E86\uFF08\u6587\u4EF6\u88AB\u5220\u9664\u6216\u79FB\u8D70\uFF09\u3002\u8BF7\u91CD\u65B0\u9009\u62E9\u540C\u4E00\u4E2A\u5386\u53F2\u5305\u6587\u4EF6\uFF0C\u5BF9\u8BDD\u4F1A\u539F\u6837\u63A5\u4E0A\uFF1B\u5728\u6B64\u4E4B\u524D\u4E16\u754C\u7EC7\u673A\u65E0\u6CD5\u5DE5\u4F5C\u3002", en: "The history pack of this chat is no longer in the pack library (the file was deleted or moved). Choose the same pack file again and the chat reconnects as it was; until then \u4E16\u754C\u7EC7\u673A cannot work." },
   packRelink: { zh: "\u9009\u62E9\u5386\u53F2\u5305\u6587\u4EF6", en: "Choose the pack file" },
-  packOutdated: { zh: "\u8FD9\u4E2A\u5BF9\u8BDD\u7684\u5386\u53F2\u5305\u662F\u65E7\u683C\u5F0F\uFF0C\u8FD9\u4E00\u7248 Canon Engine \u8BFB\u4E0D\u4E86\u3002\u8BF7\u7528\u300C\u66F4\u6362\u5386\u53F2\u5305\u300D\u6362\u6210\u65B0\u7248\u5386\u53F2\u5305\uFF08\u4F1A\u5148\u5BFC\u51FA\u5907\u4EFD\uFF09\uFF1B\u5BF9\u8BDD\u91CC\u7684\u6D88\u606F\u90FD\u4E0D\u53D8\uFF0C\u6362\u5305\u540E\u6309\u65B0\u5305\u91CD\u65B0\u68C0\u67E5\u3002\u5728\u6B64\u4E4B\u524D Canon Engine \u65E0\u6CD5\u5DE5\u4F5C\u3002", en: "The history pack of this chat is in an older format this version of Canon Engine does not read. Use Update pack to change to a current pack (a backup is exported first); the messages stay as they are and are checked again against the new pack. Until then Canon Engine cannot work." },
+  packOutdated: { zh: "\u8FD9\u4E2A\u5BF9\u8BDD\u7684\u5386\u53F2\u5305\u662F\u65E7\u683C\u5F0F\uFF0C\u8FD9\u4E00\u7248\u4E16\u754C\u7EC7\u673A\u8BFB\u4E0D\u4E86\u3002\u8BF7\u7528\u300C\u66F4\u6362\u5386\u53F2\u5305\u300D\u6362\u6210\u65B0\u7248\u5386\u53F2\u5305\uFF08\u4F1A\u5148\u5BFC\u51FA\u5907\u4EFD\uFF09\uFF1B\u5BF9\u8BDD\u91CC\u7684\u6D88\u606F\u90FD\u4E0D\u53D8\uFF0C\u6362\u5305\u540E\u6309\u65B0\u5305\u91CD\u65B0\u68C0\u67E5\u3002\u5728\u6B64\u4E4B\u524D\u4E16\u754C\u7EC7\u673A\u65E0\u6CD5\u5DE5\u4F5C\u3002", en: "The history pack of this chat is in an older format this version of \u4E16\u754C\u7EC7\u673A does not read. Use Update pack to change to a current pack (a backup is exported first); the messages stay as they are and are checked again against the new pack. Until then \u4E16\u754C\u7EC7\u673A cannot work." },
   packRelinked: { zh: "\u5386\u53F2\u5305\u5DF2\u91CD\u65B0\u63A5\u4E0A", en: "History pack reconnected" },
   packSame: { zh: "\u8FD9\u5C31\u662F\u672C\u5BF9\u8BDD\u6B63\u5728\u7528\u7684\u5386\u53F2\u5305\uFF0C\u65E0\u9700\u66F4\u65B0", en: "This is the pack the chat already uses; nothing to update" },
   packMissingOther: { zh: "\u8FD9\u4E0D\u662F\u672C\u5BF9\u8BDD\u539F\u6765\u7684\u5386\u53F2\u5305\u3002\u8BF7\u5148\u9009\u62E9\u539F\u6765\u7684\u90A3\u4E2A\u5305\u628A\u5BF9\u8BDD\u63A5\u4E0A\uFF0C\u518D\u7528\u300C\u66F4\u65B0\u5386\u53F2\u5305\u300D\u6362\u7248\u672C\u3002", en: "This is not the pack the chat was bound to. Reconnect the original pack first, then use Update pack for another version." },
@@ -48720,7 +48720,7 @@ var D = {
   naturePlayer: { zh: "\uFF08\u4F60\u7684\u89D2\u8272\uFF0C\u8BFB\u81EA Persona\uFF09", en: "(your character, from the Persona)" },
   relations: { zh: "\u89D2\u8272\u5173\u7CFB", en: "Relations" },
   combat: { zh: "\u6218\u6597", en: "Fights" },
-  combatTip: { zh: "\u6218\u6597\u5206\u6790\uFF1A\u73B0\u5728\u662F\u5426\u5728\u6218\u6597\u3001\u8C01\u5728\u6218\u6597\uFF08CanonEngine \u5224\u65AD\u9519\u4E86\u53EF\u4EE5\u624B\u52A8\u5F00\u59CB\u6216\u7ED3\u675F\uFF09\uFF0C\u6700\u8FD1\u51E0\u8F6E\u7684\u5224\u5B9A\uFF08\u6BCF\u4E00\u4E0B\u4EA4\u950B\u548C\u4F9D\u636E\uFF09\uFF0C\u6BCF\u4E2A\u4EBA\u7684\u72B6\u6001\uFF08\u4F24\u52BF\u3001\u643A\u5E26\u7684\u4E1C\u897F\u7B49\uFF0C\u53EF\u4EE5\u6DFB\u52A0\u3001\u53D6\u6D88\uFF09\u3001\u5BF9\u6297\u503E\u5411\uFF08\u53EF\u4EE5\u4FEE\u6539\uFF09\u548C\u5728\u8BBE\u5B9A\u91CC\u6302\u7740\u7684\u8282\u70B9\uFF08\u70B9\u8282\u70B9\u540D\u4F1A\u6253\u5F00\u300C\u8BBE\u5B9A\u300D\u9875\uFF09\u3002\n\u9ED8\u8BA4\u53EA\u5217\u51FA\u6218\u6597\u4E2D\u7684\u4EBA\u3001\u4F60\u3001\u6709\u72B6\u6001\u7684\u4EBA\u548C\u672C\u5C40\u6709\u6539\u52A8\u7684\u4EBA\uFF1B\u5728\u4E0A\u9762\u7684\u641C\u7D22\u6846\u8F93\u5165\u540D\u5B57\u53EF\u4EE5\u627E\u5230\u5267\u672C\u91CC\u7684\u4EFB\u4F55\u4EBA\u3002", en: "Combat analysis: whether a fight is under way and who is in it (start or end it by hand when Canon Engine got it wrong), the last rulings (each exchange and what it rests on), everyone's states (injuries, what they carry \u2014 add or take away), \u5BF9\u6297\u503E\u5411 (editable) and what they are linked to in the setting (a node's name opens the Setting page).\nListed: those fighting, you, anyone with states or changed in this game; type a name in the search box above to find anyone in the pack." },
+  combatTip: { zh: "\u6218\u6597\u5206\u6790\uFF1A\u73B0\u5728\u662F\u5426\u5728\u6218\u6597\u3001\u8C01\u5728\u6218\u6597\uFF08\u4E16\u754C\u7EC7\u673A\u5224\u65AD\u9519\u4E86\u53EF\u4EE5\u624B\u52A8\u5F00\u59CB\u6216\u7ED3\u675F\uFF09\uFF0C\u6700\u8FD1\u51E0\u8F6E\u7684\u5224\u5B9A\uFF08\u6BCF\u4E00\u4E0B\u4EA4\u950B\u548C\u4F9D\u636E\uFF09\uFF0C\u6BCF\u4E2A\u4EBA\u7684\u72B6\u6001\uFF08\u4F24\u52BF\u3001\u643A\u5E26\u7684\u4E1C\u897F\u7B49\uFF0C\u53EF\u4EE5\u6DFB\u52A0\u3001\u53D6\u6D88\uFF09\u3001\u5BF9\u6297\u503E\u5411\uFF08\u53EF\u4EE5\u4FEE\u6539\uFF09\u548C\u5728\u8BBE\u5B9A\u91CC\u6302\u7740\u7684\u8282\u70B9\uFF08\u70B9\u8282\u70B9\u540D\u4F1A\u6253\u5F00\u300C\u8BBE\u5B9A\u300D\u9875\uFF09\u3002\n\u9ED8\u8BA4\u53EA\u5217\u51FA\u6218\u6597\u4E2D\u7684\u4EBA\u3001\u4F60\u3001\u6709\u72B6\u6001\u7684\u4EBA\u548C\u672C\u5C40\u6709\u6539\u52A8\u7684\u4EBA\uFF1B\u5728\u4E0A\u9762\u7684\u641C\u7D22\u6846\u8F93\u5165\u540D\u5B57\u53EF\u4EE5\u627E\u5230\u5267\u672C\u91CC\u7684\u4EFB\u4F55\u4EBA\u3002", en: "Combat analysis: whether a fight is under way and who is in it (start or end it by hand when \u4E16\u754C\u7EC7\u673A got it wrong), the last rulings (each exchange and what it rests on), everyone's states (injuries, what they carry \u2014 add or take away), \u5BF9\u6297\u503E\u5411 (editable) and what they are linked to in the setting (a node's name opens the Setting page).\nListed: those fighting, you, anyone with states or changed in this game; type a name in the search box above to find anyone in the pack." },
   combatStyleNone: { zh: "\u6CA1\u6709\u5199", en: "none" },
   combatNow: { zh: "\u73B0\u5728", en: "Now" },
   combatPeople: { zh: "\u72B6\u6001 \xB7 \u5BF9\u6297\u503E\u5411", en: "States \xB7 \u5BF9\u6297\u503E\u5411" },
@@ -48736,9 +48736,9 @@ var D = {
   combatFightAs: { zh: "{n}\uFF08\u6D88\u606F\u91CC\u7684\u300C{as}\u300D\uFF09", en: '{n} ("{as}" in the message)' },
   combatFightOff: { zh: "\u73B0\u5728\u6CA1\u6709\u6218\u6597\u3002", en: "No fight under way." },
   combatStart: { zh: "\u5F00\u59CB\u6218\u6597", en: "Start a fight" },
-  combatStartTip: { zh: "\u628A\u52FE\u9009\u7684\u4EBA\u6807\u8BB0\u4E3A\u6B63\u5728\u6218\u6597\uFF08CanonEngine \u5224\u65AD\u9519\u4E86\u65F6\u7528\uFF09\u3002\u4E0B\u4E00\u8F6E\u56DE\u590D\u4E4B\u524D\u4F1A\u5148\u5224\u5B9A\u8FD9\u573A\u6218\u6597\u3002", en: "Mark the ticked people as fighting (when Canon Engine got it wrong). The fight is judged before the next reply." },
+  combatStartTip: { zh: "\u628A\u52FE\u9009\u7684\u4EBA\u6807\u8BB0\u4E3A\u6B63\u5728\u6218\u6597\uFF08\u4E16\u754C\u7EC7\u673A\u5224\u65AD\u9519\u4E86\u65F6\u7528\uFF09\u3002\u4E0B\u4E00\u8F6E\u56DE\u590D\u4E4B\u524D\u4F1A\u5148\u5224\u5B9A\u8FD9\u573A\u6218\u6597\u3002", en: "Mark the ticked people as fighting (when \u4E16\u754C\u7EC7\u673A got it wrong). The fight is judged before the next reply." },
   combatEnd: { zh: "\u7ED3\u675F\u6218\u6597", en: "End the fight" },
-  combatEndTip: { zh: "\u628A\u6218\u6597\u6807\u8BB0\u4E3A\u5DF2\u7ED3\u675F\uFF08CanonEngine \u5224\u65AD\u9519\u4E86\u65F6\u7528\uFF09\u3002\u8FD9\u53EA\u662F\u8BA2\u6B63\uFF0C\u4E4B\u540E\u771F\u7684\u6253\u8D77\u6765\u7167\u6837\u4F1A\u5224\u5B9A\u3002", en: "Mark the fight as over (when Canon Engine got it wrong). Just a correction: a new fight is still judged." },
+  combatEndTip: { zh: "\u628A\u6218\u6597\u6807\u8BB0\u4E3A\u5DF2\u7ED3\u675F\uFF08\u4E16\u754C\u7EC7\u673A\u5224\u65AD\u9519\u4E86\u65F6\u7528\uFF09\u3002\u8FD9\u53EA\u662F\u8BA2\u6B63\uFF0C\u4E4B\u540E\u771F\u7684\u6253\u8D77\u6765\u7167\u6837\u4F1A\u5224\u5B9A\u3002", en: "Mark the fight as over (when \u4E16\u754C\u7EC7\u673A got it wrong). Just a correction: a new fight is still judged." },
   combatPick: { zh: "\u53C2\u6218", en: "In it" },
   combatRulings: { zh: "\u6700\u8FD1\u7684\u6218\u6597\u5224\u5B9A", en: "Recent rulings" },
   combatNoRulings: { zh: "\u8FD8\u6CA1\u6709\u5224\u5B9A\u8FC7\u6218\u6597\u3002", en: "No fight judged yet." },
@@ -48776,7 +48776,7 @@ var D = {
   combatFighting: { zh: "\u6218\u6597\u4E2D", en: "fighting" },
   cbSetting: { zh: "\u8BBE\u5B9A", en: "Setting" },
   stNone: { zh: "\u8FD9\u4E2A\u5267\u672C\u6CA1\u6709\u8BBE\u5B9A\uFF1A{r}", en: "This pack has no setting: {r}" },
-  cbSettingTip: { zh: "\u5267\u672C\u7684\u8BBE\u5B9A\uFF1A\u9ED8\u8BA4\u6309\u4EC0\u4E48\u5224\u65AD\uFF08\u6BD4\u5982\u73B0\u5B9E\u7269\u7406\uFF09\uFF0C\u4EE5\u53CA\u6982\u5FF5\u3001\u89C4\u5219\u3001\u80FD\u529B\u3001\u5148\u4F8B\u3001\u5371\u9669\u8FD9\u4E9B\u8282\u70B9\u548C\u5B83\u4EEC\u4E4B\u95F4\u7684\u8FDE\u63A5\u3002\u4EBA\u7269\uFF08\u5305\u62EC\u4F60\uFF09\u3001\u5730\u70B9\u548C\u7EC4\u7EC7\u6302\u5728\u8FD9\u4E9B\u8282\u70B9\u4E0A\uFF1A\u6218\u6597\u65F6 CanonEngine \u4ECE\u53C2\u6218\u8005\u6302\u7740\u7684\u8282\u70B9\u51FA\u53D1\uFF0C\u6CBF\u8FDE\u63A5\u53D6\u8D44\u6599\u4EA4\u7ED9\u5224\u5B9A\uFF1B\u4E3B\u52A8\u654C\u5BF9\u4ECE\u5730\u70B9\u6302\u7740\u7684\u5371\u9669\u91CC\u627E\u4F1A\u627E\u4E0A\u4F60\u7684\u4EBA\u3002\n\u56FE\u4EE5\u4E00\u4E2A\u8282\u70B9\u6216\u4E00\u4E2A\u4EBA\u4E3A\u4E2D\u5FC3\uFF0C\u753B\u51FA\u5468\u56F4\u4E24\u5C42\uFF1A\u70B9\u56FE\u4E0A\u7684\u70B9\u5C31\u4EE5\u5B83\u4E3A\u4E2D\u5FC3\u5C55\u5F00\uFF0C\u9F20\u6807\u505C\u5728\u70B9\u4E0A\u80FD\u770B\u5230\u5B83\u7684\u6BCF\u6761\u8FDE\u63A5\uFF1B\u56FE\u4E0B\u9762\u662F\u4E2D\u5FC3\u7684\u5168\u6587\u548C\u8FDE\u63A5\u3002\u4E0B\u9762\u7684\u6807\u7B7E\u3001\u9875\u9762\u4E0A\u4EFB\u4F55\u84DD\u8272\u7684\u8282\u70B9\u540D\uFF0C\u4EE5\u53CA\u641C\u7D22\u6846\uFF08\u6309\u540D\u5B57\u6216\u5185\u5BB9\u627E\u8282\u70B9\uFF0C\u6309\u540D\u5B57\u627E\u4EBA\uFF09\u90FD\u80FD\u6362\u4E2D\u5FC3\u3002", en: "The pack's setting: what holds by default (e.g. real-world physics) and its nodes \u2014 concepts, rules, abilities, precedents, dangers \u2014 with their links. People (you too), places and organizations are linked to them: in a fight Canon Engine walks the links out from the nodes the fighters are linked to and gives what it finds to the ruling; \u4E3B\u52A8\u654C\u5BF9 finds who may come for you among the dangers a place is linked to.\nThe graph shows two steps around one node or person: click a point to centre on it, hover one to see its links; under it the centre in full with its links. The chips below, any node name on the page and the search box (nodes by name or text, people by name) move the centre too." },
+  cbSettingTip: { zh: "\u5267\u672C\u7684\u8BBE\u5B9A\uFF1A\u9ED8\u8BA4\u6309\u4EC0\u4E48\u5224\u65AD\uFF08\u6BD4\u5982\u73B0\u5B9E\u7269\u7406\uFF09\uFF0C\u4EE5\u53CA\u6982\u5FF5\u3001\u89C4\u5219\u3001\u80FD\u529B\u3001\u5148\u4F8B\u3001\u5371\u9669\u8FD9\u4E9B\u8282\u70B9\u548C\u5B83\u4EEC\u4E4B\u95F4\u7684\u8FDE\u63A5\u3002\u4EBA\u7269\uFF08\u5305\u62EC\u4F60\uFF09\u3001\u5730\u70B9\u548C\u7EC4\u7EC7\u6302\u5728\u8FD9\u4E9B\u8282\u70B9\u4E0A\uFF1A\u6218\u6597\u65F6\u4E16\u754C\u7EC7\u673A\u4ECE\u53C2\u6218\u8005\u6302\u7740\u7684\u8282\u70B9\u51FA\u53D1\uFF0C\u6CBF\u8FDE\u63A5\u53D6\u8D44\u6599\u4EA4\u7ED9\u5224\u5B9A\uFF1B\u4E3B\u52A8\u654C\u5BF9\u4ECE\u5730\u70B9\u6302\u7740\u7684\u5371\u9669\u91CC\u627E\u4F1A\u627E\u4E0A\u4F60\u7684\u4EBA\u3002\n\u56FE\u4EE5\u4E00\u4E2A\u8282\u70B9\u6216\u4E00\u4E2A\u4EBA\u4E3A\u4E2D\u5FC3\uFF0C\u753B\u51FA\u5468\u56F4\u4E24\u5C42\uFF1A\u70B9\u56FE\u4E0A\u7684\u70B9\u5C31\u4EE5\u5B83\u4E3A\u4E2D\u5FC3\u5C55\u5F00\uFF0C\u9F20\u6807\u505C\u5728\u70B9\u4E0A\u80FD\u770B\u5230\u5B83\u7684\u6BCF\u6761\u8FDE\u63A5\uFF1B\u56FE\u4E0B\u9762\u662F\u4E2D\u5FC3\u7684\u5168\u6587\u548C\u8FDE\u63A5\u3002\u4E0B\u9762\u7684\u6807\u7B7E\u3001\u9875\u9762\u4E0A\u4EFB\u4F55\u84DD\u8272\u7684\u8282\u70B9\u540D\uFF0C\u4EE5\u53CA\u641C\u7D22\u6846\uFF08\u6309\u540D\u5B57\u6216\u5185\u5BB9\u627E\u8282\u70B9\uFF0C\u6309\u540D\u5B57\u627E\u4EBA\uFF09\u90FD\u80FD\u6362\u4E2D\u5FC3\u3002", en: "The pack's setting: what holds by default (e.g. real-world physics) and its nodes \u2014 concepts, rules, abilities, precedents, dangers \u2014 with their links. People (you too), places and organizations are linked to them: in a fight \u4E16\u754C\u7EC7\u673A walks the links out from the nodes the fighters are linked to and gives what it finds to the ruling; \u4E3B\u52A8\u654C\u5BF9 finds who may come for you among the dangers a place is linked to.\nThe graph shows two steps around one node or person: click a point to centre on it, hover one to see its links; under it the centre in full with its links. The chips below, any node name on the page and the search box (nodes by name or text, people by name) move the centre too." },
   cbFound: { zh: "\u641C\u7D22\u5230 {n} \u4E2A\uFF08\u8282\u70B9\u6309\u540D\u5B57\u6216\u5185\u5BB9\uFF0C\u4EBA\u6309\u540D\u5B57\uFF09\u3002\u70B9\u4E00\u4E2A\u653E\u5230\u56FE\u7684\u4E2D\u5FC3\u3002", en: "{n} found (nodes by name or text, people by name). Click one to centre the graph on it." },
   cbMore: { zh: "\u8FD8\u6709 {n} \u4E2A\u6CA1\u6709\u5217\u51FA\uFF0C\u8BF7\u8F93\u5165\u66F4\u5177\u4F53\u7684\u8BCD\u3002", en: "{n} more not listed: search for something more specific." },
   cbHidden: { zh: "{n} \u4E2A\u8282\u70B9\u5C5E\u4E8E\u5C1A\u672A\u5230\u6765\u7684\u5267\u60C5\uFF08\u5267\u900F\uFF09\uFF0C\u6CA1\u6709\u5217\u51FA\u3002", en: "{n} nodes belong to the story still to come (spoilers) and are not listed." },
@@ -48890,7 +48890,7 @@ var D = {
   perceive_whereabouts: { zh: "\u4EBA\u5728\u54EA\u91CC", en: "where someone is" },
   perceive_lies: { zh: "\u662F\u5426\u8BF4\u8C0E", en: "lies" },
   perceive_past: { zh: "\u8FC7\u53BB\u53D1\u751F\u7684\u4E8B", en: "the past of a place or object" },
-  graphNoData: { zh: "\u6B64\u5BF9\u8BDD\u672A\u542F\u7528 Canon Engine\uFF08\u5148\u5728\u6269\u5C55\u8BBE\u7F6E\u4E2D\u5BFC\u5165 .canon.json\uFF09\u3002", en: "Canon Engine is not enabled for this chat." },
+  graphNoData: { zh: "\u6B64\u5BF9\u8BDD\u672A\u542F\u7528\u4E16\u754C\u7EC7\u673A\uFF08\u5148\u5728\u6269\u5C55\u8BBE\u7F6E\u4E2D\u5BFC\u5165 .canon.json\uFF09\u3002", en: "\u4E16\u754C\u7EC7\u673A is not enabled for this chat." },
   graphPick: { zh: "\u70B9\u51FB\u4E8B\u4EF6\u67E5\u770B\u8BE6\u60C5\u3002\u62D6\u52A8\u5E73\u79FB\uFF0C\u6EDA\u8F6E\u7F29\u653E\uFF0CShift+\u6EDA\u8F6E\u6A2A\u5411\u79FB\u52A8\u3002", en: "Click an event for details. Drag to pan, wheel to zoom, Shift+wheel to scroll." },
   graphPackNote: { zh: "\u539F\u4F5C\u53C2\u8003\uFF1A\u5305\u542B\u5168\u90E8\u672A\u6765\u4E8B\u4EF6\uFF08\u5267\u900F\uFF09", en: "Canon reference: includes all future events (spoilers)" },
   graphCurrentNote: { zh: "\u672C\u5C40\u5B9E\u9645\u5386\u53F2\uFF1A\u542B\u4F60\u7684\u884C\u52A8\u9020\u6210\u7684\u6539\u53D8\u4E0E\u672C\u5C40\u65B0\u4E8B\u4EF6", en: "Actual history of this playthrough, including your changes" },
@@ -48953,13 +48953,13 @@ var D = {
   notifyFlagPage: { zh: "\u8BBE\u7F6E\u9875", en: "Settings page" },
   notifyFlagValue: { zh: "\u8981\u586B\u7684\u5730\u5740", en: "Address to add" },
   notifyBlocked: { zh: "\u6D4F\u89C8\u5668\u5DF2\u62D2\u7EDD\u672C\u7AD9\u7684\u901A\u77E5\uFF1A\u5728\u5730\u5740\u680F\u5DE6\u4FA7\u7684\u7F51\u7AD9\u8BBE\u7F6E\u91CC\u5141\u8BB8\u201C\u901A\u77E5\u201D\u3002", en: 'The browser blocks notifications for this site: allow "Notifications" in the site settings (left of the address bar).' },
-  notifyTitleOk: { zh: "Canon\uFF1A\u56DE\u590D\u5B8C\u6210", en: "Canon: reply ready" },
-  notifyTitleFail: { zh: "Canon\uFF1A\u56DE\u5408\u5931\u8D25", en: "Canon: turn failed" },
+  notifyTitleOk: { zh: "\u4E16\u754C\u7EC7\u673A\uFF1A\u56DE\u590D\u5B8C\u6210", en: "\u4E16\u754C\u7EC7\u673A: reply ready" },
+  notifyTitleFail: { zh: "\u4E16\u754C\u7EC7\u673A\uFF1A\u56DE\u5408\u5931\u8D25", en: "\u4E16\u754C\u7EC7\u673A: turn failed" },
   notifyBodyOk: { zh: "{name} \xB7 \u56DE\u590D {n}\u5B57 \xB7 \u7528\u65F6 {t}", en: "{name} \xB7 {n} chars \xB7 took {t}" },
   notifyMarkOk: { zh: "\u2713 \u56DE\u590D\u5B8C\u6210", en: "\u2713 Reply ready" },
   notifyMarkFail: { zh: "\u2717 \u56DE\u5408\u5931\u8D25", en: "\u2717 Turn failed" },
   followHoraeTime: { zh: "\u6545\u4E8B\u65F6\u95F4\u8DDF\u968F Horae", en: "Follow Horae story time" },
-  followHoraeTimeTip: { zh: "\u88C5\u4E86 Horae \u65F6\uFF1A\u6BCF\u4E2A\u65B0\u56DE\u5408\u4ECE Horae \u8BB0\u5F55\u7684\u65F6\u95F4\u5F00\u59CB\uFF08\u5B83\u6BCF\u56DE\u5408\u90FD\u4F1A\u63A8\u7B97\u65F6\u95F4\uFF09\u3002\n\u672C\u56DE\u5408\u672C\u8EAB\u7ECF\u8FC7\u7684\u65F6\u95F4\u4ECD\u7531 Canon Engine \u4F30\u7B97\u3002\u6CA1\u6709 Horae \u6216 Horae \u5C1A\u672A\u66F4\u65B0\u65F6\u81EA\u52A8\u4E0D\u7528\u3002", en: "With Horae installed: each new turn starts at the story time Horae recorded (it estimates time every turn).\nThe time the turn itself takes is still estimated by Canon Engine. Not used without Horae or while Horae is not up to date." },
+  followHoraeTimeTip: { zh: "\u88C5\u4E86 Horae \u65F6\uFF1A\u6BCF\u4E2A\u65B0\u56DE\u5408\u4ECE Horae \u8BB0\u5F55\u7684\u65F6\u95F4\u5F00\u59CB\uFF08\u5B83\u6BCF\u56DE\u5408\u90FD\u4F1A\u63A8\u7B97\u65F6\u95F4\uFF09\u3002\n\u672C\u56DE\u5408\u672C\u8EAB\u7ECF\u8FC7\u7684\u65F6\u95F4\u4ECD\u7531\u4E16\u754C\u7EC7\u673A\u4F30\u7B97\u3002\u6CA1\u6709 Horae \u6216 Horae \u5C1A\u672A\u66F4\u65B0\u65F6\u81EA\u52A8\u4E0D\u7528\u3002", en: "With Horae installed: each new turn starts at the story time Horae recorded (it estimates time every turn).\nThe time the turn itself takes is still estimated by \u4E16\u754C\u7EC7\u673A. Not used without Horae or while Horae is not up to date." },
   replyLengthPlaceholder: { zh: "\u4F8B\u5982\uFF1A\u6B63\u6587\u7EA6800~1200\u5B57", en: "e.g. about 600-900 words" },
   lastTurn: { zh: "\u4E0A\u4E00\u56DE\u5408", en: "Last turn" },
   memoUsed: { zh: "\u6CBF\u7528 {n} \u6761", en: "{n} reused" },
@@ -49016,7 +49016,7 @@ var D = {
   tokAnalysis: { zh: "\u5206\u6790\u6A21\u578B", en: "analysis model" },
   tokCalls: { zh: "\u6B21\u8C03\u7528", en: "calls" },
   tokUnreported: { zh: "\u53E6\u6709 {n} \u6B21\u8C03\u7528\u6CA1\u6709\u8FD4\u56DE\u7528\u91CF\uFF0C\u672A\u8BA1\u5165\u3002", en: "{n} more call(s) returned no usage and are not counted." },
-  tokNote: { zh: "\u670D\u52A1\u5546\u8FD4\u56DE\u7684\u5B9E\u9645\u7528\u91CF\uFF0C\u5305\u62EC\u672C\u56DE\u5408 Canon Engine \u7684\u6240\u6709\u8BF7\u6C42\uFF08\u751F\u6210\u3001\u4FEE\u6539\u548C\u5206\u6790\uFF09\uFF1B\u4E0D\u542B Horae\u3001Summaryception \u7B49\u5176\u4ED6\u6269\u5C55\u7684\u8BF7\u6C42\u3002", en: "Usage reported by the provider for all Canon Engine requests this turn (drafts, repairs and analysis); other extensions such as Horae or Summaryception are not included." },
+  tokNote: { zh: "\u670D\u52A1\u5546\u8FD4\u56DE\u7684\u5B9E\u9645\u7528\u91CF\uFF0C\u5305\u62EC\u672C\u56DE\u5408\u4E16\u754C\u7EC7\u673A\u7684\u6240\u6709\u8BF7\u6C42\uFF08\u751F\u6210\u3001\u4FEE\u6539\u548C\u5206\u6790\uFF09\uFF1B\u4E0D\u542B Horae\u3001Summaryception \u7B49\u5176\u4ED6\u6269\u5C55\u7684\u8BF7\u6C42\u3002", en: "Usage reported by the provider for all \u4E16\u754C\u7EC7\u673A requests this turn (drafts, repairs and analysis); other extensions such as Horae or Summaryception are not included." },
   charsUnit: { zh: "\u5B57", en: " chars" },
   cutOff: { zh: "\uFF08\u88AB\u622A\u65AD\uFF09", en: "(cut off)" },
   outTokens: { zh: "\u8F93\u51FA token", en: "output tokens" },
@@ -49116,10 +49116,10 @@ var D = {
   niSource: { zh: "\u8BFB\u53D6\u81EA Persona \u63CF\u8FF0\uFF08{n} \u5B57\uFF0C\u7B2C {rev} \u7248\uFF09\uFF0C\u5305\u62EC Persona Library \u5DF2\u542F\u7528\u7684\u989D\u5916\u5206\u7C7B\u3002", en: "Read from the Persona description ({n} characters, revision {rev}), including enabled Persona Library sections." },
   niSourceCore: { zh: "\u8BFB\u53D6\u81EA Persona Library \u7684\u4E3B\u63CF\u8FF0\uFF08{n} \u5B57\uFF0C\u7B2C {rev} \u7248\uFF09\uFF0C\u989D\u5916\u5206\u7C7B\u5DF2\u5FFD\u7565\u3002", en: "Read from the Persona Library core text ({n} characters, revision {rev}); Additional Sections ignored." },
   secPersona: { zh: "Persona", en: "Persona" },
-  ignorePersonaSections: { zh: "Canon \u5FFD\u7565 Persona Library \u7684\u989D\u5916\u5206\u7C7B", en: "Canon ignores Persona Library sections" },
+  ignorePersonaSections: { zh: "\u4E16\u754C\u7EC7\u673A\u5FFD\u7565 Persona Library \u7684\u989D\u5916\u5206\u7C7B", en: "\u4E16\u754C\u7EC7\u673A ignores Persona Library sections" },
   niJobsToggle: { zh: "\u5C0F\u4EFB\u52A1\uFF08\u7A7A\u95F2\u65E5\u7531\u4E16\u754C\u6D3E\u7ED9\u4F60\u7684\u5C0F\u4EFB\u52A1\uFF09", en: "Small jobs (offered by the world on free days)" },
   hoTitle: { zh: "\u8C01\u8981\u627E\u4F60\u9EBB\u70E6", en: "Who is coming for you" },
-  hoTip: { zh: "\u7ED3\u4E86\u4EC7\u7684\u4EBA\u4F1A\u56DE\u6765\u62A5\u590D\uFF1A\u5BA1\u67E5\u8BFB\u56DE\u590D\u65F6\u8BB0\u4E0B\u8C01\u5BF9\u4F60\u7ED3\u4E86\u4EC7\u3001\u4E3A\u4EC0\u4E48\u3001\u4EC0\u4E48\u65F6\u5019\u6765\uFF1B\u5230\u4E86\u65F6\u95F4\uFF0CGM \u5FC5\u987B\u5199\u4ED6\u4EEC\u627E\u4E0A\u95E8\uFF0C\u5199\u5230\u88AD\u51FB\u5F00\u59CB\u5C31\u505C\uFF0C\u63A5\u4E0B\u6765\u6309\u6218\u6597\u5206\u6790\u5224\u3002\u548C\u4F60\u6253\u8D77\u6765\uFF0C\u8FD9\u4EFD\u4EC7\u5C31\u7B97\u4E86\u7ED3\u3002\n\u8BBE\u5B9A\u91CC\u7684\u65E5\u5E38\u5371\u9669\uFF1A\u5305\u91CC\u7ED9\u67D0\u4E9B\u5730\u70B9\uFF08\u53EF\u5E26\u65F6\u6BB5\uFF09\u5199\u4E86\u4F1A\u9047\u5230\u4EC0\u4E48\u3001\u591A\u5E38\u89C1\u3002\u4F60\u5728\u90A3\u91CC\u3001\u5728\u90A3\u4E2A\u65F6\u6BB5\u65F6\uFF0CCanon Engine \u6309\u300C\u591A\u5E38\u89C1\u300D\u548C\u300C\u5371\u9669\u7A0B\u5EA6\u300D\u51B3\u5B9A\u8FD9\u4E00\u8F6E\u662F\u5426\u53D1\u751F\uFF08\u540C\u4E00\u6BB5\u65F6\u95F4\u91CD\u6765\u4E0D\u4F1A\u91CD\u65B0\u62BD\uFF09\uFF0C\u4E00\u5929\u6700\u591A\u4E00\u6B21\u3002", en: "People with a grudge come back: the review notes who holds a grudge against you, why and when they will come; when that time comes the GM must bring them, up to where the attack begins, and the fight is then judged. A fight with them settles the grudge.\nEveryday dangers of the setting: the pack says what you may meet at some places (at some hours) and how often. While you are there then, Canon Engine decides by how common it is and the danger level whether it happens (redoing the same stretch of time does not draw again), at most once a day." },
+  hoTip: { zh: "\u7ED3\u4E86\u4EC7\u7684\u4EBA\u4F1A\u56DE\u6765\u62A5\u590D\uFF1A\u5BA1\u67E5\u8BFB\u56DE\u590D\u65F6\u8BB0\u4E0B\u8C01\u5BF9\u4F60\u7ED3\u4E86\u4EC7\u3001\u4E3A\u4EC0\u4E48\u3001\u4EC0\u4E48\u65F6\u5019\u6765\uFF1B\u5230\u4E86\u65F6\u95F4\uFF0CGM \u5FC5\u987B\u5199\u4ED6\u4EEC\u627E\u4E0A\u95E8\uFF0C\u5199\u5230\u88AD\u51FB\u5F00\u59CB\u5C31\u505C\uFF0C\u63A5\u4E0B\u6765\u6309\u6218\u6597\u5206\u6790\u5224\u3002\u548C\u4F60\u6253\u8D77\u6765\uFF0C\u8FD9\u4EFD\u4EC7\u5C31\u7B97\u4E86\u7ED3\u3002\n\u8BBE\u5B9A\u91CC\u7684\u65E5\u5E38\u5371\u9669\uFF1A\u5305\u91CC\u7ED9\u67D0\u4E9B\u5730\u70B9\uFF08\u53EF\u5E26\u65F6\u6BB5\uFF09\u5199\u4E86\u4F1A\u9047\u5230\u4EC0\u4E48\u3001\u591A\u5E38\u89C1\u3002\u4F60\u5728\u90A3\u91CC\u3001\u5728\u90A3\u4E2A\u65F6\u6BB5\u65F6\uFF0C\u4E16\u754C\u7EC7\u673A\u6309\u300C\u591A\u5E38\u89C1\u300D\u548C\u300C\u5371\u9669\u7A0B\u5EA6\u300D\u51B3\u5B9A\u8FD9\u4E00\u8F6E\u662F\u5426\u53D1\u751F\uFF08\u540C\u4E00\u6BB5\u65F6\u95F4\u91CD\u6765\u4E0D\u4F1A\u91CD\u65B0\u62BD\uFF09\uFF0C\u4E00\u5929\u6700\u591A\u4E00\u6B21\u3002", en: "People with a grudge come back: the review notes who holds a grudge against you, why and when they will come; when that time comes the GM must bring them, up to where the attack begins, and the fight is then judged. A fight with them settles the grudge.\nEveryday dangers of the setting: the pack says what you may meet at some places (at some hours) and how often. While you are there then, \u4E16\u754C\u7EC7\u673A decides by how common it is and the danger level whether it happens (redoing the same stretch of time does not draw again), at most once a day." },
   nsfwOff: { zh: "NSFW \u6A21\u5F0F", en: "NSFW mode" },
   nsfwOn: { zh: "NSFW \u6A21\u5F0F\u4E2D \xB7 \u70B9\u51FB\u9000\u51FA", en: "NSFW mode on \xB7 click to leave" },
   nsfwTip: { zh: "\u6253\u5F00\u540E\uFF0C\u4E16\u754C\u4E0D\u4F1A\u4E3B\u52A8\u63A5\u89E6\u4F60\uFF0C\u9002\u5408\u4E0D\u60F3\u88AB\u6253\u65AD\u7684 NSFW \u573A\u666F\uFF1A\u4E0D\u4F1A\u6709\u4EBA\u6765\u8BBF\u3001\u6765\u7535\u3001\u9001\u6D88\u606F\u6216\u59D4\u6258\uFF0C\u7ED3\u4E0B\u7684\u4EC7\u548C\u65E5\u5E38\u5371\u9669\u4E0D\u4F1A\u627E\u4E0A\u95E8\uFF0C\u539F\u4F5C\u4E8B\u4EF6\u4E5F\u4E0D\u4F1A\u78B0\u5DE7\u627E\u4E0A\u4F60\u8EAB\u8FB9\u7684\u4EBA\uFF1BGM \u4E5F\u4F1A\u88AB\u544A\u77E5\u522B\u8BA9\u5916\u9762\u7684\u4EBA\u6253\u65AD\u3002\n\u5230\u671F\u7684\u4E8B\u4E0D\u4F1A\u4E22\uFF0C\u4F1A\u5728\u4F60\u5173\u6389\u540E\u7684\u7B2C\u4E00\u8F6E\u518D\u6765\u3002\n\u53EA\u5BF9\u8FD9\u4E00\u5C40\u6709\u6548\uFF0C\u4E00\u76F4\u5F00\u7740\uFF0C\u76F4\u5230\u4F60\u518D\u70B9\u4E00\u6B21\u5173\u6389\u3002", en: "While on, the world does not reach out to you, for NSFW scenes you do not want interrupted: no visits, calls, messages or requests, no grudge or everyday danger coming for you, no canon event coming by chance to the people with you; the GM is told nobody from outside interrupts.\nWhat was due is not lost: it comes on the first reply after you turn it off.\nFor this game only; it stays on until you click again." },
@@ -49173,9 +49173,9 @@ var D = {
   hoFreq_rare: { zh: "\u7F55\u89C1", en: "Rare" },
   quietDayJobs: { zh: "\u6CA1\u6709\u539F\u4F5C\u4E8B\u4EF6\u7684\u65E5\u5B50\uFF0C\u4E16\u754C\u4E3B\u52A8\u7ED9\u4F60\u6D3E\u5C0F\u4EFB\u52A1", en: "On days without canon events, the world offers you small jobs" },
   quietDayJobsTip: { zh: "\u4E25\u683C\u5224\u5B9A\u7684\u7A7A\u95F2\u65E5\uFF1A\u8FD9\u4E00\u6574\u5929\uFF080:00\u201323:59\uFF09\u6CA1\u6709\u4EFB\u4F55\u539F\u4F5C\u4E8B\u4EF6\uFF08\u5F00\u59CB\u3001\u7ED3\u675F\u3001\u8D2F\u7A7F\u5F53\u5929\u6216\u8FDB\u884C\u4E2D\u7684\u90FD\u7B97\uFF09\uFF0C\u4E14\u5F53\u524D\u65F6\u95F4\u5728 6:00\u201318:00 \u4E4B\u95F4\u65F6\uFF0C\u300C\u4E16\u754C\u5982\u4F55\u63A5\u89E6\u4F60\u300D\u4F1A\u6309\u4F60\u7684\u80CC\u666F\u51C6\u5907\u4E00\u4EF6\u5C0F\u4EFB\u52A1\u2014\u2014\u6BD4\u5982\u4F60\u6240\u5C5E\u7EC4\u7EC7\u7684\u8054\u7EDC\u4EBA\u6D3E\u6765\u7684\u6D3B\uFF1A\u6536\u62FE\u4E00\u4E2A\u5C0F\u5E2E\u6D3E\u3001\u53D6\u9001\u4E1C\u897F\u3001\u62A4\u9001\u3001\u4FA6\u67E5\u3002\n\u5C0F\u4EFB\u52A1\u4E0D\u6539\u52A8\u5386\u53F2\uFF1A\u76EE\u6807\u548C\u5730\u70B9\u662F\u5C0F\u89D2\u8272\u6216\u65B0\u51FA\u73B0\u7684\uFF0C\u4E0D\u78B0\u539F\u4F5C\u4E8B\u4EF6\u548C\u6709\u540D\u6709\u59D3\u7684\u539F\u4F5C\u89D2\u8272\u7684\u72B6\u6001\uFF1B\u767B\u573A\u7684\u5DF2\u6709\u89D2\u8272\u8981\u7B26\u5408\u4ED6\u4EEC\u5F53\u65F6\u7684\u72B6\u6001\u548C\u884C\u8E2A\u3002\u63A5\u4E0D\u63A5\u7531\u4F60\u51B3\u5B9A\u3002\n\u4EFB\u52A1\u987B\u5728\u5F53\u5929 20:00 \u524D\u7ED3\u675F\uFF0C\u8FC7\u65F6\u4F5C\u5E9F\u3002\u5B83\u53EA\u662F\u53EF\u9009\u7684\uFF1AGM \u53EA\u5728\u81EA\u7136\u7684\u505C\u987F\u6216\u6362\u573A\u65F6\u5F15\u5165\uFF0C\u4E0D\u4F1A\u6253\u65AD\u6B63\u5728\u8FDB\u884C\u7684\u573A\u666F\u3002\u4E0D\u4F1A\u989D\u5916\u8C03\u7528\u6A21\u578B\uFF08\u5728\u540C\u4E00\u6B21\u5206\u6790\u91CC\u5B8C\u6210\uFF09\u3002", en: "On a strictly free day \u2014 no canon event touches the whole day (starting, ending, running through it or under way) \u2014 and between 6:00 and 18:00, the world-reaction step prepares a small job that fits your background \u2014 e.g. work from your organization's contact: dealing with a minor gang, a delivery, an escort, scouting.\nSmall jobs change no history: targets and places are minor or new, never canon events or the status of named canon characters; existing characters appear only as fits their current state and whereabouts. Taking it is your choice.\nThe job must be over by 20:00 that day. It is optional: the GM brings it in only at a natural pause or change of scene, never interrupting one. No extra model call (same analysis)." },
-  ignorePersonaSectionsTip: { zh: "\u52FE\u9009\u540E\uFF0CCanon \u53EA\u8BFB Persona Library \u7684\u4E3B\u63CF\u8FF0\uFF08core\uFF09\uFF0C\u4E0D\u8BFB\u989D\u5916\u5206\u7C7B\uFF08Additional Sections\uFF09\u3002GM \u7167\u5E38\u6536\u5230\u5168\u90E8\u5185\u5BB9\u3002\n\u9002\u5408\u653E Canon \u7528\u4E0D\u5230\u7684\u4E1C\u897F\uFF08\u548F\u5531\u8BCD\u3001\u6587\u98CE\u8BF4\u660E\u7B49\uFF09\u3002\u80FD\u529B\u3001\u7269\u54C1\u3001\u8EAB\u4EFD\u653E\u5728\u989D\u5916\u5206\u7C7B\u91CC\u7684\u8BDD\uFF0CCanon \u5C31\u4E0D\u77E5\u9053\u4E86\u2014\u2014\u53D1\u73B0\u7F3A\u4E86\u4EC0\u4E48\uFF0C\u53D6\u6D88\u52FE\u9009\u5373\u53EF\u3002\n\u53EA\u5F71\u54CD\u4E4B\u540E\u7684\u8BFB\u53D6\uFF1A\u5DF2\u5F00\u59CB\u7684\u5BF9\u8BDD\u8981\u7528\u53D9\u4E8B\u878D\u5165\u9875\u7684\u300C\u66F4\u65B0\u672C\u5C40\u8EAB\u4EFD\u300D\u91CD\u8BFB\u3002\u82E5\u5728 SillyTavern \u81EA\u5E26\u9762\u677F\u6539\u8FC7 Persona\uFF0C\u4E3B\u63CF\u8FF0\u5BF9\u4E0D\u4E0A\uFF0CCanon \u4F1A\u6539\u8BFB\u5B8C\u6574\u63CF\u8FF0\u3002", en: `When ticked, Canon reads only the Persona Library core text, not its Additional Sections. The GM still gets everything.
-Good for things Canon does not need (incantations, style notes). Abilities, items or identity kept in sections are then unknown to Canon \u2014 untick if something goes missing.
-Affects later reads only: in a started chat, use "Update this game's identity" on the narrative-integration tab. If the Persona was edited in SillyTavern's own panel, the core no longer matches and Canon reads the whole description.` },
+  ignorePersonaSectionsTip: { zh: "\u52FE\u9009\u540E\uFF0C\u4E16\u754C\u7EC7\u673A\u53EA\u8BFB Persona Library \u7684\u4E3B\u63CF\u8FF0\uFF08core\uFF09\uFF0C\u4E0D\u8BFB\u989D\u5916\u5206\u7C7B\uFF08Additional Sections\uFF09\u3002GM \u7167\u5E38\u6536\u5230\u5168\u90E8\u5185\u5BB9\u3002\n\u9002\u5408\u653E\u4E16\u754C\u7EC7\u673A\u7528\u4E0D\u5230\u7684\u4E1C\u897F\uFF08\u548F\u5531\u8BCD\u3001\u6587\u98CE\u8BF4\u660E\u7B49\uFF09\u3002\u80FD\u529B\u3001\u7269\u54C1\u3001\u8EAB\u4EFD\u653E\u5728\u989D\u5916\u5206\u7C7B\u91CC\u7684\u8BDD\uFF0C\u4E16\u754C\u7EC7\u673A\u5C31\u4E0D\u77E5\u9053\u4E86\u2014\u2014\u53D1\u73B0\u7F3A\u4E86\u4EC0\u4E48\uFF0C\u53D6\u6D88\u52FE\u9009\u5373\u53EF\u3002\n\u53EA\u5F71\u54CD\u4E4B\u540E\u7684\u8BFB\u53D6\uFF1A\u5DF2\u5F00\u59CB\u7684\u5BF9\u8BDD\u8981\u7528\u53D9\u4E8B\u878D\u5165\u9875\u7684\u300C\u66F4\u65B0\u672C\u5C40\u8EAB\u4EFD\u300D\u91CD\u8BFB\u3002\u82E5\u5728 SillyTavern \u81EA\u5E26\u9762\u677F\u6539\u8FC7 Persona\uFF0C\u4E3B\u63CF\u8FF0\u5BF9\u4E0D\u4E0A\uFF0C\u4E16\u754C\u7EC7\u673A\u4F1A\u6539\u8BFB\u5B8C\u6574\u63CF\u8FF0\u3002", en: `When ticked, \u4E16\u754C\u7EC7\u673A reads only the Persona Library core text, not its Additional Sections. The GM still gets everything.
+Good for things \u4E16\u754C\u7EC7\u673A does not need (incantations, style notes). Abilities, items or identity kept in sections are then unknown to \u4E16\u754C\u7EC7\u673A \u2014 untick if something goes missing.
+Affects later reads only: in a started chat, use "Update this game's identity" on the narrative-integration tab. If the Persona was edited in SillyTavern's own panel, the core no longer matches and \u4E16\u754C\u7EC7\u673A reads the whole description.` },
   niChanged: { zh: "\u5F53\u524D Persona \u4E0E\u672C\u5C40\u8EAB\u4EFD\u4E0D\u540C\u3002\u672C\u5C40\u4FDD\u6301\u539F\u8EAB\u4EFD\uFF0C\u76F4\u5230\u4F60\u9009\u62E9\uFF1A", en: "The active Persona differs from this game's player. This game keeps its identity until you choose:" },
   niOld: { zh: "\u672C\u5C40\u8EAB\u4EFD\u662F\u65E7\u7248\u63D2\u4EF6\u8BFB\u7684\uFF0C\u7F3A\u5C11\u540E\u6765\u624D\u4F1A\u8BFB\u51FA\u7684\u5185\u5BB9\uFF08\u5982\u300C\u8C01\u8BA4\u5F97\u4F60\u300D\u300C\u89D2\u8272\u5E38\u6001\u300D\u300C\u80FD\u529B\u300D\uFF09\u3002\u91CD\u8BFB\u4E00\u6B21 Persona \u5C31\u4F1A\u8865\u4E0A\uFF08\u8C03\u7528\u4E24\u6B21\u5206\u6790\u6A21\u578B\uFF09\u3002", en: "This game's identity was read by an older version and lacks what later versions read (who recognizes you, your nature, your abilities). Read the Persona again to add it (two analysis calls)." },
   niReread: { zh: "\u91CD\u8BFB Persona\uFF08\u66F4\u65B0\u672C\u5C40\u8EAB\u4EFD\uFF09", en: "Read the Persona again (update this game's identity)" },
@@ -49188,7 +49188,7 @@ Affects later reads only: in a started chat, use "Update this game's identity" o
   wsUnchecked: { zh: "\u672A\u68C0\u67E5\uFF08{n} \u6761\uFF1A\u6A21\u578B\u4E24\u6B21\u8D85\u65F6\u6216\u51FA\u9519\uFF0C\u70B9\u300C\u91CD\u65B0\u68C0\u67E5\u300D\u518D\u67E5\uFF09", en: "Not checked ({n}: the model timed out or failed twice; check again)" },
   wsRejected: { zh: "\u672A\u91C7\u7528\u7684\u6539\u5199\uFF08{n} \u6761\uFF1A\u6539\u4E86\u539F\u6587\u4E2D\u4E0D\u77DB\u76FE\u7684\u90E8\u5206\uFF09", en: "Rewrites not applied ({n}: they change what is not contradicted)" },
   wsFutureHidden: { zh: "\u53E6\u6709 {n} \u4E2A\u5C1A\u672A\u53D1\u751F\u7684\u4E8B\u4EF6\u4E5F\u6309\u672C\u5C40\u6539\u5199\u4E86\uFF08\u6253\u5F00\u300C\u663E\u793A\u5267\u900F\u300D\u67E5\u770B\uFF09\u3002", en: "{n} event(s) still to come are rewritten for this game too (turn on spoilers to see them)." },
-  tieTip: { zh: "Persona \u7ED9\u51FA\u5F00\u5C40\u65F6\u7684\u5173\u7CFB\u548C\u77E5\u60C5\u8005\uFF1B\u5267\u60C5\u91CC\u5173\u7CFB\u53D8\u4E86\uFF08\u7ED3\u8BC6\u3001\u4EA4\u597D\u3001\u95F9\u7FFB\u3001\u4EA4\u5F80\u3001\u6B20\u4EBA\u60C5\u3001\u53BB\u4E16\uFF09\u6216\u6709\u4EBA\u77E5\u9053\u4E86\u4F60\u66F4\u591A\u7684\u4E8B\uFF0CCanon \u5BA1\u7A3F\u65F6\u8BB0\u4E0B\u6765\uFF08\u9644\u539F\u6587\uFF09\uFF0CGM \u770B\u5230\u7684\u662F\u73B0\u5728\u7684\u6837\u5B50\u3002\u4E5F\u53EF\u4EE5\u5728\u8FD9\u91CC\u81EA\u5DF1\u6539\u3001\u5220\u6216\u6DFB\u52A0\u3002", en: "The Persona gives the relationships and who knows what at the start; when play changes them (meeting someone who matters, friendship, a falling-out, romance, a debt, a death) or someone learns more about you, the review records it (with the quote), and the GM sees how things stand now. You can change, remove or add them here." },
+  tieTip: { zh: "Persona \u7ED9\u51FA\u5F00\u5C40\u65F6\u7684\u5173\u7CFB\u548C\u77E5\u60C5\u8005\uFF1B\u5267\u60C5\u91CC\u5173\u7CFB\u53D8\u4E86\uFF08\u7ED3\u8BC6\u3001\u4EA4\u597D\u3001\u95F9\u7FFB\u3001\u4EA4\u5F80\u3001\u6B20\u4EBA\u60C5\u3001\u53BB\u4E16\uFF09\u6216\u6709\u4EBA\u77E5\u9053\u4E86\u4F60\u66F4\u591A\u7684\u4E8B\uFF0C\u4E16\u754C\u7EC7\u673A\u5BA1\u7A3F\u65F6\u8BB0\u4E0B\u6765\uFF08\u9644\u539F\u6587\uFF09\uFF0CGM \u770B\u5230\u7684\u662F\u73B0\u5728\u7684\u6837\u5B50\u3002\u4E5F\u53EF\u4EE5\u5728\u8FD9\u91CC\u81EA\u5DF1\u6539\u3001\u5220\u6216\u6DFB\u52A0\u3002", en: "The Persona gives the relationships and who knows what at the start; when play changes them (meeting someone who matters, friendship, a falling-out, romance, a debt, a death) or someone learns more about you, the review records it (with the quote), and the GM sees how things stand now. You can change, remove or add them here." },
   tieSrc_persona_stated: { zh: "Persona", en: "Persona" },
   tieSrc_implied: { zh: "\u8EAB\u4EFD\u63A8\u65AD", en: "implied by the role" },
   tieSrc_play: { zh: "\u5267\u60C5", en: "play" },
@@ -49228,7 +49228,7 @@ Affects later reads only: in a started chat, use "Update this game's identity" o
   niOlderDecisions: { zh: "\u66F4\u65E9 {n} \u6761", en: "{n} earlier" },
   niMoreSuggestions: { zh: "\u53E6\u5916 {n} \u79CD\u53EF\u80FD", en: "{n} more" },
   wsTitle: { zh: "\u672C\u5C40\u8BBE\u5B9A", en: "This game's world" },
-  wsIntro: { zh: "\u8FD9\u4E00\u5C40\u7684\u4E16\u754C\u548C\u539F\u4F5C\u4E0D\u540C\u7684\u5730\u65B9\uFF1APersona \u91CC\u6807\u7740 (\u672C\u5C40\u8BBE\u5B9A) \u7684\u884C\u4E00\u5B9A\u4F1A\u8BFB\u51FA\u6765\uFF0C\u5176\u4F59\u7531\u5206\u6790\u6A21\u578B\u4ECE Persona \u91CC\u627E\uFF0C\u4F60\u4E5F\u53EF\u4EE5\u624B\u52A8\u6DFB\u52A0\u3002Canon \u7528\u5B83\u4EEC\u53BB\u68C0\u7D22\u4E16\u754C\u4E66\u548C\u5386\u53F2\u5305\uFF0C\u547D\u4E2D\u7684\u6761\u76EE\u5168\u90E8\u68C0\u67E5\uFF1B\u77DB\u76FE\u7684\u6761\u76EE\u53EA\u5728\u8FD9\u4E00\u5C40\u91CC\u6539\u5199\u6216\u505C\u7528\uFF08\u4E16\u754C\u4E66\u6587\u4EF6\u4E0D\u53D8\uFF09\uFF0CGM \u770B\u5230\u7684\u5C31\u662F\u6539\u597D\u7684\u6761\u76EE\u3002", en: "Where this game's world differs from the original: lines of the Persona marked (\u672C\u5C40\u8BBE\u5B9A) \u2014 the marker itself \u2014 always, others the analysis finds, and your own. Canon searches the lorebook and the history pack with them and checks every hit; entries that contradict them are rewritten or disabled for this game only (the lorebook files stay as they are), and the GM sees the rewritten entries." },
+  wsIntro: { zh: "\u8FD9\u4E00\u5C40\u7684\u4E16\u754C\u548C\u539F\u4F5C\u4E0D\u540C\u7684\u5730\u65B9\uFF1APersona \u91CC\u6807\u7740 (\u672C\u5C40\u8BBE\u5B9A) \u7684\u884C\u4E00\u5B9A\u4F1A\u8BFB\u51FA\u6765\uFF0C\u5176\u4F59\u7531\u5206\u6790\u6A21\u578B\u4ECE Persona \u91CC\u627E\uFF0C\u4F60\u4E5F\u53EF\u4EE5\u624B\u52A8\u6DFB\u52A0\u3002\u4E16\u754C\u7EC7\u673A\u7528\u5B83\u4EEC\u53BB\u68C0\u7D22\u4E16\u754C\u4E66\u548C\u5386\u53F2\u5305\uFF0C\u547D\u4E2D\u7684\u6761\u76EE\u5168\u90E8\u68C0\u67E5\uFF1B\u77DB\u76FE\u7684\u6761\u76EE\u53EA\u5728\u8FD9\u4E00\u5C40\u91CC\u6539\u5199\u6216\u505C\u7528\uFF08\u4E16\u754C\u4E66\u6587\u4EF6\u4E0D\u53D8\uFF09\uFF0CGM \u770B\u5230\u7684\u5C31\u662F\u6539\u597D\u7684\u6761\u76EE\u3002", en: "Where this game's world differs from the original: lines of the Persona marked (\u672C\u5C40\u8BBE\u5B9A) \u2014 the marker itself \u2014 always, others the analysis finds, and your own. \u4E16\u754C\u7EC7\u673A searches the lorebook and the history pack with them and checks every hit; entries that contradict them are rewritten or disabled for this game only (the lorebook files stay as they are), and the GM sees the rewritten entries." },
   wsRecheck: { zh: "\u91CD\u65B0\u68C0\u67E5", en: "Check again" },
   wsRecheckTip: { zh: "\u7528\u73B0\u5728\u7684\u6539\u52A8\u91CD\u65B0\u68C0\u7D22\u3001\u68C0\u67E5\u4E16\u754C\u4E66\u548C\u5386\u53F2\u5305\uFF08\u4F1A\u8C03\u7528\u5206\u6790\u6A21\u578B\uFF1B\u6CA1\u6709\u6539\u52A8\u5C31\u4E0D\u8C03\u7528\uFF09\u3002\u4F60\u624B\u52A8\u7F16\u8F91\u8FC7\u7684\u6761\u76EE\uFF0C\u53EA\u8981\u539F\u6587\u6CA1\u53D8\u5C31\u4FDD\u7559\u3002", en: "Search and check the lorebook and the history pack again with the changes as they are now (analysis calls; none without changes). Entries you edited stay while their original is unchanged." },
   wsBusy: { zh: "\u68C0\u67E5\u4E2D\u2026", en: "Checking\u2026" },
@@ -49441,8 +49441,8 @@ Also [OOC \u2026], \u3010OOC\uFF1A\u2026\u3011, or a line starting with "OOC:".
   replyLengthShort: { zh: "\u53EF\u9009\uFF0C\u7559\u7A7A\u5C31\u4E0D\u9650\u5236\u3002", en: "Optional; leave empty for no limit." },
   replyLengthTip: { zh: "\u5F15\u64CE\u6BCF\u6B21\u8BA9\u6A21\u578B\u5199\u56DE\u590D\u6216\u6539\u56DE\u590D\u65F6\uFF0C\u90FD\u4F1A\u9644\u4E0A\u8FD9\u53E5\u8981\u6C42\u3002", en: "Added to the instructions every time the engine asks the model to write or revise a reply." },
   secEvents: { zh: "\u4E8B\u4EF6\u8BB0\u5F55", en: "Event log" },
-  ignoreFirstMessage: { zh: "Canon \u4E0D\u8BFB\u7B2C\u4E00\u6761\u6D88\u606F\uFF08\u5F00\u573A\u767D\uFF09", en: "Canon skips the first message (greeting)" },
-  ignoreFirstMessageTip: { zh: "\u52FE\u9009\u540E\uFF0C\u5BF9\u8BDD\u7684\u7B2C\u4E00\u6761\u6D88\u606F\u5982\u679C\u662F\u89D2\u8272\u53D1\u7684\uFF08\u901A\u5E38\u662F GM \u7684\u5F00\u573A\u767D\uFF09\uFF0CCanon \u5C31\u5F53\u5B83\u4E0D\u662F\u5267\u60C5\uFF1A\u542F\u7528\u5386\u53F2\u5305\u65F6\u4E0D\u8BFB\u5B83\uFF0C\u4E4B\u540E\u4E5F\u4E0D\u8BFB\uFF0C\u4E0D\u4F1A\u4ECE\u91CC\u9762\u8BB0\u4E0B\u4EFB\u4F55\u4E8B\u5B9E\u3001\u4E8B\u4EF6\u6216\u65F6\u95F4\u3002\n\u6545\u4E8B\u6A21\u578B\u7167\u5E38\u80FD\u770B\u5230\u5B83\u3002\n\u53EA\u5F71\u54CD\u89D2\u8272\u53D1\u7684\u7B2C\u4E00\u6761\uFF1B\u7B2C\u4E00\u6761\u662F\u4F60\u81EA\u5DF1\u53D1\u7684\u5C31\u7167\u5E38\u8BFB\u3002\u5728\u5DF2\u542F\u7528\u7684\u5BF9\u8BDD\u91CC\u5207\u6362\uFF0CCanon \u4F1A\u628A\u5BF9\u8BDD\u91CD\u65B0\u8BFB\u4E00\u904D\u3002", en: "When ticked, the chat's first message, if the character sent it (usually the GM's greeting), is not story for Canon: it is not read when the pack is bound or later, and no facts, events or time come from it.\nThe story model still sees it.\nOnly a first message from the character; if you sent the first message, it is read as usual. Switching it in a bound chat makes Canon read the chat again." },
+  ignoreFirstMessage: { zh: "\u4E16\u754C\u7EC7\u673A\u4E0D\u8BFB\u7B2C\u4E00\u6761\u6D88\u606F\uFF08\u5F00\u573A\u767D\uFF09", en: "\u4E16\u754C\u7EC7\u673A skips the first message (greeting)" },
+  ignoreFirstMessageTip: { zh: "\u52FE\u9009\u540E\uFF0C\u5BF9\u8BDD\u7684\u7B2C\u4E00\u6761\u6D88\u606F\u5982\u679C\u662F\u89D2\u8272\u53D1\u7684\uFF08\u901A\u5E38\u662F GM \u7684\u5F00\u573A\u767D\uFF09\uFF0C\u4E16\u754C\u7EC7\u673A\u5C31\u5F53\u5B83\u4E0D\u662F\u5267\u60C5\uFF1A\u542F\u7528\u5386\u53F2\u5305\u65F6\u4E0D\u8BFB\u5B83\uFF0C\u4E4B\u540E\u4E5F\u4E0D\u8BFB\uFF0C\u4E0D\u4F1A\u4ECE\u91CC\u9762\u8BB0\u4E0B\u4EFB\u4F55\u4E8B\u5B9E\u3001\u4E8B\u4EF6\u6216\u65F6\u95F4\u3002\n\u6545\u4E8B\u6A21\u578B\u7167\u5E38\u80FD\u770B\u5230\u5B83\u3002\n\u53EA\u5F71\u54CD\u89D2\u8272\u53D1\u7684\u7B2C\u4E00\u6761\uFF1B\u7B2C\u4E00\u6761\u662F\u4F60\u81EA\u5DF1\u53D1\u7684\u5C31\u7167\u5E38\u8BFB\u3002\u5728\u5DF2\u542F\u7528\u7684\u5BF9\u8BDD\u91CC\u5207\u6362\uFF0C\u4E16\u754C\u7EC7\u673A\u4F1A\u628A\u5BF9\u8BDD\u91CD\u65B0\u8BFB\u4E00\u904D\u3002", en: "When ticked, the chat's first message, if the character sent it (usually the GM's greeting), is not story for \u4E16\u754C\u7EC7\u673A: it is not read when the pack is bound or later, and no facts, events or time come from it.\nThe story model still sees it.\nOnly a first message from the character; if you sent the first message, it is read as usual. Switching it in a bound chat makes \u4E16\u754C\u7EC7\u673A read the chat again." },
   secVoiceTip: { zh: "\u52FE\u9009 GM \u53EF\u4EE5\u66FF\u4F60\u7684\u89D2\u8272\u5199\u7684\u5185\u5BB9\u3002\u9ED8\u8BA4\uFF1A\u8BF4\u8BDD\u3001\u53CD\u5E94\u3001\u65E5\u5E38\u5C0F\u52A8\u4F5C\u2014\u2014GM \u4F1A\u81EA\u7136\u5730\u66FF\u4F60\u6F14\uFF0C\u4F60\u4E0D\u5FC5\u6BCF\u53E5\u90FD\u81EA\u5DF1\u5199\u3002\u6CA1\u52FE\u7684\uFF08\u6BD4\u5982\u6218\u6597\u3001\u505A\u51B3\u5B9A\uFF09GM \u4F1A\u7559\u7ED9\u4F60\u3002\n\u5BA1\u6838\u4E5F\u7167\u8FD9\u4E2A\u6765\uFF1A\u52FE\u4E86\u7684\u4E0D\u4F1A\u518D\u88AB\u5F53\u6210\u201C\u66FF\u73A9\u5BB6\u884C\u52A8\u201D\u9000\u56DE\u91CD\u5199\u3002", en: 'Tick what the GM may write for your character. Default: dialogue, reactions, small actions \u2014 the GM plays your character naturally, so you need not write every line. Unticked kinds (e.g. combat, decisions) are left to you.\nThe review follows the same list: ticked kinds are no longer sent back as "acting for the player".' },
   voice_dialogueTip: { zh: "\u4F60\u7684\u89D2\u8272\u8BF4\u7684\u8BDD\uFF1A\u56DE\u5E94\u3001\u6597\u5634\u3001\u63D0\u95EE\u3001\u95F2\u804A\u3002", en: "What your character says: replies, banter, questions, small talk." },
   voice_reactionsTip: { zh: "\u8868\u60C5\u3001\u52A8\u4F5C\u795E\u6001\u3001\u60C5\u7EEA\u548C\u5185\u5FC3\u60F3\u6CD5\u3002", en: "Expressions, gestures, feelings and inner thoughts." },
@@ -49466,7 +49466,7 @@ Also [OOC \u2026], \u3010OOC\uFF1A\u2026\u3011, or a line starting with "OOC:".
   adv_budgetChars: { zh: "\u6BCF\u56DE\u5408\u8D44\u6599\u4E0A\u9650\uFF08\u5B57\u7B26\uFF09", en: "Context limit per turn (chars)" },
   adv_budgetCharsTip: { zh: "\u6BCF\u56DE\u5408\u7ED9\u6A21\u578B\u770B\u7684\u5267\u60C5\u8D44\u6599\u6700\u591A\u591A\u5C11\u5B57\u3002\u4E0D\u591F\u65F6\u4F1A\u62A5\u9519\u63D0\u9192\u4F60\u8C03\u5927\u3002", en: "How much story material the model gets each turn. If it is not enough, you get an error telling you to raise it." },
   adv_combat: { zh: "\u6218\u6597\u5206\u6790", en: "Combat analysis" },
-  adv_combatTip: { zh: "\u6218\u6597\u65F6\uFF0CCanonEngine \u4ECE\u53C2\u6218\u8005\u51FA\u53D1\uFF0C\u6CBF\u5267\u672C\u7684\u8BBE\u5B9A\uFF08\u6982\u5FF5\u3001\u89C4\u5219\u3001\u80FD\u529B\u3001\u5148\u4F8B\u4E4B\u95F4\u7684\u8FDE\u63A5\uFF09\u5F80\u5916\u53D6\u8D44\u6599\u4EA4\u7ED9\u5224\u5B9A\u3002\u8FD9\u4E09\u4E2A\u6570\u51B3\u5B9A\u53D6\u591A\u8FDC\u3001\u53D6\u591A\u5C11\u3002", en: "In a fight Canon Engine walks the pack's combat setting (concepts, rules, abilities, precedents and their links) outward from the fighters and gives what it finds to the ruling. These three numbers say how far and how much." },
+  adv_combatTip: { zh: "\u6218\u6597\u65F6\uFF0C\u4E16\u754C\u7EC7\u673A\u4ECE\u53C2\u6218\u8005\u51FA\u53D1\uFF0C\u6CBF\u5267\u672C\u7684\u8BBE\u5B9A\uFF08\u6982\u5FF5\u3001\u89C4\u5219\u3001\u80FD\u529B\u3001\u5148\u4F8B\u4E4B\u95F4\u7684\u8FDE\u63A5\uFF09\u5F80\u5916\u53D6\u8D44\u6599\u4EA4\u7ED9\u5224\u5B9A\u3002\u8FD9\u4E09\u4E2A\u6570\u51B3\u5B9A\u53D6\u591A\u8FDC\u3001\u53D6\u591A\u5C11\u3002", en: "In a fight \u4E16\u754C\u7EC7\u673A walks the pack's combat setting (concepts, rules, abilities, precedents and their links) outward from the fighters and gives what it finds to the ruling. These three numbers say how far and how much." },
   adv_combatMaxDepth: { zh: "\u6700\u5927\u8282\u70B9\u8DDD\u79BB", en: "Max node distance" },
   adv_combatMaxDepthTip: { zh: "\u4ECE\u53C2\u6218\u8005\u51FA\u53D1\u6700\u591A\u6CBF\u8FDE\u63A5\u8D70\u51E0\u6B65\u3002\u9ED8\u8BA4 3\u3002\u8D8A\u5927\u8D44\u6599\u8D8A\u5168\uFF0C\u4F46\u5224\u5B9A\u8D8A\u6162\u3001\u8D8A\u8D35\u3002", en: "How many links out from the fighters at most. Default 3. Larger: more complete, slower and dearer." },
   adv_combatFullDepth: { zh: "\u7ED9\u5168\u6587\u7684\u8DDD\u79BB", en: "Full-text distance" },
@@ -49537,9 +49537,9 @@ Also [OOC \u2026], \u3010OOC\uFF1A\u2026\u3011, or a line starting with "OOC:".
   g_rel_cause: { zh: "\u672C\u5C40\u56E0\u679C", en: "actual cause" },
   g_rel_pack: { zh: "\u539F\u4F5C\u5173\u7CFB", en: "pack relation" },
   startPlaceholder: { zh: "D0 08:00 \u6216 2020-07-20 08:00\uFF08\u9700\u586B\u5199\u4E0B\u65B9\u7B2C0\u5929\u65E5\u671F\uFF09", en: "D0 08:00 or 2020-07-20 08:00 (needs the day-0 date below)" },
-  mainWarnTitle: { zh: "Canon Engine\uFF1A\u4F60\u88C5\u7684\u662F\u5F00\u53D1\u7248\uFF08main \u5206\u652F\uFF09", en: "Canon Engine: this is the development version (main branch)" },
+  mainWarnTitle: { zh: "\u4E16\u754C\u7EC7\u673A\uFF1A\u4F60\u88C5\u7684\u662F\u5F00\u53D1\u7248\uFF08main \u5206\u652F\uFF09", en: "\u4E16\u754C\u7EC7\u673A: this is the development version (main branch)" },
   mainWarnBody: { zh: "main \u5206\u652F\u4E0A\u662F\u6700\u65B0\u7684\u6539\u52A8\uFF0C\u53EF\u80FD\u8FD8\u6CA1\u6709\u7ECF\u8FC7\u5B8C\u6574\u7684\u9A8C\u8BC1\uFF0C\u53EF\u80FD\u6709\u95EE\u9898\uFF0C\u4E5F\u53EF\u80FD\u968F\u65F6\u518D\u53D8\u3002", en: "The main branch has the newest changes. They may not be fully verified yet, may have problems, and may change at any time." },
-  mainWarnHow: { zh: "\u60F3\u7528\u9A8C\u8BC1\u8FC7\u7684\u7248\u672C\uFF1A\u5148\u5728\u300C\u6269\u5C55 \u2192 \u7BA1\u7406\u6269\u5C55\u300D\u91CC\u5220\u6389\u73B0\u5728\u8FD9\u4E2A Canon Engine\uFF0C\u518D\u5728\u300C\u5B89\u88C5\u6269\u5C55\u300D\u91CC\u586B\u540C\u6837\u7684\u4ED3\u5E93\u5730\u5740\uFF0C\u5206\u652F\u4E00\u680F\u586B <b>release</b>\uFF08\u4EE5\u540E\u7167\u5E38\u70B9\u300C\u66F4\u65B0\u300D\u5373\u53EF\uFF09\uFF1B\u6216\u586B\u4ED3\u5E93 Tags \u91CC\u7684\u4E00\u4E2A\u7248\u672C\u53F7\uFF08\u5F62\u5982 <b>v1.54.2</b>\uFF1B\u7248\u672C\u53F7\u5B89\u88C5\u4E0D\u80FD\u7528\u300C\u66F4\u65B0\u300D\uFF0C\u5347\u7EA7\u8981\u5220\u6389\u91CD\u88C5\uFF09\u3002\u4F60\u7684\u6218\u5F79\u6570\u636E\u5728\u804A\u5929\u6587\u4EF6\u91CC\uFF0C\u91CD\u88C5\u4E0D\u4F1A\u4E22\u3002", en: "For a verified version: delete this Canon Engine in Extensions \u2192 Manage extensions, then Install extension with the same repository address and <b>release</b> as the branch (updates work as usual), or a version from the Tags of the repository (like <b>v1.54.2</b>; a version cannot be updated: reinstall to upgrade). Your campaigns live in your chat files; reinstalling keeps them." },
+  mainWarnHow: { zh: "\u60F3\u7528\u9A8C\u8BC1\u8FC7\u7684\u7248\u672C\uFF1A\u5148\u5728\u300C\u6269\u5C55 \u2192 \u7BA1\u7406\u6269\u5C55\u300D\u91CC\u5220\u6389\u73B0\u5728\u8FD9\u4E2A\u4E16\u754C\u7EC7\u673A\uFF0C\u518D\u5728\u300C\u5B89\u88C5\u6269\u5C55\u300D\u91CC\u586B\u540C\u6837\u7684\u4ED3\u5E93\u5730\u5740\uFF0C\u5206\u652F\u4E00\u680F\u586B <b>release</b>\uFF08\u4EE5\u540E\u7167\u5E38\u70B9\u300C\u66F4\u65B0\u300D\u5373\u53EF\uFF09\uFF1B\u6216\u586B\u4ED3\u5E93 Tags \u91CC\u7684\u4E00\u4E2A\u7248\u672C\u53F7\uFF08\u5F62\u5982 <b>v1.54.2</b>\uFF1B\u7248\u672C\u53F7\u5B89\u88C5\u4E0D\u80FD\u7528\u300C\u66F4\u65B0\u300D\uFF0C\u5347\u7EA7\u8981\u5220\u6389\u91CD\u88C5\uFF09\u3002\u4F60\u7684\u6218\u5F79\u6570\u636E\u5728\u804A\u5929\u6587\u4EF6\u91CC\uFF0C\u91CD\u88C5\u4E0D\u4F1A\u4E22\u3002", en: "For a verified version: delete this \u4E16\u754C\u7EC7\u673A in Extensions \u2192 Manage extensions, then Install extension with the same repository address and <b>release</b> as the branch (updates work as usual), or a version from the Tags of the repository (like <b>v1.54.2</b>; a version cannot be updated: reinstall to upgrade). Your campaigns live in your chat files; reinstalling keeps them." },
   mainWarnOnce: { zh: "\u6BCF\u6B21\u66F4\u65B0\u5230 main \u7684\u65B0\u63D0\u4EA4\u65F6\u63D0\u9192\u4E00\u6B21\u3002", en: "Shown once for each new commit of main you update to." },
   mainWarnOk: { zh: "\u77E5\u9053\u4E86", en: "Got it" },
   gmConflictShort: { zh: "GM \u89D2\u8272\u5361\u91CC\u6709\u65E7\u7684\u201C\u5386\u53F2\u770B\u4E16\u754C\u4E66\u201D\u89C4\u5219\u3002", en: 'The GM card has an old "history comes from lore" rule.' }
@@ -49564,7 +49564,7 @@ function diagnosticReport(rs, action) {
   const reason = d?.reason || rs.reason || "\u2014";
   const where = d?.step || action || (rs.status === "unsaved" ? "save" : kind.startsWith("pack_") || kind === "invalid_pack" ? "pack" : rs.status === "conflict" ? "reconcile" : void 0);
   const lines2 = [
-    "Canon Engine " + (d?.version || ENGINE_RELEASE) + " \xB7 " + t("diagnostic"),
+    "\u4E16\u754C\u7EC7\u673A " + (d?.version || ENGINE_RELEASE) + " \xB7 " + t("diagnostic"),
     line(zh ? "\u505C\u6B62\u4F4D\u7F6E" : "Stopped at", [d && name("phase_", d.phase), where ? step(where) : zh ? "\u672A\u8BB0\u5F55" : "Not recorded"].filter(Boolean).join(" \u2192 ")),
     line(zh ? "\u9519\u8BEF\u7C7B\u578B" : "Error kind", kind),
     line(zh ? "\u505C\u6B62\u539F\u56E0" : "Reason", reason),
@@ -52660,7 +52660,7 @@ function describeCall(c) {
 function report(e) {
   const first = firstIssue(e);
   const lines2 = [
-    "Canon Engine " + e.version + " \xB7 \u68C0\u67E5\u70B9\u8FD0\u884C\u8BCA\u65AD v2",
+    "\u4E16\u754C\u7EC7\u673A " + e.version + " \xB7 \u68C0\u67E5\u70B9\u8FD0\u884C\u8BCA\u65AD v2",
     opName(e.op) + " \xB7 " + outcome(e) + " \xB7 " + new Date(e.started).toISOString(),
     "\u64CD\u4F5C " + e.id + " \xB7 \u5DF2\u8017\u65F6 " + duration((e.ended ?? Date.now()) - e.started),
     "\u5B58\u6863\u7248\u672C " + e.revision + " \u2192 " + (e.revisionAfter ?? "\u2014") + " \xB7 \u521D\u59CB\u6D88\u606F " + e.messages + " \xB7 \u5386\u53F2\u5305\u7248\u672C " + e.pack,
@@ -53637,7 +53637,7 @@ var StreamStall = class extends Error {
 };
 var lastDraftStall = null;
 function stallError(ms, what) {
-  return new StreamStall(`the provider sent nothing for ${Math.round(ms / 1e3)}s (${what}); the connection stalled, so Canon Engine stopped waiting. Check the provider's status or request log; try again.`);
+  return new StreamStall(`the provider sent nothing for ${Math.round(ms / 1e3)}s (${what}); the connection stalled, so \u4E16\u754C\u7EC7\u673A stopped waiting. Check the provider's status or request log; try again.`);
 }
 async function withStall(p, ctrl, ms, what) {
   let timer;
@@ -53839,7 +53839,7 @@ var StModel = class {
       try {
         profile2 = svc.getProfile(profileId);
       } catch {
-        throw new Error("the connection profile chosen for Canon Engine analysis no longer exists; pick another one in the Canon Engine settings");
+        throw new Error("the connection profile chosen for \u4E16\u754C\u7EC7\u673A analysis no longer exists; pick another one in the \u4E16\u754C\u7EC7\u673A settings");
       }
       try {
         const extra = extraBody.trim();
@@ -53913,7 +53913,7 @@ var StModel = class {
               why = `empty reply ${attempt} times`;
               break;
             }
-            if (attempt >= 3) throw new Error(`the model returned an empty reply ${attempt} times (last budget ${budget} tokens). Usual causes: a reasoning/thinking model spending the whole budget on reasoning (lower its reasoning effort, or choose a fast non-reasoning model as the analysis connection in the Canon Engine settings), a provider content filter blocking the request, or a very small max response length.`);
+            if (attempt >= 3) throw new Error(`the model returned an empty reply ${attempt} times (last budget ${budget} tokens). Usual causes: a reasoning/thinking model spending the whole budget on reasoning (lower its reasoning effort, or choose a fast non-reasoning model as the analysis connection in the \u4E16\u754C\u7EC7\u673A settings), a provider content filter blocking the request, or a very small max response length.`);
             budget = Math.min(budget * 2, 16384);
             gen.observeRetry?.(task, false, "\u670D\u52A1\u5546\u8FD4\u56DE\u7A7A\u5185\u5BB9\uFF0C\u8C03\u6574\u8F93\u51FA\u4E0A\u9650\u4E3A " + budget + " Token");
           }
@@ -53999,7 +53999,7 @@ var StModel = class {
           throw new EngineError("capacity", "\u9152\u9986\u6700\u7EC8\u8BF7\u6C42\u7F3A\u5C11\u672C\u8F6E\u4E13\u9879\u8BC1\u636E\u6216\u8D44\u4EA7\uFF0C\u5DF2\u505C\u6B62\u91C7\u7EB3\u8FD9\u4EFD\u8349\u7A3F\u3002\u8BF7\u68C0\u67E5\u4E0A\u4E0B\u6587\u957F\u5EA6\u548C\u9884\u8BBE\u3002");
         }
         if (captured && !captured.some((m) => typeof m.content === "string" && m.content.includes("[CANON ENGINE CONTEXT"))) {
-          throw new EngineError("capacity", "SillyTavern dropped the Canon Engine context from the prompt because it did not fit the configured context size. Increase \u201CContext Size (tokens)\u201D in the API settings, or lower budgetChars in Canon Engine advanced settings.");
+          throw new EngineError("capacity", "SillyTavern dropped the \u4E16\u754C\u7EC7\u673A context from the prompt because it did not fit the configured context size. Increase \u201CContext Size (tokens)\u201D in the API settings, or lower budgetChars in \u4E16\u754C\u7EC7\u673A advanced settings.");
         }
         let text2 = String(out ?? "");
         const viaTool = !text2.trim() && capturedReply.tool ? await capturedReply.tool : null;
@@ -57246,7 +57246,7 @@ function verifyProfile(p) {
   if (p.enabled && !p.fields.length) throw Error("\u8BF7\u5148\u6DFB\u52A0\u81F3\u5C11\u4E00\u4E2A\u5B57\u6BB5\u3002");
   for (const g of ["money", "items"]) {
     const domain = p.fields.filter((f) => f.group === g);
-    if (p[g] && !domain.length) throw Error("\u8BF7\u6DFB\u52A0\u300C" + groups[g] + "\u300D\u5B57\u6BB5\uFF0C\u6216\u5207\u56DE\u7F16\u5E74\u53F2\u7EF4\u62A4\u3002");
+    if (p[g] && !domain.length) throw Error("\u8BF7\u6DFB\u52A0\u300C" + groups[g] + "\u300D\u5B57\u6BB5\uFF0C\u6216\u5207\u56DE\u4E16\u754C\u7EC7\u673A\u7EF4\u62A4\u3002");
     const providers = new Set(domain.filter((f) => effectiveShare(p, f)).map((f) => f.source + "/" + f.tag.toLowerCase()));
     if (providers.size > 1) throw Error("\u300C" + groups[g] + "\u300D\u6709\u591A\u4E2A\u5171\u4EAB\u6765\u6E90\u3002\u8BF7\u53EA\u4FDD\u7559\u4E00\u79CD\u6765\u6E90\u5171\u4EAB\uFF0C\u5176\u4ED6\u5B57\u6BB5\u53EF\u7559\u4F5C\u672C\u673A\u5BF9\u7167\u3002");
   }
@@ -57396,7 +57396,7 @@ var sourceName = (f) => f.source === "panel" ? "\u72B6\u6001\u680F \xB7 " + f.ta
 var money3 = "\u8D44\u91D1\u4E0E\u501F\u8D37";
 var items2 = "\u7269\u54C1\u4E0E\u88C5\u5907";
 var ownership = (k) => `<label>${k === "money" ? money3 : items2}<select data-owner="${k}">
-  <option value="">\u7F16\u5E74\u53F2\u7EF4\u62A4</option><option value="card">\u539F\u5361\u7EF4\u62A4</option></select></label>`;
+  <option value="">\u4E16\u754C\u7EC7\u673A\u7EF4\u62A4</option><option value="card">\u539F\u5361\u7EF4\u62A4</option></select></label>`;
 function openCardBridge(host2, engine2, settings, refresh) {
   if (document.getElementById("ce-bridge")) return;
   const start2 = ctx(), key2 = mappingKey(start2), chat = host2.chatId(), store = settings();
@@ -57406,7 +57406,7 @@ function openCardBridge(host2, engine2, settings, refresh) {
   document.body.append(dialog);
   dialog.onclose = () => dialog.remove();
   if (!key2 || !chat) {
-    dialog.innerHTML = "<header><b>\u89D2\u8272\u5361\u517C\u5BB9\u4E0E\u53D8\u91CF\u6865\u63A5\u4E2D\u5FC3</b><button>\u5173\u95ED</button></header><section>\u8BF7\u5148\u6253\u5F00\u5355\u4EBA\u89D2\u8272\u5361\u7684\u804A\u5929\u3002\u65E0\u9700\u7ED1\u5B9A\u7F16\u5E74\u53F2\u5B58\u6863\u5373\u53EF\u68C0\u67E5\u53D8\u91CF\u3002</section>";
+    dialog.innerHTML = "<header><b>\u89D2\u8272\u5361\u517C\u5BB9\u4E0E\u53D8\u91CF\u6865\u63A5\u4E2D\u5FC3</b><button>\u5173\u95ED</button></header><section>\u8BF7\u5148\u6253\u5F00\u5355\u4EBA\u89D2\u8272\u5361\u7684\u804A\u5929\u3002\u65E0\u9700\u7ED1\u5B9A\u4E16\u754C\u7EC7\u673A\u5B58\u6863\u5373\u53EF\u68C0\u67E5\u53D8\u91CF\u3002</section>";
     dialog.querySelector("button").onclick = () => dialog.close();
     dialog.showModal();
     return;
@@ -57437,7 +57437,7 @@ function openCardBridge(host2, engine2, settings, refresh) {
     <section class="cb-config"><h3>\u73A9\u5BB6\u8D44\u4EA7\u7531\u8C01\u7EF4\u62A4</h3>
       <div class="cb-two">${ownership("money")}${ownership("items")}</div>
       <p id="cb-rule"></p><h3>\u5DF2\u9009\u5B57\u6BB5 <small id="cb-count"></small></h3>
-      <p>\u9ED8\u8BA4\u4EC5\u672C\u673A\u663E\u793A\u3002\u52FE\u9009\u5171\u4EAB\u540E\uFF0C\u7F16\u5E74\u53F2\u53EF\u5411\u6B63\u6587\u4E0E\u5BA1\u6838\u6A21\u578B\u63D0\u4F9B\u5BF9\u5E94\u503C\u3002\u539F\u5361\u81EA\u8EAB\u7684\u4E16\u754C\u4E66\u3001\u804A\u5929\u539F\u6587\u4E0E\u63D0\u793A\u8BCD\u4ECD\u6309\u539F\u8BBE\u7F6E\u53D1\u9001\u3002</p>
+      <p>\u9ED8\u8BA4\u4EC5\u672C\u673A\u663E\u793A\u3002\u52FE\u9009\u5171\u4EAB\u540E\uFF0C\u4E16\u754C\u7EC7\u673A\u53EF\u5411\u6B63\u6587\u4E0E\u5BA1\u6838\u6A21\u578B\u63D0\u4F9B\u5BF9\u5E94\u503C\u3002\u539F\u5361\u81EA\u8EAB\u7684\u4E16\u754C\u4E66\u3001\u804A\u5929\u539F\u6587\u4E0E\u63D0\u793A\u8BCD\u4ECD\u6309\u539F\u8BBE\u7F6E\u53D1\u9001\u3002</p>
       <div id="cb-chosen"></div>
     </section></main>
     <footer><span role="status"></span><button data-do="reset">\u64A4\u56DE\u7F16\u8F91</button><button class="cb-primary" data-do="save">\u68C0\u67E5\u5E76\u4FDD\u5B58</button></footer>
@@ -57485,7 +57485,7 @@ function openCardBridge(host2, engine2, settings, refresh) {
   function draw() {
     input2("enable").checked = p.enabled;
     for (const k of ["money", "items"]) el('[data-owner="' + k + '"]').value = p[k] ? "card" : "";
-    el("#cb-rule").textContent = p.money || p.items ? "\u539F\u5361\u7EF4\u62A4\u7684\u7C7B\u522B\u4F1A\u6682\u505C\u73A9\u5BB6\u5BF9\u5E94\u8D26\u672C\uFF0C\u5373\u4F7F\u5B57\u6BB5\u7F3A\u5931\u4E5F\u4FDD\u6301\u4FDD\u62A4\u3002\u5DF2\u6709\u8BB0\u5F55\u4FDD\u7559\uFF0C\u5207\u56DE\u7F16\u5E74\u53F2\u65F6\u8BF7\u6838\u5BF9\u65E7\u503C\u3002" : "\u7F16\u5E74\u53F2\u7EF4\u62A4\u8D44\u4EA7\u3002\u539F\u5361\u7684\u8D44\u4EA7\u5B57\u6BB5\u4EC5\u4F9B\u672C\u673A\u5BF9\u7167\uFF0C\u4E0D\u4F1A\u5BFC\u5165\u6216\u540C\u6B65\u3002";
+    el("#cb-rule").textContent = p.money || p.items ? "\u539F\u5361\u7EF4\u62A4\u7684\u7C7B\u522B\u4F1A\u6682\u505C\u73A9\u5BB6\u5BF9\u5E94\u8D26\u672C\uFF0C\u5373\u4F7F\u5B57\u6BB5\u7F3A\u5931\u4E5F\u4FDD\u6301\u4FDD\u62A4\u3002\u5DF2\u6709\u8BB0\u5F55\u4FDD\u7559\uFF0C\u5207\u56DE\u4E16\u754C\u7EC7\u673A\u65F6\u8BF7\u6838\u5BF9\u65E7\u503C\u3002" : "\u4E16\u754C\u7EC7\u673A\u7EF4\u62A4\u8D44\u4EA7\u3002\u539F\u5361\u7684\u8D44\u4EA7\u5B57\u6BB5\u4EC5\u4F9B\u672C\u673A\u5BF9\u7167\uFF0C\u4E0D\u4F1A\u5BFC\u5165\u6216\u540C\u6B65\u3002";
     el("#cb-count").textContent = p.fields.length + " / 24";
     el("#cb-chosen").innerHTML = p.fields.map((f, i) => {
       const v = valueAt2(sample, f), text2 = localValue(v), locked = f.group !== "status" && !p[f.group];
@@ -57532,10 +57532,10 @@ function openCardBridge(host2, engine2, settings, refresh) {
       const shared = b?.rows.filter((r) => r.shared) || [];
       el(".cb-check").textContent = [
         label3 + " \xB7 \u5F53\u524D\u8D26\u6237\u4E0B\u8BE5\u5361\u7684\u6240\u6709\u804A\u5929\u3001\u5206\u652F\u4E0E\u68C0\u67E5\u70B9\u3002\u53EA\u4FDD\u5B58\u5B57\u6BB5\u8DEF\u5F84\u3001\u540D\u79F0\u548C\u9009\u9879\u3002",
-        b ? "\u542F\u7528 " + b.rows.length + " \u4E2A\u5B57\u6BB5 \xB7 \u672C\u6761\u7F3A\u5931 " + b.rows.filter((r) => r.value === void 0).length + " \u4E2A\u3002" : "\u6865\u63A5\u5173\u95ED\u3002\u6062\u590D\u7F16\u5E74\u53F2\u539F\u6709\u7684\u8D44\u4EA7\u89C6\u56FE\u548C\u7ED3\u7B97\u89C4\u5219\uFF0C\u8BF7\u6838\u5BF9\u65E7\u8D26\u3002",
-        b ? "\u73A9\u5BB6\u8D44\u91D1\u4E0E\u501F\u8D37\u7531" + (p.money ? "\u539F\u5361" : "\u7F16\u5E74\u53F2") + "\u7EF4\u62A4\uFF0C\u7269\u54C1\u4E0E\u88C5\u5907\u7531" + (p.items ? "\u539F\u5361" : "\u7F16\u5E74\u53F2") + "\u7EF4\u62A4\u3002" : "",
+        b ? "\u542F\u7528 " + b.rows.length + " \u4E2A\u5B57\u6BB5 \xB7 \u672C\u6761\u7F3A\u5931 " + b.rows.filter((r) => r.value === void 0).length + " \u4E2A\u3002" : "\u6865\u63A5\u5173\u95ED\u3002\u6062\u590D\u4E16\u754C\u7EC7\u673A\u539F\u6709\u7684\u8D44\u4EA7\u89C6\u56FE\u548C\u7ED3\u7B97\u89C4\u5219\uFF0C\u8BF7\u6838\u5BF9\u65E7\u8D26\u3002",
+        b ? "\u73A9\u5BB6\u8D44\u91D1\u4E0E\u501F\u8D37\u7531" + (p.money ? "\u539F\u5361" : "\u4E16\u754C\u7EC7\u673A") + "\u7EF4\u62A4\uFF0C\u7269\u54C1\u4E0E\u88C5\u5907\u7531" + (p.items ? "\u539F\u5361" : "\u4E16\u754C\u7EC7\u673A") + "\u7EF4\u62A4\u3002" : "",
         ledger && b && (p.money || p.items) ? "\u672C\u5C40\u5168\u90E8\u89D2\u8272\u5171\u6709 " + ledger.accounts.length + " \u4E2A\u8D26\u6237\u3001" + ledger.items.length + " \u6761\u7269\u54C1\u3002\u53D7\u4FDD\u62A4\u7684\u73A9\u5BB6\u65E7\u8BB0\u5F55\u4FDD\u7559\u5728\u8D26\u672C\u548C\u6570\u636E\u5E93\uFF0C\u4E0D\u53C2\u4E0E\u5F53\u524D\u7ED3\u7B97\u3002" : "",
-        b ? "\u6A21\u578B\u5171\u4EAB " + shared.length + " \u9879\u3002\u4EC5\u5728\u7F16\u5E74\u53F2\u63A5\u7BA1\u5267\u60C5\u65F6\u4F7F\u7528\uFF0C\u540E\u7EED\u56DE\u590D\u6309\u5B57\u6BB5\u81EA\u52A8\u5237\u65B0\u3002" : "",
+        b ? "\u6A21\u578B\u5171\u4EAB " + shared.length + " \u9879\u3002\u4EC5\u5728\u4E16\u754C\u7EC7\u673A\u63A5\u7BA1\u5267\u60C5\u65F6\u4F7F\u7528\uFF0C\u540E\u7EED\u56DE\u590D\u6309\u5B57\u6BB5\u81EA\u52A8\u5237\u65B0\u3002" : "",
         ...shared.map((r) => r.label + " \xB7 " + r.value),
         b?.rows.some((r) => !r.shared) && p.fields.some((f, i) => f.share && !b?.rows[i].shared) ? "\u90E8\u5206\u52FE\u9009\u9879\u672C\u6761\u4E0D\u53EF\u7528\uFF0C\u540E\u7EED\u503C\u7B26\u5408\u8981\u6C42\u65F6\u53EF\u5171\u4EAB\u3002" : "",
         "\u4E0D\u4F1A\u5199\u5165 MVU\u3001\u53D8\u66F4\u804A\u5929\u6216\u81EA\u52A8\u5408\u5E76\u4F59\u989D\u3002\u9700\u4FDD\u7559\u539F\u5361\u7684\u53D8\u91CF\u548C\u663E\u793A\u673A\u5236\u3002"
@@ -57789,9 +57789,9 @@ function createGuide(host2, engine2, a) {
     const camp = host2.getCampaign();
     let step2 = at ?? (camp?.enabled ? 5 : progress.get(key2) ?? 0);
     const state2 = camp ? camp.enabled ? "\u5DF2\u542F\u7528" : "\u5DF2\u6682\u505C" : "\u672A\u542F\u7528";
-    const address = "\u6269\u5C55 \u2192 Canon Engine \u2192 \u672C\u5BF9\u8BDD";
+    const address = "\u6269\u5C55 \u2192 \u4E16\u754C\u7EC7\u673A \u2192 \u672C\u5BF9\u8BDD";
     const scope2 = () => settings.guideMuted?.includes(key2);
-    d.innerHTML = `<header><b>${symbol("workshop")} \u7F16\u5E74\u53F2\u5165\u95E8</b><span>${state2}</span>
+    d.innerHTML = `<header><b>${symbol("workshop")} \u4E16\u754C\u7EC7\u673A\u5165\u95E8</b><span>${state2}</span>
       <button data-guide="close" aria-label="\u5173\u95ED\u6559\u7A0B">${symbol("close")}</button></header>
       <div class="cg-body"><nav aria-label="\u6559\u7A0B\u6B65\u9AA4"></nav>
       <main><div class="cg-card"><b>${escape2(card2.name || card2.avatar)}</b><span>${old ? "\u5DF2\u6709\u804A\u5929" : "\u65B0\u804A\u5929"} \xB7 ${count2} \u6761\u6D88\u606F</span></div>
@@ -57825,8 +57825,8 @@ function createGuide(host2, engine2, a) {
       el("nav").innerHTML = labels3.map((t2, i) => `<button data-step="${i}" aria-current="${step2 === i ? "step" : "false"}"><span>${i + 1}</span>${t2}</button>`).join("");
       let heading = "", body = "";
       if (step2 === 0) {
-        heading = paused ? "\u8FD9\u91CC\u6709\u8FDB\u5EA6\uFF0C\u5F15\u64CE\u5DF2\u6682\u505C" : camp ? "\u67E5\u770B\u8FD9\u5C40\u7684\u4F7F\u7528\u65B9\u6CD5" : old ? "\u60F3\u8BA9\u7F16\u5E74\u53F2\u63A5\u7740\u8BB0\u8FD9\u6BB5\u6545\u4E8B\u5417\uFF1F" : "\u7ED9\u8FD9\u6BB5\u6545\u4E8B\u5EFA\u4E00\u672C\u7F16\u5E74\u53F2";
-        body = `<p>\u7F16\u5E74\u53F2\u80FD\u6574\u7406\u4EBA\u7269\u3001\u4E8B\u4EF6\u548C\u65F6\u95F4\u7EBF\uFF0C\u5E2E\u6A21\u578B\u8BB0\u4F4F\u524D\u9762\u53D1\u751F\u7684\u4E8B\u3002${paused ? "\u8FD9\u5C40\u5DF2\u7ECF\u6709\u8D44\u6599\uFF0C\u4E0D\u7528\u91CD\u505A\u3002" : "\u53EF\u4EE5\u5148\u770B\u5B8C\u6559\u7A0B\uFF0C\u518D\u51B3\u5B9A\u8981\u4E0D\u8981\u5F00\u542F\u3002"}</p>` + (old ? steps("\u70B9\u804A\u5929\u6846\u65C1\u7684 <b>\u2630 \u2192 \u4FDD\u5B58\u68C0\u67E5\u70B9</b>\uFF0C\u7ED9\u8FD9\u4EFD\u526F\u672C\u8D77\u4E2A\u5BB9\u6613\u8BA4\u51FA\u7684\u540D\u5B57\u3002", "\u5728\u300C\u7BA1\u7406\u804A\u5929\u6587\u4EF6\u300D\u4E2D\u6253\u5F00\u526F\u672C\uFF0C\u6838\u5BF9\u804A\u5929\u540D\u548C\u6700\u540E\u4E00\u6761\u6D88\u606F\u3002\u5DF2\u7ECF\u5728\u526F\u672C\u91CC\u5C31\u8DF3\u8FC7\u8FD9\u6B65\u3002") : steps("\u5148\u786E\u8BA4\u9876\u90E8\u663E\u793A\u7684\u662F\u4F60\u8981\u73A9\u7684\u89D2\u8272\u5361\u3002\u8FD8\u6CA1\u804A\u8FC7\u4E5F\u53EF\u4EE5\u7EE7\u7EED\u3002", "\u4FDD\u7559\u89D2\u8272\u5361\u81EA\u5E26\u7684\u4E16\u754C\u4E66\u3001\u72B6\u6001\u680F\u548C\u811A\u672C\u3002\u4E16\u754C\u4E66\u5C31\u662F\u5361\u4F5C\u8005\u5199\u7684\u8BBE\u5B9A\u96C6\u3002")) + note("\u6253\u5F00\u6559\u7A0B\u4E0D\u4F1A\u6539\u5267\u60C5\u3001\u5F00\u542F\u5F15\u64CE\u6216\u82B1\u8D39\u6A21\u578B\u989D\u5EA6\u3002" + (old ? "\u6B63\u5F0F\u7ED1\u5B9A\u4F1A\u9010\u6761\u68C0\u67E5\u65E7\u6D88\u606F\uFF0C\u804A\u5929\u8D8A\u957F\uFF0C\u7B49\u5F85\u548C\u8D39\u7528\u53EF\u80FD\u8D8A\u591A\u3002" : "\u540E\u9762\u9700\u8981\u53D1\u9001\u8D44\u6599\u7ED9\u6A21\u578B\u7684\u6B65\u9AA4\u4F1A\u63D0\u9192\u4F60\u3002"), old) + `<p class="cg-sub">\u7A0D\u540E\u53EF\u4ECE\u300C${address} \u2192 \u65B0\u624B\u6559\u7A0B\u300D\u56DE\u6765\u3002${!camp ? "\u5927\u4E16\u754C\u5361\u53EF\u5148\u770B\u7B2C 3 \u6B65\uFF0C\u6311\u4E00\u5C0F\u6BB5\u8BD5\u8BFB\u3002" : ""}</p>`;
+        heading = paused ? "\u8FD9\u91CC\u6709\u8FDB\u5EA6\uFF0C\u5F15\u64CE\u5DF2\u6682\u505C" : camp ? "\u67E5\u770B\u8FD9\u5C40\u7684\u4F7F\u7528\u65B9\u6CD5" : old ? "\u60F3\u8BA9\u4E16\u754C\u7EC7\u673A\u63A5\u7740\u8BB0\u8FD9\u6BB5\u6545\u4E8B\u5417\uFF1F" : "\u7528\u4E16\u754C\u7EC7\u673A\u8BB0\u5F55\u8FD9\u6BB5\u6545\u4E8B";
+        body = `<p>\u4E16\u754C\u7EC7\u673A\u80FD\u6574\u7406\u4EBA\u7269\u3001\u4E8B\u4EF6\u548C\u65F6\u95F4\u7EBF\uFF0C\u5E2E\u6A21\u578B\u8BB0\u4F4F\u524D\u9762\u53D1\u751F\u7684\u4E8B\u3002${paused ? "\u8FD9\u5C40\u5DF2\u7ECF\u6709\u8D44\u6599\uFF0C\u4E0D\u7528\u91CD\u505A\u3002" : "\u53EF\u4EE5\u5148\u770B\u5B8C\u6559\u7A0B\uFF0C\u518D\u51B3\u5B9A\u8981\u4E0D\u8981\u5F00\u542F\u3002"}</p>` + (old ? steps("\u70B9\u804A\u5929\u6846\u65C1\u7684 <b>\u2630 \u2192 \u4FDD\u5B58\u68C0\u67E5\u70B9</b>\uFF0C\u7ED9\u8FD9\u4EFD\u526F\u672C\u8D77\u4E2A\u5BB9\u6613\u8BA4\u51FA\u7684\u540D\u5B57\u3002", "\u5728\u300C\u7BA1\u7406\u804A\u5929\u6587\u4EF6\u300D\u4E2D\u6253\u5F00\u526F\u672C\uFF0C\u6838\u5BF9\u804A\u5929\u540D\u548C\u6700\u540E\u4E00\u6761\u6D88\u606F\u3002\u5DF2\u7ECF\u5728\u526F\u672C\u91CC\u5C31\u8DF3\u8FC7\u8FD9\u6B65\u3002") : steps("\u5148\u786E\u8BA4\u9876\u90E8\u663E\u793A\u7684\u662F\u4F60\u8981\u73A9\u7684\u89D2\u8272\u5361\u3002\u8FD8\u6CA1\u804A\u8FC7\u4E5F\u53EF\u4EE5\u7EE7\u7EED\u3002", "\u4FDD\u7559\u89D2\u8272\u5361\u81EA\u5E26\u7684\u4E16\u754C\u4E66\u3001\u72B6\u6001\u680F\u548C\u811A\u672C\u3002\u4E16\u754C\u4E66\u5C31\u662F\u5361\u4F5C\u8005\u5199\u7684\u8BBE\u5B9A\u96C6\u3002")) + note("\u6253\u5F00\u6559\u7A0B\u4E0D\u4F1A\u6539\u5267\u60C5\u3001\u5F00\u542F\u5F15\u64CE\u6216\u82B1\u8D39\u6A21\u578B\u989D\u5EA6\u3002" + (old ? "\u6B63\u5F0F\u7ED1\u5B9A\u4F1A\u9010\u6761\u68C0\u67E5\u65E7\u6D88\u606F\uFF0C\u804A\u5929\u8D8A\u957F\uFF0C\u7B49\u5F85\u548C\u8D39\u7528\u53EF\u80FD\u8D8A\u591A\u3002" : "\u540E\u9762\u9700\u8981\u53D1\u9001\u8D44\u6599\u7ED9\u6A21\u578B\u7684\u6B65\u9AA4\u4F1A\u63D0\u9192\u4F60\u3002"), old) + `<p class="cg-sub">\u7A0D\u540E\u53EF\u4ECE\u300C${address} \u2192 \u65B0\u624B\u6559\u7A0B\u300D\u56DE\u6765\u3002${!camp ? "\u5927\u4E16\u754C\u5361\u53EF\u5148\u770B\u7B2C 3 \u6B65\uFF0C\u6311\u4E00\u5C0F\u6BB5\u8BD5\u8BFB\u3002" : ""}</p>`;
       } else if (step2 === 1) {
         heading = "\u8C01\u6765\u5E2E\u4F60\u6574\u7406\u5267\u60C5\uFF1F";
         body = `<p>\u5199\u6545\u4E8B\u4ECD\u7528\u9152\u9986\u5F53\u524D\u7684\u6A21\u578B\u3002\u4E0B\u9762\u8FD9\u4E2A\u6A21\u578B\u8D1F\u8D23\u68C0\u67E5\u5267\u60C5\u3001\u6574\u7406\u8BB0\u5FC6\u3002\u8FD9\u91CC\u53EA\u9009\u8FDE\u63A5\uFF0C\u4E0D\u9700\u8981\u586B\u5199\u5BC6\u94A5\u3002</p>
@@ -57834,7 +57834,7 @@ function createGuide(host2, engine2, a) {
           <div class="cg-actions">${button("apply", "\u4FDD\u5B58\u5206\u6790\u8FDE\u63A5")}</div>` + note("\u4FDD\u5B58\u4F1A\u5F71\u54CD\u672C\u8D26\u6237\u4E0B\u4F7F\u7528\u8BE5\u5206\u6790\u8FDE\u63A5\u7684\u6240\u6709\u804A\u5929\u3002\u4FDD\u5B58\u672C\u8EAB\u4E0D\u8C03\u7528\u6A21\u578B\u3002" + (settings.taskProfileId ? "\u5DF2\u8BBE\u7F6E\u8FDE\u63A5\u3002\u8BF7\u6838\u5BF9\u4E0A\u65B9\u9009\u62E9\uFF0C\u5C1A\u672A\u6D4B\u8BD5\u80FD\u5426\u8FDE\u901A\u3002" : "\u8FD8\u6CA1\u6709\u9009\u62E9\u5206\u6790\u8FDE\u63A5\u3002")) + steps("\u6709\u4FBF\u5B9C\u3001\u7A33\u5B9A\u7684\u6A21\u578B\u5C31\u9009\u5B83\u3002\u53EA\u60F3\u5148\u8BD5\u7528\uFF0C\u53EF\u9009\u300C\u4E0E\u5F53\u524D\u5BF9\u8BDD\u76F8\u540C\u300D\u3002\u5927\u6A21\u578B\u5206\u6790\u957F\u804A\u5929\u53EF\u80FD\u5F88\u8D35\u3002", "\u5982\u679C\u9152\u9986\u672C\u8EAB\u8FD8\u4E0D\u80FD\u6B63\u5E38\u56DE\u590D\uFF0C\u5148\u5173\u95ED\u6559\u7A0B\uFF0C\u5728\u9876\u90E8\u63D2\u5934\u56FE\u6807\u91CC\u914D\u7F6E\u5E76\u6D4B\u8BD5\u8FDE\u63A5\u3002");
       } else if (step2 === 2) {
         heading = camp ? "\u8FD9\u5C40\u5DF2\u7ECF\u6709\u5386\u53F2\u5305" : "\u8D44\u6599\u5F88\u591A\uFF0C\u5148\u8BD5\u4E00\u5C0F\u6BB5";
-        body = `<p>\u5386\u53F2\u5305\u662F\u7F16\u5E74\u53F2\u80FD\u8BFB\u61C2\u7684\u4EBA\u7269\u3001\u4E8B\u4EF6\u548C\u65F6\u95F4\u8868\u3002${camp ? "\u67E5\u770B\u8349\u7A3F\u4E0D\u4F1A\u66FF\u6362\u672C\u5C40\u8D44\u6599\u3002" : "\u5DF2\u7ECF\u6709\u8FD9\u5F20\u5361\u7684\u5386\u53F2\u5305\uFF0C\u53EF\u4EE5\u76F4\u63A5\u53BB\u7B2C 4 \u6B65\u3002"}</p>` + steps("\u70B9\u4E0B\u65B9\u300C\u6253\u5F00\u4E16\u754C\u7EBF\u5DE5\u4F5C\u53F0\u300D\uFF0C\u5728\u300C\u7D20\u6750\u300D\u91CC\u70B9 <b>\u4E16\u754C\u89E3\u6790\u4E2D\u5FC3</b>\u3002\u5B83\u4F1A\u5728\u672C\u673A\u626B\u63CF\u4E16\u754C\u4E66\uFF0C\u4E5F\u5C31\u662F\u5361\u4F5C\u8005\u5199\u7684\u8BBE\u5B9A\u96C6\u3002", "\u70B9 <b>\u7C97\u8BFB\u4E16\u754C\u4E66</b>\uFF0C\u9009\u4F60\u60F3\u73A9\u7684\u65F6\u95F4\uFF0C\u70B9\u300C\u52A0\u5165\u7CBE\u8BFB\u8303\u56F4\u300D\u3002\u6CA1\u6709\u65E5\u671F\u5C31\u70B9\u300C\u770B\u672A\u5B9A\u65F6\u95F4\u300D\uFF0C\u4E5F\u53EF\u56DE\u5230\u300C\u5168\u4E66\u7CBE\u8BFB\u300D\u9009\u5355\u6BB5\u3002", "\u5728\u300C\u89E3\u6790\u7ED3\u679C\u300D\u9009\u4E00\u6BB5\u6709\u5267\u60C5\u7684\u539F\u6587\uFF0C\u70B9 <b>\u4EC5\u5904\u7406\u6B64\u6BB5</b>\u3002\u5148\u770B\u7528\u54EA\u4E2A\u6A21\u578B\u3001\u53D1\u54EA\u4E9B\u5185\u5BB9\u3001\u8981\u53D1\u51E0\u6B21\uFF0C\u518D\u51B3\u5B9A\u662F\u5426\u786E\u8BA4\u3002") + note("\u672C\u673A\u7C97\u8BFB\u514D\u8D39\u3002\u300CAI \u7C97\u8BFB\u672A\u5B9A\u8D44\u6599\u300D\u548C\u300C\u89E3\u6790\u5E76\u7EC8\u5BA1\u300D\u4F1A\u628A\u8D44\u6599\u53D1\u7ED9\u6A21\u578B\uFF0C\u53EF\u80FD\u6536\u8D39\u3002\u5148\u628A\u300C\u8FD9\u8F6E\u6700\u591A\u5904\u7406\u51E0\u7EC4\u300D\u586B 1\u3002\u770B\u4E0D\u61C2\u7684\u9009\u9879\uFF0C\u70B9\u300C\u7528\u6CD5\u8BF4\u660E\u300D\u518D\u70B9\u5B83\u3002", true) + `<div class="cg-actions">${button("studio", "\u6253\u5F00\u4E16\u754C\u7EBF\u5DE5\u4F5C\u53F0")}</div>
+        body = `<p>\u5386\u53F2\u5305\u662F\u4E16\u754C\u7EC7\u673A\u80FD\u8BFB\u61C2\u7684\u4EBA\u7269\u3001\u4E8B\u4EF6\u548C\u65F6\u95F4\u8868\u3002${camp ? "\u67E5\u770B\u8349\u7A3F\u4E0D\u4F1A\u66FF\u6362\u672C\u5C40\u8D44\u6599\u3002" : "\u5DF2\u7ECF\u6709\u8FD9\u5F20\u5361\u7684\u5386\u53F2\u5305\uFF0C\u53EF\u4EE5\u76F4\u63A5\u53BB\u7B2C 4 \u6B65\u3002"}</p>` + steps("\u70B9\u4E0B\u65B9\u300C\u6253\u5F00\u4E16\u754C\u7EBF\u5DE5\u4F5C\u53F0\u300D\uFF0C\u5728\u300C\u7D20\u6750\u300D\u91CC\u70B9 <b>\u4E16\u754C\u89E3\u6790\u4E2D\u5FC3</b>\u3002\u5B83\u4F1A\u5728\u672C\u673A\u626B\u63CF\u4E16\u754C\u4E66\uFF0C\u4E5F\u5C31\u662F\u5361\u4F5C\u8005\u5199\u7684\u8BBE\u5B9A\u96C6\u3002", "\u70B9 <b>\u7C97\u8BFB\u4E16\u754C\u4E66</b>\uFF0C\u9009\u4F60\u60F3\u73A9\u7684\u65F6\u95F4\uFF0C\u70B9\u300C\u52A0\u5165\u7CBE\u8BFB\u8303\u56F4\u300D\u3002\u6CA1\u6709\u65E5\u671F\u5C31\u70B9\u300C\u770B\u672A\u5B9A\u65F6\u95F4\u300D\uFF0C\u4E5F\u53EF\u56DE\u5230\u300C\u5168\u4E66\u7CBE\u8BFB\u300D\u9009\u5355\u6BB5\u3002", "\u5728\u300C\u89E3\u6790\u7ED3\u679C\u300D\u9009\u4E00\u6BB5\u6709\u5267\u60C5\u7684\u539F\u6587\uFF0C\u70B9 <b>\u4EC5\u5904\u7406\u6B64\u6BB5</b>\u3002\u5148\u770B\u7528\u54EA\u4E2A\u6A21\u578B\u3001\u53D1\u54EA\u4E9B\u5185\u5BB9\u3001\u8981\u53D1\u51E0\u6B21\uFF0C\u518D\u51B3\u5B9A\u662F\u5426\u786E\u8BA4\u3002") + note("\u672C\u673A\u7C97\u8BFB\u514D\u8D39\u3002\u300CAI \u7C97\u8BFB\u672A\u5B9A\u8D44\u6599\u300D\u548C\u300C\u89E3\u6790\u5E76\u7EC8\u5BA1\u300D\u4F1A\u628A\u8D44\u6599\u53D1\u7ED9\u6A21\u578B\uFF0C\u53EF\u80FD\u6536\u8D39\u3002\u5148\u628A\u300C\u8FD9\u8F6E\u6700\u591A\u5904\u7406\u51E0\u7EC4\u300D\u586B 1\u3002\u770B\u4E0D\u61C2\u7684\u9009\u9879\uFF0C\u70B9\u300C\u7528\u6CD5\u8BF4\u660E\u300D\u518D\u70B9\u5B83\u3002", true) + `<div class="cg-actions">${button("studio", "\u6253\u5F00\u4E16\u754C\u7EBF\u5DE5\u4F5C\u53F0")}</div>
           <details><summary>\u8BD5\u8BFB\u4E4B\u540E\u600E\u4E48\u505A\u6210\u5386\u53F2\u5305\uFF1F</summary><p>\u628A\u7ED3\u679C\u548C\u539F\u6587\u5BF9\u7167\uFF0C\u70B9\u300C\u4FDD\u5B58\u5E76\u786E\u8BA4\u672C\u6BB5\u300D\u3002\u7EE7\u7EED\u5904\u7406\u6240\u9009\u8303\u56F4\u91CC\u7684\u5F85\u529E\uFF0C\u6838\u5BF9\u300C\u9700\u8981\u6838\u5BF9\u300D\u7684\u7247\u6BB5\uFF0C\u6700\u540E\u70B9\u300C\u751F\u6210\u4E16\u754C\u7EBF\u8349\u7A3F\u300D\u3002\u518D\u5230\u5DE5\u4F5C\u53F0\u68C0\u67E5\u63A8\u5B9A\u65F6\u95F4\u548C\u4EBA\u7269\uFF0C\u70B9\u300C\u68C0\u67E5\u4E0E\u5BFC\u51FA \u2192 \u5B58\u5165\u5386\u53F2\u5305\u5E93\u300D\u3002\u53EF\u76F4\u63A5\u8FDB\u5165\u542F\u7528\u5411\u5BFC\uFF0C\u6216\u5173\u95ED\u5DE5\u4F5C\u53F0\u56DE\u5230\u6559\u7A0B\u3002</p></details>
           <details><summary>\u6CA1\u6709\u627E\u5230\u4E16\u754C\u4E66\u600E\u4E48\u529E\uFF1F</summary><p>\u68C0\u67E5\u89D2\u8272\u5361\u6709\u6CA1\u6709\u7ED1\u5B9A\u4E16\u754C\u4E66\u3002\u4E5F\u53EF\u4EE5\u56DE\u5230\u300C\u7D20\u6750\u300D\uFF0C\u7C98\u8D34\u6545\u4E8B\u6897\u6982\u5E76\u70B9\u300C\u6DFB\u52A0\u6587\u5B57\u7D20\u6750\u300D\uFF0C\u6216\u5728\u300C\u65F6\u95F4\u7EBF\u300D\u70B9\u300C\uFF0B \u65B0\u4E8B\u4EF6\u300D\u624B\u52A8\u586B\u5199\u3002\u5148\u4FDD\u5B58\u8349\u7A3F\u518D\u5173\u95ED\u5DE5\u4F5C\u53F0\u3002</p></details>`;
       } else if (step2 === 3) {
@@ -57851,7 +57851,7 @@ function createGuide(host2, engine2, a) {
         body = `<p>\u5982\u679C\u539F\u5361\u4F1A\u81EA\u5DF1\u6263\u94B1\u3001\u66F4\u65B0\u80CC\u5305\uFF0C\u4FDD\u7559\u5B83\u7684\u811A\u672C\u548C\u4E16\u754C\u4E66\u3002\u539F\u5361\u4FDD\u5B58\u5728\u6BCF\u6761\u56DE\u590D\u91CC\u7684\u6570\u503C\uFF0C\u5E38\u53EB MVU \u53D8\u91CF\u3002</p>` + steps("\u6253\u5F00\u300C\u53D8\u91CF\u6865\u63A5\u4E2D\u5FC3\u300D\uFF0C\u5728\u300C\u53EF\u7528\u5B57\u6BB5\u300D\u627E\u4F59\u989D\u3001\u7269\u54C1\u6216\u4F53\u529B\uFF0C\u548C\u539F\u5361\u72B6\u6001\u680F\u5BF9\u7167\u3002", "\u9009\u4E2D\u9700\u8981\u7684\u5B57\u6BB5\uFF0C\u5728\u300C\u6620\u5C04\u4E0E\u5206\u5DE5\u300D\u91CC\u628A\u539F\u5361\u5DF2\u7ECF\u4F1A\u66F4\u65B0\u7684\u7C7B\u522B\u9009\u4E3A <b>\u539F\u5361\u7EF4\u62A4</b>\u3002\u53EA\u60F3\u770B\u770B\u5C31\u4E0D\u8981\u4FDD\u5B58\u3002", "\u786E\u8BA4\u540E\u624D\u52FE\u300C\u542F\u7528\u672C\u5361\u6865\u63A5\u300D\uFF0C\u70B9\u300C\u68C0\u67E5\u5E76\u4FDD\u5B58\u300D\u3002\u9ED8\u8BA4\u4E0D\u989D\u5916\u5206\u4EAB\u7ED9\u6A21\u578B\u3002") + note("\u65B9\u6848\u4F1A\u7528\u4E8E\u672C\u8D26\u6237\u4E0B\u540C\u4E00\u5F20\u5361\u7684\u6240\u6709\u804A\u5929\u3002\u6CA1\u627E\u5230\u6570\u503C\uFF0C\u6216\u539F\u5361\u6CA1\u6709\u8FD9\u4E9B\u529F\u80FD\uFF0C\u5C31\u8DF3\u8FC7\u8FD9\u4E00\u6B65\u3002") + `<div class="cg-actions">${button("bridge", "\u6253\u5F00\u53D8\u91CF\u6865\u63A5\u4E2D\u5FC3")}</div>`;
       } else {
         heading = camp?.enabled ? "\u8BD5\u4E00\u8F6E\uFF0C\u770B\u770B\u6709\u6CA1\u6709\u8BB0\u4F4F" : "\u5F00\u542F\u540E\u600E\u6837\u68C0\u67E5\uFF1F";
-        body = note(camp?.enabled ? "\u5F15\u64CE\u5DF2\u5F00\u542F\uFF0C\u4ECD\u9700\u68C0\u67E5\u4E0B\u65B9\u72B6\u6001\u548C\u5B9E\u9645\u56DE\u590D\u3002" : paused ? "\u672C\u5C40\u5DF2\u6682\u505C\u3002\u7B2C 4 \u6B65\u6709\u6062\u590D\u65B9\u6CD5\u3002" : "\u672C\u5C40\u8FD8\u6CA1\u542F\u7528\u3002\u770B\u5B8C\u6559\u7A0B\u4E0D\u4F1A\u81EA\u52A8\u5F00\u542F\uFF0C\u8BF7\u5728\u7B2C 4 \u6B65\u5B8C\u6210\u7ED1\u5B9A\u3002") + steps("\u8F93\u5165\u6846\u9644\u8FD1\u51FA\u73B0 <b>Canon</b> \u72B6\u6001\u680F\u540E\uFF0C\u7B49\u5230\u300C\u5C31\u7EEA\u300D\u3002\u82E5\u63D0\u793A\u51B2\u7A81\u3001\u7F3A\u5C11\u8D44\u6599\u6216\u4FDD\u5B58\u5931\u8D25\uFF0C\u5148\u7167\u63D0\u793A\u5904\u7406\u3002", "\u5728\u526F\u672C\u53D1\u4E00\u53E5\u7B80\u5355\u7684\u8BDD\uFF0C\u4F8B\u5982\u300C\u6211\u628A\u4FE1\u653E\u5728\u684C\u4E0A\uFF0C\u7B49\u5979\u56DE\u6765\u3002\u300D\u7B49\u751F\u6210\u7ED3\u675F\uFF0C\u5728\u300C\u4E16\u754C\u7EBF\u300D\u91CC\u627E\u8FD9\u4EF6\u4E8B\u3002", "\u518D\u68C0\u67E5\u539F\u5361\u72B6\u6001\u680F\u548C\u80CC\u5305\uFF0C\u786E\u8BA4\u6CA1\u6709\u6263\u4E24\u6B21\u94B1\u3002\u51FA\u9519\u65F6\u6253\u5F00\u300C\u8BE6\u60C5\u300D\u6216\u300C\u8FD0\u884C\u76D1\u63A7\u300D\uFF0C\u590D\u5236\u8BCA\u65AD\u62A5\u544A\uFF0C\u5206\u4EAB\u524D\u68C0\u67E5\u662F\u5426\u6709\u79C1\u5BC6\u5267\u60C5\u3002") + note(matches(host2) ? "\u672C\u5C40\u5339\u914D\u4E86\u5355\u72EC\u914D\u7F6E\u7684\u6570\u636E\u5E93\u8303\u56F4\u3002\u53EF\u5728\u8FD0\u884C\u76D1\u63A7\u6838\u5BF9\u5B9E\u9645\u68C0\u7D22\u60C5\u51B5\u3002" : "\u5F00\u542F\u7F16\u5E74\u53F2\u4E0D\u7B49\u4E8E\u63A5\u901A\u72EC\u7ACB\u6570\u636E\u5E93\u3002\u666E\u901A\u804A\u5929\u4E5F\u80FD\u4F7F\u7528\u5386\u53F2\u5305\u548C\u4E16\u754C\u7EBF\u3002\u53EA\u6709\u53E6\u884C\u914D\u7F6E\u7684\u804A\u5929\u624D\u6709\u6570\u636E\u5E93\u68C0\u7D22\u4E0E\u534F\u4F5C\u76D1\u63A7\u3002");
+        body = note(camp?.enabled ? "\u5F15\u64CE\u5DF2\u5F00\u542F\uFF0C\u4ECD\u9700\u68C0\u67E5\u4E0B\u65B9\u72B6\u6001\u548C\u5B9E\u9645\u56DE\u590D\u3002" : paused ? "\u672C\u5C40\u5DF2\u6682\u505C\u3002\u7B2C 4 \u6B65\u6709\u6062\u590D\u65B9\u6CD5\u3002" : "\u672C\u5C40\u8FD8\u6CA1\u542F\u7528\u3002\u770B\u5B8C\u6559\u7A0B\u4E0D\u4F1A\u81EA\u52A8\u5F00\u542F\uFF0C\u8BF7\u5728\u7B2C 4 \u6B65\u5B8C\u6210\u7ED1\u5B9A\u3002") + steps("\u8F93\u5165\u6846\u9644\u8FD1\u51FA\u73B0 <b>\u4E16\u754C\u7EC7\u673A</b> \u72B6\u6001\u680F\u540E\uFF0C\u7B49\u5230\u300C\u5C31\u7EEA\u300D\u3002\u82E5\u63D0\u793A\u51B2\u7A81\u3001\u7F3A\u5C11\u8D44\u6599\u6216\u4FDD\u5B58\u5931\u8D25\uFF0C\u5148\u7167\u63D0\u793A\u5904\u7406\u3002", "\u5728\u526F\u672C\u53D1\u4E00\u53E5\u7B80\u5355\u7684\u8BDD\uFF0C\u4F8B\u5982\u300C\u6211\u628A\u4FE1\u653E\u5728\u684C\u4E0A\uFF0C\u7B49\u5979\u56DE\u6765\u3002\u300D\u7B49\u751F\u6210\u7ED3\u675F\uFF0C\u5728\u300C\u4E16\u754C\u7EBF\u300D\u91CC\u627E\u8FD9\u4EF6\u4E8B\u3002", "\u518D\u68C0\u67E5\u539F\u5361\u72B6\u6001\u680F\u548C\u80CC\u5305\uFF0C\u786E\u8BA4\u6CA1\u6709\u6263\u4E24\u6B21\u94B1\u3002\u51FA\u9519\u65F6\u6253\u5F00\u300C\u8BE6\u60C5\u300D\u6216\u300C\u8FD0\u884C\u76D1\u63A7\u300D\uFF0C\u590D\u5236\u8BCA\u65AD\u62A5\u544A\uFF0C\u5206\u4EAB\u524D\u68C0\u67E5\u662F\u5426\u6709\u79C1\u5BC6\u5267\u60C5\u3002") + note(matches(host2) ? "\u672C\u5C40\u5339\u914D\u4E86\u5355\u72EC\u914D\u7F6E\u7684\u6570\u636E\u5E93\u8303\u56F4\u3002\u53EF\u5728\u8FD0\u884C\u76D1\u63A7\u6838\u5BF9\u5B9E\u9645\u68C0\u7D22\u60C5\u51B5\u3002" : "\u5F00\u542F\u4E16\u754C\u7EC7\u673A\u4E0D\u7B49\u4E8E\u63A5\u901A\u72EC\u7ACB\u6570\u636E\u5E93\u3002\u666E\u901A\u804A\u5929\u4E5F\u80FD\u4F7F\u7528\u5386\u53F2\u5305\u548C\u4E16\u754C\u7EBF\u3002\u53EA\u6709\u53E6\u884C\u914D\u7F6E\u7684\u804A\u5929\u624D\u6709\u6570\u636E\u5E93\u68C0\u7D22\u4E0E\u534F\u4F5C\u76D1\u63A7\u3002");
       }
       el("section").innerHTML = `<h2 tabindex="-1" id="cg-title">${heading}</h2>${body}`;
       el(".cg-bar").innerHTML = button("close", "\u7A0D\u540E\u518D\u8BF4") + (step2 ? button("back", "\u4E0A\u4E00\u6B65") : "") + button("next", step2 === 5 ? "\u7ED3\u675F\u6559\u7A0B" : step2 === 0 ? "\u5F00\u59CB\u5F15\u5BFC" : "\u4E0B\u4E00\u6B65", true);
@@ -60824,7 +60824,7 @@ function dashboard(d, valid) {
   };
   async function copy() {
     if (!queue) return;
-    const report2 = clean(["Canon Engine " + ENGINE_RELEASE + " \xB7 \u4E16\u754C\u89E3\u6790\u4E2D\u5FC3 \xB7 " + (/* @__PURE__ */ new Date()).toISOString(), stamp3(), summary, counts(), info(), queue.reason, latest2, running ? queue.merging : "", ...queue.activity(), ...queue.log, ...queue.receipts.length ? ["\u9010\u6B21\u8FD4\u56DE\uFF08\u6309\u5B8C\u6210\u987A\u5E8F\uFF0C? \u8868\u793A\u672A\u62A5\u544A\uFF09", ...queue.receipts] : [], ...queue.audits.length ? ["\u7EC8\u5BA1\u5206\u6279\u8BB0\u5F55", ...queue.audits] : []].filter(Boolean).join("\n"));
+    const report2 = clean(["\u4E16\u754C\u7EC7\u673A " + ENGINE_RELEASE + " \xB7 \u4E16\u754C\u89E3\u6790\u4E2D\u5FC3 \xB7 " + (/* @__PURE__ */ new Date()).toISOString(), stamp3(), summary, counts(), info(), queue.reason, latest2, running ? queue.merging : "", ...queue.activity(), ...queue.log, ...queue.receipts.length ? ["\u9010\u6B21\u8FD4\u56DE\uFF08\u6309\u5B8C\u6210\u987A\u5E8F\uFF0C? \u8868\u793A\u672A\u62A5\u544A\uFF09", ...queue.receipts] : [], ...queue.audits.length ? ["\u7EC8\u5BA1\u5206\u6279\u8BB0\u5F55", ...queue.audits] : []].filter(Boolean).join("\n"));
     try {
       await navigator.clipboard.writeText(report2);
       button3("copyLog").textContent = "\u5DF2\u590D\u5236";
@@ -64842,7 +64842,7 @@ function renderStatus() {
     ${monitor ? `<button class="canon-btn" data-act="monitor-copy" style="display:${monitor.needsAttention ? "inline-flex" : "none"}">\u590D\u5236\u8BCA\u65AD</button>` : ""}`;
   const focus2 = el.contains(document.activeElement) ? document.activeElement.dataset.act : void 0;
   el.innerHTML = `<div class="canon-line">
-    <span class="canon-flag"><span class="canon-dot"></span><b>Canon</b><span class="canon-phase">${esc14(t("phase_" + (conflict ? "conflict" : phase)))}</span></span>
+    <span class="canon-flag"><span class="canon-dot"></span><b>\u4E16\u754C\u7EC7\u673A</b><span class="canon-phase">${esc14(t("phase_" + (conflict ? "conflict" : phase)))}</span></span>
     <span class="canon-msg" role="status" title="${esc14(msg)}"><span data-stage>${esc14(monitor?.liveLabel() || "")}</span><span>${esc14(msg)}</span></span>
     ${timing2 && tm ? `<details class="canon-stats" ${el.querySelector(".canon-stats[open]") ? "open" : ""}><summary title="${t("wlDuration")}">${t("lastTurn")} ${dur(tm.totalMs)}${rp?.finish === "length" ? " \xB7 " + t("cutOff") : ""}</summary>${timing2}</details>` : ""}
     ${actions}
@@ -64968,7 +64968,7 @@ function renderSettings() {
   const advanced2 = !!body.querySelector(".canon-adv[open]");
   const libOpen = !!body.querySelector("details.canon-lib[open]");
   if (!liveBuild && ["localhost", "127.0.0.1"].includes(location.hostname)) {
-    out.push('<details class="canon-note"><summary>Canon Engine 2.0 \xB7 \u9694\u79BB\u8BD5\u9A8C</summary><p>\u4EC5\u4F9B\u672C\u673A\u5F00\u53D1\u6D4B\u8BD5\u3002\u5148\u8FD0\u884C npm run v2:lab\uFF0C\u518D\u6253\u5F00\u7801\u5934\u6837\u4F8B\u3002\u4F7F\u7528\u6A21\u62DF\u8BF7\u6C42\uFF0C\u4E0D\u8BFB\u53D6\u5F53\u524D\u804A\u5929\u3002</p><a href="http://127.0.0.1:18762/" target="_blank" rel="noopener noreferrer">\u6253\u5F00\u8BB0\u5FC6\u8BD5\u9A8C</a></details>');
+    out.push('<details class="canon-note"><summary>\u4E16\u754C\u7EC7\u673A 2.0 \xB7 \u9694\u79BB\u8BD5\u9A8C</summary><p>\u4EC5\u4F9B\u672C\u673A\u5F00\u53D1\u6D4B\u8BD5\u3002\u5148\u8FD0\u884C npm run v2:lab\uFF0C\u518D\u6253\u5F00\u7801\u5934\u6837\u4F8B\u3002\u4F7F\u7528\u6A21\u62DF\u8BF7\u6C42\uFF0C\u4E0D\u8BFB\u53D6\u5F53\u524D\u804A\u5929\u3002</p><a href="http://127.0.0.1:18762/" target="_blank" rel="noopener noreferrer">\u6253\u5F00\u8BB0\u5FC6\u8BD5\u9A8C</a></details>');
   }
   body.innerHTML = out.join("");
   for (const section2 of body.querySelectorAll("details[data-section]")) {
@@ -65484,7 +65484,7 @@ function toast(level, msg, report2) {
   const at = Date.now();
   const open = () => showFailureReport(report2?.() ?? diagnosticReport({ status: "error", reason: msg, at }, "ui"), true);
   const opts = level === "error" ? { timeOut: 0, extendedTimeOut: 0, closeButton: true, tapToDismiss: false, onclick: open, escapeHtml: true } : level === "warning" ? { timeOut: 15e3, closeButton: true } : {};
-  if (tr) tr[level === "error" ? "error" : level === "warning" ? "warning" : "info"](level === "error" ? msg + "\n" + t("reportHint") : msg, "Canon Engine", opts);
+  if (tr) tr[level === "error" ? "error" : level === "warning" ? "warning" : "info"](level === "error" ? msg + "\n" + t("reportHint") : msg, "\u4E16\u754C\u7EC7\u673A", opts);
   else if (level === "error") open();
   else console.log("[CanonEngine]", msg);
 }
@@ -65678,7 +65678,7 @@ function markTab() {
   const tm = E.lastTimings;
   if (!tm || tm.totalMs < 3e4 || !document.hidden) return;
   baseTitle = baseTitle || document.title;
-  document.title = `${tm.ok ? "\u2714" : "\u2716"} Canon ${tm.ok ? t("tabDone") : t("tabFailed")} \xB7 ${baseTitle}`;
+  document.title = `${tm.ok ? "\u2714" : "\u2716"} \u4E16\u754C\u7EC7\u673A ${tm.ok ? t("tabDone") : t("tabFailed")} \xB7 ${baseTitle}`;
   const restore = () => {
     if (!document.hidden) {
       document.title = baseTitle;
@@ -65893,7 +65893,7 @@ function announceDone(ok) {
     const tm = e.lastTimings;
     const secs = tm ? Math.round(tm.totalMs / 1e3) : 0;
     const took = secs >= 60 ? `${Math.floor(secs / 60)}m${secs % 60}s` : `${secs}s`;
-    const who = String(ctx().name2 || "Canon Engine");
+    const who = String(ctx().name2 || "\u4E16\u754C\u7EC7\u673A");
     const body = ok ? t("notifyBodyOk").replace("{name}", who).replace("{n}", String(tm?.reply?.chars ?? "?")).replace("{t}", took) : `${who}: ${String(rec?.reason || "").slice(0, 140)}`;
     notifyDone({ ok, title: t(ok ? "notifyTitleOk" : "notifyTitleFail"), body }, { sound: !!globalSettings().notifySound, titleMark: t(ok ? "notifyMarkOk" : "notifyMarkFail") });
   } catch {

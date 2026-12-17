@@ -137,7 +137,7 @@ export function dashboard(d:HTMLDialogElement,valid:()=>boolean){
   };
   async function copy(){
     if(!queue)return;
-    const report=clean(['Canon Engine '+ENGINE_RELEASE+' · 世界解析中心 · '+new Date().toISOString(),stamp(),summary,counts(),info(),queue.reason,latest,running?queue.merging:'',...queue.activity(),...queue.log,...(queue.receipts.length?['逐次返回（按完成顺序，? 表示未报告）',...queue.receipts]:[]),...(queue.audits.length?['终审分批记录',...queue.audits]:[])].filter(Boolean).join('\n'));
+    const report=clean(['世界织机 '+ENGINE_RELEASE+' · 世界解析中心 · '+new Date().toISOString(),stamp(),summary,counts(),info(),queue.reason,latest,running?queue.merging:'',...queue.activity(),...queue.log,...(queue.receipts.length?['逐次返回（按完成顺序，? 表示未报告）',...queue.receipts]:[]),...(queue.audits.length?['终审分批记录',...queue.audits]:[])].filter(Boolean).join('\n'));
     try{await navigator.clipboard.writeText(report);button('copyLog').textContent='已复制';}
     catch{find('#at-log').textContent=report;button('copyLog').textContent='请选中记录复制';}
   }

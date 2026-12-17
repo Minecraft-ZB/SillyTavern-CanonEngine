@@ -587,7 +587,7 @@ class StreamStall extends Error {}
 let lastDraftStall: string | null = null;
 
 function stallError(ms: number, what: string) {
-  return new StreamStall(`the provider sent nothing for ${Math.round(ms / 1000)}s (${what}); the connection stalled, so Canon Engine stopped waiting. Check the provider's status or request log; try again.`);
+  return new StreamStall(`the provider sent nothing for ${Math.round(ms / 1000)}s (${what}); the connection stalled, so 世界织机 stopped waiting. Check the provider's status or request log; try again.`);
 }
 
 /** Resolve p, or abort and reject when it takes longer than ms. */
@@ -744,7 +744,7 @@ export class StModel implements ModelPort {
       const svc = (c as any).ConnectionManagerRequestService;
       if (!svc) throw new Error('the analysis connection profile needs the SillyTavern Connection Manager (Connection Profiles), which is not available');
       let profile: any;
-      try { profile = svc.getProfile(profileId); } catch { throw new Error('the connection profile chosen for Canon Engine analysis no longer exists; pick another one in the Canon Engine settings'); }
+      try { profile = svc.getProfile(profileId); } catch { throw new Error('the connection profile chosen for 世界织机 analysis no longer exists; pick another one in the 世界织机 settings'); }
       try {
         // SillyTavern builds profile requests from the ACTIVE chat settings overlaid with the profile's
         // preset, so "Include Body Parameters" (e.g. Venice's disable_thinking) would otherwise come
@@ -818,7 +818,7 @@ export class StModel implements ModelPort {
             if (!empty) throw e;
             // A content filter often answers with nothing: with a backup, one larger try is enough.
             if (hasBackup && attempt >= 2) { why = `empty reply ${attempt} times`; break; }
-            if (attempt >= 3) throw new Error(`the model returned an empty reply ${attempt} times (last budget ${budget} tokens). Usual causes: a reasoning/thinking model spending the whole budget on reasoning (lower its reasoning effort, or choose a fast non-reasoning model as the analysis connection in the Canon Engine settings), a provider content filter blocking the request, or a very small max response length.`);
+            if (attempt >= 3) throw new Error(`the model returned an empty reply ${attempt} times (last budget ${budget} tokens). Usual causes: a reasoning/thinking model spending the whole budget on reasoning (lower its reasoning effort, or choose a fast non-reasoning model as the analysis connection in the 世界织机 settings), a provider content filter blocking the request, or a very small max response length.`);
             budget = Math.min(budget * 2, 16384);
             gen.observeRetry?.(task,false,'服务商返回空内容，调整输出上限为 '+budget+' Token');
           }
@@ -898,7 +898,7 @@ export class StModel implements ModelPort {
           throw new EngineError('capacity','酒馆最终请求缺少本轮专项证据或资产，已停止采纳这份草稿。请检查上下文长度和预设。');
         }
         if (captured && !captured.some((m: any) => typeof m.content === 'string' && m.content.includes('[CANON ENGINE CONTEXT'))) {
-          throw new EngineError('capacity', 'SillyTavern dropped the Canon Engine context from the prompt because it did not fit the configured context size. Increase “Context Size (tokens)” in the API settings, or lower budgetChars in Canon Engine advanced settings.');
+          throw new EngineError('capacity', 'SillyTavern dropped the 世界织机 context from the prompt because it did not fit the configured context size. Increase “Context Size (tokens)” in the API settings, or lower budgetChars in 世界织机 advanced settings.');
         }
         // Reasoning inside the text (auto-parse templates such as <think>): split it off as ST would.
         let text = String(out ?? '');

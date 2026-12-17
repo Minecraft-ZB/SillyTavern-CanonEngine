@@ -55,7 +55,7 @@ describe('public clock API and turn timings', () => {
     (x.model as any).rules.unshift({ task: 'discover', raw: 'not json at all', once: true });
     expect(await x.engine.runOperation('normal')).toBe(false);
     const rep = x.engine.campaign()!.recoveryState.details!;
-    expect(rep).toMatch(/^Canon Engine \d+\.\d+\.\d+ — failed turn \(normal\)/);
+    expect(rep).toMatch(/^世界织机 \d+\.\d+\.\d+ — failed turn \(normal\)/);
     expect(rep).toMatch(/Error: The reply could not be validated within 2 repairs/);
     expect(rep).toMatch(/Attempt 1 \(first draft\): 1 problem[\s\S]*the tone is wrong[\s\S]*Attempt 3 \(repair 2\)/);
     expect(rep).toMatch(/Model output problems \(resent, or an unusable item dropped\):\n  - discover: no parseable JSON/);

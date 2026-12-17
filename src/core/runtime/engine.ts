@@ -469,8 +469,8 @@ export class CanonEngine {
   private outdated(c: CampaignData, errors: LintIssue[]): EngineError {
     this.packUnreadable = errors.slice(0, 3).map((e) => `${e.path} ${e.message}`).join('; ');
     const what = `${c.packRef?.title || c.packRef?.packId || c.packSnapshot?.title || '?'} v${c.packVersion}`;
-    return new EngineError('pack_outdated', this.tr(`本对话的历史包（${what}）是旧格式，这一版 Canon Engine 读不了（${this.packUnreadable}）。请用「更换历史包」换成新版历史包（会先导出备份）；对话里的消息都不变，换包后按新包重新检查。`,
-      `The history pack of this chat (${what}) is in an older format this version of Canon Engine does not read (${this.packUnreadable}). Use Update pack to change to a current pack (a backup is exported first); the chat's messages stay as they are and are checked again against the new pack.`));
+    return new EngineError('pack_outdated', this.tr(`本对话的历史包（${what}）是旧格式，这一版世界织机读不了（${this.packUnreadable}）。请用「更换历史包」换成新版历史包（会先导出备份）；对话里的消息都不变，换包后按新包重新检查。`,
+      `The history pack of this chat (${what}) is in an older format this version of 世界织机 does not read (${this.packUnreadable}). Use Update pack to change to a current pack (a backup is exported first); the chat's messages stay as they are and are checked again against the new pack.`));
   }
 
   /** Store a pack and check the stored copy; returns its reference. */
@@ -552,7 +552,7 @@ export class CanonEngine {
    *  (it is cancelled: what it would work out is for the campaign as it was; rebuilds already waiting run without
    *  the model). The change does its own rebuild inside, with reconcileInner. */
   private async change<T>(fn: () => Promise<T>): Promise<T> {
-    if (this.opActive) throw new EngineError('incompatible_adapter', 'Canon Engine is working on a reply; try again when it is done.');
+    if (this.opActive) throw new EngineError('incompatible_adapter', '世界织机 is working on a reply; try again when it is done.');
     return this.changeNow(fn);
   }
   private async changeNow<T>(fn: () => Promise<T>): Promise<T> {
@@ -599,8 +599,8 @@ export class CanonEngine {
     return this.change(() => {verify();return this.bindNow(packText, opts,verify);});
   }
   private async bindNow(packText: string, opts: { startTick: number; originDate?: { y: number; m: number; d: number } | null; startLabel?: string; mode: 'new' | 'existing' },verify:()=>void): Promise<{ unresolved: string[]; pending: string[]; examined: number }> {
-    if (!this.host.chatId()) throw new EngineError('incompatible_adapter', 'No chat is open. Open a character chat first, then enable Canon Engine for it.');
-    if (this.host.isGroup()) throw new EngineError('incompatible_adapter', 'Group chats are not supported yet (no validated designated-GM adapter). Canon Engine was not activated.');
+    if (!this.host.chatId()) throw new EngineError('incompatible_adapter', 'No chat is open. Open a character chat first, then enable 世界织机 for it.');
+    if (this.host.isGroup()) throw new EngineError('incompatible_adapter', 'Group chats are not supported yet (no validated designated-GM adapter). 世界织机 was not activated.');
     const r = validatePackText(packText);
     if (!r.ok || !r.loaded) throw new EngineError('invalid_pack', r.errors.map((e) => `${e.path}: ${e.message}`).join('\n'));
     const L = r.loaded;
@@ -1100,7 +1100,7 @@ export class CanonEngine {
         const to = jumpOf(s);
         if (to !== null) timeJumpTo = Math.max(timeJumpTo ?? tick, to);
       } else if (s.kind === 'ooc_config_request') {
-        configRequests.push(`Out-of-character request "${s.quote}" was not applied to the engine. Use Canon Engine settings to change the binding or disable it.`);
+        configRequests.push(`Out-of-character request "${s.quote}" was not applied to the engine. Use 世界织机 settings to change the binding or disable it.`);
       } else {
         intents.push({ quote: s.quote, summary: `[${s.kind}] ${s.summary}` });
       }
@@ -1690,7 +1690,7 @@ export class CanonEngine {
    *  mode) also each draft's text and the reviewer's notes that did not block it. */
   private failureReport(trace: OperationTrace, tm: NonNullable<CanonEngine['lastTimings']>, drafts = false): string {
     const dur = (ms: number) => (ms >= 60000 ? `${Math.floor(ms / 60000)}m${Math.round((ms % 60000) / 1000)}s` : `${Math.round(ms / 1000)}s`);
-    const lines = [`Canon Engine ${ENGINE_RELEASE} — ${trace.outcome === 'committed' ? 'turn' : `${trace.outcome} turn`} (${trace.op}) at ${new Date(this.host.now()).toLocaleString()}, took ${dur(tm.totalMs)}`];
+    const lines = [`世界织机 ${ENGINE_RELEASE} — ${trace.outcome === 'committed' ? 'turn' : `${trace.outcome} turn`} (${trace.op}) at ${new Date(this.host.now()).toLocaleString()}, took ${dur(tm.totalMs)}`];
     if (trace.outcome !== 'committed') lines.push('', `Error: ${trace.error || '(unknown)'}`);
     if (!trace.attempts.length) lines.push('', 'No draft was reviewed.');
     trace.attempts.forEach((a, i) => {
@@ -1874,7 +1874,7 @@ export class CanonEngine {
    *  "model request timed out after 300s". */
   private draftTimeoutMessage(): string {
     const s = Math.round(this.settings.draftTimeoutMs / 1000);
-    return `the story model did not finish the reply within ${s}s (the reply timeout, draftTimeoutMs = ${this.settings.draftTimeoutMs}). A reasoning model can think for minutes before writing: lower its reasoning effort (e.g. reasoning_effort in the story connection's extra body parameters), or raise "Reply timeout (ms)" in the Canon Engine advanced settings. The provider may still bill what it generated before the stop.`;
+    return `the story model did not finish the reply within ${s}s (the reply timeout, draftTimeoutMs = ${this.settings.draftTimeoutMs}). A reasoning model can think for minutes before writing: lower its reasoning effort (e.g. reasoning_effort in the story connection's extra body parameters), or raise "Reply timeout (ms)" in the 世界织机 advanced settings. The provider may still bill what it generated before the stop.`;
   }
 
   private debugLog(kind: string, data: unknown) {
@@ -1888,8 +1888,8 @@ export class CanonEngine {
   async runOperation(op: OpType, prior?: unknown): Promise<boolean> {
     const c0 = this.campaign();
     if (!c0 || !c0.enabled) return false;
-    if (this.host.isGroup()) { this.notice('error', 'Canon Engine does not support group chats; generation was blocked to avoid an unprotected turn.'); return false; }
-    if (this.isBusy()) { this.notice('warn', 'Canon Engine is already working on a reply. Wait or cancel it first.'); return false; }
+    if (this.host.isGroup()) { this.notice('error', '世界织机 does not support group chats; generation was blocked to avoid an unprotected turn.'); return false; }
+    if (this.isBusy()) { this.notice('warn', '世界织机 is already working on a reply. Wait or cancel it first.'); return false; }
     if (this.host.isWriter && !this.host.isWriter()) { this.notice('error', 'Another tab is the active writer for this campaign; generation is blocked here.'); return false; }
     const operationId = newId('op');
     const abort = new AbortController();
@@ -2772,8 +2772,8 @@ export class CanonEngine {
         }
       }
     }));
-    if (unchecked.length) this.notice('warn', this.tr(`本局设定：有 ${unchecked.length} 条没能检查（模型超时或连续出错两次），已列在 Canon Engine 面板里，点「重新检查」再查。`,
-      `This game's world: ${unchecked.length} text(s) could not be checked (the model timed out or failed twice); they are listed in the Canon Engine panel — Check again checks them.`));
+    if (unchecked.length) this.notice('warn', this.tr(`本局设定：有 ${unchecked.length} 条没能检查（模型超时或连续出错两次），已列在世界织机面板里，点「重新检查」再查。`,
+      `This game's world: ${unchecked.length} text(s) could not be checked (the model timed out or failed twice); they are listed in the 世界织机 panel — Check again checks them.`));
     await this.flushMemo();
     const res = worldResults(items, [known, ...outs]);
     // the user's own edits stay while their original is still found as it was
@@ -2920,8 +2920,8 @@ export class CanonEngine {
     const h = personaHash(persona);
     if (!samePersona(latest.profile.personaHash, persona) && !samePersona(c.personaKeptHash, persona) && this.personaNoticeHash !== h) {
       this.personaNoticeHash = h;
-      this.notice('warn', this.tr(`当前的 Persona（"${persona.name}"）和本局的玩家（"${latest.profile.personaName}"）不同。本局会保留原来的身份，直到你在 Canon Engine 面板里选「更新本局身份」（选「保留本局身份」则不再提示）。`,
-        `The active Persona ("${persona.name}") differs from this game's player ("${latest.profile.personaName}"). This game keeps its identity until you choose Update this game's identity in the Canon Engine panel (or Keep this game's identity to stop this notice).`));
+      this.notice('warn', this.tr(`当前的 Persona（"${persona.name}"）和本局的玩家（"${latest.profile.personaName}"）不同。本局会保留原来的身份，直到你在世界织机面板里选「更新本局身份」（选「保留本局身份」则不再提示）。`,
+        `The active Persona ("${persona.name}") differs from this game's player ("${latest.profile.personaName}"). This game keeps its identity until you choose Update this game's identity in the 世界织机 panel (or Keep this game's identity to stop this notice).`));
     }
   }
   private personaNoticeHash = '';
@@ -2965,7 +2965,7 @@ export class CanonEngine {
   /** 重新评估 (尚未发生的可能接触): ask the world-reaction step again now, ignoring the cached result. Suggestions
    *  only — nothing is recorded; the next turn offers the GM one of the new ones. */
   async refreshIntegration(): Promise<number> {
-    if (this.opActive) throw new EngineError('incompatible_adapter', 'Canon Engine is working on a reply; try again when it is done.');
+    if (this.opActive) throw new EngineError('incompatible_adapter', '世界织机 is working on a reply; try again when it is done.');
     const prof = this.playerProfile();
     if (!this.campaign() || !this.current || !prof) throw new EngineError('incompatible_adapter', 'Narrative integration is not active in this chat.');
     const abort = new AbortController();
@@ -3222,7 +3222,7 @@ export class CanonEngine {
   private async importBackupNow(text: string): Promise<{ matchedMessages: number; total: number }> {
     let data: { format?: string; version?: number; campaign?: CampaignData };
     try { data = JSON.parse(text); } catch { throw new EngineError('invalid_pack', 'backup is not valid JSON'); }
-    if (data.format !== 'canon-engine-backup' || !data.campaign) throw new EngineError('invalid_pack', 'not a Canon Engine backup file');
+    if (data.format !== 'canon-engine-backup' || !data.campaign) throw new EngineError('invalid_pack', 'not a 世界织机 backup file');
     if ((data.version || 0) > STORAGE_VERSION) throw new EngineError('incompatible_adapter', 'backup was written by a newer storage version');
     const camp = data.campaign;
     if (!camp.packSnapshot) throw new EngineError('invalid_pack', 'the backup does not contain its history pack');
@@ -3290,7 +3290,7 @@ export class CanonEngine {
   async forceComplete(eventId: Id): Promise<void> {
     const c = this.campaign();
     if (!c || !this.current) throw new EngineError('incompatible_adapter', 'engine state unavailable');
-    if (this.opActive) throw new EngineError('incompatible_adapter', 'Canon Engine is working on a reply; wait or cancel it first.');
+    if (this.opActive) throw new EngineError('incompatible_adapter', '世界织机 is working on a reply; wait or cancel it first.');
     this.assertReplayComplete();
     const state0 = this.current.replay.state;
     if (state0.dispositions.get(eventId)?.disposition === 'occurred') return;
@@ -3313,7 +3313,7 @@ export class CanonEngine {
   private assertReplayComplete(): void {
     const issue = this.current?.replay.issue;
     if (!issue) return;
-    throw new EngineError('incompatible_adapter', `Canon Engine is stopped at message ${issue.index} (${issue.status}): ${(issue.reasons[0] || '').slice(0, 160)} ${this.tr(' —— 请先处理它（「重试」会重新检查），再试一次。', ' — resolve that first (Retry re-checks it), then try again.')}`);
+    throw new EngineError('incompatible_adapter', `世界织机 is stopped at message ${issue.index} (${issue.status}): ${(issue.reasons[0] || '').slice(0, 160)} ${this.tr(' —— 请先处理它（「重试」会重新检查），再试一次。', ' — resolve that first (Retry re-checks it), then try again.')}`);
   }
 
   /** 当前时空: move the scene to a time frame by hand (the reviewer missed a move between frames). Anchored after the
@@ -3321,7 +3321,7 @@ export class CanonEngine {
   async setSceneFrame(frameId: Id): Promise<void> {
     const c = this.campaign();
     if (!c || !this.current) throw new EngineError('incompatible_adapter', 'engine state unavailable');
-    if (this.opActive) throw new EngineError('incompatible_adapter', 'Canon Engine is working on a reply; wait or cancel it first.');
+    if (this.opActive) throw new EngineError('incompatible_adapter', '世界织机 is working on a reply; wait or cancel it first.');
     const pack = this.pack();
     if (frameId !== MAIN_FRAME && !pack.frames.frames.has(frameId)) throw new EngineError('incompatible_adapter', `unknown time frame "${frameId}"`);
     this.assertReplayComplete();
@@ -3345,7 +3345,7 @@ export class CanonEngine {
   async undoForce(eventId: Id): Promise<void> {
     const c = this.campaign();
     if (!c) return;
-    if (this.opActive) throw new EngineError('incompatible_adapter', 'Canon Engine is working on a reply; wait or cancel it first.');
+    if (this.opActive) throw new EngineError('incompatible_adapter', '世界织机 is working on a reply; wait or cancel it first.');
     await this.exclusive(async () => {
       c.manualRecords = (c.manualRecords || []).filter((m) => m.record.packEventId !== eventId);
       c.configRevisions.push({ at: this.host.now(), summary: `undid forced completion: ${eventId}` });
@@ -3361,7 +3361,7 @@ export class CanonEngine {
   async concludeEvent(eventId: Id): Promise<'occurred' | 'diverged' | 'omitted' | 'ongoing'> {
     const c = this.campaign();
     if (!c || !this.current) throw new EngineError('incompatible_adapter', 'engine state unavailable');
-    if (this.opActive) throw new EngineError('incompatible_adapter', 'Canon Engine is working on a reply; wait or cancel it first.');
+    if (this.opActive) throw new EngineError('incompatible_adapter', '世界织机 is working on a reply; wait or cancel it first.');
     this.assertReplayComplete();
     const pack = this.pack();
     const t = pack.timeIndex.find((x) => x.id === eventId);
@@ -3413,7 +3413,7 @@ export class CanonEngine {
   async linkEvent(eventId: Id, occurrenceIds: string[], disposition: 'occurred' | 'diverged'): Promise<void> {
     const c = this.campaign();
     if (!c || !this.current) throw new EngineError('incompatible_adapter', 'engine state unavailable');
-    if (this.opActive) throw new EngineError('incompatible_adapter', 'Canon Engine is working on a reply; wait or cancel it first.');
+    if (this.opActive) throw new EngineError('incompatible_adapter', '世界织机 is working on a reply; wait or cancel it first.');
     this.assertReplayComplete();
     if (!occurrenceIds.length) throw new EngineError('incompatible_adapter', 'Choose at least one story event to link.');
     const linked = await this.withRelations(linkedCompletion(this.pack(), this.current.replay.state, eventId, occurrenceIds, disposition), 'link_event');
@@ -3460,7 +3460,7 @@ export class CanonEngine {
   async reanalyzeOccurrences(occIds: string[]): Promise<number> {
     const c = this.campaign();
     if (!c || !this.current) throw new EngineError('incompatible_adapter', 'engine state unavailable');
-    if (this.opActive) throw new EngineError('incompatible_adapter', 'Canon Engine is working on a reply; wait or cancel it first.');
+    if (this.opActive) throw new EngineError('incompatible_adapter', '世界织机 is working on a reply; wait or cancel it first.');
     const src = this.occurrenceSources(occIds);
     if (!src.length) throw new EngineError('incompatible_adapter', 'These events were not recorded from a chat message (starting history or added by hand); there is nothing to re-analyse.');
     await this.exclusive(async () => {
@@ -3479,7 +3479,7 @@ export class CanonEngine {
   async reanalyzeEvent(eventId: Id): Promise<string> {
     const c = this.campaign();
     if (!c || !this.current) throw new EngineError('incompatible_adapter', 'engine state unavailable');
-    if (this.opActive) throw new EngineError('incompatible_adapter', 'Canon Engine is working on a reply; wait or cancel it first.');
+    if (this.opActive) throw new EngineError('incompatible_adapter', '世界织机 is working on a reply; wait or cancel it first.');
     // With an after story: re-judge from everything the story showed of it; the after story merges into the result.
     if (this.current.index.afterStory(eventId).length) return this.mergeAfterStory(eventId);
     const src = this.reanalyzableSource(eventId);
@@ -3591,7 +3591,7 @@ export class CanonEngine {
   async digestEvents(signal?: AbortSignal): Promise<{ groups: number; events: number }> {
     const c = this.campaign();
     if (!c || !this.current) throw new EngineError('incompatible_adapter', 'engine state unavailable');
-    if (this.opActive) throw new EngineError('incompatible_adapter', 'Canon Engine is working on a reply; wait or cancel it first.');
+    if (this.opActive) throw new EngineError('incompatible_adapter', '世界织机 is working on a reply; wait or cancel it first.');
     const state = this.current.replay.state;
     const origin = c.binding.originDate || null;
     const names = (ids: string[]) => ids.map((x) => this.current!.index.entityName(x)).join('、');
@@ -3707,7 +3707,7 @@ export class CanonEngine {
    *  state of someone (null: taken away), someone's 对抗倾向 (null: back to what the pack or play says) — kept as a
    *  record after the current last message, like the panel's relation changes. */
   async editCombat(change: CombatChange): Promise<void> {
-    if (this.opActive) throw new EngineError('incompatible_adapter', 'Canon Engine is working on a reply; try again when it is done.');
+    if (this.opActive) throw new EngineError('incompatible_adapter', '世界织机 is working on a reply; try again when it is done.');
     const c = this.campaign();
     if (!c || !this.current) return;
     const rec = panelRecord(this.current.index, change, this.current.replay.state.clock.lo, this.playerProfile()?.profile.playerId ?? null);
@@ -3733,7 +3733,7 @@ export class CanonEngine {
 
   /** 主动敌对 from the panel: take a grudge away, or add one; a record like any other. */
   async editHostility(change: HostilityChange): Promise<boolean> {
-    if (this.opActive) throw new EngineError('incompatible_adapter', 'Canon Engine is working on a reply; try again when it is done.');
+    if (this.opActive) throw new EngineError('incompatible_adapter', '世界织机 is working on a reply; try again when it is done.');
     const c = this.campaign();
     if (!c || !this.current) return false;
     const rec = hostilityPanelRecord(this.current.index, change, this.current.replay.state.clock.lo, this.playerProfile()?.profile.playerId ?? null);
@@ -3756,7 +3756,7 @@ export class CanonEngine {
    *  (deny), or the player's own earlier word taken back (undo: the panel's record). False: nobody by that name, or
    *  nothing to take back. */
   async editNames(change: { add: { words: string; who: string } } | { deny: { words: string; id: Id } } | { undo: string }): Promise<boolean> {
-    if (this.opActive) throw new EngineError('incompatible_adapter', 'Canon Engine is working on a reply; try again when it is done.');
+    if (this.opActive) throw new EngineError('incompatible_adapter', '世界织机 is working on a reply; try again when it is done.');
     const c = this.campaign();
     if (!c || !this.current) return false;
     const idx = this.current.index;
@@ -3922,7 +3922,7 @@ export class CanonEngine {
    *  as a UI decision after the current last message (the same stance, quote and time limit, with the flag), so it
    *  is replayed like the others and follows edits, swipes and branches. */
   async setDecisionStrong(scopeKind: import('../domain/types').ScopeKind, scopeRef: string, strong: boolean): Promise<void> {
-    if (this.opActive) throw new EngineError('incompatible_adapter', 'Canon Engine is working on a reply; try again when it is done.');
+    if (this.opActive) throw new EngineError('incompatible_adapter', '世界织机 is working on a reply; try again when it is done.');
     const c = this.campaign();
     const st = this.current?.replay.state;
     if (!c || !st) return;
@@ -3944,7 +3944,7 @@ export class CanonEngine {
   /** 接受 / 拒绝 / 完成 / 重新接受 on a contact (叙事融入 panel): the player's decision on that matter, kept as a UI
    *  decision after the current last message and replayed like one in a message (scope: that contact). */
   async answerContact(recordId: string, stance: 'accepted' | 'declined' | 'done'): Promise<void> {
-    if (this.opActive) throw new EngineError('incompatible_adapter', 'Canon Engine is working on a reply; try again when it is done.');
+    if (this.opActive) throw new EngineError('incompatible_adapter', '世界织机 is working on a reply; try again when it is done.');
     const c = this.campaign();
     const st = this.current?.replay.state;
     const k = st?.contacts.find((x) => x.recordId === recordId);
@@ -3966,7 +3966,7 @@ export class CanonEngine {
   /** 允许再次接触: an explicit UI decision that reopens a scope the player declined (kept as their decision, after
    *  the current last message; replayed like a decision in a message). */
   async reopenScope(scopeKind: import('../domain/types').ScopeKind, scopeRef: string, label: string): Promise<void> {
-    if (this.opActive) throw new EngineError('incompatible_adapter', 'Canon Engine is working on a reply; try again when it is done.');
+    if (this.opActive) throw new EngineError('incompatible_adapter', '世界织机 is working on a reply; try again when it is done.');
     const c = this.campaign();
     if (!c) return;
     // the panel may show a masked label (spoilers off): the record keeps the real one
@@ -3991,7 +3991,7 @@ export class CanonEngine {
    *  chat); what the user gives is the whole of it — what they are to each other, each side (how they see and address
    *  the other) and how they are together — and replaces the relation there. */
   async editTie(kind: 'relation' | 'knows', who: Id | null, name: string, patch: TiePatch | null): Promise<void> {
-    if (this.opActive) throw new EngineError('incompatible_adapter', 'Canon Engine is working on a reply; try again when it is done.');
+    if (this.opActive) throw new EngineError('incompatible_adapter', '世界织机 is working on a reply; try again when it is done.');
     const c = this.campaign();
     name = String(name || '').trim();
     if (!c || !name) return;
@@ -4079,7 +4079,7 @@ export class CanonEngine {
   async undoCorrection(id: string): Promise<void> {
     const c = this.campaign();
     if (!c) return;
-    if (this.opActive || this.copilot.phase === 'working' || this.copilot.phase === 'pending') throw new EngineError('busy', this.tr('Canon Engine 正在工作，稍后再试。', 'Canon Engine is working; try again when it is done.'));
+    if (this.opActive || this.copilot.phase === 'working' || this.copilot.phase === 'pending') throw new EngineError('busy', this.tr('世界织机正在工作，稍后再试。', '世界织机 is working; try again when it is done.'));
     const had = (c.manualRecords || []).length;
     c.manualRecords = (c.manualRecords || []).filter((m) => m.record.correction?.id !== id);
     if (c.manualRecords.length === had) return;
@@ -4181,7 +4181,7 @@ export class CanonEngine {
   async correctByHand(lines: { entityId: string; predicate: string; text: string | null }[]): Promise<'recorded' | 'pending'> {
     const c = this.campaign();
     if (!c || !c.enabled || !this.current) throw new EngineError('invalid_input', this.tr('没有进行中的游戏。', 'No game is running.'));
-    if (this.copilot.phase === 'working' || this.copilot.phase === 'pending' || this.opActive) throw new EngineError('busy', this.tr('Canon Engine 正在工作，稍后再试。', 'Canon Engine is working; try again when it is done.'));
+    if (this.copilot.phase === 'working' || this.copilot.phase === 'pending' || this.opActive) throw new EngineError('busy', this.tr('世界织机正在工作，稍后再试。', '世界织机 is working; try again when it is done.'));
     if (this.host.isWriter && !this.host.isWriter()) throw new EngineError('busy', 'Another tab is the active writer for this campaign.');
     const index = this.current.index;
     const out: CopilotOut = { diagnosis: '', statement: '', accept_as_is: false, corrections: lines.map((l) => ({ entity: l.entityId, predicate: l.predicate, value: l.text === null ? null : handValue(index, l.entityId, l.predicate, l.text) })) };

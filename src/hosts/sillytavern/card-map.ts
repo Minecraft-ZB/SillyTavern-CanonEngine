@@ -52,7 +52,7 @@ export function verifyProfile(p:Profile){
   if(p.enabled&&!p.fields.length)throw Error('请先添加至少一个字段。');
   for(const g of ['money','items'] as const){
     const domain=p.fields.filter(f=>f.group===g);
-    if(p[g]&&!domain.length)throw Error('请添加「'+groups[g]+'」字段，或切回编年史维护。');
+    if(p[g]&&!domain.length)throw Error('请添加「'+groups[g]+'」字段，或切回世界织机维护。');
     const providers=new Set(domain.filter(f=>effectiveShare(p,f)).map(f=>f.source+'/'+f.tag.toLowerCase()));
     if(providers.size>1)throw Error('「'+groups[g]+'」有多个共享来源。请只保留一种来源共享，其他字段可留作本机对照。');
   }

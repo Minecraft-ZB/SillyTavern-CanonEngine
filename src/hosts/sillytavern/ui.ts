@@ -307,7 +307,7 @@ function renderStatus() {
     ${monitor?`<button class="canon-btn" data-act="monitor-copy" style="display:${monitor.needsAttention?'inline-flex':'none'}">复制诊断</button>`:''}`;
   const focus=el.contains(document.activeElement)?(document.activeElement as HTMLElement).dataset.act:undefined;
   el.innerHTML = `<div class="canon-line">
-    <span class="canon-flag"><span class="canon-dot"></span><b>Canon</b><span class="canon-phase">${esc(t('phase_' + (conflict ? 'conflict' : phase)))}</span></span>
+    <span class="canon-flag"><span class="canon-dot"></span><b>世界织机</b><span class="canon-phase">${esc(t('phase_' + (conflict ? 'conflict' : phase)))}</span></span>
     <span class="canon-msg" role="status" title="${esc(msg)}"><span data-stage>${esc(monitor?.liveLabel()||'')}</span><span>${esc(msg)}</span></span>
     ${timing && tm ? `<details class="canon-stats" ${el.querySelector('.canon-stats[open]') ? 'open' : ''}><summary title="${t('wlDuration')}">${t('lastTurn')} ${dur(tm.totalMs)}${rp?.finish === 'length' ? ' · ' + t('cutOff') : ''}</summary>${timing}</details>` : ''}
     ${actions}
@@ -445,7 +445,7 @@ function renderSettings() {
   const libOpen = !!body.querySelector('details.canon-lib[open]');
   // The development lab never receives the current chat, settings or credentials.
   if (!liveBuild && ['localhost', '127.0.0.1'].includes(location.hostname)) {
-    out.push('<details class="canon-note"><summary>Canon Engine 2.0 · 隔离试验</summary>' +
+    out.push('<details class="canon-note"><summary>世界织机 2.0 · 隔离试验</summary>' +
       '<p>仅供本机开发测试。先运行 npm run v2:lab，再打开码头样例。使用模拟请求，不读取当前聊天。</p>' +
       '<a href="http://127.0.0.1:18762/" target="_blank" rel="noopener noreferrer">打开记忆试验</a></details>');
   }
@@ -908,7 +908,7 @@ function toast(level: 'info' | 'error' | 'warning', msg: string, report?: () => 
   const open = () => showFailureReport(report?.() ?? diagnosticReport({ status: 'error', reason: msg, at }, 'ui'), true);
   // Errors stay until closed (a long turn often fails while nobody is watching); warnings linger longer than info.
   const opts = level === 'error' ? { timeOut: 0, extendedTimeOut: 0, closeButton: true, tapToDismiss: false, onclick: open, escapeHtml: true } : level === 'warning' ? { timeOut: 15000, closeButton: true } : {};
-  if (tr) tr[level === 'error' ? 'error' : level === 'warning' ? 'warning' : 'info'](level === 'error' ? msg + '\n' + t('reportHint') : msg, 'Canon Engine', opts);
+  if (tr) tr[level === 'error' ? 'error' : level === 'warning' ? 'warning' : 'info'](level === 'error' ? msg + '\n' + t('reportHint') : msg, '世界织机', opts);
   else if (level === 'error') open();
   else console.log('[CanonEngine]', msg);
 }
@@ -1077,7 +1077,7 @@ function markTab() {
   const tm = E.lastTimings;
   if (!tm || tm.totalMs < 30000 || !document.hidden) return;
   baseTitle = baseTitle || document.title;
-  document.title = `${tm.ok ? '✔' : '✖'} Canon ${tm.ok ? t('tabDone') : t('tabFailed')} · ${baseTitle}`;
+  document.title = `${tm.ok ? '✔' : '✖'} 世界织机 ${tm.ok ? t('tabDone') : t('tabFailed')} · ${baseTitle}`;
   const restore = () => { if (!document.hidden) { document.title = baseTitle; baseTitle = ''; document.removeEventListener('visibilitychange', restore); } };
   document.addEventListener('visibilitychange', restore);
 }

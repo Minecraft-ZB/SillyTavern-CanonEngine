@@ -113,7 +113,7 @@ export function describeCall(c:Call) {
 }
 export function report(e:Entry){
   const first=firstIssue(e);
-  const lines=['Canon Engine '+e.version+' · 检查点运行诊断 v2',opName(e.op)+' · '+outcome(e)+' · '+new Date(e.started).toISOString(),
+  const lines=['世界织机 '+e.version+' · 检查点运行诊断 v2',opName(e.op)+' · '+outcome(e)+' · '+new Date(e.started).toISOString(),
     '操作 '+e.id+' · 已耗时 '+duration((e.ended??Date.now())-e.started),
     '存档版本 '+e.revision+' → '+(e.revisionAfter??'—')+' · 初始消息 '+e.messages+' · 历史包版本 '+e.pack,
     e.stop?'停止位置 '+label(e.stop)+' ['+e.stop+']':'',e.reason?'停止原因 '+e.reason:'',

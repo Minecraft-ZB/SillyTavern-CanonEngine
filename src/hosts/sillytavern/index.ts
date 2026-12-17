@@ -122,7 +122,7 @@ function announceDone(ok: boolean) {
     const tm = e.lastTimings;
     const secs = tm ? Math.round(tm.totalMs / 1000) : 0;
     const took = secs >= 60 ? `${Math.floor(secs / 60)}m${secs % 60}s` : `${secs}s`;
-    const who = String(ctx().name2 || 'Canon Engine');
+    const who = String(ctx().name2 || '世界织机');
     const body = ok
       ? t('notifyBodyOk').replace('{name}', who).replace('{n}', String(tm?.reply?.chars ?? '?')).replace('{t}', took)
       : `${who}: ${String(rec?.reason || '').slice(0, 140)}`;

@@ -16,7 +16,7 @@ export interface CardBridge {
 type Save=Pick<CampaignData,'manifest'|'assetJournal'>;
 export function authority(b?:CardBridge){
   const parts=[b?.money?'资金与借贷':'',b?.items?'物品与装备':''].filter(Boolean);
-  return parts.length?'玩家'+parts.join('、')+'由原卡维护。编年史暂停这些项目的登记、结算和旧值引用。':'';
+  return parts.length?'玩家'+parts.join('、')+'由原卡维护。世界织机暂停这些项目的登记、结算和旧值引用。':'';
 }
 function blocked(r:Receipt,b:CardBridge,player?:string|null){
   // Receipts include both participants for transfers, loans and sales. Protect
