@@ -1,8 +1,8 @@
 # Compatibility record
 
-First inspected on 2026-10-14; last baseline doc update: **2026-12-17 (WorldLoom 1.89.0)**. The original full SillyTavern + Horae automated proof below was recorded on engine **1.3.42** (2026-10-18) on Windows 11, Node 24.20, Chromium via Playwright 1.64; the latest `tests/e2e/out/{integration,story-session}-results.json` snapshots date from **2026-12-14** (pre-1.89.0). Re-check this table after upgrading SillyTavern/Luker or Horae.
+First inspected on 2026-10-14; last baseline doc update: **2026-12-18 (WorldLoom 1.89.1, published on `main` / `v1.89.1`)**. The original full SillyTavern + Horae automated proof below was recorded on engine **1.3.42** (2026-10-18) on Windows 11, Node 24.20, Chromium via Playwright 1.64; the latest `tests/e2e/out/{integration,story-session}-results.json` snapshots date from **2026-12-14** (pre-1.89.0). Re-check this table after upgrading SillyTavern/Luker or Horae.
 
-> **1.89.0 verification status**: Automated unit tests, boundary/type checks, and isolated mock-browser scripts cover the 1.89.0 changes, while **real-host E2E** (`tests/e2e/integration.mjs`, `tests/e2e/story-session.mjs`, multi-plugin coexistence with `JS-Slash-Runner` / `ST-Prompt-Template` / `ST-BaiBai-Image-Proxy`), **live paid-model smoke tests**, and **physical mobile device testing** remain **pending acceptance**.
+> **1.89.1 verification status**: Frontend patch released; rebuilt `canon-memory` server bundle is byte-identical to `1.89.0` (no server rebuild or Luker restart required). Verified with 161/161 unit test files (1,362 tests), 3 atlas browser suites, and a live Arknights `Checkpoint #3` test build (40-unit extraction + 17-step ordering on DeepSeek Flash, 0 failures, `migrate-save.mjs --scan` 0 errors, desktop Chromium live inspection). **Still pending acceptance**: live paid-model chat-turn generation/reconcile on the 231 old messages, and physical mobile device testing.
 
 | Item | Evidence |
 | --- | --- |

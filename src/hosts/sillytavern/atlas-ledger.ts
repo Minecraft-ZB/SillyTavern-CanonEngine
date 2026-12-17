@@ -68,6 +68,7 @@ export interface LedgerSummary {
   ordered:number;
   side:number;
   held:number;
+  pending:number;
   dropped:number;
   totalUnits:number;
   totalCandidates:number;
@@ -266,19 +267,19 @@ export function summarizeLedger(ledger:CoverageLedger):LedgerSummary{
     dropsByStage[d.stage]=(dropsByStage[d.stage]??0)+1;
     dropsByCode[d.code]=(dropsByCode[d.code]??0)+1;
   }
-  let storyEntries=0,ordered=0,side=0,held=0,dropped=0,totalUnits=0,totalCandidates=0;
+  let storyEntries=0,ordered=0,side=0,held=0,pending=0,dropped=0,totalUnits=0,totalCandidates=0;
   for(const e of ledger.entries){
     if(e.storyLike)storyEntries++;
     if(e.status==='ordered')ordered++;
     else if(e.status==='side')side++;
-    else if(e.status==='held')held++;
+    else if(e.status==='held'){held++;if(e.heldCount===0)pending++;}
     else dropped++;
     totalUnits+=e.unitCount;
     totalCandidates+=e.candidateCount;
   }
   return {
     totalEntries:ledger.entries.length,storyEntries,
-    ordered,side,held,dropped,totalUnits,totalCandidates,
+    ordered,side,held,pending,dropped,totalUnits,totalCandidates,
     totalDrops:ledger.drops.length,dropsByStage,dropsByCode,
     warningCount:ledger.warnings.length,warnings:ledger.warnings
   };

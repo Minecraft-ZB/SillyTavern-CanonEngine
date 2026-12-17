@@ -456,8 +456,27 @@ export class StHost implements HostPort {
     const url = '/scripts/world-info.js';
     try { wi = await import(/* @vite-ignore */ url); } catch { /* older ST: global books unknown */ }
     const ch = c.characters?.[c.characterId];
-    const extra = (wi.world_info?.charLore || []).find((x: any) => x?.name === String(ch?.avatar || '').replace(/\.[^.]+$/, '') || x?.name === ch?.avatar)?.extraBooks || [];
-    const names = [...new Set<string>([...(wi.selected_world_info || []), ch?.data?.extensions?.world, ...extra, c.chatMetadata?.world_info, c.powerUserSettings?.persona_description_lorebook].filter(Boolean))];
+    const avatar = String(ch?.avatar || '').trim();
+    const stem = avatar.replace(/\.[^.]+$/, '');
+    const chName = String(ch?.name || '').trim();
+    const extra: string[] = [];
+    const pushName = (list: string[], v: unknown) => { if (typeof v === 'string' && v.trim() && !list.includes(v.trim())) list.push(v.trim()); };
+    for (const k of [avatar, stem]) {
+      if (!k) continue;
+      try { for (const n of wi.getCharaAuxWorlds?.(k) || []) pushName(extra, n); } catch { /* older ST */ }
+    }
+    for (const x of wi.world_info?.charLore || []) {
+      const en = String(x?.name || '').trim();
+      if (en && (en === avatar || (stem && en === stem) || (chName && en === chName))) {
+        for (const n of x?.extraBooks || []) pushName(extra, n);
+      }
+    }
+    const chatBooks: string[] = [];
+    try { for (const n of wi.getChatWorldInfoNames?.(c.chatMetadata) || []) pushName(chatBooks, n); } catch { /* older ST */ }
+    const rawChat = c.chatMetadata?.world_info;
+    if (Array.isArray(rawChat)) for (const n of rawChat) pushName(chatBooks, n);
+    else pushName(chatBooks, rawChat);
+    const names = [...new Set<string>([...(wi.selected_world_info || []), ch?.data?.extensions?.world, ...extra, ...chatBooks, c.powerUserSettings?.persona_description_lorebook].filter(Boolean))];
     const load = c.loadWorldInfo || wi.loadWorldInfo;
     if (!load) return [];
     const out: LoreEntry[] = [];

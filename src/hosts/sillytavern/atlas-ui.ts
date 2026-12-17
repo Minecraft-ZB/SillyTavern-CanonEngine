@@ -115,7 +115,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   <main><section class="ws-input">
   <h3>来源与模型</h3>
   <div id="at-glance"></div>
-  <details class="at-books"><summary>选择来源与扫描详情</summary>
+  <details class="at-books"><summary id="at-books-summary">选择来源与扫描详情</summary>
   <small>只在本机扫描。额外勾选的来源也会进入本次解析。</small>
   <details><summary>第一次用大世界卡？按这三步试读</summary>
     <p>① 先点下方「粗读世界书」。选一个想玩的时间段，再点「加入精读范围」。如果没有合适日期，切回「全书精读」，先别点「解析并终审」。</p>
@@ -134,6 +134,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     <small>在「有解锁条件」检查动态设定。未识别的条件请到「本机核对」逐条查看。原卡自己的世界书注入仍由原卡控制。</small>
   </details>
   </details>
+  <div id="at-chat-books-hint" class="ws-audit" hidden></div>
   <div class="at-models">
   ${selectModel('提取模型','model')}
   ${selectModel('独立终审模型','review')}
@@ -502,6 +503,18 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       btn('recoverRead').title='包括重读时保留旧结果的片段。复用服务器有效草稿，只重试出错的步骤。';
     }
   }
+  function syncBookSummary(){
+    const sum=dialog.querySelector<HTMLElement>('#at-books-summary');
+    const selected=set.books.filter(b=>b.selected).length;
+    if(sum)sum.textContent='选择来源与扫描详情 · 已选 '+selected+' / '+set.books.length;
+    const hint=dialog.querySelector<HTMLElement>('#at-chat-books-hint');
+    if(!hint)return;
+    const uncheckedChat=set.books.filter(b=>b.role==='本聊天'&&!b.selected);
+    if(!uncheckedChat.length){hint.hidden=true;hint.replaceChildren();return;}
+    const names=uncheckedChat.map(b=>b.name).slice(0,3).join('、')+(uncheckedChat.length>3?' 等 '+uncheckedChat.length+' 本':'');
+    hint.hidden=false;
+    hint.innerHTML='<span>'+esc('提示：当前聊天另有 '+uncheckedChat.length+' 本世界书未勾选（'+names+'），勾选后会一并纳入解析。')+'</span> <button type="button" data-do="includeChatBooks">勾选并重扫</button>';
+  }
   function flushFind(){
     if(findTimer===undefined)return;
     clearTimeout(findTimer);findTimer=undefined;
@@ -637,6 +650,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     btn('save').hidden=!!supplement||canExport&&!full;
     const mismatchBanner=dialog.querySelector<HTMLElement>('#at-rules-mismatch');
     if(mismatchBanner)mismatchBanner.hidden=!serverRulesMismatch();
+    syncBookSummary();
     const glance=find('#at-glance');
     if(scan){
       const reviewedCount=blocks.filter(b=>b?.reviewed&&!b.omitted).length;
@@ -1082,7 +1096,9 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
         '<span>剧情条目 <b>'+sum.storyEntries+'</b></span>'+
         '<span>已入顺位 <b>'+sum.ordered+'</b></span>'+
         '<span>已入支线 <b>'+sum.side+'</b></span>'+
-        '<span>暂存 <b>'+sum.held+'</b></span>'+
+        (sum.pending>0
+          ?'<span>待解析 <b>'+sum.pending+'</b></span><span>条件暂存 <b>'+(sum.held-sum.pending)+'</b></span>'
+          :'<span>暂存 <b>'+sum.held+'</b></span>')+
         '<span>跳过 <b>'+sum.dropped+'</b></span>'+
         '<span>告警 <b>'+sum.warningCount+'</b></span>'+
       '</div>'+
@@ -1309,7 +1325,18 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     selectAll:()=>select('all'),reverse:()=>select('reverse'),selectNone:()=>select('clear'),
     acceptMany:()=>batchEdit('accept'),deleteMany:()=>batchEdit('delete'),restoreMany:()=>batchEdit('restore'),
     writeMany:()=>{flushFind();return compile(true,approvedUnits().filter(u=>picked.has(u.hash)));},
-    fast,coverageCheck:showCoverage,fixProof:()=>prepare(undefined,'evidence'),recoverRead:()=>prepare(undefined,'recover'),refreshRead:()=>prepare(undefined,'refresh'),sequence,original,close,scan:rescan,run:prepare,reviewOnly:()=>prepare(undefined,'review'),failedOnly:()=>prepare(undefined,'failed'),auditFailed:()=>prepare(undefined,'auditFailed'),single:()=>prepare(selected),bulk,approve,partialDraft:()=>compile(false),partialSave:()=>compile(true),draft:()=>compile(false),save:()=>compile(true),
+    fast,coverageCheck:showCoverage,includeChatBooks:()=>guard(async()=>{
+      let changed=false;
+      set.books.forEach((b,i)=>{
+        if(b.role==='本聊天'&&!b.selected){
+          b.selected=true;changed=true;
+          const cb=dialog.querySelector<HTMLInputElement>(`input[data-book="${i}"]`);
+          if(cb)cb.checked=true;
+        }
+      });
+      if(!changed)return;
+      syncBookSummary();reset();await rescan();
+    }),fixProof:()=>prepare(undefined,'evidence'),recoverRead:()=>prepare(undefined,'recover'),refreshRead:()=>prepare(undefined,'refresh'),sequence,original,close,scan:rescan,run:prepare,reviewOnly:()=>prepare(undefined,'review'),failedOnly:()=>prepare(undefined,'failed'),auditFailed:()=>prepare(undefined,'auditFailed'),single:()=>prepare(selected),bulk,approve,partialDraft:()=>compile(false),partialSave:()=>compile(true),draft:()=>compile(false),save:()=>compile(true),
     omit:()=>ask('排除当前片段','本段不会参加后续提取或终审，也不会写入资料包。可清除此段结果重新排队。','排除此段',async()=>{
       await sync?.beforeEdit([selected!.hash]);check();
       const hash=selected!.hash;
@@ -1419,7 +1446,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     }
     if(!el.hasAttribute('data-book'))return;
     const b=set.books[Number(el.dataset.book)],checked=el.checked;el.checked=b.selected;
-    void run(()=>guard(()=>{b.selected=el.checked=checked;reset();status('来源已变化，请重新扫描。');}));
+    void run(()=>guard(()=>{b.selected=el.checked=checked;syncBookSummary();reset();status('来源已变化，请重新扫描。');}));
   };
   dialog.onclick=e=>{
     const el=(e.target as HTMLElement).closest<HTMLButtonElement>('button');

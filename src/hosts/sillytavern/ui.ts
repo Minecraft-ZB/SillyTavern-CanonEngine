@@ -982,7 +982,8 @@ function detectCompetingLore(): { books: string[]; gmRule: boolean } {
   try {
     const c = ctx();
     const re = /(历史|時間線|时间线|年表|history|timeline|chronolog)/i;
-    const sel: string[] = c.chatMetadata?.world_info ? [c.chatMetadata.world_info] : [];
+    const rawChat = c.chatMetadata?.world_info;
+    const sel: string[] = Array.isArray(rawChat) ? rawChat.map(String).filter(Boolean) : rawChat ? [String(rawChat)] : [];
     const global = (c as any).worldInfo?.globalSelect || [];
     const charBook = c.characters?.[c.characterId]?.data?.extensions?.world;
     for (const b of [...sel, ...global, charBook].filter(Boolean)) if (re.test(String(b))) books.add(String(b));

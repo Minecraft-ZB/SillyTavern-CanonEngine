@@ -35369,7 +35369,7 @@ function projectPlayerIdentity(index, c) {
 
 // src/core/runtime/types.ts
 var STORAGE_VERSION = 1;
-var ENGINE_RELEASE = "1.89.0";
+var ENGINE_RELEASE = "1.89.1";
 
 // src/core/runtime/lore.ts
 var norm = (s) => s.normalize("NFKC").trim().toLowerCase();
@@ -59626,8 +59626,35 @@ var StHost = class {
     } catch {
     }
     const ch = c.characters?.[c.characterId];
-    const extra = (wi.world_info?.charLore || []).find((x) => x?.name === String(ch?.avatar || "").replace(/\.[^.]+$/, "") || x?.name === ch?.avatar)?.extraBooks || [];
-    const names5 = [...new Set([...wi.selected_world_info || [], ch?.data?.extensions?.world, ...extra, c.chatMetadata?.world_info, c.powerUserSettings?.persona_description_lorebook].filter(Boolean))];
+    const avatar = String(ch?.avatar || "").trim();
+    const stem2 = avatar.replace(/\.[^.]+$/, "");
+    const chName = String(ch?.name || "").trim();
+    const extra = [];
+    const pushName = (list2, v) => {
+      if (typeof v === "string" && v.trim() && !list2.includes(v.trim())) list2.push(v.trim());
+    };
+    for (const k of [avatar, stem2]) {
+      if (!k) continue;
+      try {
+        for (const n of wi.getCharaAuxWorlds?.(k) || []) pushName(extra, n);
+      } catch {
+      }
+    }
+    for (const x of wi.world_info?.charLore || []) {
+      const en = String(x?.name || "").trim();
+      if (en && (en === avatar || stem2 && en === stem2 || chName && en === chName)) {
+        for (const n of x?.extraBooks || []) pushName(extra, n);
+      }
+    }
+    const chatBooks = [];
+    try {
+      for (const n of wi.getChatWorldInfoNames?.(c.chatMetadata) || []) pushName(chatBooks, n);
+    } catch {
+    }
+    const rawChat = c.chatMetadata?.world_info;
+    if (Array.isArray(rawChat)) for (const n of rawChat) pushName(chatBooks, n);
+    else pushName(chatBooks, rawChat);
+    const names5 = [...new Set([...wi.selected_world_info || [], ch?.data?.extensions?.world, ...extra, ...chatBooks, c.powerUserSettings?.persona_description_lorebook].filter(Boolean))];
     const load = c.loadWorldInfo || wi.loadWorldInfo;
     if (!load) return [];
     const out = [];
@@ -63280,6 +63307,46 @@ function cardKey() {
   const c = ctx(), ch = c.characters?.[c.characterId];
   return !c.groupId && ch?.avatar ? sha256("card/" + ch.avatar) : "";
 }
+function collectExtraWorldNames(ch, wi) {
+  const avatar = String(ch?.avatar || "").trim();
+  const stem2 = avatar.replace(/\.[^.]+$/, "");
+  const chName = String(ch?.name || "").trim();
+  const out = [];
+  const push = (v) => {
+    if (typeof v === "string" && v.trim() && !out.includes(v.trim())) out.push(v.trim());
+  };
+  for (const key2 of [avatar, stem2]) {
+    if (!key2) continue;
+    try {
+      const aux = wi?.getCharaAuxWorlds?.(key2);
+      if (Array.isArray(aux)) for (const n of aux) push(n);
+    } catch {
+    }
+  }
+  for (const entry2 of wi?.world_info?.charLore || []) {
+    const en = String(entry2?.name || "").trim();
+    if (!en) continue;
+    if (en === avatar || stem2 && en === stem2 || chName && en === chName) {
+      for (const n of entry2?.extraBooks || []) push(n);
+    }
+  }
+  return out;
+}
+function collectChatWorldNames(c, wi) {
+  const out = [];
+  const push = (v) => {
+    if (typeof v === "string" && v.trim() && !out.includes(v.trim())) out.push(v.trim());
+  };
+  try {
+    const list2 = wi?.getChatWorldInfoNames?.(c?.chatMetadata);
+    if (Array.isArray(list2)) for (const n of list2) push(n);
+  } catch {
+  }
+  const raw2 = c?.chatMetadata?.world_info;
+  if (Array.isArray(raw2)) for (const n of raw2) push(n);
+  else push(raw2);
+  return out;
+}
 async function booksForCard() {
   const c = ctx(), ch = c.characters?.[c.characterId], card3 = cardKey();
   if (!card3) throw Error("\u8BF7\u5728\u5355\u4EBA\u89D2\u8272\u5361\u4E2D\u6253\u5F00\u4E16\u754C\u89E3\u6790\u4E2D\u5FC3\u3002");
@@ -63301,12 +63368,21 @@ async function booksForCard() {
   const embedded = data.character_book?.entries;
   if (main) add2(main, "\u89D2\u8272\u4E3B\u4E66", true);
   if (Array.isArray(embedded) && embedded.length) add2("\u3014\u5361\u5185\u4E16\u754C\u4E66\u3015", "\u5185\u5D4C", !main, embedded);
-  const extra = (wi.world_info?.charLore || []).find((x) => x.name === ch.avatar || x.name === ch.avatar.replace(/\.[^.]+$/, ""))?.extraBooks || [];
-  for (const name4 of extra) add2(name4, "\u89D2\u8272\u9644\u52A0", true);
+  for (const name4 of collectExtraWorldNames(ch, wi)) add2(name4, "\u89D2\u8272\u9644\u52A0", true);
   const fields2 = [["\u89D2\u8272\u63CF\u8FF0", data.description ?? ch.description], ["\u6027\u683C", data.personality ?? ch.personality], ["\u573A\u666F", data.scenario ?? ch.scenario]].filter(([, content]) => typeof content === "string" && content.trim()).map(([comment, content], uid) => ({ uid, comment, content }));
   if (fields2.length) add2("\u3014\u89D2\u8272\u5361\u6B63\u6587\u3015", "\u89D2\u8272\u5361", false, fields2);
-  add2(c.chatMetadata?.world_info, "\u672C\u804A\u5929");
+  for (const name4 of collectChatWorldNames(c, wi)) add2(name4, "\u672C\u804A\u5929");
   for (const name4 of wi.selected_world_info || []) add2(name4, "\u5168\u5C40");
+  try {
+    const ext = c.chatCompletionSettings?.extensions;
+    const presetBook = wi.getPresetLinkedLorebookFromExtensions?.(ext) ?? (wi.PRESET_LINKED_LOREBOOK_KEY ? ext?.[wi.PRESET_LINKED_LOREBOOK_KEY] : null);
+    if (typeof presetBook === "string") add2(presetBook, "\u9884\u8BBE\u7ED1\u5B9A");
+    else if (presetBook && typeof presetBook === "object" && typeof presetBook.name === "string") {
+      const pEntries = Array.isArray(presetBook.entries) ? presetBook.entries : void 0;
+      add2(presetBook.name, "\u9884\u8BBE\u7ED1\u5B9A", false, pEntries);
+    }
+  } catch {
+  }
   add2(c.powerUserSettings?.persona_description_lorebook, "\u73A9\u5BB6\u8EAB\u4EFD");
   return { card: card3, title: String(ch.name || c.name2 || "\u5F53\u524D\u89D2\u8272"), books, load: async (name4) => {
     const read2 = c.loadWorldInfo || wi.loadWorldInfo;
@@ -63316,8 +63392,9 @@ async function booksForCard() {
 }
 var lanes = ["\u4EBA\u7269\u5173\u7CFB", "\u5730\u7406\u7EC4\u7EC7", "\u5386\u53F2\u4EFB\u52A1", "\u89C4\u5219\u7269\u54C1", "\u7EFC\u5408"];
 var terms2 = (xs) => Array.isArray(xs) ? xs.filter((v) => typeof v === "string" && !!v.trim() && v.length <= 60 && !/\{\{|<%|(?:sk-|ghp_)[\w-]{16,}/i.test(v)).slice(0, 12) : [];
+var STORY_LANE_RE = /任务|主线|剧情|支线|事件|历史|年表|序章|终章|尾声|间章|番外|外传|幕间|第\s*[零一二三四五六七八九十百千万两\d]+\s*(?:幕|章|回|卷|篇|节|话)|\b(?:quest|history|chapter|act|episode|prologue|epilogue|interlude|main[ _-]?story|side[ _-]?story)\b/i;
 function lane(text2) {
-  if (/任务|主线|剧情|支线|事件|历史|年表|quest|history/i.test(text2)) return "\u5386\u53F2\u4EFB\u52A1";
+  if (STORY_LANE_RE.test(text2)) return "\u5386\u53F2\u4EFB\u52A1";
   if (/人物|角色|人设|关系|档案|同伴|character|profile/i.test(text2)) return "\u4EBA\u7269\u5173\u7CFB";
   if (/城市|地点|地理|地图|机构|势力|组织|阵营|location|faction/i.test(text2)) return "\u5730\u7406\u7EC4\u7EC7";
   if (/设定|道具|物品|装备|货币|规则|体系|item|rule/i.test(text2)) return "\u89C4\u5219\u7269\u54C1";
@@ -63432,7 +63509,7 @@ async function scanBooks(set, signal, preserve = /* @__PURE__ */ new Set(), opti
           if (gate) scan.gated++;
           const heading2 = text2.slice(0, 140);
           const category = lane(title3 + " " + keys4.join(" "));
-          const route = category === "\u7EFC\u5408" && /(?:角色档案|人物档案|character[_ :]|<npc_)/i.test(heading2) ? "\u4EBA\u7269\u5173\u7CFB" : category;
+          const route = category !== "\u7EFC\u5408" ? category : STORY_LANE_RE.test(heading2.split("\n", 1)[0]) ? "\u5386\u53F2\u4EFB\u52A1" : /(?:角色档案|人物档案|character[_ :]|<npc_)/i.test(heading2) ? "\u4EBA\u7269\u5173\u7CFB" : "\u7EFC\u5408";
           map.set(hash, { hash, body: chunk, keys: keys4, refs: [ref], lane: route, important: e.constant === true, ...gate ? { gate } : {}, ...result.unlockHints?.length ? { unlockHints: result.unlockHints } : {} });
         }
       }
@@ -72935,13 +73012,15 @@ function summarizeLedger(ledger) {
     dropsByStage[d.stage] = (dropsByStage[d.stage] ?? 0) + 1;
     dropsByCode[d.code] = (dropsByCode[d.code] ?? 0) + 1;
   }
-  let storyEntries = 0, ordered = 0, side2 = 0, held = 0, dropped = 0, totalUnits = 0, totalCandidates = 0;
+  let storyEntries = 0, ordered = 0, side2 = 0, held = 0, pending2 = 0, dropped = 0, totalUnits = 0, totalCandidates = 0;
   for (const e of ledger.entries) {
     if (e.storyLike) storyEntries++;
     if (e.status === "ordered") ordered++;
     else if (e.status === "side") side2++;
-    else if (e.status === "held") held++;
-    else dropped++;
+    else if (e.status === "held") {
+      held++;
+      if (e.heldCount === 0) pending2++;
+    } else dropped++;
     totalUnits += e.unitCount;
     totalCandidates += e.candidateCount;
   }
@@ -72951,6 +73030,7 @@ function summarizeLedger(ledger) {
     ordered,
     side: side2,
     held,
+    pending: pending2,
     dropped,
     totalUnits,
     totalCandidates,
@@ -73443,7 +73523,7 @@ async function openAtlas(host2, engine2, receive, supplement) {
   <main><section class="ws-input">
   <h3>\u6765\u6E90\u4E0E\u6A21\u578B</h3>
   <div id="at-glance"></div>
-  <details class="at-books"><summary>\u9009\u62E9\u6765\u6E90\u4E0E\u626B\u63CF\u8BE6\u60C5</summary>
+  <details class="at-books"><summary id="at-books-summary">\u9009\u62E9\u6765\u6E90\u4E0E\u626B\u63CF\u8BE6\u60C5</summary>
   <small>\u53EA\u5728\u672C\u673A\u626B\u63CF\u3002\u989D\u5916\u52FE\u9009\u7684\u6765\u6E90\u4E5F\u4F1A\u8FDB\u5165\u672C\u6B21\u89E3\u6790\u3002</small>
   <details><summary>\u7B2C\u4E00\u6B21\u7528\u5927\u4E16\u754C\u5361\uFF1F\u6309\u8FD9\u4E09\u6B65\u8BD5\u8BFB</summary>
     <p>\u2460 \u5148\u70B9\u4E0B\u65B9\u300C\u7C97\u8BFB\u4E16\u754C\u4E66\u300D\u3002\u9009\u4E00\u4E2A\u60F3\u73A9\u7684\u65F6\u95F4\u6BB5\uFF0C\u518D\u70B9\u300C\u52A0\u5165\u7CBE\u8BFB\u8303\u56F4\u300D\u3002\u5982\u679C\u6CA1\u6709\u5408\u9002\u65E5\u671F\uFF0C\u5207\u56DE\u300C\u5168\u4E66\u7CBE\u8BFB\u300D\uFF0C\u5148\u522B\u70B9\u300C\u89E3\u6790\u5E76\u7EC8\u5BA1\u300D\u3002</p>
@@ -73462,6 +73542,7 @@ async function openAtlas(host2, engine2, receive, supplement) {
     <small>\u5728\u300C\u6709\u89E3\u9501\u6761\u4EF6\u300D\u68C0\u67E5\u52A8\u6001\u8BBE\u5B9A\u3002\u672A\u8BC6\u522B\u7684\u6761\u4EF6\u8BF7\u5230\u300C\u672C\u673A\u6838\u5BF9\u300D\u9010\u6761\u67E5\u770B\u3002\u539F\u5361\u81EA\u5DF1\u7684\u4E16\u754C\u4E66\u6CE8\u5165\u4ECD\u7531\u539F\u5361\u63A7\u5236\u3002</small>
   </details>
   </details>
+  <div id="at-chat-books-hint" class="ws-audit" hidden></div>
   <div class="at-models">
   ${selectModel("\u63D0\u53D6\u6A21\u578B", "model")}
   ${selectModel("\u72EC\u7ACB\u7EC8\u5BA1\u6A21\u578B", "review")}
@@ -73906,6 +73987,22 @@ async function openAtlas(host2, engine2, receive, supplement) {
       btn7("recoverRead").title = "\u5305\u62EC\u91CD\u8BFB\u65F6\u4FDD\u7559\u65E7\u7ED3\u679C\u7684\u7247\u6BB5\u3002\u590D\u7528\u670D\u52A1\u5668\u6709\u6548\u8349\u7A3F\uFF0C\u53EA\u91CD\u8BD5\u51FA\u9519\u7684\u6B65\u9AA4\u3002";
     }
   }
+  function syncBookSummary() {
+    const sum = dialog.querySelector("#at-books-summary");
+    const selected2 = set.books.filter((b) => b.selected).length;
+    if (sum) sum.textContent = "\u9009\u62E9\u6765\u6E90\u4E0E\u626B\u63CF\u8BE6\u60C5 \xB7 \u5DF2\u9009 " + selected2 + " / " + set.books.length;
+    const hint = dialog.querySelector("#at-chat-books-hint");
+    if (!hint) return;
+    const uncheckedChat = set.books.filter((b) => b.role === "\u672C\u804A\u5929" && !b.selected);
+    if (!uncheckedChat.length) {
+      hint.hidden = true;
+      hint.replaceChildren();
+      return;
+    }
+    const names5 = uncheckedChat.map((b) => b.name).slice(0, 3).join("\u3001") + (uncheckedChat.length > 3 ? " \u7B49 " + uncheckedChat.length + " \u672C" : "");
+    hint.hidden = false;
+    hint.innerHTML = "<span>" + esc16("\u63D0\u793A\uFF1A\u5F53\u524D\u804A\u5929\u53E6\u6709 " + uncheckedChat.length + " \u672C\u4E16\u754C\u4E66\u672A\u52FE\u9009\uFF08" + names5 + "\uFF09\uFF0C\u52FE\u9009\u540E\u4F1A\u4E00\u5E76\u7EB3\u5165\u89E3\u6790\u3002") + '</span> <button type="button" data-do="includeChatBooks">\u52FE\u9009\u5E76\u91CD\u626B</button>';
+  }
   function flushFind() {
     if (findTimer === void 0) return;
     clearTimeout(findTimer);
@@ -74065,6 +74162,7 @@ async function openAtlas(host2, engine2, receive, supplement) {
     btn7("save").hidden = !!supplement || canExport && !full;
     const mismatchBanner = dialog.querySelector("#at-rules-mismatch");
     if (mismatchBanner) mismatchBanner.hidden = !serverRulesMismatch();
+    syncBookSummary();
     const glance = find("#at-glance");
     if (scan) {
       const reviewedCount = blocks.filter((b) => b?.reviewed && !b.omitted).length;
@@ -74651,7 +74749,7 @@ async function openAtlas(host2, engine2, receive, supplement) {
     btn7("yes").hidden = true;
     const wrap = document.createElement("div");
     wrap.className = "at-coverage-panel";
-    wrap.innerHTML = '<div class="ws-audit" style="display:flex;flex-wrap:wrap;gap:8px"><span>\u603B\u542F\u7528 <b>' + sum.totalEntries + "</b></span><span>\u5267\u60C5\u6761\u76EE <b>" + sum.storyEntries + "</b></span><span>\u5DF2\u5165\u987A\u4F4D <b>" + sum.ordered + "</b></span><span>\u5DF2\u5165\u652F\u7EBF <b>" + sum.side + "</b></span><span>\u6682\u5B58 <b>" + sum.held + "</b></span><span>\u8DF3\u8FC7 <b>" + sum.dropped + "</b></span><span>\u544A\u8B66 <b>" + sum.warningCount + '</b></span></div><label class="at-tick" style="margin:8px 0"><input type="checkbox" id="at-cov-story-only" checked>\u4EC5\u770B\u5267\u60C5\u7AE0\u8282\u544A\u8B66\uFF08\u9690\u85CF\u7EAF\u5730\u70B9/\u77ED\u6761\u76EE\uFF09</label><div id="at-cov-warnings"></div><hr style="margin:10px 0"><div class="ws-row"><strong>\u8DF3\u8FC7/\u6682\u5B58\u6E05\u5355\uFF08' + sum.totalDrops + ' \u6761\uFF09</strong><select id="at-cov-drop-filter" aria-label="\u6309\u8DF3\u8FC7\u539F\u56E0\u7B5B\u9009">' + dropCodes.map((c) => '<option value="' + esc16(c) + '">' + esc16(dropLabels[c] || c) + "</option>").join("") + '</select></div><small>\u4EC5\u663E\u793A\u6761\u76EE\u6807\u9898\u4E0E\u539F\u56E0\uFF0C\u4E0D\u5C55\u793A\u6B63\u6587\u3002</small><div id="at-cov-drops"></div><div class="ws-row" id="at-cov-pages"><button type="button" data-cnav="-1">\u4E0A\u4E00\u9875</button><small id="at-cov-page"></small><button type="button" data-cnav="1">\u4E0B\u4E00\u9875</button></div>';
+    wrap.innerHTML = '<div class="ws-audit" style="display:flex;flex-wrap:wrap;gap:8px"><span>\u603B\u542F\u7528 <b>' + sum.totalEntries + "</b></span><span>\u5267\u60C5\u6761\u76EE <b>" + sum.storyEntries + "</b></span><span>\u5DF2\u5165\u987A\u4F4D <b>" + sum.ordered + "</b></span><span>\u5DF2\u5165\u652F\u7EBF <b>" + sum.side + "</b></span>" + (sum.pending > 0 ? "<span>\u5F85\u89E3\u6790 <b>" + sum.pending + "</b></span><span>\u6761\u4EF6\u6682\u5B58 <b>" + (sum.held - sum.pending) + "</b></span>" : "<span>\u6682\u5B58 <b>" + sum.held + "</b></span>") + "<span>\u8DF3\u8FC7 <b>" + sum.dropped + "</b></span><span>\u544A\u8B66 <b>" + sum.warningCount + '</b></span></div><label class="at-tick" style="margin:8px 0"><input type="checkbox" id="at-cov-story-only" checked>\u4EC5\u770B\u5267\u60C5\u7AE0\u8282\u544A\u8B66\uFF08\u9690\u85CF\u7EAF\u5730\u70B9/\u77ED\u6761\u76EE\uFF09</label><div id="at-cov-warnings"></div><hr style="margin:10px 0"><div class="ws-row"><strong>\u8DF3\u8FC7/\u6682\u5B58\u6E05\u5355\uFF08' + sum.totalDrops + ' \u6761\uFF09</strong><select id="at-cov-drop-filter" aria-label="\u6309\u8DF3\u8FC7\u539F\u56E0\u7B5B\u9009">' + dropCodes.map((c) => '<option value="' + esc16(c) + '">' + esc16(dropLabels[c] || c) + "</option>").join("") + '</select></div><small>\u4EC5\u663E\u793A\u6761\u76EE\u6807\u9898\u4E0E\u539F\u56E0\uFF0C\u4E0D\u5C55\u793A\u6B63\u6587\u3002</small><div id="at-cov-drops"></div><div class="ws-row" id="at-cov-pages"><button type="button" data-cnav="-1">\u4E0A\u4E00\u9875</button><small id="at-cov-page"></small><button type="button" data-cnav="1">\u4E0B\u4E00\u9875</button></div>';
     find(".ws-message").replaceChildren(wrap);
     const storyOnly2 = wrap.querySelector("#at-cov-story-only");
     const dropFilter = wrap.querySelector("#at-cov-drop-filter");
@@ -74946,6 +75044,21 @@ async function openAtlas(host2, engine2, receive, supplement) {
     },
     fast,
     coverageCheck: showCoverage,
+    includeChatBooks: () => guard2(async () => {
+      let changed2 = false;
+      set.books.forEach((b, i) => {
+        if (b.role === "\u672C\u804A\u5929" && !b.selected) {
+          b.selected = true;
+          changed2 = true;
+          const cb = dialog.querySelector(`input[data-book="${i}"]`);
+          if (cb) cb.checked = true;
+        }
+      });
+      if (!changed2) return;
+      syncBookSummary();
+      reset();
+      await rescan();
+    }),
     fixProof: () => prepare(void 0, "evidence"),
     recoverRead: () => prepare(void 0, "recover"),
     refreshRead: () => prepare(void 0, "refresh"),
@@ -75161,6 +75274,7 @@ async function openAtlas(host2, engine2, receive, supplement) {
     el.checked = b.selected;
     void run2(() => guard2(() => {
       b.selected = el.checked = checked;
+      syncBookSummary();
       reset();
       status2("\u6765\u6E90\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u626B\u63CF\u3002");
     }));
@@ -77283,7 +77397,8 @@ function detectCompetingLore() {
   try {
     const c = ctx();
     const re = /(历史|時間線|时间线|年表|history|timeline|chronolog)/i;
-    const sel = c.chatMetadata?.world_info ? [c.chatMetadata.world_info] : [];
+    const rawChat = c.chatMetadata?.world_info;
+    const sel = Array.isArray(rawChat) ? rawChat.map(String).filter(Boolean) : rawChat ? [String(rawChat)] : [];
     const global = c.worldInfo?.globalSelect || [];
     const charBook = c.characters?.[c.characterId]?.data?.extensions?.world;
     for (const b of [...sel, ...global, charBook].filter(Boolean)) if (re.test(String(b))) books.add(String(b));

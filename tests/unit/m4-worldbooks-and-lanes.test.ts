@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import {
+  collectChatWorldNames,
+  collectExtraWorldNames,
+  scanBooks,
+  type BookSet,
+} from '../../src/hosts/sillytavern/atlas-source';
+import { buildCoverageLedger, summarizeLedger } from '../../src/hosts/sillytavern/atlas-ledger';
+
+describe('1.89.1 worldbook discovery, lane routing, and coverage pending split', () => {
+  it('collects extra character worldbooks from getCharaAuxWorlds and charLore by avatar, stem, or name', () => {
+    const ch = { avatar: 'HeroCard.png', name: '海港旅人' };
+    const wi = {
+      getCharaAuxWorlds: (k: string) => (k === 'HeroCard.png' ? ['附加书A', ' 附加书A '] : []),
+      world_info: {
+        charLore: [
+          { name: 'HeroCard', extraBooks: ['附加书B'] },
+          { name: '海港旅人', extraBooks: ['附加书C', ''] },
+          { name: 'OtherCard', extraBooks: ['无关书'] },
+        ],
+      },
+    };
+    expect(collectExtraWorldNames(ch, wi)).toEqual(['附加书A', '附加书B', '附加书C']);
+  });
+
+  it('collects single and multi-book chat worldbooks from getChatWorldInfoNames and chatMetadata', () => {
+    expect(collectChatWorldNames({ chatMetadata: { world_info: '单本聊天书' } }, {})).toEqual(['单本聊天书']);
+    expect(collectChatWorldNames({ chatMetadata: { world_info: ['聊天书1', '聊天书2', '聊天书1'] } }, {})).toEqual([
+      '聊天书1',
+      '聊天书2',
+    ]);
+    expect(
+      collectChatWorldNames(
+        { chatMetadata: { world_info: ['聊天书1'] } },
+        { getChatWorldInfoNames: () => ['聊天书2', '聊天书1'] },
+      ),
+    ).toEqual(['聊天书2', '聊天书1']);
+  });
+
+  it('routes act/chapter/prologue headings to 历史任务 without touching character entries or chunk hash', async () => {
+    const set: BookSet = {
+      card: 'c1',
+      title: '测试卡',
+      books: [{ name: '测试主线书', role: '本聊天', selected: true }],
+      load: async () => ({
+        entries: {
+          0: { uid: 0, comment: '第一幕', content: '风暴降临港口，众人开始撤离。', key: [] },
+          1: { uid: 1, comment: '第十二幕', content: '钟声敲响，决战落幕。', key: [] },
+          2: { uid: 2, comment: 'Chapter 3', content: 'The convoy leaves at dawn.', key: [] },
+          3: { uid: 3, comment: '思路与位置', content: '作者备注与排版说明。', key: [] },
+          4: { uid: 4, comment: '[角色]:守灯人', content: '常年驻守灯塔。', key: ['守灯人'] },
+          5: { uid: 5, comment: '无标题段落', content: '# 序章\n清晨的雾气笼罩港口。', key: [] },
+        },
+      }),
+    };
+    const scan = await scanBooks(set, new AbortController().signal);
+    const byUid = new Map(scan.units.map((u) => [u.refs[0].uid, u]));
+    expect(byUid.get('0')?.lane).toBe('历史任务');
+    expect(byUid.get('1')?.lane).toBe('历史任务');
+    expect(byUid.get('2')?.lane).toBe('历史任务');
+    expect(byUid.get('3')?.lane).toBe('综合');
+    expect(byUid.get('4')?.lane).toBe('人物关系');
+    expect(byUid.get('5')?.lane).toBe('历史任务');
+  });
+
+  it('separates unextracted pending entries from conditionally held entries while keeping summary.held compatible', async () => {
+    const set: BookSet = {
+      card: 'c1',
+      title: '测试卡',
+      books: [{ name: '书', role: '角色主书', selected: true }],
+      load: async () => ({
+        entries: {
+          1: { uid: 1, comment: '第一幕', content: '正常剧情正文，尚未提取。'.repeat(20), key: [] },
+          2: { uid: 2, comment: '动态条目', content: '<% if (unknownFn()) { %>隐藏<% } %>', key: [] },
+        },
+      }),
+    };
+    const scan = await scanBooks(set, new AbortController().signal);
+    const ledger = buildCoverageLedger({ scan, candidates: [], orderedIds: [] });
+    const sum = summarizeLedger(ledger);
+    expect(sum.pending).toBe(1);
+    expect(sum.held - sum.pending).toBe(scan.held.length);
+    expect(sum.held).toBe(1 + scan.held.length);
+  });
+});

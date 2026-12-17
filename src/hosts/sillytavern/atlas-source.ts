@@ -14,6 +14,40 @@ export function cardKey(){
   const c=ctx(),ch=c.characters?.[c.characterId];
   return !c.groupId&&ch?.avatar?sha256('card/'+ch.avatar):'';
 }
+export function collectExtraWorldNames(ch:any,wi:any):string[]{
+  const avatar=String(ch?.avatar||'').trim();
+  const stem=avatar.replace(/\.[^.]+$/,'');
+  const chName=String(ch?.name||'').trim();
+  const out:string[]=[];
+  const push=(v:unknown)=>{if(typeof v==='string'&&v.trim()&&!out.includes(v.trim()))out.push(v.trim());};
+  for(const key of [avatar,stem]){
+    if(!key)continue;
+    try{
+      const aux=wi?.getCharaAuxWorlds?.(key);
+      if(Array.isArray(aux))for(const n of aux)push(n);
+    }catch{/* older host without getCharaAuxWorlds */}
+  }
+  for(const entry of wi?.world_info?.charLore||[]){
+    const en=String(entry?.name||'').trim();
+    if(!en)continue;
+    if(en===avatar||(stem&&en===stem)||(chName&&en===chName)){
+      for(const n of entry?.extraBooks||[])push(n);
+    }
+  }
+  return out;
+}
+export function collectChatWorldNames(c:any,wi:any):string[]{
+  const out:string[]=[];
+  const push=(v:unknown)=>{if(typeof v==='string'&&v.trim()&&!out.includes(v.trim()))out.push(v.trim());};
+  try{
+    const list=wi?.getChatWorldInfoNames?.(c?.chatMetadata);
+    if(Array.isArray(list))for(const n of list)push(n);
+  }catch{/* older host without getChatWorldInfoNames */}
+  const raw=c?.chatMetadata?.world_info;
+  if(Array.isArray(raw))for(const n of raw)push(n);
+  else push(raw);
+  return out;
+}
 export async function booksForCard():Promise<BookSet>{
   const c=ctx(),ch=c.characters?.[c.characterId],card=cardKey();
   if(!card)throw Error('请在单人角色卡中打开世界解析中心。');
@@ -29,13 +63,21 @@ export async function booksForCard():Promise<BookSet>{
   const embedded=data.character_book?.entries;
   if(main)add(main,'角色主书',true);
   if(Array.isArray(embedded)&&embedded.length)add('〔卡内世界书〕','内嵌',!main,embedded);
-  const extra=(wi.world_info?.charLore||[]).find((x:any)=>x.name===ch.avatar||x.name===ch.avatar.replace(/\.[^.]+$/,''))?.extraBooks||[];
-  for(const name of extra)add(name,'角色附加',true);
+  for(const name of collectExtraWorldNames(ch,wi))add(name,'角色附加',true);
   const fields=[['角色描述',data.description??ch.description],['性格',data.personality??ch.personality],['场景',data.scenario??ch.scenario]]
     .filter(([,content])=>typeof content==='string'&&content.trim()).map(([comment,content],uid)=>({uid,comment,content}));
   if(fields.length)add('〔角色卡正文〕','角色卡',false,fields);
-  add(c.chatMetadata?.world_info,'本聊天');
+  for(const name of collectChatWorldNames(c,wi))add(name,'本聊天');
   for(const name of wi.selected_world_info||[])add(name,'全局');
+  try{
+    const ext=c.chatCompletionSettings?.extensions;
+    const presetBook=wi.getPresetLinkedLorebookFromExtensions?.(ext)??(wi.PRESET_LINKED_LOREBOOK_KEY?ext?.[wi.PRESET_LINKED_LOREBOOK_KEY]:null);
+    if(typeof presetBook==='string')add(presetBook,'预设绑定');
+    else if(presetBook&&typeof presetBook==='object'&&typeof presetBook.name==='string'){
+      const pEntries=Array.isArray(presetBook.entries)?presetBook.entries:undefined;
+      add(presetBook.name,'预设绑定',false,pEntries);
+    }
+  }catch{/* optional preset lorebook */}
   add(c.powerUserSettings?.persona_description_lorebook,'玩家身份');
   return {card,title:String(ch.name||c.name2||'当前角色'),books,load:async name=>{
     const read=c.loadWorldInfo||wi.loadWorldInfo;
@@ -54,8 +96,9 @@ export interface Scan {
   dropped?:DropRecord[]; unsafe?:number; empty?:number; heldAll?:number;
 }
 const terms=(xs:unknown)=>Array.isArray(xs)?xs.filter((v):v is string=>typeof v==='string'&&!!v.trim()&&v.length<=60&&!/\{\{|<%|(?:sk-|ghp_)[\w-]{16,}/i.test(v)).slice(0,12):[];
+const STORY_LANE_RE=/任务|主线|剧情|支线|事件|历史|年表|序章|终章|尾声|间章|番外|外传|幕间|第\s*[零一二三四五六七八九十百千万两\d]+\s*(?:幕|章|回|卷|篇|节|话)|\b(?:quest|history|chapter|act|episode|prologue|epilogue|interlude|main[ _-]?story|side[ _-]?story)\b/i;
 function lane(text:string):Lane{
-  if(/任务|主线|剧情|支线|事件|历史|年表|quest|history/i.test(text))return '历史任务';
+  if(STORY_LANE_RE.test(text))return '历史任务';
   if(/人物|角色|人设|关系|档案|同伴|character|profile/i.test(text))return '人物关系';
   if(/城市|地点|地理|地图|机构|势力|组织|阵营|location|faction/i.test(text))return '地理组织';
   if(/设定|道具|物品|装备|货币|规则|体系|item|rule/i.test(text))return '规则物品';
@@ -162,7 +205,9 @@ export async function scanBooks(set:BookSet,signal:AbortSignal,preserve=new Set<
           if(gate)scan.gated++;
           const heading=text.slice(0,140);
           const category=lane(title+' '+keys.join(' '));
-          const route=category==='综合'&&/(?:角色档案|人物档案|character[_ :]|<npc_)/i.test(heading)?'人物关系':category;
+          const route=category!=='综合'?category:
+            STORY_LANE_RE.test(heading.split('\n',1)[0])?'历史任务':
+            /(?:角色档案|人物档案|character[_ :]|<npc_)/i.test(heading)?'人物关系':'综合';
           map.set(hash,{hash,body:chunk,keys,refs:[ref],lane:route,important:e.constant===true,...(gate?{gate}:{}),...(result.unlockHints?.length?{unlockHints:result.unlockHints}:{})});
         }
       }
