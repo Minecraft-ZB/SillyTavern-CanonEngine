@@ -83,21 +83,27 @@ export function atlasDraft(title:string,units:Unit[],cache:Cache,brief:{u:Unit;m
       const kind=r.kind;
       const ref=u.refs[0],route=/^原作进程(?:$|·)/.test(r.condition)&&linearBeat(r,u);
       const story=classifyStory({title:r.name,summary:r.text+'\n'+r.result},
-        {heading:ref.title,body:u.body,quote:r.quote,route});
-      if(story.kind==='fiction'){
+        {heading:ref.title,body:u.body,quote:r.quote,route,itemKind:kind});
+      const reality=story.reality??r.reality;
+      const isDream=reality==='dream_vision';
+      const isFiction=story.kind==='fiction'||reality==='in_world_fiction';
+      if(isFiction||isDream){
         // Keep the approved reading in the editor, outside the playable
         // graph and sandbox hints. Even a matching gate must not turn a
-        // fictional action into a real quest on a later turn.
+        // fictional or dream/vision action into a real quest on a later turn.
         const {quote,exclude,...record}=r;
-        const key=id('fiction',u.hash,record);
+        const key=id(isDream?'dream':'fiction',u.hash,record);
         if(sourceIds.has(key))continue;
         sourceIds.add(key);
         const restricted=u.gate||kind==='secret'||r.condition&&!route;
-        const name=!restricted&&workName(u,r);
-        if(name)entity('object',name,refs,'世界内的虚构作品。');
-        w.sources.push({id:key,kind:'editorial',title:restricted?'条件资料':'虚构作品 · '+r.name,
+        if(!isDream){
+          const name=!restricted&&workName(u,r);
+          if(name)entity('object',name,refs,'世界内的虚构作品。');
+        }
+        w.sources.push({id:key,kind:'editorial',
+          title:restricted?'条件资料':(isDream?'梦境幻象 · ':'虚构作品 · ')+r.name,
           locator:ref.book+' · #'+ref.uid+' · 第 '+ref.part+' 段',
-          notes:JSON.stringify({version:1,gate:u.gate,record})});
+          notes:JSON.stringify({version:1,...(isDream?{reality:'dream_vision'}:{}),gate:u.gate,record})});
         continue;
       }
       if(u.gate){
@@ -125,6 +131,27 @@ export function atlasDraft(title:string,units:Unit[],cache:Cache,brief:{u:Unit;m
             notes:[r.text,r.result].filter(Boolean).join('\n')});
         }
         continue;
+      }
+      // World rules mis-tagged as history or linear route quests belong in sandbox hints, not the timeline.
+      if((story.kind==='rule'||r.domain==='world_rule')&&
+         (kind==='history'||kind==='quest'&&(!r.condition.trim()||route))){
+        const ruleSrcId=id('story',u.hash,'rule',r.name,r.text,r.result);
+        if(!sourceIds.has(ruleSrcId)){
+          sourceIds.add(ruleSrcId);
+          w.sources.push({id:ruleSrcId,kind:'editorial',title:storyLabels.rule+' · '+r.name,
+            locator:ref.book+' · #'+ref.uid+' · 第 '+ref.part+' 段',
+            notes:[r.text,r.result,r.condition?'条件：'+r.condition:'',story.reason?'依据：'+story.reason:''].filter(Boolean).join('\n')});
+        }
+        const hintRefs=[...refs,ruleSrcId];
+        const hintKey=id('rule',r.name,r.text,r.result,r.keys,r.condition);
+        const priorHint=seen.get(hintKey);
+        if(priorHint){priorHint.source_refs=union(priorHint.source_refs,hintRefs);continue;}
+        const hintKeys=union(r.keys,r.ruleScope==='global'||!r.name?[]:[r.name])
+          .filter(Boolean).map(k=>k.slice(0,120)).slice(0,24);
+        const hint={kind:'rule' as const,title:r.name.slice(0,120),
+          text:[r.text,r.result].filter(Boolean).join('\n').slice(0,800)||r.name.slice(0,800),
+          keys:hintKeys,condition:r.condition.slice(0,240),knowers:[],source_refs:hintRefs};
+        w.sandbox.hints.push(hint);seen.set(hintKey,hint);continue;
       }
       if(kind==='person'||kind==='place'||kind==='org'||kind==='item'){
         entity(kind==='org'?'organization':kind==='item'?'object':kind,r.name,refs,r.text);continue;
@@ -171,7 +198,7 @@ export function atlasDraft(title:string,units:Unit[],cache:Cache,brief:{u:Unit;m
       title:m.label+' · '+(ref.title||ref.book),locator:ref.book+' · #'+ref.uid+' · 第 '+ref.part+' 段',notes:m.line});
   }
   if(!w.events.length&&!w.sandbox.hints.length&&!w.entities.some(e=>e.kind!=='world')&&
-    w.sources.some(s=>/^(?:fiction|story)_/.test(s.id)))
+    w.sources.some(s=>/^(?:fiction|dream|story)_/.test(s.id)))
     throw Error('所选片段只有参考资料，无法单独作为可游玩的世界。请一并选择主线或其他世界资料。');
   if(!base)w.pack_id=id('world',title,w.sources,w.entities,w.events,w.relations,w.sandbox);
   const result=validatePackText(encodeWorld(d));

@@ -203,6 +203,11 @@ export interface OriginalEvent {
   story?:import('./story-class').StoryClass;
   /** Optional, local to the author and this reference. Only facts and times are sent to the narrator. */
   causeId?:string; causeNote?:string; editNote?:string; edited?:boolean; openingDay?:number;
+  /** Optional structured provenance and beat metadata. */
+  refs?:{book:string;uid:string;title:string;part:number}[];
+  unitHash?:string; itemKind?:string; linkedEventIds?:string[];
+  referencedTimes?:{label:string;daysBefore?:number;role:'flashback_content'|'artifact_age'|'mentioned'|'deadline'}[];
+  trigger?:string; course?:string; beats?:string[]; stateChanges?:string[]; actors?:string[]; locations?:string[];
 }
 export interface OriginalOrder {
   version:1; ids:string[]; startId:string;

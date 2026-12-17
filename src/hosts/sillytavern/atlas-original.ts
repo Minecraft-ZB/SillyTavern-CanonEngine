@@ -1,5 +1,6 @@
 import {sha256,formatTick,classifyStory,type CampaignData} from '../../core';
 import type {Unit} from './atlas-source';
+import type {DropRecord} from './atlas-ledger';
 import {problems,type Block,type Cache,type Item} from './atlas-pipeline';
 import {fillTime,checkLabel,hasEstimate} from './world-time';
 import type {Passage} from './world-draft';
@@ -10,10 +11,14 @@ type Origin=CampaignData['binding']['originDate'];
 type Blocked=(id:string)=>boolean;
 // A story beat is a *reference*, never an event committed to the conversation.
 // Keep the exact predecessor. Even a mislabeled route must not surface a branch.
+const strictCondition=/如果|假如|若|否则|选择|选项|分支|好感|达成条件|玩家|变量|解锁|持有|判定|未完成|(?:getvar|stat_data|unlock|branch|choice|player)\b|[><≥≤=!&|{}]/i;
+const hardCondition=/选项|分支|好感|达成条件|玩家|变量|解锁|持有|判定|未完成|(?:getvar|stat_data|unlock|branch|choice|player)\b|[><≥≤=!&|{}]/i;
+const quotedDialogue=/“[^”\r\n]*”|「[^」\r\n]*」|『[^』\r\n]*』|"(?:[^"\\\r\n]|\\.)*"/g;
 export function linearBeat(item:Item,unit:Unit){
   if(item.kind!=='quest'||!item.condition?.trim())return false;
   const condition=item.condition.trim();
-  if(/如果|假如|若|否则|选择|选项|分支|好感|达成条件|玩家|变量|解锁|持有|判定|未完成|(?:getvar|stat_data|unlock|branch|choice|player)\b|[><≥≤=!&|{}]/i.test(condition+' '+item.text+' '+item.quote))return false;
+  const narrativeText=item.text.replace(quotedDialogue,'');
+  if(strictCondition.test(condition)||strictCondition.test(narrativeText)||hardCondition.test(item.quote))return false;
   if(/^原作进程(?:$|·.+)/.test(condition))return true;
   // Earlier versions have no route marker. Accept only an explicit chapter
   // boundary, never infer that an arbitrary condition has been satisfied.
@@ -77,38 +82,62 @@ function outlines(u:Unit,b:Block,covered:Item[]){
   }
   return extra;
 }
-export function sequenceCandidates(units:Unit[],cache:Cache,origin:Origin,blocked:Blocked){
-  return collect(units,cache,origin,blocked,true);
+export function sequenceCandidates(units:Unit[],cache:Cache,origin:Origin,blocked:Blocked,onDrop?:(d:DropRecord)=>void){
+  return collect(units,cache,origin,blocked,true,undefined,onDrop);
 }
-export function originalCandidates(units:Unit[],cache:Cache,origin:Origin,blocked:Blocked,warnings?:(unit:Unit)=>string[]){
-  return collect(units,cache,origin,blocked,false,warnings);
+export function originalCandidates(units:Unit[],cache:Cache,origin:Origin,blocked:Blocked,warnings?:(unit:Unit)=>string[],onDrop?:(d:DropRecord)=>void){
+  return collect(units,cache,origin,blocked,false,warnings,onDrop);
 }
-function collect(units:Unit[],cache:Cache,origin:Origin,blocked:Blocked,sequence:boolean,warnings?:(unit:Unit)=>string[]){
+function collect(units:Unit[],cache:Cache,origin:Origin,blocked:Blocked,sequence:boolean,warnings?:(unit:Unit)=>string[],onDrop?:(d:DropRecord)=>void){
   const label=origin?[origin.y,String(origin.m).padStart(2,'0'),String(origin.d).padStart(2,'0')].join('-'):'';
-  const list: {row:OriginalLine[number];check:ReturnType<typeof fillTime>['check'];estimated:boolean;confirmed:boolean;index:number;quote:string;hash:string;issues:string;when:string;outline?:Item}[]=[];
+  const list: {row:OriginalLine[number];check:ReturnType<typeof fillTime>['check'];estimated:boolean;confirmed:boolean;index:number;quote:string;hash:string;issues:string;when:string;outline?:Item;refs?:Unit['refs']}[]=[];
   const seen=new Set<string>();
+  const drop=(code:string,title:string,detail:string,ref?:Unit['refs'][number],id?:string)=>{
+    onDrop?.({stage:'candidate',code,title,detail,...(ref?{book:ref.book,uid:ref.uid,part:ref.part}:{}),...(id?{id}:{})});
+  };
   let locked=0,pending=0,invalid=0;
   let prior;
   for(const u of units){
     const b=cache[u.hash];
     if(b?.omitted||b?.deleted)continue;
-    if(blocked(u.hash)||!b?.reviewed){pending++;continue;}
-    if(u.gate){locked++;continue;}
+    if(blocked(u.hash)||!b?.reviewed){
+      pending++;
+      drop('pending',u.refs[0]?.title||u.hash,blocked(u.hash)?'片段回执未核实，已隔离':'片段尚未完成终审',u.refs[0]);
+      continue;
+    }
+    if(u.gate){
+      locked++;
+      drop('locked',u.refs[0]?.title||u.hash,'片段含未解锁条件门控',u.refs[0]);
+      continue;
+    }
     const ref=u.refs[0];
     const p:Passage={id:u.hash,hash:u.hash,source:ref.book,chapter:ref.title,offset:0,body:u.body,creative:false,status:'done'};
     const candidates:{index:number;item:Item;route:boolean;number?:string}[]=[];
     for(const [index,item] of b.items.entries()){
       if(item.exclude)continue;
       const route=sequence&&linearBeat(item,u);
-      if(!route&&(item.kind!=='history'||item.condition?.trim()))continue;
-      if(problems(item,u).length){invalid++;continue;}
+      if(!route&&(item.kind!=='history'||item.condition?.trim())){
+        if(item.kind==='quest'||(item.kind==='history'&&item.condition?.trim())){
+          drop('linear_beat_rejected',item.name||ref.title,!sequence&&item.kind==='quest'?'手选模式仅收录无条件历史':item.condition?.trim()?'条件事件不满足线性原作前提：'+item.condition.trim().slice(0,80):'条件事件缺少前提',ref);
+        }
+        continue;
+      }
+      const errs=problems(item,u);
+      if(errs.length){
+        invalid++;
+        drop('invalid',item.name||ref.title,errs.join('；'),ref);
+        continue;
+      }
       candidates.push({index,item,route});
     }
     if(sequence)for(const {number,item} of outlines(u,b,candidates.map(c=>c.item)))
       candidates.push({index:-1,item,number,route:true});
     for(const {index,item,number,route} of candidates){
       const id='ref_'+sha256(JSON.stringify(number?['outline',u.hash,number]:[item.name,item.text,item.result,item.day,item.time,...(route?[item.condition]:[])])).slice(0,24);
-      if(seen.has(id))continue;
+      if(seen.has(id)){
+        drop('duplicate_id',item.name||ref.title,'与已收录候选内容哈希重复',ref,id);
+        continue;
+      }
       seen.add(id);
       const stamp=marks(item.quote).find(m=>m.axis==='date'&&m.lo===m.hi);
       const day=stamp&&origin?stamp.lo-Math.round(Date.UTC(origin.y,origin.m-1,origin.d)/86400000):item.day;
@@ -121,7 +150,7 @@ function collect(units:Unit[],cache:Cache,origin:Origin,blocked:Blocked,sequence
       const source=ref.book+' · #'+ref.uid+' · 第 '+ref.part+' 段';
       const row:OriginalLine[number]={id,title:item.name,tick,summary:(route?'原作参考（'+item.condition+'）\n':'')+item.text+'\n'+item.result,source,timeNote:checkLabel(check)};
       if(!sequence)row.story=classifyStory(row,{heading:ref.title,body:u.body,quote:item.quote});
-      list.push({row,index,check,estimated:hasEstimate(check),hash:u.hash,confirmed:!number&&b.approved,issues:(warnings?.(u)??b.issues).join('、'),quote:item.quote,when:formatTick(tick,origin),...(number?{outline:item}:{})});
+      list.push({row,index,check,estimated:hasEstimate(check),hash:u.hash,confirmed:!number&&b.approved,issues:(warnings?.(u)??b.issues).join('、'),quote:item.quote,when:formatTick(tick,origin),...(number?{outline:item}:{}),...(u.refs.length>1?{refs:u.refs.map(r=>({...r}))}:{})});
     }
   }
   list.sort((a,b)=>a.row.tick-b.row.tick);

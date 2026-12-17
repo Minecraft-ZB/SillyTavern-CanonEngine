@@ -4,13 +4,26 @@ import {AtlasRun,Pause,positive,truncated,type Status} from './atlas-run';
 import {marks} from './atlas-outline';
 
 export const kinds={person:'人物',relation:'关系',place:'地点',org:'组织',history:'历史',quest:'条件事件',rule:'规则',item:'物品',secret:'秘密'};
+export const BLOCK_SCHEMA_VERSION=2;
+export type ItemReality='canon_present'|'canon_past'|'in_world_fiction'|'dream_vision'|'hypothetical';
+export type ItemDomain='plot_beat'|'world_rule'|'entity'|'relation'|'secret';
+export type ItemTrackKind='main'|'side'|'companion'|'seasonal_daily'|'backstory'|'unclassified';
+export type ItemRuleScope='global'|'regional'|'conditional';
+export interface ReferencedTime { label:string; daysBefore?:number; role:string; }
+export const realities:ItemReality[]=['canon_present','canon_past','in_world_fiction','dream_vision','hypothetical'];
+export const domains:ItemDomain[]=['plot_beat','world_rule','entity','relation','secret'];
+export const trackKinds:ItemTrackKind[]=['main','side','companion','seasonal_daily','backstory','unclassified'];
+export const ruleScopes:ItemRuleScope[]=['global','regional','conditional'];
 export interface Item {
   kind:keyof typeof kinds;name:string;text:string;quote:string;people:string[];keys:string[];
   place:string;condition:string;day:number|null;time:string;result:string;exclude?:boolean;
+  reality?:ItemReality;domain?:ItemDomain;trackKind?:ItemTrackKind;ruleScope?:ItemRuleScope;
+  trigger?:string;course?:string;beats?:string[];stateChanges?:string[];locations?:string[];
+  referencedTimes?:ReferencedTime[];
 }
 export interface Block {
   items:Item[];skip:string;issues:string[];reviewed:boolean;approved:boolean;
-  edited?:boolean;bulkApproved?:boolean;
+  edited?:boolean;bulkApproved?:boolean;schemaVersion?:number;
   model:string;reviewer?:string;omitted?:boolean;deleted?:boolean;split?:boolean;checked?:boolean;extra?:number;checkError?:string;warnings?:string[];
 }
 export type Cache=Record<string,Block>;
@@ -36,7 +49,7 @@ kind 只用 person 人物、relation 关系（people 恰好两个不同人名）
 day 仅填原文明确给出的相对第0天的整数，否则 null。年份、章节号、年龄、数年前、三日后都不能直接填入 day。保留时间原词和单位于 text 和 quote，time 只填明确 HH:MM 或空字符串。
 keys 写 1-6 个具体触发词。quote 从本 id 的 body 连续照抄 1-120 字，保留原符号和日期，不加省略号。按 maxItems 优先覆盖关键变动，不为凑数拆分重复事实。仅当确无资料时返回空 items 并写 skip 原因。\n`;
 const audit=`独立终审。逐一按 id 核对 body、items 和 skip，id 不是来源组 group。每个 id 都要回答，没有问题用空数组。不能从 references 或别组增补事实，只有同一条件的同名资料才可对照。
-从原文反查人物、动机、行动、后果、结局和解锁条件。尤其检查跳过的梗概、章末转折、遗漏的事件标题、混淆几年与几天、回忆与现实、时间先后与直接因果。线性原作剧情可作 quest 候选，不能仅因尚未发生、无日期或写成指令而跳过。核对 unlock 与条件分支，避免把选项、未解锁资料或秘密当常驻事实。验证引文、知情人和关系方向。只报具体差异，指出原文短语、对应条目和改法；不索要外部信息或猜测。
+从原文反查人物、动机、行动、后果、结局和解锁条件。尤其检查跳过的梗概、章末转折、遗漏的事件标题、混淆几年与几天、回忆与现实、时间先后与直接因果。并必查：① 是否漏掉重要战斗、行动过程、关键选择与人物状态变化；② 是否把世界观内的小说、游戏、电影、梦境等虚构内容误当现实已发生事件；③ 是否因条目内含回忆或往事描写，把整章当前剧情拉偏到过去。线性原作剧情可作 quest 候选，不能仅因尚未发生、无日期或写成指令而跳过。核对 unlock 与条件分支，避免把选项、未解锁资料或秘密当常驻事实。验证引文、知情人和关系方向。只报具体差异，指出原文短语、对应条目和改法；不索要外部信息或猜测。
 {"reviews":[{"id":1,"issues":["具体问题和修改建议"]}]}`;
 const itemLimit=(text:string)=>Math.min(48,Math.max(12,Math.ceil(text.length*12/2000)));
 // Use explicit scene boundaries as a completeness check, never as proof that a
@@ -64,8 +77,10 @@ function substantive(body:string){
   if(/(?:作者|制作人员|鸣谢|术语.{0,6}对照|免责声明|credits|changelog)[：:\s]/i.test(prose.slice(0,70)))return false;
   return (prose.match(/[\p{L}\p{N}]/gu)?.length??0)>=70&&/[。！？.!?：:；;]/.test(prose);
 }
-export function needsCheck(u:Unit,b:Block|undefined){
-  return !!b&&!b.reviewed&&!b.approved&&!b.omitted&&!b.checked&&
+export function needsCheck(u:Unit,b:Block|undefined,opts?:{forceEnrich?:boolean;targetVersion?:number}){
+  if(!b||b.omitted||b.deleted)return false;
+  if(opts?.forceEnrich&&(b.schemaVersion??1)<(opts.targetVersion??BLOCK_SCHEMA_VERSION))return true;
+  return !b.reviewed&&!b.approved&&!b.checked&&
     (b.items.length>=itemLimit(u.body)||gaps(u,b).length>0||!b.items.length&&substantive(u.body));
 }
 function payload(units:Unit[]){
@@ -89,14 +104,70 @@ function strings(xs:unknown,max=80){
   if(!Array.isArray(xs)||xs.length>16)throw Error('列表格式不对或超过 16 项');
   return [...new Set(xs.map(x=>str(x,max)).filter(Boolean))];
 }
+function enumOf<T extends string>(v:unknown,list:readonly T[],label:string):T|undefined{
+  if(v===undefined||v===null||v==='')return undefined;
+  if(typeof v!=='string'||!(list as readonly string[]).includes(v))throw Error('未知'+label);
+  return v as T;
+}
+function refTimes(xs:unknown):ReferencedTime[]|undefined{
+  if(xs===undefined||xs===null)return undefined;
+  if(!Array.isArray(xs)||xs.length>16)throw Error('引用时间格式不对或超过 16 项');
+  const out:ReferencedTime[]=[];
+  for(const entry of xs){
+    if(!entry||typeof entry!=='object'||Array.isArray(entry))throw Error('引用时间项格式不对');
+    const label=str((entry as any).label,80),role=str((entry as any).role,40);
+    if(!label||!role)throw Error('引用时间缺少标签或角色');
+    const row:ReferencedTime={label,role};
+    const db=(entry as any).daysBefore;
+    if(db!==undefined&&db!==null){
+      if(typeof db!=='number'||!Number.isSafeInteger(db)||db<0)throw Error('引用时间天数格式不对');
+      row.daysBefore=db;
+    }
+    out.push(row);
+  }
+  return out.length?out:undefined;
+}
 export function item(x:any):Item{
   if(!x||!Object.hasOwn(kinds,x.kind))throw Error('未知资料类别');
   const condition=str(x.condition,240);
   const kind=x.kind==='history'&&condition?'quest':x.kind;
   const day=x.day??null,time=str(x.time,5);
   if(day!==null&&(!Number.isInteger(day)||Math.abs(day)>1000000)||time&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))throw Error('时间请用相对日整数与 HH:MM，或留空');
-  return {kind,name:str(x.name,100),text:str(x.text,800),quote:str(x.quote,120),people:strings(x.people),
+  const out:Item={kind,name:str(x.name,100),text:str(x.text,800),quote:str(x.quote,120),people:strings(x.people),
     keys:strings(x.keys),place:str(x.place,100),condition,day,time,result:str(x.result)};
+  const reality=enumOf(x.reality,realities,'现实层级');if(reality)out.reality=reality;
+  const domain=enumOf(x.domain,domains,'资料域');if(domain)out.domain=domain;
+  const trackKind=enumOf(x.trackKind,trackKinds,'剧情轨道');if(trackKind)out.trackKind=trackKind;
+  const ruleScope=enumOf(x.ruleScope,ruleScopes,'规则范围');if(ruleScope)out.ruleScope=ruleScope;
+  if(x.trigger!==undefined&&x.trigger!==null){const v=str(x.trigger,240);if(v)out.trigger=v;}
+  if(x.course!==undefined&&x.course!==null){const v=str(x.course,1000);if(v)out.course=v;}
+  if(x.beats!==undefined&&x.beats!==null){const v=strings(x.beats,200);if(v.length)out.beats=v;}
+  if(x.stateChanges!==undefined&&x.stateChanges!==null){const v=strings(x.stateChanges,200);if(v.length)out.stateChanges=v;}
+  if(x.locations!==undefined&&x.locations!==null){const v=strings(x.locations,100);if(v.length)out.locations=v;}
+  const rt=refTimes(x.referencedTimes);if(rt)out.referencedTimes=rt;
+  return out;
+}
+const ENRICH_FIELDS=['reality','domain','trackKind','ruleScope','trigger','course','beats','stateChanges','locations','referencedTimes'] as const;
+export function mergeEnrichedItems(oldItems:Item[],enriched:Item[]):Item[]{
+  const byKey=new Map<string,Item[]>();
+  for(const e of enriched){
+    if(!e)continue;
+    const k=`${e.kind}\0${e.name}\0${e.quote}`;
+    const list=byKey.get(k);
+    if(list)list.push(e);else byKey.set(k,[e]);
+  }
+  return oldItems.map(old=>{
+    const list=byKey.get(`${old.kind}\0${old.name}\0${old.quote}`);
+    const src=list?.length===1?list[0]:list?.shift();
+    if(!src)return old;
+    let next:Item|undefined;
+    for(const f of ENRICH_FIELDS){
+      if(old[f]!==undefined||src[f]===undefined)continue;
+      if(!next)next={...old};
+      (next as any)[f]=Array.isArray(src[f])?structuredClone(src[f]):src[f];
+    }
+    return next??old;
+  });
 }
 export function problems(r:Item,u:Unit){
   const issues:string[]=[];
@@ -107,7 +178,7 @@ export function problems(r:Item,u:Unit){
   if(r.kind==='history'&&!r.result)issues.push('历史缺少实际结果');
   if(r.kind==='history'&&/^(?:若|假如|如果|一旦|当玩家)|触发条件|达成条件/.test(r.text))issues.push('请检查条件事件是否误填为历史');
   if(r.kind==='quest'&&!r.condition)issues.push('条件事件缺少前提');
-  if(['quest','secret','rule'].includes(r.kind)&&!r.keys.length)issues.push('请填写触发词');
+  if((r.kind==='quest'||r.kind==='secret'||r.kind==='rule'&&r.ruleScope!=='global')&&!r.keys.length)issues.push('请填写触发词');
   if(boiler.test(r.text+r.result))issues.push('请将套话改成具体事实');
   return issues;
 }
@@ -296,17 +367,18 @@ function reviewRows(raw:string,n:number,extra:()=>void){
 }
 export async function execute(opts:{
   batches:Batch[];all:Unit[];cache:Cache;signal:AbortSignal;parallel:number;reviewParallel?:number;merge?:number;reviewChars?:number;send:Send;run?:AtlasRun;
-  model:(lane:Lane)=>string;reviewer:string;fill?:boolean;checkpoint?:(units:Unit[])=>Promise<void>;
+  model:(lane:Lane)=>string;reviewer:string;fill?:boolean;forceEnrich?:boolean;targetVersion?:number;checkpoint?:(units:Unit[])=>Promise<void>;
   progress:(b:Batch,phase:'extract'|'review',error?:string,root?:Batch)=>Promise<void>;
 }){
   const {batches,all,cache,signal,parallel,send,progress,run}=opts;
+  const checkOpts=opts.forceEnrich?{forceEnrich:true,targetVersion:opts.targetVersion}:undefined;
   const limits={extract:positive(parallel),review:positive(opts.reviewParallel??parallel)};
   type Phase=keyof typeof limits;
   type Job={b:Batch;root:Batch;depth:number;recheck?:boolean};
   const pending:{extract:Job[];review:Job[]}={extract:[],review:[]};
   const ordinal=new Map(batches.map((b,i)=>[b,i+1]));
   for(const b of batches){
-    const check=opts.fill&&b.units.some(u=>needsCheck(u,cache[u.hash]));
+    const check=opts.fill&&b.units.some(u=>needsCheck(u,cache[u.hash],checkOpts));
     pending[b.reviewOnly&&!check?'review':'extract'].push({b,root:b,depth:0});
   }
   const failed=new Set<Batch>();
@@ -383,7 +455,7 @@ export async function execute(opts:{
     // One extra pass over saturated fragments or uncovered scenes. First-pass results stay
     // usable even if the supplement fails or the request allowance runs out.
     async function supplement(){
-      const targets=b.units.filter(u=>needsCheck(u,cache[u.hash]));
+      const targets=b.units.filter(u=>needsCheck(u,cache[u.hash],checkOpts));
       if(!targets.length)return;
       if(run){run.checkTotal+=targets.length;run.change();}
       const rows=payload(targets).map((r,i)=>{
@@ -405,12 +477,14 @@ export async function execute(opts:{
           if(additions[i].warnings?.length)(saved.warnings??=[]).push(...additions[i].warnings!.map(w=>'补查 · '+w));
           let added=0;
           delete saved.checkError;
+          if(opts.forceEnrich)saved.items=mergeEnrichedItems(saved.items,additions[i].items);
           for(const extra of additions[i].items){
             if(saved.items.some(x=>x.quote===extra.quote||x.kind===extra.kind&&x.text===extra.text))continue;
             if(problems(extra,u).length){saved.checkError='补查结果有无效项目，已跳过，请核对原文。';continue;}
             saved.items.push(extra);added++;
           }
           if(added)saved.skip='';
+          if(opts.forceEnrich)saved.schemaVersion=opts.targetVersion??BLOCK_SCHEMA_VERSION;
           saved.extra=added;saved.checked=true;
           if(run)run.added+=added;
         }

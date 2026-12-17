@@ -19,7 +19,7 @@ const esc=(v:unknown)=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt
 const option=(id:string,name:string)=>`<option value="${esc(id)}">${esc(name)}</option>`;
 const labels={precedes:'先于',motivates:'促成',enables:'使之成为可能',related:'关联'};
 const state={ready:'待处理',failed:'失败',done:'完成'};
-const referenceLabels=[storyLabels.side,storyLabels.past,storyLabels.fiction,storyLabels.unknown];
+const referenceLabels=[storyLabels.side,storyLabels.past,storyLabels.fiction,storyLabels.rule,storyLabels.unknown];
 
 // Keep the reading list separate from both playable scenes and passages
 // awaiting extraction. Never expose arbitrary editorial notes or raw JSON.

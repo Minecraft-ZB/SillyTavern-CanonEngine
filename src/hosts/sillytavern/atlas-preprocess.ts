@@ -41,27 +41,44 @@ export type Portion={body:string;gate?:Gate};
 export function manualOnly(g:Gate):boolean{
   return 'manual' in g||('not' in g?manualOnly(g.not):'all' in g?g.all.some(manualOnly):'any' in g&&g.any.some(manualOnly));
 }
-type Reason='format'|'mechanism'|'unsafe'|'empty';
-type Result={portions:Portion[];reason?:Reason;changed?:boolean;warning?:string};
+export type Reason='format'|'mechanism'|'unsafe'|'empty';
+export type PreprocessOptions={allowNaturalUnlock?:boolean};
+export type Result={portions:Portion[];reason?:Reason;changed?:boolean;warning?:string;unlockHints?:string[]};
 const skip=(reason:Reason,warning?:string):Result=>({portions:[],reason,warning});
 const placeholder=(s:string)=>!s.replace(/<\/?[\w.:\-\p{L}]+(?:\s*\/)?>/gu,'').replace(/^\s*(?:#{1,6}\s+.{0,90}|[-=*_─━\s]+)$/gm,'').trim();
 const tag=/<\s*(script|style|iframe|UpdateVariable|JSONPatch|StatusPlaceHolder|StatusBar|status_current_variable|status|variableupdate|initvar)(?=[\s/>])[^>]*?(?:\/\s*>|>[\s\S]*?<\s*\/\s*\1\s*>)/gi;
+const templateComment=/\{\{!--[\s\S]*?--\}\}|\{\{\/\/[\s\S]*?\}\}/g;
 const sensitive=/data:\w+\/[^,]+;base64,|(?:sk-|ghp_|github_pat_)[a-z0-9_-]{16,}/i;
 const marker=/\bstat_data\b|\bgetMvuData\b|\[InitVar\]|<\s*\/?\s*(?:UpdateVariable|JSONPatch|StatusPlaceHolder|StatusBar|status_current_variable|status|script|iframe|style)\b/i;
 const logic=/\{\{(?!user\}\}|char\}\})|\{%|%\}|<%|%>|\b(?:getvar|setvar|setMvuData|insert_or_assign)\s*\(/i;
-export function preprocess(title:string,content:string):Result{
+const naturalExpr=(expr:string,g:Gate)=>'manual' in g&&!/<%|\{%|\{\{|\b(?:stat_data|getvar|getmessagevar)\b|https?:\/\/|[><≥≤=!&|{}]/i.test(expr)&&!protectedName.test(expr);
+function runPreprocess(title:string,content:string,legacy:boolean,options?:PreprocessOptions):Result{
   if(!content)return skip('empty');
   if(sensitive.test(content+' '+title)||logic.test(title))return skip('unsafe','含敏感字串或动态标题');
-  const clean=content.replace(tag,'\n').replace(/<!--[\s\S]*?-->/g,'\n').trim();
+  let stripped=content.replace(tag,'\n').replace(/<!--[\s\S]*?-->/g,'\n');
+  if(!legacy)stripped=stripped.replace(templateComment,'\n');
+  const clean=stripped.trim();
   if(!clean)return skip('mechanism');
   const mechanic=/initvar|mvu[_ -]?(?:update|plot|init)|变量更新|变量列表|变量初始化|变量结构|变量格式|状态栏|行动选项|输出格式|提示词|系统指令|排版规则/i.test(title);
   const bio=/角色档案|人物设定|人物档案|角色设定|character[_ :]|<npc_|人物简介/i.test(title+' '+clean.slice(0,300));
   if((mechanic&&!bio&&(!/状态栏/i.test(title)||clean===content))||/^(?:---\s*)?(?:#*\s*)?(?:系统指令|变量输出边界|变量更新规则|变量输出格式(?:强调)?)\s*[:：]/.test(clean))return skip('mechanism');
   if(placeholder(clean))return skip('format');
   const declared=clean.match(/^(?:#{1,4}\s*)?(?:解锁条件|开放条件|unlock(?:\s+condition)?)\s*[:：]\s*([^\n]+)\n([\s\S]+)$/i);
-  if(!declared&&!logic.test(clean)&&!marker.test(clean))return {portions:[{body:clean}],changed:clean!==content};
+  let unlockHints:string[]|undefined;
+  let wrapDeclared=!!declared;
+  if(declared&&!legacy){
+    const rawExpr=declared[1].trim();
+    const declaredGate=condition(declared[1]);
+    if(naturalExpr(declared[1],declaredGate)){
+      if(rawExpr)unlockHints=[rawExpr];
+      if(options?.allowNaturalUnlock)wrapDeclared=false;
+    }
+  }
+  if(!wrapDeclared&&!logic.test(clean)&&!marker.test(clean)){
+    return {portions:[{body:clean}],changed:clean!==content,...(unlockHints?{unlockHints}:{})};
+  }
   // Decode only standalone control tokens. Literal substitutions have no host value.
-  const text=declared?'{{#if '+declared[1]+'}}'+declared[2]+'{{/if}}':clean;
+  const text=declared&&wrapDeclared?'{{#if '+declared[1]+'}}'+declared[2]+'{{/if}}':clean;
   const plain=text.replace(/\{%[-\s]*(if\s+|elif\s+|else\b|endif\b)([^%]*?)[-\s]*%\}/gi,
     (_,k,rest)=>'{{'+(k.trim().toLowerCase()==='elif'?'else if':k.trim())+' '+rest+'}}')
     .replace(/(\{\{#?if(?:::|\s+)\s*)\{\{\s*getvar::(stat_data\.[^{}]+)\}\}/gi,'$1$2');
@@ -114,5 +131,11 @@ export function preprocess(title:string,content:string):Result{
     const prev=merged.get(key);
     if(prev)prev.body+='\n'+p.body;else merged.set(key,p);
   }
-  return {portions:[...merged.values()],changed:true,warning};
+  return {portions:[...merged.values()],changed:true,warning,...(unlockHints?{unlockHints}:{})};
+}
+export function preprocessLegacy(title:string,content:string):Result{
+  return runPreprocess(title,content,true);
+}
+export function preprocess(title:string,content:string,options?:PreprocessOptions):Result{
+  return runPreprocess(title,content,false,options);
 }

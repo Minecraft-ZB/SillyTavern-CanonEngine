@@ -598,21 +598,35 @@ function parseDateLabel(s, origin) {
 }
 
 // src/core/runtime/story-class.ts
-var storyLabels = { main: "\u4E3B\u7EBF", side: "\u652F\u7EBF", past: "\u4EBA\u7269\u5F80\u4E8B", fiction: "\u865A\u6784\u4F5C\u54C1", unknown: "\u5F85\u786E\u8BA4" };
-var verdict = (kind, reason) => ({ kind, reason });
+var storyLabels = { main: "\u4E3B\u7EBF", side: "\u652F\u7EBF", past: "\u4EBA\u7269\u5F80\u4E8B", fiction: "\u865A\u6784\u4F5C\u54C1", rule: "\u4E16\u754C\u89C4\u5219", unknown: "\u5F85\u786E\u8BA4" };
+var defaults = {
+  main: { reality: "canon_present", domain: "plot_beat", trackKind: "main" },
+  side: { reality: "canon_present", domain: "plot_beat", trackKind: "side" },
+  past: { reality: "canon_past", domain: "plot_beat", trackKind: "backstory" },
+  fiction: { reality: "in_world_fiction", domain: "plot_beat", trackKind: "unclassified" },
+  rule: { reality: "canon_present", domain: "world_rule", trackKind: "unclassified" },
+  unknown: { reality: "canon_present", domain: "plot_beat", trackKind: "unclassified" }
+};
+var verdict = (kind, reason, extra) => ({ kind, reason, ...defaults[kind], ...extra });
 var side = /支线|可选(?:事件|任务|剧情)|伴星|同伴(?:剧情|任务|故事)|(?:人物|角色|个人)故事|番外|外传|后日谈|サブ(?:クエスト|ストーリー)|\b(?:optional (?:event|quest)|side[ _-]?(?:story|quest)|companion (?:story|quest)|character story|epilogue)\b/i;
+var companion = /伴星|同伴(?:剧情|任务|故事)|(?:人物|角色|个人)故事|\b(?:companion (?:story|quest)|character story)\b/i;
 var past = /人物往事|过往经历|童年经历|前史|昔日经历|身世回顾|过去的经历|バックストーリー|\b(?:backstory|flashback|early life|personal history)\b/i;
 var profile = /角色(?:档案|资料|小传|传记|生平)|人物(?:档案|资料|小传|传记|生平)|<Character(?:[ _>:-])|\b(?:character[ _-](?:profile|bio|sheet)|biography|dossier)\b/i;
 var chapter = /<Story[ _>:-]|主线(?:事件|剧情|任务)?|原作(?:剧情|事件)|章节(?:目标|梗概|标题)|剧情大纲|第[零〇一二三四五六七八九十百千万\d]+[章回幕]|メインストーリー|\b(?:main (?:plot|story|quest|event)|canon event|chapter\s*\d+|episode\s*\d+|act\s*\d+)\b/i;
-var internal = /书中书|剧中剧|戏中戏|故事中的故事|(?:游戏|卡片|作品|世界|设定)内(?:的)?(?:虚构)?(?:作品|小说|戏剧|漫画|电影|剧本|故事)|虚构(?:作品|小说|戏剧|电影|剧本)|小说(?:节选|内情节|正文|梗概)|作中作|劇中劇|\b(?:in[ -](?:world|universe|game) (?:book|novel|fiction|play|movie|film|story)|fictional (?:book|novel|play|movie)|story within a story|novel excerpt)\b/i;
-var workType = /(?:^|\n)\s*[-#>*\s]*(?:类型|类别|种类|体裁|type|genre)\s*[:：]\s*(?:[\p{Script=Han}]{0,8}(?:小说|漫画|戏剧|舞台剧|电影|剧本|童话集)|(?:web |fictional )?(?:novel|play|film|comic|movie)\b)/iu;
+var internal = /书中书|剧中剧|戏中戏|故事中的故事|(?:游戏|卡片|卡|作品|世界|设定)内(?:的)?(?:虚构)?(?:作品|小说|戏剧|漫画|电影|剧本|故事|游戏|童话|寓言|动画|绘本|歌剧|传说|神话)|虚构(?:作品|小说|戏剧|电影|剧本|游戏|童话|寓言|动画|绘本|歌剧|传说|神话)|(?:电子|桌上|桌面|卡牌|卡内|掌机|街机|棋牌|网络|文字|角色扮演|小)游戏|(?:民间|当地|古老|世界内|睡前|儿童|虚构)?(?:童话|寓言|绘本|歌剧)(?:故事|集|作品|情节|节选)?|(?:世界内|设定内|虚构|民间|当地)(?:动画|传说|神话)(?:故事|作品|情节|节选)?|(?:动画|绘本)(?:片|作品|短片|剧|集|故事)|(?:动画|传说|神话)\s*《|(?:传说|神话)(?:故事|节选|内情节|剧本|集)|小说(?:节选|内情节|正文|梗概)|作中作|劇中劇|\b(?:in[ -](?:world|universe|game) (?:book|novel|fiction|play|movie|film|story|game|tale|fable|anime|animation|picture book|opera|legend|myth)|fictional (?:book|novel|play|movie|game|tale|fable|legend|myth)|(?:video|board|card|tabletop|mini)[ -]?game|fairy[ -]?tale|fable|story within a story|novel excerpt)\b/i;
+var workType = /(?:^|\n)\s*[-#>*\s]*(?:类型|类别|种类|体裁|type|genre)\s*[:：]\s*(?:[\p{Script=Han}]{0,8}(?:小说|漫画|戏剧|舞台剧|电影|剧本|童话集|童话|寓言|动画片|动画|绘本|歌剧|传说|神话|游戏)|(?:web |fictional |video |board |card |tabletop |mini |fairy )?(?:novel|play|film|comic|movie|game|tale|fable|anime|animation|picture book|opera|legend|myth)\b)/iu;
+var dream = /梦境|噩梦|幻梦|模拟体验|梦中(?:世界|情节|场景|景象|经历)|\b(?:dream(?:scape|world| sequence)?|nightmare|hallucination|simulated experience|simulation)\b/i;
+var dreamType = /(?:^|\n)\s*[-#>*\s]*(?:类型|类别|种类|体裁|type|genre)\s*[:：]\s*(?:[\p{Script=Han}]{0,8}(?:梦境|噩梦|幻梦|模拟体验)|(?:dream|nightmare|simulation)\b)/iu;
+var dreamWake = /醒来|苏醒|惊醒|脱离梦境|离开梦境|退出模拟|返回现实|回到现实|\b(?:wakes? up|awakens?|exits? (?:the )?(?:dream|simulation)|returns? to reality)\b/i;
+var ruleTopic = /规则|制度|机制|条例|公约|禁令|习俗|常设|保留条件|准入条件|开放条件|研究条件|交易规则|盘后|权限|\b(?:rules?|policies|policy|regulation|protocol|laws?|taboo|custom)\b/i;
+var ruleModal = /经常|必须|仅在|允许|禁止|不得|得以保留|长期|周期|每日|每周|每月|每年|一律|凡是|规定|\b(?:always|must|only when|never|prohibited|forbidden|allowed|required|shall|daily|weekly|long[ -]term)\b/i;
 var realAction = /(?:阅读|读完|翻阅|借阅|借出|撰写|续写|写下|出版|署名|创作|出售|购买|买下|捡到|拾取|发现|收到|排练|彩排|登台|观看|演出|讨论|调查|讲述|谈起|回忆起|追问|查阅|目睹|见证|进入回忆|返回现实)|\b(?:reads?|writes?|publishes?|rehearses?|performs?|buys?|finds?|discusses?|recalls?|witnesses?)\b/i;
-var explicitFiction = /^[【\[]?(?:小说内|书中(?:情节|剧情|故事)|剧中(?:情节|剧情)|虚构剧情|作品内|小说节选)/;
+var explicitFiction = /^[【\[]?(?:小说内|书中(?:情节|剧情|故事)|剧中(?:情节|剧情)|虚构剧情|作品内|小说节选|游戏内(?:情节|剧情|故事)|梦境(?:情节|剧情|内容)|噩梦(?:情节|剧情|内容)|幻梦(?:情节|剧情|内容)|模拟体验(?:情节|剧情|内容))/;
 var normalize = (s) => s.normalize("NFKC").trim();
 var word = (s) => normalize(s).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-var workAction = /(?:阅读|读完|翻阅|借阅|借出|撰写|续写|写下|出版|创作|购买|出售|签售|排练|彩排|出演|演出|登台|观看|讨论|reads?|writes?|buys?|publishes?|rehearses?|performs?).{0,18}(?:《|本书|书籍|小说|电影|话剧|剧本|novel|book|movie|play\b)/i;
+var workAction = /(?:阅读|读完|翻阅|借阅|借出|撰写|续写|写下|出版|创作|购买|出售|签售|排练|彩排|出演|演出|登台|观看|讨论|游玩|试玩|通关|体验|玩(?!家)|reads?|writes?|buys?|publishes?|rehearses?|performs?|plays?).{0,18}(?:《|本书|书籍|小说|电影|话剧|剧本|游戏|童话|寓言|动画|绘本|歌剧|梦境|模拟|novel|book|movie|play|game|opera|anime\b)/i;
 function inMemory(header, text2, body2) {
-  if (!/记忆中|回忆中|幻梦调查|追溯.{1,10}(?:身世|过往)|inside .{0,25}memor(?:y|ies)/i.test(header) || /提灯|调查|在场|亲眼|看见|见证|醒来|苏醒|回到|离开幻|记忆中|回忆中|幻梦中|转述|讲述/.test(text2)) return false;
+  if (!/记忆中|回忆中|幻梦调查|追溯.{1,10}(?:身世|过往)|inside .{0,25}memor(?:y|ies)/i.test(header) || /调查|在场|亲眼|看见|见证|醒来|苏醒|回到|离开幻|记忆中|回忆中|幻梦中|转述|讲述/.test(text2)) return false;
   const at = body2.search(/(?:在|进入|他的|她的).{0,10}(?:记忆中|回忆中)|inside .{0,25}memor(?:y|ies)/i);
   if (at < 0) return false;
   const memory2 = body2.slice(at, at + 700).split(/醒来|苏醒|回到现实|离开回忆|\n\s*(?:::|##|> )/)[0];
@@ -629,7 +643,7 @@ function section(title3, text2, quote2, body2) {
       if (at >= 0) break;
     }
   }
-  const headers2 = Array.from(body2.matchAll(/^[ \t:*#>\-]*(?:\d+[.、)．]\s*)?(?:[【\[(]\s*)?(主线(?:剧情|事件|任务)?|原作(?:剧情|事件)|支线(?:事件|剧情|任务)?|可选任务|番外|外传|伴星|后日谈事件|过往经历|近期经历|人物往事|当前状态|小说节选|书中情节|main (?:story|event|quest)|side[ -]?(?:quest|story)|flashback|backstory|novel excerpt|epilogue)[ \t#]*\d*[ \t]*(?:[:：】\])]|$)[ \t]*([^\n\r]{0,110})/gim));
+  const headers2 = Array.from(body2.matchAll(/^[ \t:*#>\-]*(?:\d+[.、)．]\s*)?(?:[【\[(]\s*)?(主线(?:剧情|事件|任务)?|原作(?:剧情|事件)|支线(?:事件|剧情|任务)?|可选任务|番外|外传|伴星|后日谈事件|过往经历|近期经历|人物往事|当前状态|小说节选|书中情节|梦境(?:情节|内容)|main (?:story|event|quest)|side[ -]?(?:quest|story)|flashback|backstory|novel excerpt|epilogue)[ \t#]*\d*[ \t]*(?:[:：】\])]|$)[ \t]*([^\n\r]{0,110})/gim));
   const target = word(title3);
   const exact = headers2.find((h) => h[2] && word(h[2]) === target);
   return (exact ?? (at >= 0 ? headers2.filter((h) => h.index <= at).at(-1) : void 0))?.[1] ?? "";
@@ -641,39 +655,51 @@ function classifyStory(row2, source) {
   const current = realAction.test(title3);
   const text2 = normalize(row2.summary.replace(/^原作参考（[^\n]*\n/u, ""));
   const at = section(title3, text2, normalize(source?.quote || ""), body2);
-  const fictionSource = internal.test(head) || workType.test(body2.slice(0, 650)) || internal.test(body2.split("\n", 1)[0]);
+  const bodyHead = body2.slice(0, 2e3), firstLine = body2.split("\n", 1)[0];
+  const fictionSource = internal.test(head) || workType.test(bodyHead) || internal.test(firstLine);
+  const dreamHit = dream.test(head) || dream.test(at) || dream.test(firstLine) || dream.test(title3) || dreamType.test(bodyHead);
   if (explicitFiction.test(title3) || at === "\u4E66\u4E2D\u60C5\u8282" || internal.test(at) || /明确为虚构|非实际事件.{0,12}小说|虚构小说.{0,72}非实际事件/.test(note2))
-    return verdict("fiction", "\u6807\u9898\u3001\u6240\u5728\u5C0F\u8282\u6216\u5DF2\u6709\u7F16\u6392\u8BF4\u660E\u660E\u786E\u8FD9\u662F\u4F5C\u54C1\u5185\u90E8\u7684\u60C5\u8282\u3002");
+    return verdict("fiction", "\u6807\u9898\u3001\u6240\u5728\u5C0F\u8282\u6216\u5DF2\u6709\u7F16\u6392\u8BF4\u660E\u660E\u786E\u8FD9\u662F\u4F5C\u54C1\u5185\u90E8\u7684\u60C5\u8282\u3002", !fictionSource && dreamHit ? { reality: "dream_vision" } : void 0);
   if (fictionSource && !workAction.test(title3)) return verdict("fiction", "\u6765\u6E90\u6807\u6CE8\u4E3A\u4E16\u754C\u5185\u4F5C\u54C1\uFF0C\u60C5\u8282\u53EA\u4FDD\u7559\u4E3A\u4F5C\u54C1\u8D44\u6599\u3002");
-  if (internal.test(title3) && !current) return verdict("fiction", "\u672C\u6761\u6807\u9898\u6307\u5411\u4F5C\u54C1\u5185\u90E8\u7684\u5267\u60C5\u3002");
-  if (fictionSource && workAction.test(title3)) return verdict("unknown", "\u6D89\u53CA\u73B0\u5B9E\u4E2D\u7684\u521B\u4F5C\u3001\u9605\u8BFB\u6216\u6F14\u51FA\uFF0C\u4E0D\u80FD\u628A\u6574\u6BB5\u4F5C\u54C1\u60C5\u8282\u5F53\u4F5C\u884C\u52A8\u3002");
+  if (internal.test(title3) && !current && !workAction.test(title3)) return verdict("fiction", "\u672C\u6761\u6807\u9898\u6307\u5411\u4F5C\u54C1\u5185\u90E8\u7684\u5267\u60C5\u3002");
+  if (dreamHit && !fictionSource && !current && !workAction.test(title3) && !dreamWake.test(title3))
+    return verdict("fiction", "\u6807\u9898\u3001\u6240\u5728\u5C0F\u8282\u6216\u6765\u6E90\u6307\u5411\u68A6\u5883\u3001\u5E7B\u8C61\u6216\u6A21\u62DF\u4F53\u9A8C\uFF0C\u4E0D\u4F5C\u4E3A\u73B0\u5B9E\u4E8B\u4EF6\u3002", { reality: "dream_vision" });
+  if (fictionSource && workAction.test(title3)) return verdict("unknown", "\u6D89\u53CA\u73B0\u5B9E\u4E2D\u7684\u521B\u4F5C\u3001\u9605\u8BFB\u3001\u6E38\u73A9\u6216\u6F14\u51FA\uFF0C\u4E0D\u80FD\u628A\u6574\u6BB5\u4F5C\u54C1\u60C5\u8282\u5F53\u4F5C\u884C\u52A8\u3002");
+  if (source?.itemKind === "rule") return verdict("rule", "\u6761\u76EE\u6765\u6E90\u6807\u8BB0\u4E3A\u4E16\u754C\u89C4\u5219\uFF0C\u4F5C\u4E3A\u5E38\u8BBE\u89C4\u5219\u4FDD\u7559\u3002");
   if (/近期经历|当前状态/.test(at) || profile.test(head + " " + body2.slice(0, 130)) && /近况|近期|目前|平时|日常习惯/.test(title3))
     return verdict("unknown", "\u4EBA\u7269\u8FD1\u51B5\u6216\u65E5\u5E38\u72B6\u6001\uFF0C\u7F3A\u5C11\u4F5C\u4E3A\u5FC5\u7ECF\u5267\u60C5\u7684\u4F9D\u636E\u3002");
   if (!current && inMemory(row2.summary.split("\n", 1)[0], text2, body2))
     return verdict("past", "\u539F\u4F5C\u524D\u63D0\u548C\u5BF9\u5E94\u539F\u6587\u6307\u5411\u8BB0\u5FC6\u4E2D\u7684\u4EBA\u751F\u7ECF\u5386\uFF0C\u573A\u5916\u7684\u89C1\u8BC1\u548C\u56DE\u5F52\u4ECD\u53EF\u4F5C\u4E3A\u5267\u60C5\u3002");
-  if (past.test(at) || past.test(head) || /世界历史|历史年表|背景故事|前情回顾/.test(head) || !current && (/^(?:回忆(?!起)|追忆|前情|童年|幼年|昔日|往事|倒叙|早年|少年时代|前史|闪回|人物生平|回顾|忆起)/.test(title3) || past.test(title3) || /非现实当下|仅为过去|只属往事|保留旧事时间/.test(note2) || /原文时距推定/.test(row2.timeNote || "") && /(?:年|月|周|天|日)前|\bago\b/i.test(title3 + " " + text2.slice(0, 60))))
+  const inChapter = chapter.test(at);
+  if (past.test(at) || !inChapter && (past.test(head) || /世界历史|历史年表|背景故事|前情回顾/.test(head)) || /非现实当下|仅为过去|只属往事|保留旧事时间/.test(note2) || !current && !inChapter && (/^(?:回忆(?!起)|追忆|前情|童年|幼年|昔日|往事|倒叙|早年|少年时代|前史|闪回|人物生平|回顾|忆起)/.test(title3) || past.test(title3) || /原文时距推定/.test(row2.timeNote || "") && /(?:年|月|周|天|日)前|\bago\b/i.test(title3 + " " + text2.slice(0, 60))))
     return verdict("past", "\u6765\u6E90\u6216\u65F6\u95F4\u4F9D\u636E\u6307\u5411\u5DF2\u53D1\u751F\u7684\u7ECF\u5386\uFF0C\u4E0D\u80FD\u518D\u8981\u6C42\u89D2\u8272\u7ECF\u5386\u4E00\u6B21\u3002");
-  if (profile.test(head + " " + body2.slice(0, 140)) && !chapter.test(at)) {
-    if (/往事|生平|过往经历|早年|童年|曾经|生前|传记|小传|个人经历|biography|backstory/i.test(head + " " + body2) || /年前|岁时|小时候/.test(title3))
+  if (profile.test(head + " " + body2.slice(0, 140)) && !inChapter) {
+    const bioScope = head + " " + title3 + " " + text2.slice(0, 200) + " " + at;
+    if (/往事|生平|过往经历|早年|童年|幼年|少年时代|生前|传记|小传|个人经历|身世回顾|biography|backstory|early life/i.test(bioScope) || /年前|岁时|小时候/.test(title3))
       return verdict("past", "\u51FA\u81EA\u4EBA\u7269\u751F\u5E73\u6216\u8FC7\u5F80\u6863\u6848\uFF0C\u4F5C\u4E3A\u4EBA\u7269\u80CC\u666F\u4FDD\u7559\u3002");
     return verdict("unknown", "\u6765\u81EA\u4EBA\u7269\u6863\u6848\uFF0C\u672A\u627E\u5230\u72EC\u7ACB\u7684\u4E3B\u7EBF\u52A8\u4F5C\u3002");
   }
-  if (side.test(head) && !(chapter.test(head) && chapter.test(at)) || side.test(at) || /^(?:支线|可选任务|番外|伴星|外传|后日谈|side[ _-]?(?:story|quest)\b)/i.test(title3) || /^原作参考（原作进程·本章伴星/.test(row2.summary))
-    return verdict("side", /后日谈|epilogue/i.test(head + " " + at) ? "\u539F\u6587\u6807\u4E3A\u540E\u65E5\u8C08\uFF0C\u5EFA\u8BAE\u5355\u5217\uFF0C\u662F\u5426\u5FC5\u7ECF\u4ECD\u53EF\u8C03\u6574\u3002" : "\u6761\u76EE\u6216\u672C\u6BB5\u660E\u786E\u6807\u6CE8\u652F\u7EBF\u3001\u5916\u4F20\u6216\u53EF\u9009\u4EFB\u52A1\u3002");
+  if (side.test(head) && !(chapter.test(head) && inChapter) || side.test(at) || /^(?:支线|可选任务|番外|伴星|外传|后日谈|side[ _-]?(?:story|quest)\b)/i.test(title3) || /^原作参考（原作进程·本章伴星/.test(row2.summary)) {
+    const isCompanion = companion.test(head + " " + at + " " + title3) || /^原作参考（原作进程·本章伴星/.test(row2.summary);
+    return verdict("side", /后日谈|epilogue/i.test(head + " " + at) ? "\u539F\u6587\u6807\u4E3A\u540E\u65E5\u8C08\uFF0C\u5EFA\u8BAE\u5355\u5217\uFF0C\u662F\u5426\u5FC5\u7ECF\u4ECD\u53EF\u8C03\u6574\u3002" : "\u6761\u76EE\u6216\u672C\u6BB5\u660E\u786E\u6807\u6CE8\u652F\u7EBF\u3001\u5916\u4F20\u6216\u53EF\u9009\u4EFB\u52A1\u3002", isCompanion ? { trackKind: "companion" } : void 0);
+  }
   if (!at && /(?:^|\n)[ \t:#*\d.、-]*后日谈事件/.test(body2) && !body2.includes("\u4E3B\u7EBF\u4E8B\u4EF6"))
     return verdict("side", "\u8BE5\u7AE0\u8282\u53EA\u5217\u51FA\u540E\u65E5\u8C08\uFF0C\u5EFA\u8BAE\u5355\u5217\u3002");
-  if (chapter.test(at) || chapter.test(head) || chapter.test(title3) || /<Story[ _>:-]|章节核心目标/.test(body2)) {
+  if (inChapter || chapter.test(head) || chapter.test(title3) || /<Story[ _>:-]|章节核心目标/.test(body2)) {
     if (/(?:目标|梗概).{0,90}支线/.test(body2) && body2.split("\n").some((l) => {
       const phrase = /[「“"]([^”」"]{3,36})[」”"]的?支线/.exec(l)?.[1];
       if (!phrase) return false;
       for (let i = 0; i + 4 <= phrase.length; i++) if (title3.includes(phrase.slice(i, i + 4))) return true;
       return false;
     })) return verdict("unknown", "\u7AE0\u8282\u76EE\u6807\u79F0\u6B64\u5904\u4E3A\u652F\u7EBF\uFF0C\u4F46\u4E8B\u4EF6\u7F16\u6392\u5305\u542B\u4E3B\u7EBF\u6B65\u9AA4\u3002\u8BF7\u4FDD\u7559\u901A\u5411\u540E\u7EED\u7684\u7EBF\u7D22\u3002");
-    return verdict("main", chapter.test(at) ? "\u6240\u5BF9\u5E94\u7684\u5C0F\u8282\u660E\u786E\u6807\u6CE8\u4E3B\u7EBF\u6216\u539F\u4F5C\u4E8B\u4EF6\u3002" : "\u6765\u81EA\u5267\u60C5\u7AE0\u8282\uFF0C\u672A\u89C1\u72EC\u7ACB\u652F\u7EBF\u3001\u6863\u6848\u6216\u4F5C\u54C1\u5185\u60C5\u8282\u6807\u8BB0\u3002");
+    return verdict("main", inChapter ? "\u6240\u5BF9\u5E94\u7684\u5C0F\u8282\u660E\u786E\u6807\u6CE8\u4E3B\u7EBF\u6216\u539F\u4F5C\u4E8B\u4EF6\u3002" : "\u6765\u81EA\u5267\u60C5\u7AE0\u8282\uFF0C\u672A\u89C1\u72EC\u7ACB\u652F\u7EBF\u3001\u6863\u6848\u6216\u4F5C\u54C1\u5185\u60C5\u8282\u6807\u8BB0\u3002");
   }
   if ((source?.route || /^原作参考（原作进程/.test(row2.summary)) && !profile.test(head))
     return verdict("main", "\u5DF2\u6709\u539F\u4F5C\u8FDB\u7A0B\u6807\u8BB0\uFF0C\u5206\u7C7B\u4F9D\u636E\u6709\u9650\uFF0C\u53EF\u6309\u539F\u6587\u8C03\u6574\u3002");
-  return verdict("unknown", "\u672A\u627E\u5230\u53EF\u9760\u7684\u4E3B\u7EBF\u3001\u652F\u7EBF\u3001\u4EBA\u7269\u5F80\u4E8B\u6216\u4F5C\u54C1\u5185\u60C5\u8282\u6807\u8BB0\u3002");
+  const ruleText = head + " " + title3 + " " + text2 + " " + body2.slice(0, 600);
+  if (ruleTopic.test(ruleText) && ruleModal.test(ruleText))
+    return verdict("rule", "\u6761\u76EE\u672A\u89C1\u5355\u6B21\u5267\u60C5\u6216\u7AE0\u8282\u6807\u8BB0\uFF0C\u4E14\u5305\u542B\u5E38\u8BBE\u89C4\u5219\u4E0E\u7EA6\u675F\u8868\u8FF0\uFF0C\u4F5C\u4E3A\u4E16\u754C\u89C4\u5219\u4FDD\u7559\u3002");
+  return verdict("unknown", "\u672A\u627E\u5230\u53EF\u9760\u7684\u4E3B\u7EBF\u3001\u652F\u7EBF\u3001\u4EBA\u7269\u5F80\u4E8B\u3001\u4E16\u754C\u89C4\u5219\u6216\u4F5C\u54C1\u5185\u60C5\u8282\u6807\u8BB0\u3002");
 }
 function drivesStory(row2) {
   return row2.story ? row2.story.kind === "main" : classifyStory(row2).kind !== "fiction";
@@ -696,7 +722,7 @@ function makeOrder(rows, preferred) {
   const eligible2 = new Set(floating.map((r) => r.id));
   const marked = floating.filter((r) => /^原作参考（原作进程/.test(r.summary));
   const aligned = marked.filter((r) => /开场对齐推定/.test(r.timeNote));
-  const fallback2 = (aligned.length ? aligned : marked.length ? marked : floating).filter((r) => !/原文时距推定|保留旧事时间/.test(r.timeNote + " " + (r.editNote || "")) && !["side", "past", "fiction"].includes(classifyStory(r).kind));
+  const fallback2 = (aligned.length ? aligned : marked.length ? marked : floating).filter((r) => !/原文时距推定|保留旧事时间/.test(r.timeNote + " " + (r.editNote || "")) && !["side", "past", "fiction", "rule"].includes(classifyStory(r).kind));
   const ids = Array.from(new Set(preferred ?? fallback2.map((r) => r.id))).filter((id2) => eligible2.has(id2));
   return ids.length ? { version: 1, ids, startId: ids[0] } : null;
 }
@@ -33744,6 +33770,7 @@ var packTitles = {
   side: "\u652F\u7EBF \xB7 \u53EF\u9009",
   past: "\u4EBA\u7269\u5F80\u4E8B \xB7 \u4EC5\u4F5C\u80CC\u666F",
   fiction: "\u865A\u6784\u4F5C\u54C1 \xB7 \u4EC5\u4F5C\u8D44\u6599",
+  rule: "\u4E16\u754C\u89C4\u5219 \xB7 \u5E38\u8BBE",
   unknown: "\u5F85\u786E\u8BA4 \xB7 \u4EC5\u4F5C\u8D44\u6599",
   character: "\u4EBA\u7269\u6545\u4E8B \xB7 \u53EF\u9009",
   extra: "\u5176\u4ED6\u539F\u4F5C \xB7 \u53EF\u52A0\u5165\u987A\u4F4D",
@@ -61374,6 +61401,14 @@ var accountSpace = "";
 var serverVerify = false;
 var serverRules = "";
 var boundHost;
+function memoryServerRules() {
+  return serverRules;
+}
+function serverRulesMismatch() {
+  const local = true ? "4c9d033f5f9f2f5b624a054f5a5ee3ada42ab69da082d7efbb1aa5c445444a14" : "";
+  const remote2 = memoryServerRules();
+  return Boolean(local && remote2 && local !== remote2);
+}
 function attachVerify(host2) {
   host2.verifyToken = async (character2, file, token) => {
     if (!serverVerify || !character2 || !file) return void 0;
@@ -61411,6 +61446,7 @@ async function discoverMemory() {
       if (boundHost) attachVerify(boundHost);
     }
     if (typeof result?.serverRules === "string") serverRules = result.serverRules;
+    if (serverRulesMismatch()) console.warn("[CanonEngine] \u540E\u7AEF\u89C4\u5219\u7248\u672C\u4E0E\u524D\u7AEF\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u66F4\u65B0\u670D\u52A1\u7AEF\u3002");
   } catch {
   }
 }
@@ -62207,21 +62243,37 @@ function manualOnly(g) {
 var skip = (reason, warning) => ({ portions: [], reason, warning });
 var placeholder = (s) => !s.replace(/<\/?[\w.:\-\p{L}]+(?:\s*\/)?>/gu, "").replace(/^\s*(?:#{1,6}\s+.{0,90}|[-=*_─━\s]+)$/gm, "").trim();
 var tag2 = /<\s*(script|style|iframe|UpdateVariable|JSONPatch|StatusPlaceHolder|StatusBar|status_current_variable|status|variableupdate|initvar)(?=[\s/>])[^>]*?(?:\/\s*>|>[\s\S]*?<\s*\/\s*\1\s*>)/gi;
+var templateComment = /\{\{!--[\s\S]*?--\}\}|\{\{\/\/[\s\S]*?\}\}/g;
 var sensitive = /data:\w+\/[^,]+;base64,|(?:sk-|ghp_|github_pat_)[a-z0-9_-]{16,}/i;
 var marker = /\bstat_data\b|\bgetMvuData\b|\[InitVar\]|<\s*\/?\s*(?:UpdateVariable|JSONPatch|StatusPlaceHolder|StatusBar|status_current_variable|status|script|iframe|style)\b/i;
 var logic = /\{\{(?!user\}\}|char\}\})|\{%|%\}|<%|%>|\b(?:getvar|setvar|setMvuData|insert_or_assign)\s*\(/i;
-function preprocess(title3, content) {
+var naturalExpr = (expr, g) => "manual" in g && !/<%|\{%|\{\{|\b(?:stat_data|getvar|getmessagevar)\b|https?:\/\/|[><≥≤=!&|{}]/i.test(expr) && !protectedName.test(expr);
+function runPreprocess(title3, content, legacy, options2) {
   if (!content) return skip("empty");
   if (sensitive.test(content + " " + title3) || logic.test(title3)) return skip("unsafe", "\u542B\u654F\u611F\u5B57\u4E32\u6216\u52A8\u6001\u6807\u9898");
-  const clean3 = content.replace(tag2, "\n").replace(/<!--[\s\S]*?-->/g, "\n").trim();
+  let stripped = content.replace(tag2, "\n").replace(/<!--[\s\S]*?-->/g, "\n");
+  if (!legacy) stripped = stripped.replace(templateComment, "\n");
+  const clean3 = stripped.trim();
   if (!clean3) return skip("mechanism");
   const mechanic = /initvar|mvu[_ -]?(?:update|plot|init)|变量更新|变量列表|变量初始化|变量结构|变量格式|状态栏|行动选项|输出格式|提示词|系统指令|排版规则/i.test(title3);
   const bio = /角色档案|人物设定|人物档案|角色设定|character[_ :]|<npc_|人物简介/i.test(title3 + " " + clean3.slice(0, 300));
   if (mechanic && !bio && (!/状态栏/i.test(title3) || clean3 === content) || /^(?:---\s*)?(?:#*\s*)?(?:系统指令|变量输出边界|变量更新规则|变量输出格式(?:强调)?)\s*[:：]/.test(clean3)) return skip("mechanism");
   if (placeholder(clean3)) return skip("format");
   const declared = clean3.match(/^(?:#{1,4}\s*)?(?:解锁条件|开放条件|unlock(?:\s+condition)?)\s*[:：]\s*([^\n]+)\n([\s\S]+)$/i);
-  if (!declared && !logic.test(clean3) && !marker.test(clean3)) return { portions: [{ body: clean3 }], changed: clean3 !== content };
-  const text2 = declared ? "{{#if " + declared[1] + "}}" + declared[2] + "{{/if}}" : clean3;
+  let unlockHints;
+  let wrapDeclared = !!declared;
+  if (declared && !legacy) {
+    const rawExpr = declared[1].trim();
+    const declaredGate = condition(declared[1]);
+    if (naturalExpr(declared[1], declaredGate)) {
+      if (rawExpr) unlockHints = [rawExpr];
+      if (options2?.allowNaturalUnlock) wrapDeclared = false;
+    }
+  }
+  if (!wrapDeclared && !logic.test(clean3) && !marker.test(clean3)) {
+    return { portions: [{ body: clean3 }], changed: clean3 !== content, ...unlockHints ? { unlockHints } : {} };
+  }
+  const text2 = declared && wrapDeclared ? "{{#if " + declared[1] + "}}" + declared[2] + "{{/if}}" : clean3;
   const plain = text2.replace(
     /\{%[-\s]*(if\s+|elif\s+|else\b|endif\b)([^%]*?)[-\s]*%\}/gi,
     (_, k, rest) => "{{" + (k.trim().toLowerCase() === "elif" ? "else if" : k.trim()) + " " + rest + "}}"
@@ -62288,7 +62340,13 @@ function preprocess(title3, content) {
     if (prev) prev.body += "\n" + p.body;
     else merged.set(key2, p);
   }
-  return { portions: [...merged.values()], changed: true, warning };
+  return { portions: [...merged.values()], changed: true, warning, ...unlockHints ? { unlockHints } : {} };
+}
+function preprocessLegacy(title3, content) {
+  return runPreprocess(title3, content, true);
+}
+function preprocess(title3, content, options2) {
+  return runPreprocess(title3, content, false, options2);
 }
 
 // src/hosts/sillytavern/atlas-source.ts
@@ -62356,9 +62414,17 @@ function parts(content, max = 7600) {
   }
   return result;
 }
-async function scanBooks(set, signal, preserve = /* @__PURE__ */ new Set()) {
+var skipDetails = {
+  empty: "\u6761\u76EE\u5185\u5BB9\u4E3A\u7A7A",
+  unsafe: "\u542B\u654F\u611F\u5B57\u4E32\u6216\u65E0\u6CD5\u5B89\u5168\u89E3\u6790\u7684\u52A8\u6001\u7ED3\u6784",
+  mechanism: "\u8BC6\u522B\u4E3A\u673A\u5236\u3001\u6307\u4EE4\u6216\u72B6\u6001\u680F\u6761\u76EE",
+  format: "\u4EC5\u542B\u6392\u7248\u6216\u5360\u4F4D\u6807\u7B7E"
+};
+async function scanBooks(set, signal, preserve = /* @__PURE__ */ new Set(), options2) {
   const map = /* @__PURE__ */ new Map();
-  const scan = { held: [], accepted: 0, mixed: 0, gated: 0, expanded: 0, format: 0, warnings: [], units: [], total: 0, skipped: 0, mechanisms: 0, disabled: 0, duplicates: 0, errors: [] };
+  const scan = { held: [], accepted: 0, mixed: 0, gated: 0, expanded: 0, format: 0, warnings: [], units: [], total: 0, skipped: 0, mechanisms: 0, disabled: 0, duplicates: 0, errors: [], dropped: [], unsafe: 0, empty: 0, heldAll: 0 };
+  const dropped = scan.dropped;
+  const expand = (piece) => piece.replace(/\{\{char\}\}/gi, () => set.title).replace(/\{\{user\}\}/gi, "\u73A9\u5BB6");
   let chars = 0;
   for (const book of set.books.filter((b) => b.selected)) {
     signal.throwIfAborted();
@@ -62376,31 +62442,52 @@ async function scanBooks(set, signal, preserve = /* @__PURE__ */ new Set()) {
         signal.throwIfAborted();
       }
       const e = v;
+      const uid = String(e?.uid ?? e?.id ?? key2);
+      const title3 = String(e?.comment || e?.name || "").slice(0, 100);
       if (e?.disable || e?.enabled === false) {
         scan.disabled++;
+        dropped.push({ stage: "scan", code: "disabled", book: book.name, uid, title: title3, detail: "\u6761\u76EE\u5DF2\u505C\u7528" });
         continue;
       }
       const body2 = typeof e?.content === "string" ? e.content.replace(/\r\n?/g, "\n").trim() : "";
-      const title3 = String(e?.comment || e?.name || "").slice(0, 100);
-      const result = preprocess(title3, body2);
-      const uid = String(e?.uid ?? e?.id ?? key2);
+      const keys4 = terms2(e?.key ?? e?.keys);
+      let result;
+      if (preserve.size > 0) {
+        const legacy = preprocessLegacy(title3, body2);
+        const hitsLegacy = legacy.portions.some(({ body: piece, gate }) => {
+          if (gate && manualOnly(gate)) return false;
+          const text2 = expand(piece);
+          const digest4 = (chunk) => sha256(JSON.stringify(gate ? [title3, keys4, chunk, gate] : [title3, keys4, chunk]));
+          const old = !legacy.changed && text2.length > 2e3 ? parts(text2, 2e3) : [];
+          return old.some((s) => preserve.has(digest4(s))) || parts(text2).some((s) => preserve.has(digest4(s)));
+        });
+        result = hitsLegacy ? legacy : preprocess(title3, body2, options2);
+      } else {
+        result = preprocess(title3, body2, options2);
+      }
       if (result.warning) scan.warnings.push(book.name + " #" + uid + " \xB7 " + result.warning);
       if (!result.portions.length) {
-        if (result.reason === "mechanism") scan.mechanisms++;
-        if (result.reason === "format") scan.format++;
+        const reason = result.reason ?? "empty";
+        if (reason === "mechanism") scan.mechanisms++;
+        else if (reason === "format") scan.format++;
+        else if (reason === "unsafe") scan.unsafe = (scan.unsafe ?? 0) + 1;
+        else scan.empty = (scan.empty ?? 0) + 1;
+        dropped.push({ stage: "scan", code: reason, book: book.name, uid, title: title3, detail: result.warning || skipDetails[reason] });
         scan.skipped++;
         continue;
       }
       chars += body2.length;
       if (chars > 12e6) throw Error("\u5355\u6B21\u6700\u591A 1200 \u4E07\u5B57\u7B26\uFF0C\u8BF7\u5206\u4E66\u5904\u7406\u3002");
-      const keys4 = terms2(e?.key ?? e?.keys);
       let part = 0;
+      const heldConditions = [];
       for (const { body: piece, gate } of result.portions) {
         if (gate && manualOnly(gate)) {
-          scan.held.push({ label: book.name + " #" + uid + " \xB7 " + title3, condition: gateLabel(gate), body: piece });
+          const label4 = gateLabel(gate);
+          scan.held.push({ label: book.name + " #" + uid + " \xB7 " + title3, condition: label4, body: piece });
+          heldConditions.push(label4);
           continue;
         }
-        const text2 = piece.replace(/\{\{char\}\}/gi, () => set.title).replace(/\{\{user\}\}/gi, "\u73A9\u5BB6");
+        const text2 = expand(piece);
         const digest4 = (chunk) => sha256(JSON.stringify(gate ? [title3, keys4, chunk, gate] : [title3, keys4, chunk]));
         const old = !result.changed && text2.length > 2e3 && preserve.size ? parts(text2, 2e3) : [];
         const fragments = old.some((s) => preserve.has(digest4(s))) ? old : parts(text2);
@@ -62412,6 +62499,7 @@ async function scanBooks(set, signal, preserve = /* @__PURE__ */ new Set()) {
             existing.refs.push(ref);
             existing.important ||= e.constant === true;
             scan.duplicates++;
+            dropped.push({ stage: "scan", code: "duplicate", book: book.name, uid, title: title3, part, detail: "\u4E0E\u5DF2\u6709\u7247\u6BB5\u5185\u5BB9\u91CD\u590D\uFF08\u5DF2\u5408\u5E76\u5F15\u7528\uFF09" });
             continue;
           }
           if (map.size >= 24e3) throw Error("\u5355\u6B21\u6700\u591A 24000 \u4E2A\u7247\u6BB5\uFF0C\u8BF7\u5206\u4E66\u5904\u7406\u3002");
@@ -62419,12 +62507,22 @@ async function scanBooks(set, signal, preserve = /* @__PURE__ */ new Set()) {
           const heading2 = text2.slice(0, 140);
           const category = lane(title3 + " " + keys4.join(" "));
           const route = category === "\u7EFC\u5408" && /(?:角色档案|人物档案|character[_ :]|<npc_)/i.test(heading2) ? "\u4EBA\u7269\u5173\u7CFB" : category;
-          map.set(hash, { hash, body: chunk, keys: keys4, refs: [ref], lane: route, important: e.constant === true, ...gate ? { gate } : {} });
+          map.set(hash, { hash, body: chunk, keys: keys4, refs: [ref], lane: route, important: e.constant === true, ...gate ? { gate } : {}, ...result.unlockHints?.length ? { unlockHints: result.unlockHints } : {} });
         }
       }
       if (!part) {
+        if (heldConditions.length) {
+          scan.heldAll = (scan.heldAll ?? 0) + 1;
+          dropped.push({ stage: "scan", code: "held_all", book: book.name, uid, title: title3, detail: "\u6574\u6761\u5185\u5BB9\u56E0\u672A\u8BC6\u522B\u6761\u4EF6\u6216\u52A8\u6001\u7ED3\u6784\u6682\u5B58\u6838\u5BF9\uFF08" + heldConditions.length + " \u6BB5\uFF09" });
+        } else {
+          scan.empty = (scan.empty ?? 0) + 1;
+          dropped.push({ stage: "scan", code: "empty", book: book.name, uid, title: title3, detail: skipDetails.empty });
+        }
         scan.skipped++;
         continue;
+      }
+      for (const cond of heldConditions) {
+        dropped.push({ stage: "scan", code: "held_portion", book: book.name, uid, title: title3, detail: "\u90E8\u5206\u7247\u6BB5\u56E0\u672A\u8BC6\u522B\u6761\u4EF6\u6682\u5B58\u6838\u5BF9\uFF1A" + cond.slice(0, 120) });
       }
       scan.accepted++;
       if (result.changed) scan.mixed++;
@@ -62656,6 +62754,11 @@ function overviewRows(all, map, reasons, cache) {
 
 // src/hosts/sillytavern/atlas-pipeline.ts
 var kinds = { person: "\u4EBA\u7269", relation: "\u5173\u7CFB", place: "\u5730\u70B9", org: "\u7EC4\u7EC7", history: "\u5386\u53F2", quest: "\u6761\u4EF6\u4E8B\u4EF6", rule: "\u89C4\u5219", item: "\u7269\u54C1", secret: "\u79D8\u5BC6" };
+var BLOCK_SCHEMA_VERSION = 2;
+var realities = ["canon_present", "canon_past", "in_world_fiction", "dream_vision", "hypothetical"];
+var domains = ["plot_beat", "world_rule", "entity", "relation", "secret"];
+var trackKinds = ["main", "side", "companion", "seasonal_daily", "backstory", "unclassified"];
+var ruleScopes = ["global", "regional", "conditional"];
 var focus = {
   \u4EBA\u7269\u5173\u7CFB: "\u8FA8\u8BA4\u4EBA\u7269\u3001\u79F0\u8C13\u548C\u53CC\u65B9\u5173\u7CFB\uFF0C\u4FDD\u7559\u6709\u8BC1\u636E\u7684\u6001\u5EA6\u5DEE\u5F02\u3002\u4E0D\u8981\u628A\u5355\u65B9\u731C\u6D4B\u5F53\u4E8B\u5B9E\u3002",
   \u5730\u7406\u7EC4\u7EC7: "\u4FDD\u7559\u5730\u7406\u8FB9\u754C\u3001\u5730\u70B9\u5F52\u5C5E\u3001\u7EC4\u7EC7\u6210\u5458\u548C\u51C6\u5165\u9650\u5236\u3002",
@@ -62676,7 +62779,7 @@ day \u4EC5\u586B\u539F\u6587\u660E\u786E\u7ED9\u51FA\u7684\u76F8\u5BF9\u7B2C0\u5
 keys \u5199 1-6 \u4E2A\u5177\u4F53\u89E6\u53D1\u8BCD\u3002quote \u4ECE\u672C id \u7684 body \u8FDE\u7EED\u7167\u6284 1-120 \u5B57\uFF0C\u4FDD\u7559\u539F\u7B26\u53F7\u548C\u65E5\u671F\uFF0C\u4E0D\u52A0\u7701\u7565\u53F7\u3002\u6309 maxItems \u4F18\u5148\u8986\u76D6\u5173\u952E\u53D8\u52A8\uFF0C\u4E0D\u4E3A\u51D1\u6570\u62C6\u5206\u91CD\u590D\u4E8B\u5B9E\u3002\u4EC5\u5F53\u786E\u65E0\u8D44\u6599\u65F6\u8FD4\u56DE\u7A7A items \u5E76\u5199 skip \u539F\u56E0\u3002
 `;
 var audit = `\u72EC\u7ACB\u7EC8\u5BA1\u3002\u9010\u4E00\u6309 id \u6838\u5BF9 body\u3001items \u548C skip\uFF0Cid \u4E0D\u662F\u6765\u6E90\u7EC4 group\u3002\u6BCF\u4E2A id \u90FD\u8981\u56DE\u7B54\uFF0C\u6CA1\u6709\u95EE\u9898\u7528\u7A7A\u6570\u7EC4\u3002\u4E0D\u80FD\u4ECE references \u6216\u522B\u7EC4\u589E\u8865\u4E8B\u5B9E\uFF0C\u53EA\u6709\u540C\u4E00\u6761\u4EF6\u7684\u540C\u540D\u8D44\u6599\u624D\u53EF\u5BF9\u7167\u3002
-\u4ECE\u539F\u6587\u53CD\u67E5\u4EBA\u7269\u3001\u52A8\u673A\u3001\u884C\u52A8\u3001\u540E\u679C\u3001\u7ED3\u5C40\u548C\u89E3\u9501\u6761\u4EF6\u3002\u5C24\u5176\u68C0\u67E5\u8DF3\u8FC7\u7684\u6897\u6982\u3001\u7AE0\u672B\u8F6C\u6298\u3001\u9057\u6F0F\u7684\u4E8B\u4EF6\u6807\u9898\u3001\u6DF7\u6DC6\u51E0\u5E74\u4E0E\u51E0\u5929\u3001\u56DE\u5FC6\u4E0E\u73B0\u5B9E\u3001\u65F6\u95F4\u5148\u540E\u4E0E\u76F4\u63A5\u56E0\u679C\u3002\u7EBF\u6027\u539F\u4F5C\u5267\u60C5\u53EF\u4F5C quest \u5019\u9009\uFF0C\u4E0D\u80FD\u4EC5\u56E0\u5C1A\u672A\u53D1\u751F\u3001\u65E0\u65E5\u671F\u6216\u5199\u6210\u6307\u4EE4\u800C\u8DF3\u8FC7\u3002\u6838\u5BF9 unlock \u4E0E\u6761\u4EF6\u5206\u652F\uFF0C\u907F\u514D\u628A\u9009\u9879\u3001\u672A\u89E3\u9501\u8D44\u6599\u6216\u79D8\u5BC6\u5F53\u5E38\u9A7B\u4E8B\u5B9E\u3002\u9A8C\u8BC1\u5F15\u6587\u3001\u77E5\u60C5\u4EBA\u548C\u5173\u7CFB\u65B9\u5411\u3002\u53EA\u62A5\u5177\u4F53\u5DEE\u5F02\uFF0C\u6307\u51FA\u539F\u6587\u77ED\u8BED\u3001\u5BF9\u5E94\u6761\u76EE\u548C\u6539\u6CD5\uFF1B\u4E0D\u7D22\u8981\u5916\u90E8\u4FE1\u606F\u6216\u731C\u6D4B\u3002
+\u4ECE\u539F\u6587\u53CD\u67E5\u4EBA\u7269\u3001\u52A8\u673A\u3001\u884C\u52A8\u3001\u540E\u679C\u3001\u7ED3\u5C40\u548C\u89E3\u9501\u6761\u4EF6\u3002\u5C24\u5176\u68C0\u67E5\u8DF3\u8FC7\u7684\u6897\u6982\u3001\u7AE0\u672B\u8F6C\u6298\u3001\u9057\u6F0F\u7684\u4E8B\u4EF6\u6807\u9898\u3001\u6DF7\u6DC6\u51E0\u5E74\u4E0E\u51E0\u5929\u3001\u56DE\u5FC6\u4E0E\u73B0\u5B9E\u3001\u65F6\u95F4\u5148\u540E\u4E0E\u76F4\u63A5\u56E0\u679C\u3002\u5E76\u5FC5\u67E5\uFF1A\u2460 \u662F\u5426\u6F0F\u6389\u91CD\u8981\u6218\u6597\u3001\u884C\u52A8\u8FC7\u7A0B\u3001\u5173\u952E\u9009\u62E9\u4E0E\u4EBA\u7269\u72B6\u6001\u53D8\u5316\uFF1B\u2461 \u662F\u5426\u628A\u4E16\u754C\u89C2\u5185\u7684\u5C0F\u8BF4\u3001\u6E38\u620F\u3001\u7535\u5F71\u3001\u68A6\u5883\u7B49\u865A\u6784\u5185\u5BB9\u8BEF\u5F53\u73B0\u5B9E\u5DF2\u53D1\u751F\u4E8B\u4EF6\uFF1B\u2462 \u662F\u5426\u56E0\u6761\u76EE\u5185\u542B\u56DE\u5FC6\u6216\u5F80\u4E8B\u63CF\u5199\uFF0C\u628A\u6574\u7AE0\u5F53\u524D\u5267\u60C5\u62C9\u504F\u5230\u8FC7\u53BB\u3002\u7EBF\u6027\u539F\u4F5C\u5267\u60C5\u53EF\u4F5C quest \u5019\u9009\uFF0C\u4E0D\u80FD\u4EC5\u56E0\u5C1A\u672A\u53D1\u751F\u3001\u65E0\u65E5\u671F\u6216\u5199\u6210\u6307\u4EE4\u800C\u8DF3\u8FC7\u3002\u6838\u5BF9 unlock \u4E0E\u6761\u4EF6\u5206\u652F\uFF0C\u907F\u514D\u628A\u9009\u9879\u3001\u672A\u89E3\u9501\u8D44\u6599\u6216\u79D8\u5BC6\u5F53\u5E38\u9A7B\u4E8B\u5B9E\u3002\u9A8C\u8BC1\u5F15\u6587\u3001\u77E5\u60C5\u4EBA\u548C\u5173\u7CFB\u65B9\u5411\u3002\u53EA\u62A5\u5177\u4F53\u5DEE\u5F02\uFF0C\u6307\u51FA\u539F\u6587\u77ED\u8BED\u3001\u5BF9\u5E94\u6761\u76EE\u548C\u6539\u6CD5\uFF1B\u4E0D\u7D22\u8981\u5916\u90E8\u4FE1\u606F\u6216\u731C\u6D4B\u3002
 {"reviews":[{"id":1,"issues":["\u5177\u4F53\u95EE\u9898\u548C\u4FEE\u6539\u5EFA\u8BAE"]}]}`;
 var itemLimit = (text2) => Math.min(48, Math.max(12, Math.ceil(text2.length * 12 / 2e3)));
 function gaps(u, b) {
@@ -62698,8 +62801,10 @@ function substantive(body2) {
   if (/(?:作者|制作人员|鸣谢|术语.{0,6}对照|免责声明|credits|changelog)[：:\s]/i.test(prose2.slice(0, 70))) return false;
   return (prose2.match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= 70 && /[。！？.!?：:；;]/.test(prose2);
 }
-function needsCheck2(u, b) {
-  return !!b && !b.reviewed && !b.approved && !b.omitted && !b.checked && (b.items.length >= itemLimit(u.body) || gaps(u, b).length > 0 || !b.items.length && substantive(u.body));
+function needsCheck2(u, b, opts) {
+  if (!b || b.omitted || b.deleted) return false;
+  if (opts?.forceEnrich && (b.schemaVersion ?? 1) < (opts.targetVersion ?? BLOCK_SCHEMA_VERSION)) return true;
+  return !b.reviewed && !b.approved && !b.checked && (b.items.length >= itemLimit(u.body) || gaps(u, b).length > 0 || !b.items.length && substantive(u.body));
 }
 function payload(units) {
   return units.map((u, i) => ({ id: i + 1, title: u.refs[0].title, keys: u.keys, body: u.body, maxItems: itemLimit(u.body), ...u.gate ? { unlock: gateLabel(u.gate) } : {} }));
@@ -62720,13 +62825,36 @@ function strings(xs, max = 80) {
   if (!Array.isArray(xs) || xs.length > 16) throw Error("\u5217\u8868\u683C\u5F0F\u4E0D\u5BF9\u6216\u8D85\u8FC7 16 \u9879");
   return [...new Set(xs.map((x) => str(x, max)).filter(Boolean))];
 }
+function enumOf(v, list2, label4) {
+  if (v === void 0 || v === null || v === "") return void 0;
+  if (typeof v !== "string" || !list2.includes(v)) throw Error("\u672A\u77E5" + label4);
+  return v;
+}
+function refTimes(xs) {
+  if (xs === void 0 || xs === null) return void 0;
+  if (!Array.isArray(xs) || xs.length > 16) throw Error("\u5F15\u7528\u65F6\u95F4\u683C\u5F0F\u4E0D\u5BF9\u6216\u8D85\u8FC7 16 \u9879");
+  const out = [];
+  for (const entry2 of xs) {
+    if (!entry2 || typeof entry2 !== "object" || Array.isArray(entry2)) throw Error("\u5F15\u7528\u65F6\u95F4\u9879\u683C\u5F0F\u4E0D\u5BF9");
+    const label4 = str(entry2.label, 80), role2 = str(entry2.role, 40);
+    if (!label4 || !role2) throw Error("\u5F15\u7528\u65F6\u95F4\u7F3A\u5C11\u6807\u7B7E\u6216\u89D2\u8272");
+    const row2 = { label: label4, role: role2 };
+    const db = entry2.daysBefore;
+    if (db !== void 0 && db !== null) {
+      if (typeof db !== "number" || !Number.isSafeInteger(db) || db < 0) throw Error("\u5F15\u7528\u65F6\u95F4\u5929\u6570\u683C\u5F0F\u4E0D\u5BF9");
+      row2.daysBefore = db;
+    }
+    out.push(row2);
+  }
+  return out.length ? out : void 0;
+}
 function item2(x) {
   if (!x || !Object.hasOwn(kinds, x.kind)) throw Error("\u672A\u77E5\u8D44\u6599\u7C7B\u522B");
   const condition2 = str(x.condition, 240);
   const kind = x.kind === "history" && condition2 ? "quest" : x.kind;
   const day3 = x.day ?? null, time = str(x.time, 5);
   if (day3 !== null && (!Number.isInteger(day3) || Math.abs(day3) > 1e6) || time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw Error("\u65F6\u95F4\u8BF7\u7528\u76F8\u5BF9\u65E5\u6574\u6570\u4E0E HH:MM\uFF0C\u6216\u7559\u7A7A");
-  return {
+  const out = {
     kind,
     name: str(x.name, 100),
     text: str(x.text, 800),
@@ -62739,6 +62867,60 @@ function item2(x) {
     time,
     result: str(x.result)
   };
+  const reality = enumOf(x.reality, realities, "\u73B0\u5B9E\u5C42\u7EA7");
+  if (reality) out.reality = reality;
+  const domain = enumOf(x.domain, domains, "\u8D44\u6599\u57DF");
+  if (domain) out.domain = domain;
+  const trackKind = enumOf(x.trackKind, trackKinds, "\u5267\u60C5\u8F68\u9053");
+  if (trackKind) out.trackKind = trackKind;
+  const ruleScope = enumOf(x.ruleScope, ruleScopes, "\u89C4\u5219\u8303\u56F4");
+  if (ruleScope) out.ruleScope = ruleScope;
+  if (x.trigger !== void 0 && x.trigger !== null) {
+    const v = str(x.trigger, 240);
+    if (v) out.trigger = v;
+  }
+  if (x.course !== void 0 && x.course !== null) {
+    const v = str(x.course, 1e3);
+    if (v) out.course = v;
+  }
+  if (x.beats !== void 0 && x.beats !== null) {
+    const v = strings(x.beats, 200);
+    if (v.length) out.beats = v;
+  }
+  if (x.stateChanges !== void 0 && x.stateChanges !== null) {
+    const v = strings(x.stateChanges, 200);
+    if (v.length) out.stateChanges = v;
+  }
+  if (x.locations !== void 0 && x.locations !== null) {
+    const v = strings(x.locations, 100);
+    if (v.length) out.locations = v;
+  }
+  const rt = refTimes(x.referencedTimes);
+  if (rt) out.referencedTimes = rt;
+  return out;
+}
+var ENRICH_FIELDS = ["reality", "domain", "trackKind", "ruleScope", "trigger", "course", "beats", "stateChanges", "locations", "referencedTimes"];
+function mergeEnrichedItems(oldItems, enriched) {
+  const byKey = /* @__PURE__ */ new Map();
+  for (const e of enriched) {
+    if (!e) continue;
+    const k = `${e.kind}\0${e.name}\0${e.quote}`;
+    const list2 = byKey.get(k);
+    if (list2) list2.push(e);
+    else byKey.set(k, [e]);
+  }
+  return oldItems.map((old) => {
+    const list2 = byKey.get(`${old.kind}\0${old.name}\0${old.quote}`);
+    const src = list2?.length === 1 ? list2[0] : list2?.shift();
+    if (!src) return old;
+    let next;
+    for (const f of ENRICH_FIELDS) {
+      if (old[f] !== void 0 || src[f] === void 0) continue;
+      if (!next) next = { ...old };
+      next[f] = Array.isArray(src[f]) ? structuredClone(src[f]) : src[f];
+    }
+    return next ?? old;
+  });
 }
 function problems(r, u) {
   const issues = [];
@@ -62749,7 +62931,7 @@ function problems(r, u) {
   if (r.kind === "history" && !r.result) issues.push("\u5386\u53F2\u7F3A\u5C11\u5B9E\u9645\u7ED3\u679C");
   if (r.kind === "history" && /^(?:若|假如|如果|一旦|当玩家)|触发条件|达成条件/.test(r.text)) issues.push("\u8BF7\u68C0\u67E5\u6761\u4EF6\u4E8B\u4EF6\u662F\u5426\u8BEF\u586B\u4E3A\u5386\u53F2");
   if (r.kind === "quest" && !r.condition) issues.push("\u6761\u4EF6\u4E8B\u4EF6\u7F3A\u5C11\u524D\u63D0");
-  if (["quest", "secret", "rule"].includes(r.kind) && !r.keys.length) issues.push("\u8BF7\u586B\u5199\u89E6\u53D1\u8BCD");
+  if ((r.kind === "quest" || r.kind === "secret" || r.kind === "rule" && r.ruleScope !== "global") && !r.keys.length) issues.push("\u8BF7\u586B\u5199\u89E6\u53D1\u8BCD");
   if (boiler.test(r.text + r.result)) issues.push("\u8BF7\u5C06\u5957\u8BDD\u6539\u6210\u5177\u4F53\u4E8B\u5B9E");
   return issues;
 }
@@ -62952,11 +63134,12 @@ function reviewRows2(raw2, n, extra) {
 }
 async function execute(opts) {
   const { batches: batches2, all, cache, signal, parallel: parallel2, send, progress, run: run2 } = opts;
+  const checkOpts = opts.forceEnrich ? { forceEnrich: true, targetVersion: opts.targetVersion } : void 0;
   const limits2 = { extract: positive(parallel2), review: positive(opts.reviewParallel ?? parallel2) };
   const pending2 = { extract: [], review: [] };
   const ordinal = new Map(batches2.map((b, i) => [b, i + 1]));
   for (const b of batches2) {
-    const check3 = opts.fill && b.units.some((u) => needsCheck2(u, cache[u.hash]));
+    const check3 = opts.fill && b.units.some((u) => needsCheck2(u, cache[u.hash], checkOpts));
     pending2[b.reviewOnly && !check3 ? "review" : "extract"].push({ b, root: b, depth: 0 });
   }
   const failed = /* @__PURE__ */ new Set();
@@ -63033,7 +63216,7 @@ async function execute(opts) {
       return { ...a, items: items3, skip: items3.length ? "" : [a.skip, c.skip].filter(Boolean).join(" / "), split: true, warnings: [...a.warnings || [], ...c.warnings || []] };
     }
     async function supplement() {
-      const targets = b.units.filter((u) => needsCheck2(u, cache[u.hash]));
+      const targets = b.units.filter((u) => needsCheck2(u, cache[u.hash], checkOpts));
       if (!targets.length) return;
       if (run2) {
         run2.checkTotal += targets.length;
@@ -63062,6 +63245,7 @@ async function execute(opts) {
           if (additions[i].warnings?.length) (saved.warnings ??= []).push(...additions[i].warnings.map((w) => "\u8865\u67E5 \xB7 " + w));
           let added = 0;
           delete saved.checkError;
+          if (opts.forceEnrich) saved.items = mergeEnrichedItems(saved.items, additions[i].items);
           for (const extra of additions[i].items) {
             if (saved.items.some((x) => x.quote === extra.quote || x.kind === extra.kind && x.text === extra.text)) continue;
             if (problems(extra, u).length) {
@@ -63072,6 +63256,7 @@ async function execute(opts) {
             added++;
           }
           if (added) saved.skip = "";
+          if (opts.forceEnrich) saved.schemaVersion = opts.targetVersion ?? BLOCK_SCHEMA_VERSION;
           saved.extra = added;
           saved.checked = true;
           if (run2) run2.added += added;
@@ -63296,10 +63481,22 @@ function submission(stage) {
     links: { type: "array", items: { type: "object", properties: { id: { type: "integer" }, quote: { type: "string" } } } }
   });
   else Object.assign(properties, { skip: { type: "string" }, items: { type: "array", items: { type: "object", properties: {
-    ...fields2("name text place time result"),
+    ...fields2("name text place time result trigger course"),
     people: strings2,
     keys: strings2,
+    beats: strings2,
+    stateChanges: strings2,
+    locations: strings2,
     kind: { type: "string", enum: Object.keys(kinds) },
+    reality: { type: "string", enum: realities },
+    domain: { type: "string", enum: domains },
+    trackKind: { type: "string", enum: trackKinds },
+    ruleScope: { type: "string", enum: ruleScopes },
+    referencedTimes: { type: "array", items: { type: "object", properties: {
+      label: { type: "string" },
+      daysBefore: { type: "integer" },
+      role: { type: "string" }
+    }, required: ["label", "role"] } },
     quote: { type: "string", description: "\u672C\u6BB5 body \u7684\u8FDE\u7EED\u539F\u6587\uFF0C\u6700\u591A 120 \u5B57\u3002\u4FDD\u7559\u539F\u6807\u70B9\u548C\u65F6\u95F4\u5355\u4F4D\u3002" },
     condition: { type: "string", description: "quest \u5FC5\u586B\u3002\u7EBF\u6027\u539F\u4F5C\u4F7F\u7528\u539F\u4F5C\u8FDB\u7A0B\xB7\u524D\u4E00\u573A\u666F\uFF1B\u5176\u4ED6\u5206\u652F\u4FDD\u7559\u539F\u6761\u4EF6\u3002" },
     day: { type: "integer", nullable: true, description: "\u53EA\u586B\u76F8\u5BF9\u7B2C 0 \u5929\u7684\u660E\u786E\u6574\u6570\u3002\u672A\u77E5\u6216\u6D89\u53CA\u5E74\u3001\u6708\u8DE8\u5EA6\u65F6\u7528 null\u3002" }
@@ -63468,7 +63665,7 @@ function usageInfo(data) {
 }
 
 // src/hosts/sillytavern/workshop-model.ts
-var defaults = { model: "story", mode: "tools" };
+var defaults2 = { model: "story", mode: "tools" };
 function modelChoices() {
   const c = ctx();
   let name4 = c.mainApi || "\u5F53\u524D\u8FDE\u63A5";
@@ -63496,7 +63693,7 @@ function preferences2(scope2, value) {
     if (typeof saved?.model === "string" && ["tools", "native", "json", "read"].includes(saved.mode)) return saved;
   } catch {
   }
-  return value || { ...defaults };
+  return value || { ...defaults2 };
 }
 var str2 = { type: "string" };
 var start = { type: "integer", minimum: 0 };
@@ -63556,7 +63753,7 @@ function toolResult(calls2) {
   }
   return JSON.stringify({ search: search2, read: read2 });
 }
-async function openAI(signal, rec, choice3 = defaults, init2 = false, atlas) {
+async function openAI(signal, rec, choice3 = defaults2, init2 = false, atlas) {
   const { model, mode } = choice3;
   const label4 = modelChoices().find((o) => o.id === model)?.label;
   if (!label4) throw Error("\u6240\u9009\u8FDE\u63A5\u5DF2\u4E0D\u5B58\u5728\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u5DE5\u4F5C\u53F0\u6A21\u578B");
@@ -65750,7 +65947,25 @@ function offset(period, origin) {
   const endDay = epoch2(year, targetMonth + 1, 0) - epoch2(year, targetMonth, 0);
   return Math.abs(epoch2(year, targetMonth, Math.min(d, endDay)) - epoch2(y, m - 1, d));
 }
-function relative(item3, body2, at, origin) {
+var framing = /提及|追忆|回想|询问|查阅|讲述|调查|坦白|听闻|回忆起|忆起|谈起|获悉|目睹|进入.{0,8}(?:回忆|记忆)|阅读.{0,8}(?:档案|记录|日记)|据载|传说|传闻|曾听说|回溯|看到.{0,6}往事/;
+var flashbackCue = /回忆|记忆|追忆|回想|忆起|回溯|往事|幻境|幻象|梦境/;
+var artifactCue = /封条|遗物|古籍|石碑|档案|记录|日记|账本|遗迹|建造|铸造|留下|文物|器物|残骸|老旧|诞生/;
+var deadlineCue = /将于|计划|约定|倒计时|期限|截止|预计/;
+function windowHasFraming(source, label4) {
+  const s = source.normalize("NFKC"), target = label4.normalize("NFKC");
+  if (!target) return;
+  for (let i = s.indexOf(target); i >= 0; i = s.indexOf(target, i + target.length)) {
+    const win = s.slice(Math.max(0, i - 40), i + target.length + 40);
+    if (framing.test(win)) return win;
+  }
+}
+function recordRef(refs, period, origin, ctx2) {
+  const days = offset(period, origin);
+  const daysBefore = period.past && Number.isSafeInteger(days) && days > 0 && days <= 3e6 ? days : void 0;
+  const role2 = !period.past ? deadlineCue.test(ctx2) ? "deadline" : "mentioned" : flashbackCue.test(ctx2) ? "flashback_content" : artifactCue.test(ctx2) ? "artifact_age" : "mentioned";
+  if (!refs.some((r) => r.label === period.label && r.role === role2)) refs.push({ label: period.label, ...daysBefore != null ? { daysBefore } : {}, role: role2 });
+}
+function relative(item3, body2, at, origin, refs) {
   const before = body2.slice(Math.max(0, at - 700), at), after = body2.slice(at, at + item3.quote.length);
   const paragraph = before.split(/[。！？\n]/).at(-1).slice(-110) + after;
   const title3 = before.split("\n").reverse().find((x) => /^\s*(?:#{1,6}\s|[\d一二三四五六七八九十]+[.、])/.test(x)) ?? "";
@@ -65762,33 +65977,49 @@ function relative(item3, body2, at, origin) {
   if (!time && fromQuote && hint && fromQuote.n === hint.n && fromQuote.past === hint.past && fromQuote.unit === hint.unit) time = fromQuote;
   if (!time && /^(?:[-*>\s]*)(?:约|大约)?(?:[零〇一二两三四五六七八九十百千万\d]+)/.test(paragraph)) time = fromQuote;
   if (!time) {
+    if (hint) {
+      const win = framing.test(item3.name) ? text2 : windowHasFraming(item3.text, hint.label);
+      if (win) recordRef(refs, hint, origin, win);
+    }
     if (/(?:次日|翌日|隔天|第二天)/.test(text2) && /(?:次日|翌日|隔天|第二天)/.test(paragraph))
       return { after: 1, label: "\u6B21\u65E5" };
     return;
   }
-  if (!anchor && /提及|追忆|回想|询问|查阅|讲述|调查|坦白|听闻|回忆起|忆起|谈起|获悉|目睹.*回忆/.test(item3.name)) return;
+  if (!anchor) {
+    const win = framing.test(item3.name) ? text2 : windowHasFraming(item3.text, time.label) ?? (!item3.text.normalize("NFKC").includes(time.label) ? windowHasFraming(paragraph, time.label) : void 0);
+    if (win) {
+      recordRef(refs, time, origin, win);
+      return;
+    }
+  }
   const days = offset(time, origin);
   if (!Number.isSafeInteger(days) || days <= 0 || days > 3e6) return;
   return time.past ? { before: days, label: time.label, ...time.minimum ? { minimum: true } : {} } : { after: days, label: time.label };
 }
 function storySection(u) {
-  return /<Story_|主线事件|主线任务|章节梗概|剧情大纲|原作剧情|主线剧情|メインストーリー|\bmain (?:quest|story|event|plot)\b|(?:chapter|episode|act)\s*\d+|第[零〇一二两三四五六七八九十百千万\d]+[章回幕]/i.test(u.refs[0].title + " " + u.body);
+  return /<Story_|主线事件|主线任务|章节梗概|剧情大纲|原作剧情|主线剧情|メインストーリー|\bmain (?:quest|story|event|plot)\b|(?:chapter|episode|act)\s*\d+|第[零〇一二两三四五六七八九十百千万\d]+[章回幕]|[上中下前后][篇卷]|\b(?:prologue|epilogue)\b/i.test(u.refs[0].title + " " + u.body);
 }
+var subPartRank = { \u524D: 1, \u4E0A: 1, \u4E2D: 2, \u540E: 3, \u4E0B: 3 };
 function chronology(u, item3, origin) {
   const ref = u.refs[0], name4 = ref.title.normalize("NFKC"), at = u.body.indexOf(item3.quote);
   const chapter2 = /(?:第([零〇一二两三四五六七八九十百千万\d]+)[章回幕]|(?:chapter|episode|act)\s*(\d+))/i.exec(name4);
   const version = /(?:^|[^\d])v?(\d{1,3})\.(\d{1,3})(?![\d.])/i.exec(name4);
   const segment = /\b(?:P|Part)\s*(\d+)\b/i.exec(name4);
-  const plot = !!(chapter2 || segment || /<Story_|主线事件|章节梗概|剧情大纲|原作剧情|主线剧情/i.test(u.body) || item3.kind === "quest");
+  const subPart = /([上中下前后])[篇卷]/.exec(name4);
+  const subRank = subPart ? subPartRank[subPart[1]] ?? 0 : 0;
+  const prologue = /\bprologue\b/i.test(name4), epilogue = /\bepilogue\b/i.test(name4);
+  const plot = !!(chapter2 || segment || subRank || prologue || epilogue || /<Story_|主线事件|章节梗概|剧情大纲|原作剧情|主线剧情/i.test(u.body) || item3.kind === "quest");
   const release = plot && version ? Number(version[1]) * 1e4 + Number(version[2]) : null;
-  const stage = release ?? (chapter2 ? amount3(chapter2[1] || chapter2[2]) : null);
-  const part = segment ? Number(segment[1]) : chapter2 && release != null ? amount3(chapter2[1] || chapter2[2]) : 0;
+  const stage = release ?? (chapter2 ? amount3(chapter2[1] || chapter2[2]) : prologue ? 0 : epilogue ? 9999 : null);
+  const basePart = segment ? Number(segment[1]) : chapter2 && release != null ? amount3(chapter2[1] || chapter2[2]) : 0;
+  const part = subRank ? basePart ? basePart + subRank * 0.1 : subRank : basePart;
   const side2 = /支线|伴星|番外|外传|side\s*(?:story|quest)/i.test(name4);
   const thread = stage != null ? JSON.stringify([ref.book, release != null, stage, side2]) : "";
   const overview2 = /(?:梗概|提要|概述|大纲|摘要|summary)/i.test(name4) || /^\s*梗概[：:]/m.test(u.body);
-  const timing2 = relative(item3, u.body, at, origin);
+  const referencedTimes = [];
+  const timing2 = relative(item3, u.body, at, origin, referencedTimes);
   const memory2 = /回忆|追忆|记忆中|回溯|幻象|梦境|预言|幻影|幻梦|昔日|往事|追溯|倒叙|讲述.*过去/.test(item3.name + " " + item3.text + " " + item3.quote);
-  return { stage, part, thread, side: side2, overview: overview2, plot, memory: memory2, timing: timing2, at };
+  return { stage, part, thread, side: side2, overview: overview2, plot, memory: memory2, timing: timing2, referencedTimes, at };
 }
 
 // src/hosts/sillytavern/world-draft.ts
@@ -66124,10 +66355,14 @@ function readTimeReview(raw2, e, c) {
 }
 
 // src/hosts/sillytavern/atlas-original.ts
+var strictCondition = /如果|假如|若|否则|选择|选项|分支|好感|达成条件|玩家|变量|解锁|持有|判定|未完成|(?:getvar|stat_data|unlock|branch|choice|player)\b|[><≥≤=!&|{}]/i;
+var hardCondition = /选项|分支|好感|达成条件|玩家|变量|解锁|持有|判定|未完成|(?:getvar|stat_data|unlock|branch|choice|player)\b|[><≥≤=!&|{}]/i;
+var quotedDialogue = /“[^”\r\n]*”|「[^」\r\n]*」|『[^』\r\n]*』|"(?:[^"\\\r\n]|\\.)*"/g;
 function linearBeat(item3, unit2) {
   if (item3.kind !== "quest" || !item3.condition?.trim()) return false;
   const condition2 = item3.condition.trim();
-  if (/如果|假如|若|否则|选择|选项|分支|好感|达成条件|玩家|变量|解锁|持有|判定|未完成|(?:getvar|stat_data|unlock|branch|choice|player)\b|[><≥≤=!&|{}]/i.test(condition2 + " " + item3.text + " " + item3.quote)) return false;
+  const narrativeText = item3.text.replace(quotedDialogue, "");
+  if (strictCondition.test(condition2) || strictCondition.test(narrativeText) || hardCondition.test(item3.quote)) return false;
   if (/^原作进程(?:$|·.+)/.test(condition2)) return true;
   if (!/(?:<Story_|主线事件|章节梗概|剧情大纲|原作剧情|主线剧情)/i.test(unit2.body + " " + unit2.refs[0].title)) return false;
   if (/^(?:进入|开始|抵达)?(?:原作|本章|主线|剧情|本节|第[零〇一二两三四五六七八九十百\d]+[章回节幕])(?:剧情)?(?:开场|开始|起点|开启|开篇|推进|进行中)?[。.]?$/.test(condition2)) return true;
@@ -66143,7 +66378,7 @@ var template = /<%|%>|\{\{|\}\}|<(?:script|status|UpdateVariable|JSONPatch)|\b(?
 function outlines(u, b, covered) {
   const title3 = u.refs[0].title;
   if (b.edited || b.approved && !b.bulkApproved || b.items.some((i) => i.exclude) || sideStory.test(title3) || branch.test(title3) || template.test(u.body)) return [];
-  const companion = /伴星|同伴剧情|companion (?:story|quest)/i.test(title3);
+  const companion2 = /伴星|同伴剧情|companion (?:story|quest)/i.test(title3);
   const headings2 = [...u.body.matchAll(heading)];
   if (!headings2.length) return [];
   if (/^[ \t#*>-]*(?:[\[【]\s*)?(?:支线|可选任务|触发条件|解锁条件|达成条件|条件分支|side quest)\s*[：:】\]]/im.test(u.body.slice(0, headings2[0].index))) return [];
@@ -66180,22 +66415,25 @@ function outlines(u, b, covered) {
       people: [],
       place: "",
       keys: [name4],
-      condition: "\u539F\u4F5C\u8FDB\u7A0B\xB7\u672C\u7AE0" + (companion ? "\u4F34\u661F" : "\u4E3B\u7EBF") + "\u7B2C " + number3 + " \u5E55"
+      condition: "\u539F\u4F5C\u8FDB\u7A0B\xB7\u672C\u7AE0" + (companion2 ? "\u4F34\u661F" : "\u4E3B\u7EBF") + "\u7B2C " + number3 + " \u5E55"
     };
     if (!problems(item3, u).length) extra.push({ number: number3, item: item3 });
   }
   return extra;
 }
-function sequenceCandidates(units, cache, origin, blocked2) {
-  return collect2(units, cache, origin, blocked2, true);
+function sequenceCandidates(units, cache, origin, blocked2, onDrop) {
+  return collect2(units, cache, origin, blocked2, true, void 0, onDrop);
 }
-function originalCandidates(units, cache, origin, blocked2, warnings) {
-  return collect2(units, cache, origin, blocked2, false, warnings);
+function originalCandidates(units, cache, origin, blocked2, warnings, onDrop) {
+  return collect2(units, cache, origin, blocked2, false, warnings, onDrop);
 }
-function collect2(units, cache, origin, blocked2, sequence, warnings) {
+function collect2(units, cache, origin, blocked2, sequence, warnings, onDrop) {
   const label4 = origin ? [origin.y, String(origin.m).padStart(2, "0"), String(origin.d).padStart(2, "0")].join("-") : "";
   const list2 = [];
   const seen = /* @__PURE__ */ new Set();
+  const drop = (code, title3, detail, ref, id2) => {
+    onDrop?.({ stage: "candidate", code, title: title3, detail, ...ref ? { book: ref.book, uid: ref.uid, part: ref.part } : {}, ...id2 ? { id: id2 } : {} });
+  };
   let locked2 = 0, pending2 = 0, invalid2 = 0;
   let prior;
   for (const u of units) {
@@ -66203,10 +66441,12 @@ function collect2(units, cache, origin, blocked2, sequence, warnings) {
     if (b?.omitted || b?.deleted) continue;
     if (blocked2(u.hash) || !b?.reviewed) {
       pending2++;
+      drop("pending", u.refs[0]?.title || u.hash, blocked2(u.hash) ? "\u7247\u6BB5\u56DE\u6267\u672A\u6838\u5B9E\uFF0C\u5DF2\u9694\u79BB" : "\u7247\u6BB5\u5C1A\u672A\u5B8C\u6210\u7EC8\u5BA1", u.refs[0]);
       continue;
     }
     if (u.gate) {
       locked2++;
+      drop("locked", u.refs[0]?.title || u.hash, "\u7247\u6BB5\u542B\u672A\u89E3\u9501\u6761\u4EF6\u95E8\u63A7", u.refs[0]);
       continue;
     }
     const ref = u.refs[0];
@@ -66215,9 +66455,16 @@ function collect2(units, cache, origin, blocked2, sequence, warnings) {
     for (const [index, item3] of b.items.entries()) {
       if (item3.exclude) continue;
       const route = sequence && linearBeat(item3, u);
-      if (!route && (item3.kind !== "history" || item3.condition?.trim())) continue;
-      if (problems(item3, u).length) {
+      if (!route && (item3.kind !== "history" || item3.condition?.trim())) {
+        if (item3.kind === "quest" || item3.kind === "history" && item3.condition?.trim()) {
+          drop("linear_beat_rejected", item3.name || ref.title, !sequence && item3.kind === "quest" ? "\u624B\u9009\u6A21\u5F0F\u4EC5\u6536\u5F55\u65E0\u6761\u4EF6\u5386\u53F2" : item3.condition?.trim() ? "\u6761\u4EF6\u4E8B\u4EF6\u4E0D\u6EE1\u8DB3\u7EBF\u6027\u539F\u4F5C\u524D\u63D0\uFF1A" + item3.condition.trim().slice(0, 80) : "\u6761\u4EF6\u4E8B\u4EF6\u7F3A\u5C11\u524D\u63D0", ref);
+        }
+        continue;
+      }
+      const errs = problems(item3, u);
+      if (errs.length) {
         invalid2++;
+        drop("invalid", item3.name || ref.title, errs.join("\uFF1B"), ref);
         continue;
       }
       candidates3.push({ index, item: item3, route });
@@ -66226,7 +66473,10 @@ function collect2(units, cache, origin, blocked2, sequence, warnings) {
       candidates3.push({ index: -1, item: item3, number: number3, route: true });
     for (const { index, item: item3, number: number3, route } of candidates3) {
       const id2 = "ref_" + sha256(JSON.stringify(number3 ? ["outline", u.hash, number3] : [item3.name, item3.text, item3.result, item3.day, item3.time, ...route ? [item3.condition] : []])).slice(0, 24);
-      if (seen.has(id2)) continue;
+      if (seen.has(id2)) {
+        drop("duplicate_id", item3.name || ref.title, "\u4E0E\u5DF2\u6536\u5F55\u5019\u9009\u5185\u5BB9\u54C8\u5E0C\u91CD\u590D", ref, id2);
+        continue;
+      }
       seen.add(id2);
       const stamp5 = marks(item3.quote).find((m) => m.axis === "date" && m.lo === m.hi);
       const day3 = stamp5 && origin ? stamp5.lo - Math.round(Date.UTC(origin.y, origin.m - 1, origin.d) / 864e5) : item3.day;
@@ -66242,7 +66492,7 @@ function collect2(units, cache, origin, blocked2, sequence, warnings) {
       const source = ref.book + " \xB7 #" + ref.uid + " \xB7 \u7B2C " + ref.part + " \u6BB5";
       const row2 = { id: id2, title: item3.name, tick: tick2, summary: (route ? "\u539F\u4F5C\u53C2\u8003\uFF08" + item3.condition + "\uFF09\n" : "") + item3.text + "\n" + item3.result, source, timeNote: checkLabel(check3) };
       if (!sequence) row2.story = classifyStory(row2, { heading: ref.title, body: u.body, quote: item3.quote });
-      list2.push({ row: row2, index, check: check3, estimated: hasEstimate(check3), hash: u.hash, confirmed: !number3 && b.approved, issues: (warnings?.(u) ?? b.issues).join("\u3001"), quote: item3.quote, when: formatTick(tick2, origin), ...number3 ? { outline: item3 } : {} });
+      list2.push({ row: row2, index, check: check3, estimated: hasEstimate(check3), hash: u.hash, confirmed: !number3 && b.approved, issues: (warnings?.(u) ?? b.issues).join("\u3001"), quote: item3.quote, when: formatTick(tick2, origin), ...number3 ? { outline: item3 } : {}, ...u.refs.length > 1 ? { refs: u.refs.map((r) => ({ ...r })) } : {} });
     }
   }
   list2.sort((a, b) => a.row.tick - b.row.tick);
@@ -66354,11 +66604,14 @@ function linePrompt(book, step2, outline, budget, pending2) {
     const task2 = "\u6309\u7AE0\u8282\u3001\u4EBA\u7269\u7ECF\u5386\u3001\u660E\u793A\u65F6\u8DDD\u7406\u6E05\u5168\u4E66\u7684\u5148\u540E\uFF0C\u6CE8\u610F\u6897\u6982\u548C\u8BE6\u7AE0\u662F\u540C\u4E00\u6545\u4E8B\uFF0C\u56DE\u5FC6\u4E0E\u73B0\u5B9E\u5206\u5C42\u3002\u6BCF\u7EC4\u4E3A[\u7EC4\u53F7,\u6765\u6E90\u6807\u9898,\u4E8B\u4EF6\u5217\u8868]\u3002\u5217\u8868\u4E2D\u6BCF\u9879\u662F[\u6807\u9898,\u76F8\u5BF9\u65E5\u6216\u7A7A,\u53EF\u9009\u6458\u5F55]\u3002\u6BCF\u7EC4\u4EC5\u4EA4\u4E00\u884C\uFF0Cid \u662F\u7EC4\u53F7\uFF0Cday \u548C time \u4E3A\u7EC4\u5185\u5178\u578B\u4E8B\u4EF6\u7684\u8D77\u70B9\u5EFA\u8BAE\uFF0Ccause \u4E3A\u524D\u7F6E\u7EC4\u53F7\u6216 0\uFF0Cwhy \u6982\u62EC\u8BE5\u7EC4\u4E0E\u524D\u540E\u5267\u60C5\u7684\u8854\u63A5\u548C\u65F6\u95F4\u4F9D\u636E\uFF0860 \u5B57\u5185\uFF09\uFF0Cmerge \u4E3A 0\u3002";
     for (const length of [140, 80, 40, 20, 10, 0, -1, -2]) {
       if (length > 0 && size2 * (length + 12) > budget * 2) continue;
-      const chapters = ids.map((id2) => [id2, trim(groups3[id2 - 1][0].source, 36), groups3[id2 - 1].map((e) => [
-        e.name.slice(0, length === -2 ? 8 : length === -1 ? 14 : 24),
-        e.day ?? (e.interval?.before ? -e.interval.before : null),
-        ...length > 0 ? [trim(e.story, length)] : []
-      ])]);
+      const chapters = ids.map((id2) => {
+        const g = groups3[id2 - 1], hasPresent = g.some((e) => !e.memory);
+        return [id2, trim(g[0].source, 36), g.map((e) => [
+          e.name.slice(0, length === -2 ? 8 : length === -1 ? 14 : 24),
+          e.day ?? (!(hasPresent && e.memory) && e.interval?.before ? -e.interval.before : null),
+          ...length > 0 ? [trim(e.story, length)] : []
+        ])];
+      });
       const messages3 = directory2(task2, chapters);
       if (JSON.stringify(messages3).length <= budget) return messages3;
     }
@@ -66367,7 +66620,8 @@ function linePrompt(book, step2, outline, budget, pending2) {
       const chapters = ids.map((id2) => {
         const g = groups3[id2 - 1];
         const context2 = g.length > 1 ? [g[0].name, g.at(-1).name] : [g[0].name];
-        const anchor = g.find((e) => e.day != null || e.interval?.before);
+        const hasPresent = g.some((e) => !e.memory);
+        const anchor = g.find((e) => e.day != null || !(hasPresent && e.memory) && e.interval?.before);
         return [id2, [trim(g[0].source, n), ...context2.map((k) => trim(k, n))].join(" / ") + (anchor ? " D" + (anchor.day ?? -anchor.interval.before) : "")];
       });
       const messages3 = directory2(summary, chapters);
@@ -66549,7 +66803,7 @@ function arrange2(book, saved, old = [], omissions = []) {
   const causes = /* @__PURE__ */ new Map();
   const units = new Map(book.safe.map((u) => [u.hash, u]));
   const intervals = book.timing.map((x, i) => nearbyYear(units.get(book.list[i].hash), book.list[i], x.at, book.origin, x.timing));
-  const guides = /* @__PURE__ */ new Map(), centers = /* @__PURE__ */ new Map();
+  const guides = /* @__PURE__ */ new Map(), presentGuides = /* @__PURE__ */ new Map(), centers = /* @__PURE__ */ new Map();
   const year = book.origin?.y;
   const wrongYear = /* @__PURE__ */ new Set();
   const yearCount = [...guide2.values()].filter((g) => g.day === year).length;
@@ -66581,8 +66835,16 @@ function arrange2(book, saved, old = [], omissions = []) {
     const days = guides.get(thread) || [];
     days.push(start2.day);
     guides.set(thread, days);
+    if (group.some((e) => !e.memory)) {
+      const live = presentGuides.get(thread) || [];
+      live.push(start2.day);
+      presentGuides.set(thread, live);
+    }
   }
-  for (const [thread, days] of guides) centers.set(thread, days.sort((a, b) => a - b)[Math.floor(days.length / 2)]);
+  for (const [thread, days] of guides) {
+    const pool = (presentGuides.get(thread)?.length ? presentGuides.get(thread) : days).slice().sort((a, b) => a - b);
+    centers.set(thread, pool[Math.floor(pool.length / 2)]);
+  }
   const zeroes = /* @__PURE__ */ new Map(), anchored = /* @__PURE__ */ new Set();
   for (const [i, x] of book.timing.entries()) {
     const anchor = centers.get(x.thread), a = answers.get(i + 1);
@@ -66590,6 +66852,7 @@ function arrange2(book, saved, old = [], omissions = []) {
     if (!a.day) zeroes.set(x.thread, (zeroes.get(x.thread) || 0) + 1);
     if (Math.abs(a.day - anchor) <= 2) anchored.add(x.thread);
   }
+  const keptCurrent = /* @__PURE__ */ new Set();
   const entries = book.list.map((cue, i) => {
     const a = answers.get(i + 1), row2 = { ...cue.row }, prev = existing.get(row2.id), src = book.lines[i], info = book.timing[i];
     if (prev?.edited) return { row: { ...prev }, cue, state: "edited", omit: ignored.has(row2.id), reason: prev.editNote || "\u624B\u52A8\u4FEE\u8BA2" };
@@ -66600,8 +66863,11 @@ function arrange2(book, saved, old = [], omissions = []) {
     const interval2 = intervals[i], center2 = centers.get(info.thread);
     const action3 = src.story.replace(/^原作参考（[^\n）]+）\s*/, "");
     const year2 = /^(?:约)?[零〇一二两三四五六七八九十百千万\d]+(?:余|多)?(?:年|个?月|周|天|日)(?:之)?前/;
-    const current = interval2?.before && src.day == null && info.plot && a && (center2 == null || Math.abs(center2 - a.day) < 30) && (src.route || /推断|调查|查阅|提及|推测|汇合|并行|确认/.test(a.why)) && (!year2.test(src.name) && !year2.test(action3) || /旧景重现|进入.{0,12}旧景|穿过裂隙|坠入蜃境/.test(action3)) && !/属旧事|旧事另排|回忆另排|非当下发生/.test(a.why);
-    if (current) intervals[i] = void 0;
+    const current = interval2?.before && src.day == null && info.plot && a && (center2 == null || Math.abs(center2 - a.day) < 30) && (src.route || /推断|调查|查阅|提及|推测|汇合|并行|确认/.test(a.why)) && (!year2.test(src.name) && !year2.test(action3) || /进入.{0,10}(?:回忆|记忆|往昔|幻境|梦境)|(?:回忆|记忆|历史)影像|重现.{0,6}(?:过往|往事)/.test(action3)) && !/属旧事|旧事另排|回忆另排|非当下发生/.test(a.why);
+    if (current) {
+      intervals[i] = void 0;
+      keptCurrent.add(row2.id);
+    }
     const before = intervals[i]?.before;
     const reset = a?.day === 0 && src.day == null && !intervals[i] && anchored.has(info.thread) && (zeroes.get(info.thread) || 0) >= 3;
     const suggested = reset ? centers.get(info.thread) : a?.day ?? date2(provisional);
@@ -66657,7 +66923,7 @@ function arrange2(book, saved, old = [], omissions = []) {
     const prior = lastScene.get(arc);
     const chapter2 = centers.get(x.thread), why = answers.get(i + 1)?.why || "";
     const offset2 = chapter2 != null ? date2(r.tick) - chapter2 : prior ? date2(r.tick) - date2(prior.row.tick) : 0;
-    if (intervals[i]?.before || x.plot && answers.has(i + 1) && (offset2 < -30 || offset2 < -1 && (x.memory || /回忆|旧事|前史|往事|昔日|幼年|童年|当年|年前|记忆影像/.test(why)))) {
+    if (intervals[i]?.before || !keptCurrent.has(r.id) && x.plot && answers.has(i + 1) && (offset2 < -30 || offset2 < -1 && (x.memory || /回忆|旧事|前史|往事|昔日|幼年|童年|当年|年前|记忆影像/.test(why)))) {
       detached.add(r.id);
       if (!intervals[i]?.before) annotate(e, "\u4FDD\u7559\u65E7\u4E8B\u65F6\u95F4\uFF0C\u4E0D\u987A\u5EF6\u5230\u5F53\u524D\u573A\u666F");
       continue;
@@ -66797,7 +67063,49 @@ function classifyEntries(book, entries) {
     e.row = { ...e.row, story };
   }
 }
-var storyTag = /<Story_v?(\d{1,3})\.(\d{1,3})_(?:Brief|Part_(\d{1,4}))\s*>/i;
+var storyTag = /<Story_v?(\d{1,3})\.(\d{1,3})_(Brief|Part_(\d{1,4}))(?:\s*\/?>)?/i;
+var briefTag = /<Story_[^>\n]*_Brief(?:\s*\/?>)?/i;
+var subPartRank2 = { \u524D: 1, \u4E0A: 1, \u4E2D: 2, \u540E: 3, \u4E0B: 3 };
+function extractChapterTag(text2) {
+  const s = text2.normalize("NFKC");
+  const tag3 = storyTag.exec(s);
+  const overview2 = !!tag3 && /^brief$/i.test(tag3[3]) || briefTag.test(s);
+  const sub = /([上中下前后])[篇卷]/.exec(s);
+  const subRank = sub ? subPartRank2[sub[1]] ?? 0 : 0;
+  if (tag3) {
+    const stage2 = Number(tag3[1]) * 1e4 + Number(tag3[2]);
+    const base3 = tag3[4] ? Number(tag3[4]) : 0;
+    return { stage: stage2, part: base3 ? subRank ? base3 + subRank * 0.1 : base3 : subRank, release: true, overview: overview2 };
+  }
+  const ch = /(?:第([零〇一二两三四五六七八九十百千万\d]+)[章回幕]|(?:chapter|episode|act)\s*(\d+))/i.exec(s);
+  const partMatch = /\bpart\s*(\d+)\b/i.exec(s);
+  if (!ch && !partMatch && !subRank && !overview2) return null;
+  const stage = ch ? amount3(ch[1] || ch[2]) : null;
+  const base2 = partMatch ? Number(partMatch[1]) : 0;
+  return { stage, part: base2 ? subRank ? base2 + subRank * 0.1 : base2 : subRank, release: false, overview: overview2 };
+}
+function normTitle(s) {
+  return s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+}
+function titleDice(a, b) {
+  const x = normTitle(a), y = normTitle(b);
+  if (!x || !y) return 0;
+  if (x === y) return 1;
+  if (Math.min(x.length, y.length) >= 3 && (x.includes(y) || y.includes(x))) return 0.85;
+  if (x.length < 2 || y.length < 2) return 0;
+  const grams2 = (s) => {
+    const m = /* @__PURE__ */ new Map();
+    for (let i = 0; i < s.length - 1; i++) {
+      const g = s.slice(i, i + 2);
+      m.set(g, (m.get(g) || 0) + 1);
+    }
+    return m;
+  };
+  const ga = grams2(x), gb = grams2(y);
+  let hit2 = 0;
+  for (const [g, c] of ga) hit2 += Math.min(c, gb.get(g) || 0);
+  return 2 * hit2 / (x.length - 1 + (y.length - 1));
+}
 function preserveApplied(entries, old, missing) {
   const saved = new Map(old.map((r) => [r.id, r]));
   for (const e of entries) {
@@ -66809,25 +67117,33 @@ function preserveApplied(entries, old, missing) {
     if (e.state === "fallback" && prior.timeNote.includes("AI \u63A8\u5B9A")) e.state = "ai";
   }
 }
-function chapterOrder(book, cache, entries, baseline) {
+function chapterOrder(book, cache, entries, baseline, onDrop) {
   const units = new Map(book.safe.map((u, i) => [u.hash, { u, i }]));
   const meta = new Map(book.list.map((cue, i) => [cue.row.id, book.timing[i]]));
   const scenes = entries.flatMap((e) => {
     if (e.omit) return [];
     const unit2 = units.get(e.cue.hash);
-    if (!unit2 || unit2.u.gate) return [];
+    if (!unit2) return [];
+    if (unit2.u.gate) {
+      const ref = unit2.u.refs[0];
+      onDrop?.({ stage: "order", code: "gated", title: e.row.title, detail: "\u7247\u6BB5\u542B\u672A\u89E3\u9501\u6761\u4EF6\u95E8\u63A7", ...ref ? { book: ref.book, uid: ref.uid, part: ref.part } : {}, id: e.row.id });
+      return [];
+    }
     const { u, i } = unit2;
     const item3 = e.cue.outline ?? cache[u.hash]?.items[e.cue.index];
     const t2 = meta.get(e.row.id) ?? (item3 && chronology(u, item3, book.origin));
     if (!t2) return [];
     return [{ row: e.row, u, i, t: t2, route: item3?.kind === "quest", index: e.cue.index, reason: e.reason }];
   });
-  return orderChapters(scenes, baseline);
+  return orderChapters(scenes, baseline, onDrop);
 }
 function isVerifiedMain(row2, story, baseline) {
   return story.kind === "main" && !!(story.manual || row2.story?.kind === "main" && (/核对/.test(row2.story.reason || "") || baseline?.has(row2.id)));
 }
-function orderChapters(input2, baseline) {
+function orderChapters(input2, baseline, onDrop) {
+  const drop = (code, title3, detail, ref, id2) => {
+    onDrop?.({ stage: "order", code, title: title3, detail, ...ref ? { book: ref.book, uid: ref.uid, part: ref.part } : {}, ...id2 ? { id: id2 } : {} });
+  };
   const books = new Map([...new Set(input2.map((s) => s.u.refs[0].book))].map((name4, i) => [name4, i]));
   const first = /* @__PURE__ */ new Map();
   const headings2 = /* @__PURE__ */ new Map();
@@ -66845,29 +67161,69 @@ function orderChapters(input2, baseline) {
   }
   const scenes = input2.flatMap(({ row: row2, u, i, t: t2, route, index, reason }) => {
     const ref = u.refs[0];
-    if (u.gate) return [];
+    if (u.gate) {
+      drop("gated", row2.title, "\u7247\u6BB5\u542B\u672A\u89E3\u9501\u6761\u4EF6\u95E8\u63A7", ref, row2.id);
+      return [];
+    }
     const story = classifyStory(row2, { heading: ref.title, body: u.body, route });
-    if (story.kind !== "main") return [];
+    if (story.kind !== "main") {
+      drop("non_main", row2.title, "\u5206\u7C7B\u4E3A " + story.kind + " \xB7 " + (story.reason || ""), ref, row2.id);
+      return [];
+    }
     const verified = isVerifiedMain(row2, story, baseline);
-    if (!verified && (row2.timeNote.includes("\u539F\u6587\u65F6\u8DDD\u63A8\u5B9A") || reason.includes("\u4FDD\u7559\u65E7\u4E8B\u65F6\u95F4") || !route && !storySection(u) && !(t2.plot && t2.stage != null))) return [];
-    const tag3 = storyTag.exec(u.body) ?? storyTag.exec(ref.title);
-    const stage = t2.stage ?? (tag3 ? Number(tag3[1]) * 1e4 + Number(tag3[2]) : null);
-    const part = t2.part || (tag3?.[3] ? Number(tag3[3]) : 0);
-    const overview2 = t2.overview || /<Story_[^>\n]*_Brief\s*>/i.test(u.body + " " + ref.title);
-    const thread = t2.thread || (tag3 ? JSON.stringify([ref.book, true, stage, false]) : "");
+    if (!verified) {
+      if (row2.timeNote.includes("\u539F\u6587\u65F6\u8DDD\u63A8\u5B9A")) {
+        drop("relative_time_estimate", row2.title, "\u65E5\u671F\u6765\u81EA\u539F\u6587\u65F6\u8DDD\u63A8\u5B9A\uFF0C\u672A\u5165\u4E3B\u7EBF\u987A\u4F4D", ref, row2.id);
+        return [];
+      }
+      if (reason.includes("\u4FDD\u7559\u65E7\u4E8B\u65F6\u95F4")) {
+        drop("detached_past", row2.title, "\u6807\u8BB0\u4E3A\u4FDD\u7559\u65E7\u4E8B\u65F6\u95F4\uFF0C\u672A\u5165\u4E3B\u7EBF\u987A\u4F4D", ref, row2.id);
+        return [];
+      }
+      if (!route && !storySection(u) && !(t2.plot && t2.stage != null)) {
+        drop("not_story_section", row2.title, "\u7F3A\u5C11\u5267\u60C5\u7AE0\u8282\u6216\u7EBF\u6027\u539F\u4F5C\u6807\u8BB0", ref, row2.id);
+        return [];
+      }
+    }
+    const rawTag = storyTag.exec(u.body)?.[0] ?? storyTag.exec(ref.title)?.[0];
+    const tag3 = rawTag ? extractChapterTag(rawTag) : extractChapterTag(ref.title);
+    const stage = t2.stage ?? tag3?.stage ?? null;
+    const part = t2.part || (tag3?.part || 0);
+    const overview2 = t2.overview || !!tag3?.overview || briefTag.test(u.body + " " + ref.title);
+    const thread = t2.thread || (tag3 && stage != null ? JSON.stringify([ref.book, tag3.release, stage, false]) : "");
     const key2 = JSON.stringify([ref.book, ref.uid]);
     first.set(key2, Math.min(i, first.get(key2) ?? i));
     return [{ cue: { hash: u.hash, row: row2, index }, beat: explicitBeat(u, row2.title), at: t2.at, ref, key: key2, book: books.get(ref.book), stage, part, overview: overview2, thread, route: route || verified }];
   });
-  const detailed = new Set(scenes.filter((s) => !s.overview).map((s) => s.thread).filter(Boolean));
-  const candidates3 = scenes.filter((s) => !s.overview || !s.thread || !detailed.has(s.thread));
+  const detailedByThread = /* @__PURE__ */ new Map();
+  for (const s of scenes) if (!s.overview && s.thread) {
+    const arr = detailedByThread.get(s.thread) || [];
+    arr.push(s);
+    detailedByThread.set(s.thread, arr);
+  }
+  const candidates3 = scenes.filter((s) => {
+    if (!s.overview || !s.thread) return true;
+    const details = detailedByThread.get(s.thread) || [];
+    const covered = details.length >= 2 || details.some((d) => titleDice(d.cue.row.title, s.cue.row.title) >= 0.55);
+    if (covered) {
+      drop("overview_covered", s.cue.row.title, details.length >= 2 ? "\u540C\u7AE0\u5DF2\u6709 " + details.length + " \u6761\u8BE6\u7AE0\u5E55\u6B21\u8986\u76D6\u6897\u6982" : "\u540C\u7AE0\u8BE6\u7AE0\u5DF2\u6709\u91CD\u5408\u6807\u9898\u5E55\u6B21\u8986\u76D6", s.ref, s.cue.row.id);
+      return false;
+    }
+    return true;
+  });
   const distinct = new Set(compactScenes(candidates3.map((s) => s.cue.row), candidates3.map((s) => s.cue.row.id)));
   const numbered = /* @__PURE__ */ new Map();
   const lines2 = candidates3.filter((s) => {
-    if (!distinct.has(s.cue.row.id)) return false;
+    if (!distinct.has(s.cue.row.id)) {
+      drop("duplicate_compact", s.cue.row.title, "\u540C\u6E90\u6807\u9898\u4E0E\u6458\u8981\u524D\u6BB5\u91CD\u590D\uFF0C\u5DF2\u6298\u53E0", s.ref, s.cue.row.id);
+      return false;
+    }
     if (s.beat < 0) return true;
     const key2 = JSON.stringify([s.cue.hash, s.beat, s.cue.row.title]);
-    if (numbered.has(key2)) return false;
+    if (numbered.has(key2)) {
+      drop("duplicate_numbered", s.cue.row.title, "\u540C\u6E90\u7F16\u53F7\u4E0E\u6807\u9898\u91CD\u590D\uFF0C\u5DF2\u6298\u53E0", s.ref, s.cue.row.id);
+      return false;
+    }
     numbered.set(key2, s);
     return true;
   });
@@ -66883,11 +67239,30 @@ function orderChapters(input2, baseline) {
     indices.forEach((i, k) => lines2[i] = ranked2[k]);
   }
   const { sorted, previous } = sceneOrder(lines2.map((s) => s.cue));
-  const routed = new Set(lines2.filter((s) => s.route).map((s) => s.thread || s.key));
+  const routedByScope = /* @__PURE__ */ new Map();
+  const historyCountByScope = /* @__PURE__ */ new Map();
+  for (const s of lines2) {
+    const scope2 = s.thread || s.key;
+    if (s.route) {
+      const arr = routedByScope.get(scope2) || [];
+      arr.push(s);
+      routedByScope.set(scope2, arr);
+    } else historyCountByScope.set(scope2, (historyCountByScope.get(scope2) || 0) + 1);
+  }
   const named2 = new Set(previous.values());
   const ids = sorted.filter((i) => {
     const s = lines2[i];
-    return s.route || named2.has(i) || !routed.has(s.thread || s.key);
+    if (s.route || named2.has(i)) return true;
+    const scope2 = s.thread || s.key;
+    const peers2 = routedByScope.get(scope2) || [];
+    if (!peers2.length) return true;
+    const overlap2 = peers2.some((r) => titleDice(r.cue.row.title, s.cue.row.title) >= 0.72);
+    const majority = s.beat < 0 && peers2.length >= 2 && peers2.length > (historyCountByScope.get(scope2) || 0);
+    if (overlap2 || majority) {
+      drop("routed_superseded", s.cue.row.title, overlap2 ? "\u4E0E\u540C\u7AE0\u7EBF\u6027\u539F\u4F5C\u5E55\u6B21\u6807\u9898\u9AD8\u5EA6\u91CD\u5408\uFF0C\u5DF2\u88AB\u66FF\u4EE3" : "\u540C\u7AE0\u5DF2\u7531\u591A\u6570\u7EBF\u6027\u539F\u4F5C\u5E55\u6B21\u8986\u76D6\uFF08\u65E0\u7F16\u53F7\u672A\u70B9\u540D\u5386\u53F2\uFF09", s.ref, s.cue.row.id);
+      return false;
+    }
+    return true;
   }).map((i) => lines2[i].cue.row.id);
   return ids;
 }
@@ -67034,7 +67409,7 @@ function storyCatalogue(pane, rows, saved, classes, current) {
     return { row: row2, kind, reason, key: key2, rank: ranks.get(row2.id) };
   });
   const ordered = all.filter((x) => x.rank).sort((a, b) => a.rank - b.rank);
-  const kinds2 = ["all", "main", "side", "past", "fiction", "unknown"];
+  const kinds2 = ["all", "main", "side", "past", "fiction", "rule", "unknown"];
   let scope2 = ordered.length ? ordered : all, selected = "all", index = 0;
   pane.innerHTML = `<aside><b>\u5206\u7C7B\u9884\u89C8 \xB7 \u542B\u5267\u900F</b>
     <p>\u672C\u673A\u67E5\u770B\uFF0C\u4E0D\u8C03\u7528\u6A21\u578B\u3002\u4FDD\u7559\u987A\u4F4D\u3001\u8FDB\u5EA6\u548C\u672A\u4FDD\u5B58\u7684\u4FEE\u6539\u3002</p>
@@ -68312,7 +68687,7 @@ var Session = class {
   host;
   lore;
   store;
-  choice = { ...defaults };
+  choice = { ...defaults2 };
   id;
   source;
   entries;
@@ -70039,32 +70414,46 @@ var marker2 = /<%|%>|\{\{|\}\}|<(?:script|status|UpdateVariable|JSONPatch)|\b(?:
 var option4 = /分支|支线|番外|外传|选项|可选(?:择|任务)|玩家|好感|达成条件|触发条件|解锁|持有|判定|未完成|变量|选择(?:路线|[AB甲乙一二\d])|路线[一二三四五六甲乙丙ABC\d]|结局[一二三四五六甲乙丙ABC\d]|\b(?:unlock|require[sd]?|branch|choice|player|side\s*(?:story|quest))\b/i;
 var conditional2 = /如果|假如|倘若|否则|若|选择|[><≥≤=!&|{}]|\b(?:if|unless)\b/i;
 var startsBranch = /^[ \t>*-]*(?:如果|假如|若|倘若|否则|选择|当.*(?:达成|选择|满足|获得)|(?:if|unless)\b)/im;
+var quotedSpeech = /“[^”\r\n]*”|「[^」\r\n]*」|『[^』\r\n]*』|"(?:[^"\\\r\n]|\\.)*"/g;
 function sections(u) {
   const index = /* @__PURE__ */ new Map();
   for (const m of u.body.matchAll(/^[ \t]*(\d{1,4})[.、)．][ \t]*(?:主线事件|原作剧情|主线剧情|原作事件)\d*[：:][ \t]*([^\r\n]{1,100})$/gm))
     index.set(m[1], m[2].trim());
-  const heads = [...u.body.matchAll(/^[ \t#*:>-]*(?:主线事件|原作剧情|主线剧情|原作事件)[ \t]*(\d{1,4})[：:][ \t]*([^\r\n]{1,110})$/gm)];
-  return heads.map((m, i) => {
+  const heads = [...u.body.matchAll(/^[ \t#*:>-]*(?:主线事件|原作剧情|主线剧情|原作事件|事件)[ \t]*(\d{1,4})[ \t]*[：:][ \t]*([^\r\n]{1,110})$/gm)];
+  const raw2 = heads.map((m, i) => {
     const title3 = m[2].replace(/[\s:*：]+$/, "").trim();
     const section3 = u.body.slice(m.index, heads[i + 1]?.index);
-    return { section: section3, title: title3, number: m[1], listed: index.get(m[1]) === title3 };
+    return { section: section3, title: title3, number: m[1] };
   });
+  const unindexed = index.size === 0 && raw2.length >= 2 && new Set(raw2.map((s) => s.number)).size === raw2.length;
+  return raw2.map((s) => ({ ...s, listed: unindexed || index.get(s.number) === s.title, unindexed }));
 }
 function evidence2(item3, section3) {
   if (item3.exclude || item3.kind !== "quest" || !/^原作进程·\S/.test(item3.condition) || conditional2.test(item3.condition) || !item3.result || item3.quote.length < 4 || !section3.includes(item3.quote)) return false;
   const narrative = section3.split(/^[ \t>]*(?:区块目标|执行引导|引导内容|必然触发台词)/m, 1)[0];
   if (!/事件概况|事件概述|剧情梗概|事件概要/.test(narrative)) return false;
   const text2 = [item3.name, item3.condition, item3.text, item3.result, item3.quote, narrative].join("\n");
-  return !option4.test(text2) && !marker2.test(text2) && !startsBranch.test(text2) && !/^[ \t>*-]*(?:条件|前置条件|分支|选项|触发条件|解锁条件)[：:】\]]|(?:如果|若|当)[^。！？\n]{0,30}(?:选择|同意|拒绝|达成|满足|携带|完成|成功|失败|则)/m.test(section3);
+  const prose2 = text2.replace(quotedSpeech, ""), sectionProse = section3.replace(quotedSpeech, "");
+  return !option4.test(text2) && !marker2.test(text2) && !startsBranch.test(prose2) && !/^[ \t>*-]*(?:条件|前置条件|分支|选项|触发条件|解锁条件)[：:】\]]|(?:如果|若|当)[^。！？\n]{0,30}(?:选择|同意|拒绝|达成|满足|携带|完成|成功|失败|则)/m.test(sectionProse);
 }
 function near(before, after) {
   if (before == null) return after == null ? 480 : after - 1;
   if (after == null || after < before) return before + 1;
   return before + Math.min(1, after - before);
 }
-function recoverScenes(book, cache, entries, omissions = [], old = []) {
+function recoverScenes(book, cache, entries, omissions = [], old = [], onDrop) {
   const out = entries.slice(), prior = new Map(old.map((e) => [e.id, e]));
   const ids = /* @__PURE__ */ new Set([...omissions, ...entries.map((e) => e.row.id)]);
+  const threadTick = /* @__PURE__ */ new Map();
+  const meta = new Map(book.list.map((c, i) => [c.row.id, book.timing[i]]));
+  for (const e of entries) {
+    if (e.omit) continue;
+    const t2 = meta.get(e.row.id);
+    if (t2?.thread && !t2.overview) threadTick.set(t2.thread, Math.max(e.row.tick, threadTick.get(t2.thread) ?? -Infinity));
+  }
+  const drop = (code, title3, detail, ref) => {
+    onDrop?.({ stage: "order", code, title: title3, detail, book: ref.book, uid: ref.uid, part: ref.part });
+  };
   for (const u of book.safe) {
     const b = cache[u.hash], ref = u.refs[0];
     if (u.gate || !b?.reviewed || b.omitted || b.deleted || b.edited || b.approved && !b.bulkApproved || b.items.some((i) => i.exclude) || option4.test(ref.title) || marker2.test(u.body)) continue;
@@ -70073,25 +70462,60 @@ function recoverScenes(book, cache, entries, omissions = [], old = []) {
     const own = entries.filter((e) => e.cue.hash === u.hash);
     const matches3 = scenes.map((s) => own.filter((e) => e.cue.row.title === s.title || e.row.title === s.title || e.cue.quote.length >= 3 && s.section.includes(e.cue.quote)));
     const source = ref.book + " \xB7 #" + ref.uid + " \xB7 \u7B2C " + ref.part + " \u6BB5";
+    const recoverable = /* @__PURE__ */ new Map();
     for (const [i, { number: number3, title: title3, section: section3, listed }] of scenes.entries()) {
-      if (!listed || matches3[i].length || conditional2.test(title3) || scenes.some((s, j) => j !== i && s.number === number3)) continue;
+      if (matches3[i].length || conditional2.test(title3)) continue;
+      if (!listed) {
+        drop("recovery_unlisted", title3, "\u6807\u9898\u672A\u51FA\u73B0\u5728\u76EE\u5F55\u4E14\u4E0D\u6EE1\u8DB3\u65E0\u76EE\u5F55\u7F16\u53F7\u6761\u4EF6", ref);
+        continue;
+      }
+      if (scenes.some((s, j) => j !== i && s.number === number3)) {
+        drop("recovery_duplicate_number", title3, "\u573A\u666F\u7F16\u53F7 " + number3 + " \u91CD\u590D", ref);
+        continue;
+      }
       const found = b.items.filter((r) => r.name === title3 && evidence2(r, section3) && !problems(r, u).length);
-      if (found.length !== 1) continue;
+      if (found.length !== 1) {
+        drop("recovery_no_unique_item", title3, "\u672A\u627E\u5230\u552F\u4E00\u4E14\u901A\u8FC7\u6821\u9A8C\u7684\u5DF2\u5BA1\u6761\u76EE", ref);
+        continue;
+      }
       const item3 = found[0];
       const id2 = "ref_" + sha256(JSON.stringify([title3, item3.text, item3.result, item3.day, item3.time, item3.condition])).slice(0, 24);
       const outlineId = "ref_" + sha256(JSON.stringify(["outline", u.hash, number3])).slice(0, 24);
       if (ids.has(id2) || ids.has(outlineId) || prior.has(outlineId) || old.some((e) => e.source === source && e.id !== id2 && e.title === title3)) continue;
+      recoverable.set(i, { item: item3, id: id2 });
+    }
+    let wholeBase;
+    if (recoverable.size >= 2) {
+      const firstItem = recoverable.values().next().value.item;
+      const thread = chronology(u, firstItem, book.origin).thread;
+      const prevTick = thread ? threadTick.get(thread) : void 0;
+      wholeBase = prevTick != null ? prevTick + 1 : 480;
+    }
+    for (const [i, { number: number3, title: title3, unindexed }] of scenes.entries()) {
+      const rec = recoverable.get(i);
+      if (!rec) continue;
+      const { item: item3, id: id2 } = rec;
       const previous = matches3.slice(0, i).flat().reverse().filter((e) => !e.omit);
       const next = matches3.slice(i + 1).flat().filter((e) => !e.omit);
-      if (!previous.length && !next.length) continue;
-      const guess = near(previous[0]?.row.tick, next[0]?.row.tick);
+      let guess;
+      if (!previous.length && !next.length) {
+        if (wholeBase == null) {
+          drop("recovery_no_anchor", title3, "\u6574\u7AE0\u65E0\u5DF2\u5165\u7EBF\u5E55\u6B21\u4E14\u53EF\u6062\u590D\u573A\u666F\u4E0D\u8DB3 2 \u5E55", ref);
+          continue;
+        }
+        const rank = Number(number3);
+        guess = wholeBase + (Number.isFinite(rank) && rank > 0 ? rank - 1 : i);
+      } else {
+        guess = near(previous[0]?.row.tick, next[0]?.row.tick);
+      }
       const p = { id: u.hash, hash: u.hash, source: ref.book, chapter: ref.title, offset: 0, body: u.body, creative: false, status: "done" };
       const label4 = book.origin ? formatTick(0, book.origin).split(" ")[0] : "";
       const { when: when2, check: check3 } = fillTime({ quote: item3.quote }, p, label4);
       const day3 = check3.day === "text" ? when2.earliest.day : Math.floor(guess / 1440);
       const tick2 = day3 * 1440 + (check3.clock === "text" ? when2.earliest.minute : (guess % 1440 + 1440) % 1440);
       const saved = prior.get(id2);
-      const reason = saved?.edited ? saved.editNote || "\u624B\u52A8\u4FEE\u8BA2" : "\u539F\u6587\u7AE0\u8282\u76EE\u5F55\u3001\u4E3B\u7EBF\u6807\u9898\u548C\u5DF2\u5BA1\u5F15\u6587\u76F8\u7B26\u3002\u6309\u76F8\u90BB\u573A\u6B21\u8865\u6392\uFF0C\u672A\u63A8\u5B9A\u524D\u56E0\u3002";
+      const defaultReason = unindexed ? "\u65E0\u76EE\u5F55\u4F46\u6807\u9898\u7F16\u53F7\u5B8C\u6574\uFF0C\u4E0E\u5DF2\u5BA1\u5F15\u6587\u76F8\u7B26\u3002\u6309\u7AE0\u8282\u987A\u5E8F\u8865\u6392\uFF0C\u672A\u63A8\u5B9A\u524D\u56E0\u3002" : "\u539F\u6587\u7AE0\u8282\u76EE\u5F55\u3001\u4E3B\u7EBF\u6807\u9898\u548C\u5DF2\u5BA1\u5F15\u6587\u76F8\u7B26\u3002\u6309\u76F8\u90BB\u573A\u6B21\u8865\u6392\uFF0C\u672A\u63A8\u5B9A\u524D\u56E0\u3002";
+      const reason = saved?.edited ? saved.editNote || "\u624B\u52A8\u4FEE\u8BA2" : defaultReason;
       const row2 = {
         id: id2,
         title: title3,
@@ -71166,22 +71590,27 @@ function atlasDraft(title3, units, cache, brief = [], origin, base2) {
       const ref = u.refs[0], route = /^原作进程(?:$|·)/.test(r.condition) && linearBeat(r, u);
       const story = classifyStory(
         { title: r.name, summary: r.text + "\n" + r.result },
-        { heading: ref.title, body: u.body, quote: r.quote, route }
+        { heading: ref.title, body: u.body, quote: r.quote, route, itemKind: kind }
       );
-      if (story.kind === "fiction") {
+      const reality = story.reality ?? r.reality;
+      const isDream = reality === "dream_vision";
+      const isFiction = story.kind === "fiction" || reality === "in_world_fiction";
+      if (isFiction || isDream) {
         const { quote: quote2, exclude, ...record } = r;
-        const key3 = id("fiction", u.hash, record);
+        const key3 = id(isDream ? "dream" : "fiction", u.hash, record);
         if (sourceIds.has(key3)) continue;
         sourceIds.add(key3);
         const restricted = u.gate || kind === "secret" || r.condition && !route;
-        const name4 = !restricted && workName(u, r);
-        if (name4) entity("object", name4, refs, "\u4E16\u754C\u5185\u7684\u865A\u6784\u4F5C\u54C1\u3002");
+        if (!isDream) {
+          const name4 = !restricted && workName(u, r);
+          if (name4) entity("object", name4, refs, "\u4E16\u754C\u5185\u7684\u865A\u6784\u4F5C\u54C1\u3002");
+        }
         w.sources.push({
           id: key3,
           kind: "editorial",
-          title: restricted ? "\u6761\u4EF6\u8D44\u6599" : "\u865A\u6784\u4F5C\u54C1 \xB7 " + r.name,
+          title: restricted ? "\u6761\u4EF6\u8D44\u6599" : (isDream ? "\u68A6\u5883\u5E7B\u8C61 \xB7 " : "\u865A\u6784\u4F5C\u54C1 \xB7 ") + r.name,
           locator: ref.book + " \xB7 #" + ref.uid + " \xB7 \u7B2C " + ref.part + " \u6BB5",
-          notes: JSON.stringify({ version: 1, gate: u.gate, record })
+          notes: JSON.stringify({ version: 1, ...isDream ? { reality: "dream_vision" } : {}, gate: u.gate, record })
         });
         continue;
       }
@@ -71217,6 +71646,39 @@ function atlasDraft(title3, units, cache, brief = [], origin, base2) {
             notes: [r.text, r.result].filter(Boolean).join("\n")
           });
         }
+        continue;
+      }
+      if ((story.kind === "rule" || r.domain === "world_rule") && (kind === "history" || kind === "quest" && (!r.condition.trim() || route))) {
+        const ruleSrcId = id("story", u.hash, "rule", r.name, r.text, r.result);
+        if (!sourceIds.has(ruleSrcId)) {
+          sourceIds.add(ruleSrcId);
+          w.sources.push({
+            id: ruleSrcId,
+            kind: "editorial",
+            title: storyLabels.rule + " \xB7 " + r.name,
+            locator: ref.book + " \xB7 #" + ref.uid + " \xB7 \u7B2C " + ref.part + " \u6BB5",
+            notes: [r.text, r.result, r.condition ? "\u6761\u4EF6\uFF1A" + r.condition : "", story.reason ? "\u4F9D\u636E\uFF1A" + story.reason : ""].filter(Boolean).join("\n")
+          });
+        }
+        const hintRefs = [...refs, ruleSrcId];
+        const hintKey = id("rule", r.name, r.text, r.result, r.keys, r.condition);
+        const priorHint = seen.get(hintKey);
+        if (priorHint) {
+          priorHint.source_refs = union(priorHint.source_refs, hintRefs);
+          continue;
+        }
+        const hintKeys = union(r.keys, r.ruleScope === "global" || !r.name ? [] : [r.name]).filter(Boolean).map((k) => k.slice(0, 120)).slice(0, 24);
+        const hint = {
+          kind: "rule",
+          title: r.name.slice(0, 120),
+          text: [r.text, r.result].filter(Boolean).join("\n").slice(0, 800) || r.name.slice(0, 800),
+          keys: hintKeys,
+          condition: r.condition.slice(0, 240),
+          knowers: [],
+          source_refs: hintRefs
+        };
+        w.sandbox.hints.push(hint);
+        seen.set(hintKey, hint);
         continue;
       }
       if (kind === "person" || kind === "place" || kind === "org" || kind === "item") {
@@ -71277,7 +71739,7 @@ function atlasDraft(title3, units, cache, brief = [], origin, base2) {
       notes: m.line
     });
   }
-  if (!w.events.length && !w.sandbox.hints.length && !w.entities.some((e) => e.kind !== "world") && w.sources.some((s) => /^(?:fiction|story)_/.test(s.id)))
+  if (!w.events.length && !w.sandbox.hints.length && !w.entities.some((e) => e.kind !== "world") && w.sources.some((s) => /^(?:fiction|dream|story)_/.test(s.id)))
     throw Error("\u6240\u9009\u7247\u6BB5\u53EA\u6709\u53C2\u8003\u8D44\u6599\uFF0C\u65E0\u6CD5\u5355\u72EC\u4F5C\u4E3A\u53EF\u6E38\u73A9\u7684\u4E16\u754C\u3002\u8BF7\u4E00\u5E76\u9009\u62E9\u4E3B\u7EBF\u6216\u5176\u4ED6\u4E16\u754C\u8D44\u6599\u3002");
   if (!base2) w.pack_id = id("world", title3, w.sources, w.entities, w.events, w.relations, w.sandbox);
   const result = validatePackText(encodeWorld(d));
@@ -73290,7 +73752,7 @@ var esc17 = (v) => String(v ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt
 var option5 = (id2, name4) => `<option value="${esc17(id2)}">${esc17(name4)}</option>`;
 var labels4 = { precedes: "\u5148\u4E8E", motivates: "\u4FC3\u6210", enables: "\u4F7F\u4E4B\u6210\u4E3A\u53EF\u80FD", related: "\u5173\u8054" };
 var state2 = { ready: "\u5F85\u5904\u7406", failed: "\u5931\u8D25", done: "\u5B8C\u6210" };
-var referenceLabels = [storyLabels.side, storyLabels.past, storyLabels.fiction, storyLabels.unknown];
+var referenceLabels = [storyLabels.side, storyLabels.past, storyLabels.fiction, storyLabels.rule, storyLabels.unknown];
 function studioReadings(sources2) {
   const readings = [];
   for (const { kind, id: id2, title: title3, locator, notes } of sources2) {
@@ -75630,9 +76092,9 @@ async function init() {
   host.packStore = libraryPackStore;
   host.memo = libraryMemoStore;
   host.settings = () => {
-    const defaults2 = globalSettings();
+    const defaults3 = globalSettings();
     const local = host && matches(host) ? host.getCampaign()?.workshopPanel : void 0;
-    return local ? { ...defaults2, affinityTags: local.affinityTags ?? defaults2.affinityTags, recordPanelTies: local.recordPanelTies ?? defaults2.recordPanelTies } : defaults2;
+    return local ? { ...defaults3, affinityTags: local.affinityTags ?? defaults3.affinityTags, recordPanelTies: local.recordPanelTies ?? defaults3.recordPanelTies } : defaults3;
   };
   model.horaePresent = !!HoraeAdapter.detect();
   model.taskProfileId = () => {

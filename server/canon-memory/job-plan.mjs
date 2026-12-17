@@ -58,6 +58,14 @@ function settings(s,scout,line){
     result.fill=false;
     result.merge=1;
   }
+  if(s.enrich!==undefined)need(typeof s.enrich==='boolean');
+  if(s.enrich===true){
+    need(!scout&&!line&&!result.repairEvidence);
+    result.enrich=true;
+    result.refresh=true;
+    result.fill=false;
+    result.merge=1;
+  }
   new AtlasRun(result.policy,new AbortController().signal,result.counts);
   return result;
 }
@@ -74,7 +82,7 @@ export function normalizePlan(body){
       need(hex.test(body.key)&&typeof body.key==='string');
       plan.key=body.key;plan.origin=o&&{y:o.y,m:o.m,d:o.d};
       plan.settings.line=true;
-      plan.settings.policy.retries=0;
+      plan.settings.policy.retries=Math.min(1,plan.settings.policy.retries);
       plan.settings.policy.split=false;
     }
     const ids=new Set();

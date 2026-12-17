@@ -119,8 +119,11 @@ export function linePrompt(book:LineBook,step:number,outline:LinePart|undefined,
     const task='按章节、人物经历、明示时距理清全书的先后，注意梗概和详章是同一故事，回忆与现实分层。每组为[组号,来源标题,事件列表]。列表中每项是[标题,相对日或空,可选摘录]。每组仅交一行，id 是组号，day 和 time 为组内典型事件的起点建议，cause 为前置组号或 0，why 概括该组与前后剧情的衔接和时间依据（60 字内），merge 为 0。';
     for(const length of [140,80,40,20,10,0,-1,-2]){
       if(length>0&&size*(length+12)>budget*2)continue;
-      const chapters=ids.map(id=>[id,trim(groups[id-1][0].source,36),groups[id-1].map(e=>[e.name.slice(0,length===-2?8:length===-1?14:24),
-        e.day??(e.interval?.before?-e.interval.before:null),...(length>0?[trim(e.story,length)]:[])])]);
+      const chapters=ids.map(id=>{
+        const g=groups[id-1],hasPresent=g.some(e=>!e.memory);
+        return [id,trim(g[0].source,36),g.map(e=>[e.name.slice(0,length===-2?8:length===-1?14:24),
+          e.day??(!(hasPresent&&e.memory)&&e.interval?.before?-e.interval.before:null),...(length>0?[trim(e.story,length)]:[])])];
+      });
       const messages=directory(task,chapters);
       if(JSON.stringify(messages).length<=budget)return messages;
     }
@@ -131,7 +134,8 @@ export function linePrompt(book:LineBook,step:number,outline:LinePart|undefined,
       const chapters=ids.map(id=>{
         const g=groups[id-1];
         const context=g.length>1?[g[0].name,g.at(-1)!.name]:[g[0].name];
-        const anchor=g.find(e=>e.day!=null||e.interval?.before);
+        const hasPresent=g.some(e=>!e.memory);
+        const anchor=g.find(e=>e.day!=null||(!(hasPresent&&e.memory)&&e.interval?.before));
         return [id,[trim(g[0].source,n),...context.map(k=>trim(k,n))].join(' / ')+
           (anchor?' D'+(anchor.day??-anchor.interval!.before!):'')];
       });
@@ -346,7 +350,7 @@ export function arrange(book:LineBook,saved:PartMap,old:OriginalLine=[],omission
   const causes=new Map<string,string>();
   const units=new Map(book.safe.map(u=>[u.hash,u]));
   const intervals=book.timing.map((x,i)=>nearbyYear(units.get(book.list[i].hash)!,book.list[i],x.at,book.origin,x.timing));
-  const guides=new Map<string,number[]>(),centers=new Map<string,number>();
+  const guides=new Map<string,number[]>(),presentGuides=new Map<string,number[]>(),centers=new Map<string,number>();
   // Some overviews return the calendar year in the relative-day column.
   // Verify the scale against independent detail batches before treating
   // the entire cast as flashbacks. Do not mutate the paid reply cache.
@@ -379,8 +383,15 @@ export function arrange(book:LineBook,saved:PartMap,old:OriginalLine=[],omission
     if(!thread||!start)continue;
     const days=guides.get(thread)||[];
     days.push(start.day);guides.set(thread,days);
+    if(group.some(e=>!e.memory)){
+      const live=presentGuides.get(thread)||[];
+      live.push(start.day);presentGuides.set(thread,live);
+    }
   }
-  for(const [thread,days] of guides)centers.set(thread,days.sort((a,b)=>a-b)[Math.floor(days.length/2)]);
+  for(const [thread,days] of guides){
+    const pool=(presentGuides.get(thread)?.length?presentGuides.get(thread)!:days).slice().sort((a,b)=>a-b);
+    centers.set(thread,pool[Math.floor(pool.length/2)]);
+  }
   const zeroes=new Map<string,number>(),anchored=new Set<string>();
   for(const [i,x] of book.timing.entries()){
     const anchor=centers.get(x.thread),a=answers.get(i+1);
@@ -388,6 +399,7 @@ export function arrange(book:LineBook,saved:PartMap,old:OriginalLine=[],omission
     if(!a.day)zeroes.set(x.thread,(zeroes.get(x.thread)||0)+1);
     if(Math.abs(a.day-anchor)<=2)anchored.add(x.thread);
   }
+  const keptCurrent=new Set<string>();
   const entries=book.list.map((cue,i):LineEntry=>{
     const a=answers.get(i+1),row={...cue.row},prev=existing.get(row.id),src=book.lines[i],info=book.timing[i];
     if(prev?.edited)return {row:{...prev},cue,state:'edited',omit:ignored.has(row.id),reason:prev.editNote||'手动修订'};
@@ -405,9 +417,9 @@ export function arrange(book:LineBook,saved:PartMap,old:OriginalLine=[],omission
     const current=interval?.before&&src.day==null&&info.plot&&a&&
       (center==null||Math.abs(center-a.day)<30)&&
       (src.route||/推断|调查|查阅|提及|推测|汇合|并行|确认/.test(a.why))&&
-      ((!year.test(src.name)&&!year.test(action))||/旧景重现|进入.{0,12}旧景|穿过裂隙|坠入蜃境/.test(action))&&
+      ((!year.test(src.name)&&!year.test(action))||/进入.{0,10}(?:回忆|记忆|往昔|幻境|梦境)|(?:回忆|记忆|历史)影像|重现.{0,6}(?:过往|往事)/.test(action))&&
       !/属旧事|旧事另排|回忆另排|非当下发生/.test(a.why);
-    if(current)intervals[i]=undefined;
+    if(current){intervals[i]=undefined;keptCurrent.add(row.id);}
     const before=intervals[i]?.before;
     const reset=a?.day===0&&src.day==null&&!intervals[i]&&anchored.has(info.thread)&&(zeroes.get(info.thread)||0)>=3;
     const suggested=reset?centers.get(info.thread)!:a?.day??date(provisional);
@@ -468,7 +480,7 @@ export function arrange(book:LineBook,saved:PartMap,old:OriginalLine=[],omission
     const offset=chapter!=null?date(r.tick)-chapter:prior?date(r.tick)-date(prior.row.tick):0;
     // Old events inside an ongoing chapter have their own dates. Neither a
     // "next day" there nor a long flashback duration advances the present.
-    if(intervals[i]?.before||x.plot&&answers.has(i+1)&&(offset < -30||offset < -1&&
+    if(intervals[i]?.before||!keptCurrent.has(r.id)&&x.plot&&answers.has(i+1)&&(offset < -30||offset < -1&&
       (x.memory||/回忆|旧事|前史|往事|昔日|幼年|童年|当年|年前|记忆影像/.test(why)))){
       detached.add(r.id);
       if(!intervals[i]?.before)annotate(e,'保留旧事时间，不顺延到当前场景');

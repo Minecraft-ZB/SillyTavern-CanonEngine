@@ -51,7 +51,7 @@ function storyCatalogue(pane:HTMLElement, rows:OriginalEvent[], saved:OriginalOr
     return {row,kind,reason,key,rank:ranks.get(row.id)};
   });
   const ordered = all.filter(x=>x.rank).sort((a,b)=>a.rank!-b.rank!);
-  const kinds:('all'|StoryKind)[] = ['all','main','side','past','fiction','unknown'];
+  const kinds:('all'|StoryKind)[] = ['all','main','side','past','fiction','rule','unknown'];
   let scope = ordered.length ? ordered : all, selected:typeof kinds[number] = 'all', index = 0;
   pane.innerHTML = `<aside><b>分类预览 · 含剧透</b>
     <p>本机查看，不调用模型。保留顺位、进度和未保存的修改。</p>

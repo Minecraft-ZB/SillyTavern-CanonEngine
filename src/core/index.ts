@@ -12,7 +12,7 @@ export { playerIdentityId, playerIdentitySource } from './runtime/player-identit
 export {gateLabel,unlocked,type Gate,type Scalar,type SharedValues} from './runtime/unlock';
 export * from './runtime/card-bridge';
 export { fixedDate, makeOrder, compactScenes } from './runtime/original-order';
-export { classifyStory, storyLabels, sameWorld, type StoryKind, type StoryClass } from './runtime/story-class';
+export { classifyStory, storyLabels, sameWorld, type StoryKind, type StoryClass, type StoryReality, type StoryDomain, type StoryTrackKind } from './runtime/story-class';
 export type { OverviewEdit, OverviewEditPreview } from './runtime/overview-edit';
 export type { AlignmentMark, AlignmentChange } from './runtime/alignment-marks';
 export type { OverviewData } from './ui/overview-model';

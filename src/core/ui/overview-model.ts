@@ -37,7 +37,7 @@ export interface AlignmentEvidence {
 
 const packTitles = {
   order: '原作顺位', fixed: '固定日期', history: '历史与前情 · 可选', side: '支线 · 可选',
-  past:'人物往事 · 仅作背景', fiction:'虚构作品 · 仅作资料', unknown:'待确认 · 仅作资料',
+  past:'人物往事 · 仅作背景', fiction:'虚构作品 · 仅作资料', rule:'世界规则 · 常设', unknown:'待确认 · 仅作资料',
   character: '人物故事 · 可选', extra: '其他原作 · 可加入顺位',
   HARD: '历史包 · 必然', SOFT: '历史包 · 重要', FREE: '历史包 · 背景', RUNTIME: '历史包 · 其他',
 };

@@ -14,6 +14,7 @@ declare const __CANON_CHECKPOINT__: string;
 declare const __CANON_FAMILY__: string;
 declare const __CANON_CHARACTER__: string;
 declare const __CANON_ASSET_RULES__: string;
+declare const __CANON_SERVER_RULES__: string | undefined;
 const assetRules=typeof __CANON_ASSET_RULES__==='string'?__CANON_ASSET_RULES__:'';
 export let liveBuild = typeof __CANON_CHECKPOINT__ === 'string' ? __CANON_CHECKPOINT__ : '';
 let family=typeof __CANON_FAMILY__==='string'?__CANON_FAMILY__:'';
@@ -50,6 +51,11 @@ let serverVerify=false;
 let serverRules='';
 let boundHost:StHost|undefined;
 export function memoryServerRules(){return serverRules;}
+export function serverRulesMismatch():boolean{
+  const local=typeof __CANON_SERVER_RULES__==='string'?__CANON_SERVER_RULES__:'';
+  const remote=memoryServerRules();
+  return Boolean(local&&remote&&local!==remote);
+}
 function attachVerify(host:StHost){
   host.verifyToken=async(character,file,token)=>{
     if(!serverVerify||!character||!file)return undefined;
@@ -81,6 +87,7 @@ export async function discoverMemory(){
       if(boundHost)attachVerify(boundHost);
     }
     if(typeof result?.serverRules==='string')serverRules=result.serverRules;
+    if(serverRulesMismatch())console.warn('[CanonEngine] 后端规则版本与前端不一致，请更新服务端。');
   }catch{/* An older or absent service keeps its original behaviour. */}
 }
 export function memoryBinding(){return liveBuild||accountSpace;}

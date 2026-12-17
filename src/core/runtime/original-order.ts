@@ -23,7 +23,7 @@ export function makeOrder(rows:OriginalEvent[],preferred?:string[]):OriginalOrde
   const aligned=marked.filter(r=>/开场对齐推定/.test(r.timeNote));
   const fallback=(aligned.length?aligned:marked.length?marked:floating)
     .filter(r=>!/原文时距推定|保留旧事时间/.test(r.timeNote+' '+(r.editNote||''))&&
-      !['side','past','fiction'].includes(classifyStory(r).kind));
+      !['side','past','fiction','rule'].includes(classifyStory(r).kind));
   const ids=Array.from(new Set(preferred??fallback.map(r=>r.id))).filter(id=>eligible.has(id));
   return ids.length?{version:1,ids,startId:ids[0]}:null;
 }

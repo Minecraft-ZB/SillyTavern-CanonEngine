@@ -4,7 +4,7 @@ import {need,hex,normalizePlan,unitsOf,validateRemaining,remaining} from './job-
 import {modelRequest,modelReply} from './job-models.mjs';
 import {accountPools,coalesce} from './job-queue.mjs';
 import {evidenceMessages,evidenceSchema,evidenceTargets,mergeEvidence} from './job-evidence.mjs';
-import {execute} from '../../src/hosts/sillytavern/atlas-pipeline.ts';
+import {execute,mergeEnrichedItems,BLOCK_SCHEMA_VERSION} from '../../src/hosts/sillytavern/atlas-pipeline.ts';
 import {lineBook,linePrompt,lineAnswer,linePending} from '../../src/hosts/sillytavern/atlas-sequence.ts';
 import {scout} from '../../src/hosts/sillytavern/atlas-triage.ts';
 import {AtlasRun,Pause} from '../../src/hosts/sillytavern/atlas-run.ts';
@@ -66,7 +66,7 @@ async function saved(c,args){
 async function replacements(c,args,plan,cache,finished,submitted){
   const selected=new Map();
   if(!plan.settings.refresh)return selected;
-  const {channels,output,repairEvidence}=plan.settings;
+  const {channels,output,repairEvidence,enrich}=plan.settings;
   const units=unitsOf(plan);
   // Check the device's retry selection under the same revision lock as
   // the cached results. A resumed plan can already have settled some rows.
@@ -80,17 +80,25 @@ async function replacements(c,args,plan,cache,finished,submitted){
     if(finished[id])continue;
     if(repairEvidence)need(old?.reviewed,'stale');
     if(!old)continue;
-    need(!old.approved&&!old.omitted&&!old.deleted&&!old.edited&&!old.items.some(i=>i?.exclude),'stale');
-    if(!old.reviewed)continue;
+    if(enrich){
+      if(old.omitted||old.deleted||(old.schemaVersion??1)>=BLOCK_SCHEMA_VERSION){
+        finished[id]=true;continue;
+      }
+      if(!old.reviewed&&!old.approved)continue;
+    }else{
+      need(!old.approved&&!old.omitted&&!old.deleted&&!old.edited&&!old.items.some(i=>i?.exclude),'stale');
+      if(!old.reviewed)continue;
+    }
     const targets=repairEvidence?evidenceTargets(u,old):undefined;
     if(repairEvidence)need(targets.length&&plan.routes[u.lane],'stale');
+    const mode=repairEvidence?'evidence-v1':enrich?'enrich-v1':'quality-v1';
     const basis=createHash('sha256').update(JSON.stringify([
-      repairEvidence?'evidence-v1':'quality-v1',id,old,plan.routes[u.lane],channels.extract,output
+      mode,id,old,plan.routes[u.lane],channels.extract,output
     ])).digest('hex');
     // Only literal quotes verified against this same fragment may be used
     // as hints. Never feed old summaries or model-generated facts back in.
     const quotes=[...new Set(old.items.map(r=>r?.quote).filter(q=>typeof q==='string'&&q.trim()&&q.length<=120&&u.body.includes(q)))].slice(0,5);
-    selected.set(id,{basis,count:old.items.length,quotes,body:u.body,...(targets?{old,targets}:{})});
+    selected.set(id,{basis,count:old.items.length,quotes,body:u.body,...((targets||enrich)?{old}:{}),...(targets?{targets}:{})});
     delete cache[id];
   }
   if(selected.size){
@@ -100,7 +108,7 @@ async function replacements(c,args,plan,cache,finished,submitted){
       const id=name.slice(6);
       if(selected.get(id)?.basis!==basis)continue;
       const draft=JSON.parse(body);
-      if(draft.items?.length&&(!repairEvidence||draft.evidenceRepair&&draft.items.length===selected.get(id).count))cache[id]=draft;
+      if((draft.items?.length||enrich&&Array.isArray(draft.items))&&(!repairEvidence||draft.evidenceRepair&&draft.items.length===selected.get(id).count))cache[id]=draft;
     }
   }
   return selected;
@@ -118,7 +126,22 @@ function repairInstruction(status,reason){
   if(/批次编号缺失或重复|未知资料类别|缺少资料列表|空白结果必须说明原因|资料格式错误/.test(reason))
     return '本次只处理一段，entries 仅提交一行，id 必须是数字 1，items 为数组。kind 严格使用 person、relation、place、org、history、quest、rule、item 或 secret。';
 }
+function lineRetryInstruction(_status,reason){
+  if(/答复被截断|输出被截断|finish_reason.{0,5}length|模型没有返回完整的 JSON|文字工具中的资料列表不是完整的 JSON|提交工具缺少当前步骤的资料列表|Unexpected (?:token|end)|JSON/i.test(reason))
+    return '上次答复被截断或不是合法 JSON。请仅返回一个完整合法 JSON 对象 {"reviews":[...]}，不加说明、代码围栏或额外标记。';
+}
 function readRequest(messages,status,stage,settings,prior){
+  if(settings.enrich&&stage==='extract'&&!status.check&&prior?.old?.items?.length){
+    const rows=JSON.parse(messages[1].content);
+    if(rows.length===1&&rows[0].body===prior.body){
+      const targets=prior.old.items.map(r=>({kind:r.kind,name:r.name,quote:r.quote})).filter(r=>r.quote&&prior.body.includes(r.quote));
+      if(targets.length){
+        const advice='增量补全模式：保持 targets 中既有条目的 kind、name、quote 不变，仅补齐缺失的可选字段（reality、domain、trackKind、ruleScope、trigger、course、beats、stateChanges、locations、referencedTimes）。'+(status.repair?'\n'+status.repair:'');
+        return [{...messages[0],content:messages[0].content+'\n'+advice},
+          {...messages[1],content:JSON.stringify([{...rows[0],targets}])}];
+      }
+    }
+  }
   const hint=stage==='extract'&&!status.check&&prior?.count&&(settings.failedOnly||status.repair);
   if(!hint&&!status.repair)return messages;
   const rows=JSON.parse(messages[1].content);
@@ -132,11 +155,42 @@ function readRequest(messages,status,stage,settings,prior){
 function checkBudget(s){
   need(s.calls<s.limit&&(!s.budget||!s.unknown&&s.spent<s.budget),'budget');
 }
+async function recoverExpired(c,args,h,s,running){
+  if(!s||terminal(s)||s.phase==='paused'||h.seconds||running.has(args[1]))return false;
+  // After a crash, fence the old worker even if it wakes up later.
+  if(s.phase==='cancelling'){
+    s.phase='cancelled';s.message=lostText;await release(c,args,s);
+    return true;
+  }
+  s.phase='paused';s.message=lostText;s.active={};s.epoch++;
+  await c.query('UPDATE ce.sync_head SET holder=$3 WHERE owner=$1 AND space=$2',[...args,'job:'+randomUUID()]);
+  await saveState(c,args,s);
+  return true;
+}
 export function registerJobs(router,db,config,models){
-  let ready,closing=false;
+  let ready,closing=false,recovered=false;
   const running=new Map();
   const pools=accountPools(config);
-  const ensure=()=>ready??=ensureSync(db).then(()=>db.query(ddl)).catch(e=>{ready=undefined;throw e;});
+  async function sweep(){
+    if(closing)return;
+    try{
+      const {rows}=await db.query(`SELECT j.owner,j.space FROM ce.atlas_job j
+        JOIN ce.sync_head h ON h.owner=j.owner AND h.space=j.space
+        WHERE j.state->>'phase' IN ('running','pausing','cancelling')
+          AND coalesce(h.expires<=clock_timestamp(),true)`);
+      for(const {owner,space} of rows){
+        if(closing||running.has(space))continue;
+        await lock(db,owner,space,async({c,args,h})=>{
+          const row=await readJob(c,args);
+          await recoverExpired(c,args,h,row?.state,running);
+        }).catch(()=>{});
+      }
+    }catch{/* Ignore transient DB unavailability or shutdown during startup recovery. */}
+  }
+  const ensure=()=>ready??=ensureSync(db).then(()=>db.query(ddl)).then(()=>{
+    if(!recovered&&!closing){recovered=true;void sweep();}
+  }).catch(e=>{ready=undefined;throw e;});
+  void Promise.resolve().then(()=>closing?undefined:ensure()).catch(()=>{});
   async function command(user,body){
     const {action,space,id,epoch}=body,owner=user.profile.handle;
     need(!closing,'offline');
@@ -182,16 +236,7 @@ export function registerJobs(router,db,config,models){
       const row=await readJob(c,args,action==='resume');
       let s=row?.state;
       if(action==='status'){
-        if(s&&!terminal(s)&&s.phase!=='paused'&&!h.seconds&&!running.has(space)){
-          // After a crash, fence the old worker even if it wakes up later.
-          if(s.phase==='cancelling'){
-            s.phase='cancelled';s.message=lostText;await release(c,args,s);
-            out.job=summary(s);out.pending=ownPending(s,h);return;
-          }
-          s.phase='paused';s.message=lostText;s.active={};s.epoch++;
-          await c.query('UPDATE ce.sync_head SET holder=$3 WHERE owner=$1 AND space=$2',[...args,'job:'+randomUUID()]);
-          await saveState(c,args,s);
-        }
+        await recoverExpired(c,args,h,s,running);
         out.job=s?summary(s):null;out.pending=ownPending(s,h);
         return;
       }
@@ -225,7 +270,8 @@ export function registerJobs(router,db,config,models){
       }
       const plan=submitted||JSON.parse(row.plan);
       const {cache,notes}=await saved(c,args);
-      const replacing=await replacements(c,args,plan,cache,submitted?{}:s.finished,!!submitted);
+      const doneMap=submitted?{}:{...s.finished};
+      const replacing=await replacements(c,args,plan,cache,doneMap,!!submitted);
       let book,answers={},carry={},extracted=0;
       if(plan.kind==='line'){
         const source=unitsOf(plan);
@@ -244,13 +290,16 @@ export function registerJobs(router,db,config,models){
         }
         need(book.parts.some(k=>!answers[k]),'stale');
         if(!submitted)need(book.parts.every(k=>!s.finished[k]||answers[k]),'stale');
-      }else extracted=validateRemaining(plan,cache,notes,submitted?{}:s.finished);
+      }else{
+        extracted=validateRemaining(plan,cache,notes,doneMap);
+        if(plan.settings.enrich)need(unitsOf(plan).some(u=>!doneMap[u.hash]),'stale');
+      }
       const {pins,senders}=resolved;
       const token='job:'+randomUUID();
       if(submitted){
         const settings=plan.settings;
         s={id,epoch:1,phase:'running',kind:plan.kind,title:plan.title,total:unitsOf(plan).length,
-          excluded:Object.keys(h.pending),started:Date.now(),updated:Date.now(),pins,finished:{},done:0,extracted,reviewed:0,failed:0,checks:0,
+          excluded:Object.keys(h.pending),started:Date.now(),updated:Date.now(),pins,finished:doneMap,done:Object.keys(doneMap).length,extracted,reviewed:0,failed:0,checks:0,
           calls:0,limit:settings.policy.calls,spent:0,budget:settings.policy.usd,unknown:0,input:0,output:0,
           stamps:[],errors:[],active:{},models:unique(Object.values(plan.routes).map(r=>r.model)),message:'正在准备',
           peak:0,peaks:{},dispatched:{},refresh:replacing.size,replaced:0,retries:0,rateLimited:0};
@@ -263,7 +312,7 @@ export function registerJobs(router,db,config,models){
         await c.query(`INSERT INTO ce.atlas_job(owner,space,state,plan) VALUES($1,$2,$3,$4)
           ON CONFLICT(owner,space) DO UPDATE SET state=excluded.state,plan=excluded.plan`,[...args,s,JSON.stringify(plan)]);
       }else{
-        s.phase='running';s.epoch++;s.message='正在接续未完成段';s.active={};
+        s.phase='running';s.epoch++;s.message='正在接续未完成段';s.active={};s.finished=doneMap;s.done=Object.keys(doneMap).length;
         await saveState(c,args,s);
       }
       out.rev=(await c.query(`UPDATE ce.sync_head SET holder=$3,`+lease+`,pending=$5,progress=$4,rev=rev+1
@@ -301,6 +350,7 @@ async function work(db,{owner,space,token,rev,s,plan,cache,senders,book,answers,
   const {settings,routes}=plan,{counts,policy}=settings,signal=ctrl.signal;
   const run=new AtlasRun(policy,signal,counts);
   if(plan.kind==='read')run.retryFormat=repairInstruction;
+  else if(plan.kind==='line')run.retryFormat=lineRetryInstruction;
   Object.assign(run,{attempted:s.calls,stamps:s.stamps.slice(),spent:s.spent,unknown:s.unknown,input:s.input,out:s.output,retries:s.retries||0});
   const live=new Set(),inStage={};
   s.peaks??={};s.dispatched??={};s.peak??=0;s.rateLimited??=0;s.replaced??=0;
@@ -367,7 +417,8 @@ async function work(db,{owner,space,token,rev,s,plan,cache,senders,book,answers,
     try{
       const prior=replacing.get(status.units[0]);
       const evidence=kind==='extract'&&settings.repairEvidence;
-      const input=plan.kind==='read'&&!evidence?readRequest(messages,status,stage,settings,prior):messages;
+      const input=plan.kind==='read'&&!evidence?readRequest(messages,status,stage,settings,prior):
+        book&&status.repair?[{...messages[0],content:messages[0].content+'\n'+status.repair},...messages.slice(1)]:messages;
       const body=modelRequest(stage,r,settings,input);
       if(evidence)evidenceSchema(body);
       try{await reserve({n,keys,kind,group:status.group,model:r.model});}
@@ -391,7 +442,7 @@ async function work(db,{owner,space,token,rev,s,plan,cache,senders,book,answers,
         clearTimeout(timer);live.delete(child);inStage[kind]--;delete s.active[n];
       }
       if(response.status===429)s.rateLimited++;
-      if(response.status!==200)throw Error('模型接口 HTTP '+response.status);
+      if(response.status!==200)throw Error(book&&response.status===429?'模型接口请求过于频繁，请稍后重试':'模型接口 HTTP '+response.status);
       status('验证结果');
       const raw=modelReply(response.data,stage,r,settings,run,at);
       if(!evidence&&kind==='extract'&&prior?.count){
@@ -429,16 +480,23 @@ async function work(db,{owner,space,token,rev,s,plan,cache,senders,book,answers,
           if(replacement){
             const name='cache.'+id;
             if(!issue&&kind==='review'){
-              need(value?.reviewed&&!value.approved&&!value.omitted,'stale');
-              if(replacement.count&&!value.items.length){
-                issue=reason=emptyText;
+              if(settings.enrich){
+                need(value?.reviewed,'stale');
+                const prior=replacement.old;
+                const merged={...prior,items:mergeEnrichedItems(prior.items,value.items||[]),schemaVersion:BLOCK_SCHEMA_VERSION};
+                changes.push({name,value:merged});s.replaced++;
               }else{
-                if(settings.repairEvidence){
-                  need(value.evidenceRepair&&value.items.length===replacement.count,'stale');
-                  s.fixedItems=(s.fixedItems||0)+value.evidenceRepair.fixed;
-                  s.unresolvedItems=(s.unresolvedItems||0)+value.evidenceRepair.unresolved.length;
+                need(value?.reviewed&&!value.approved&&!value.omitted,'stale');
+                if(replacement.count&&!value.items.length){
+                  issue=reason=emptyText;
+                }else{
+                  if(settings.repairEvidence){
+                    need(value.evidenceRepair&&value.items.length===replacement.count,'stale');
+                    s.fixedItems=(s.fixedItems||0)+value.evidenceRepair.fixed;
+                    s.unresolvedItems=(s.unresolvedItems||0)+value.evidenceRepair.unresolved.length;
+                  }
+                  changes.push({name,value});s.replaced++;
                 }
-                changes.push({name,value});s.replaced++;
               }
               clear.push(name);
             }else if(!issue&&value){
@@ -519,11 +577,11 @@ async function work(db,{owner,space,token,rev,s,plan,cache,senders,book,answers,
     const input=JSON.parse(messages[1].content);
     const shown=i?new Set([...input.events.map(e=>e.id),...input.other.map(e=>e[0])]):undefined;
     try{
-      const raw=await run.call('review',label,status=>{
+      answers[key]=await run.call('review',label,async status=>{
         status.units=[key];
-        return send('atlas_review','review',messages,status);
+        const raw=await send('atlas_review','review',messages,status);
+        return lineAnswer(raw,book,i,shown,previous,overview);
       });
-      answers[key]=lineAnswer(raw,book,i,shown,previous,overview);
     }catch(e){
       if(e instanceof Pause||signal.aborted)throw e;
       answers[key]={...previous,rows:previous?.rows||[],missing:missing.length,error:clean(label+' · '+e.message)};
@@ -557,7 +615,7 @@ async function work(db,{owner,space,token,rev,s,plan,cache,senders,book,answers,
           record:(batch,hints,error)=>persist(batch.map(r=>r.unit),'scout',error,hints)});
       }else{
         await execute({batches,signal,all:plan.peers,cache,parallel:counts.extract,reviewParallel:counts.review,
-          merge:settings.merge,reviewChars:settings.reviewChars,run,fill:settings.fill,send,
+          merge:settings.merge,reviewChars:settings.reviewChars,run,fill:settings.fill,forceEnrich:!!settings.enrich,send,
           model:lane=>routes[lane]?.model,reviewer:routes.review.model,
           progress:(b,kind,error)=>persist(b.units,kind,error),checkpoint:units=>persist(units,'check')});
       }

@@ -1,5 +1,5 @@
 import {connection} from './atlas-route';
-import {kinds} from './atlas-pipeline';
+import {kinds,realities,domains,trackKinds,ruleScopes} from './atlas-pipeline';
 import type {Stage} from './atlas-run';
 
 export type Effort='default'|'auto'|'off'|'low'|'high'|'max';
@@ -52,8 +52,16 @@ export function submission(stage:Stage){
   else if(stage==='scout')Object.assign(properties,fields('kind scope confidence quote why'),{
     core:{type:'boolean'},links:{type:'array',items:{type:'object',properties:{id:{type:'integer'},quote:{type:'string'}}}}});
   else Object.assign(properties,{skip:{type:'string'},items:{type:'array',items:{type:'object',properties:{
-    ...fields('name text place time result'),people:strings,keys:strings,
+    ...fields('name text place time result trigger course'),people:strings,keys:strings,
+    beats:strings,stateChanges:strings,locations:strings,
     kind:{type:'string',enum:Object.keys(kinds)},
+    reality:{type:'string',enum:realities},
+    domain:{type:'string',enum:domains},
+    trackKind:{type:'string',enum:trackKinds},
+    ruleScope:{type:'string',enum:ruleScopes},
+    referencedTimes:{type:'array',items:{type:'object',properties:{
+      label:{type:'string'},daysBefore:{type:'integer'},role:{type:'string'}
+    },required:['label','role']}},
     quote:{type:'string',description:'本段 body 的连续原文，最多 120 字。保留原标点和时间单位。'},
     condition:{type:'string',description:'quest 必填。线性原作使用原作进程·前一场景；其他分支保留原条件。'},
     day:{type:'integer',nullable:true,description:'只填相对第 0 天的明确整数。未知或涉及年、月跨度时用 null。'}

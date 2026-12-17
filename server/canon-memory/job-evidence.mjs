@@ -15,7 +15,7 @@ export function evidenceTargets(u,block){
     if(row.kind==='relation'&&row.people.length!==2)fields.push('people');
     if(row.kind==='history'&&!row.result)fields.push('result');
     if(row.kind==='quest'&&!row.condition)fields.push('condition');
-    if(['quest','rule','secret'].includes(row.kind)&&!row.keys.length)fields.push('keys');
+    if((row.kind==='quest'||row.kind==='secret'||row.kind==='rule'&&row.ruleScope!=='global')&&!row.keys.length)fields.push('keys');
     if(errors.some(s=>s.includes('套话')))fields.push('text','result');
     if(errors.some(s=>s.includes('误填为历史')))fields.push('kind','condition','keys');
     const {name,kind,text,quote,people,keys,condition,result}=row;
