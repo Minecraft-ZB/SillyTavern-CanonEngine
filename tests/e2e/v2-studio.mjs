@@ -90,8 +90,13 @@ try{
   await page.locator('.canon-graph-panel [data-act=preview-exit]').click();
   await page.waitForSelector('#ce-studio[open]');
   assert.equal(await dialog.locator('.ws-node').count(),3);
+  await page.selectOption('#ws-model','flash');await page.selectOption('#ws-count','16');
   await click('save');await confirm('确认保存');await click('close');
   await open();await click('load');await confirm('本机草稿');await confirm('继续编辑');
+  assert.equal(await page.inputValue('#ws-model'),'flash');
+  assert.equal(await page.inputValue('#ws-count'),'16');
+  assert.equal(await page.inputValue('#ws-method'),'write');
+  await page.selectOption('#ws-model','story');
   await page.selectOption('#ws-filter','estimate');assert.equal(await dialog.locator('.ws-node').count(),2);
   await page.selectOption('#ws-filter','all');
   await check();await shot('desktop');

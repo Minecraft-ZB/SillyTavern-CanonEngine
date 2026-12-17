@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 import {build} from 'esbuild';
 import {createHash} from 'node:crypto';
 const {chromium}=createRequire(process.env.PLAYWRIGHT_PATH||import.meta.url)('playwright');
-const lib=await build({stdin:{contents:"export {searchRows} from './src/v2/search-index';export {assetRows,sha256,CanonEngine,DEFAULT_SETTINGS,validatePackText} from './src/core';export {StHost} from './src/hosts/sillytavern/st';export {openWorkshop} from './src/hosts/sillytavern/workshop';",resolveDir:process.cwd()},
+const lib=await build({stdin:{contents:"export {searchRows} from './src/v2/search-index';export {assetRows,sha256,CanonEngine,DEFAULT_SETTINGS,validatePackText} from './src/core';export {StHost} from './src/hosts/sillytavern/st';export {showRecall,leaveCheckpoint} from './src/hosts/sillytavern/checkpoint';export {openWorkshop} from './src/hosts/sillytavern/workshop';",resolveDir:process.cwd()},
   format:'iife',globalName:'Desk',bundle:true,write:false});
 const pack=readFileSync('examples/demo/demo.canon.json','utf8');
 const browser=await chromium.launch();
@@ -23,7 +23,7 @@ try{
     await page.addStyleTag({path:'style.css'});
     await page.addScriptTag({content:'var __CANON_CHECKPOINT__='+JSON.stringify(scope)+';'+lib.outputFiles[0].text});
     const init=async pack=>{
-      const context={chatMetadata:{},extensionSettings:{canonEngine:{ignoreFirstMessage:true}},chat:[{name:'Test',mes:'Opening',extra:{}}],getCurrentChatId:()=>'demo',getRequestHeaders:()=>({})};
+      const context={currentUser:{handle:'reader'},chatMetadata:{},extensionSettings:{canonEngine:{ignoreFirstMessage:true}},chat:[{name:'Test',mes:'Opening',extra:{}}],getCurrentChatId:()=>'demo',getRequestHeaders:()=>({})};
       window.SillyTavern={getContext:()=>context};
       const host=window.bridgeHost=new Desk.StHost({});host.save=async()=>{host.getCampaign().saveToken='sv';};
       host.verifySaved=async()=>({ok:true});host.lore.entries=async()=>[];
@@ -215,6 +215,14 @@ try{
     await shot('bridge-assets');await click('close');
     await page.evaluate(()=>delete bridgeHost.cardBridge);
     assert.deepEqual(await page.evaluate(()=>[engine.settings.maxRepairs,calls]),[2,2]);
+    const recall=async()=>{
+      await page.evaluate(()=>Desk.showRecall(bridgeHost,engine));
+      await page.locator('#ce-recall').waitFor();
+    };
+    const limit=page.locator('#ce-recall select[aria-label="每轮专项调用上限"]'),automatic=page.locator('#ce-recall input[type=checkbox]');
+    await recall();
+    await limit.selectOption('4');await automatic.uncheck();
+    await page.locator('#ce-recall header button').click();
     // A real document reload must preserve the Q&A, never a prior approval.
     await page.reload();
     await page.addStyleTag({path:'style.css'});
@@ -229,6 +237,11 @@ try{
     await wait('旧提案已失效');assert.equal(await page.locator('[data-act=preview]').count(),0);
     assert.equal(await page.evaluate(()=>engine.settings.maxRepairs),2);
     await click('close');
+    await recall();
+    assert.equal(await limit.inputValue(),'4');
+    assert.equal(await automatic.isChecked(),false);
+    await page.evaluate(()=>{Desk.leaveCheckpoint();SillyTavern.getContext().currentUser.handle='guest';});
+    await recall();assert.equal(await limit.inputValue(),'2');assert.equal(await automatic.isChecked(),true);
     assert.deepEqual(errors,[]);await page.close();
     console.log(width,height,'mock model read, preview, approval, IndexedDB undo, discard OK');
   }

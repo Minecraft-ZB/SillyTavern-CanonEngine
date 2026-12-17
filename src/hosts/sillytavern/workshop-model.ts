@@ -1,9 +1,10 @@
+import {panelStore} from './panel-preferences';
 import {isolatedPost,untilAbort} from './atlas-transport';
 import {ctx,costOf,deepseekCost} from './st';
 import {applyChannel,defaultChannel,routeInfo,submission,submitResult,atlasCalls,atlasText,decodeAtlasText,usageInfo,type Channels} from './atlas-channel';
 import type {Stage,Usage,Status} from './atlas-run';
 import {post} from './checkpoint';
-import {credentialLabel,modelName} from './live-recall';
+import {flashCredentialLabel,modelName} from './live-recall';
 import {clean,type Recording} from './monitor-model';
 
 export type ModelChoice={model:string;mode:'tools'|'native'|'json'|'read'};
@@ -21,10 +22,10 @@ export function modelChoices(){
   return options;
 }
 export function preferences(scope:string,value?:ModelChoice):ModelChoice{
-  const key='canon-workshop.model.'+scope;
+  const settings=panelStore('workshop.'+scope);
   try{
-    if(value)localStorage.setItem(key,JSON.stringify(value));
-    const saved=JSON.parse(localStorage.getItem(key)||'null');
+    if(value){settings.write({...value},true);return value;}
+    const saved=settings.read()??JSON.parse(localStorage.getItem('canon-workshop.model.'+scope)||'null');
     if(typeof saved?.model==='string'&&['tools','native','json','read'].includes(saved.mode))return saved;
   }catch{/* session-only choice when storage is disabled */}
   return value||{...defaults};
@@ -83,15 +84,17 @@ export async function openAI(signal:AbortSignal,rec?:Recording,choice:ModelChoic
   let secret:string|undefined;
   if(model==='flash'){
     const store=await post('secrets/read',signal);
-    const keys=store.api_key_deepseek?.filter((row:{label?:string})=>row.label===credentialLabel);
+    const targetLabel=flashCredentialLabel(ctx().extensionSettings);
+    const keys=store.api_key_deepseek?.filter((row:{label?:string})=>row.label===targetLabel);
     if(keys?.length!==1||!keys[0].id)throw Error('未找到唯一的工作台协作连接');
     secret=keys[0].id;
   }
   return async(key:string,messages:Msg[],max:number,stop?:AbortSignal,status?:Status)=>{
     signal.throwIfAborted();stop?.throwIfAborted();
     if(modelChoices().find(o=>o.id===model)?.label!==label)throw Error('模型已切换，本次已停止。请重新发送。');
+    const alignment=key==='alignment_first'||key==='alignment_check';
     const timer=new AbortController(),cancel=()=>timer.abort(),clock=setTimeout(cancel,(atlas?.timeout??180)*1000);
-    const output=atlas&&max===0?undefined:max;
+    const output=(atlas||alignment)&&max===0?undefined:max;
     signal.addEventListener('abort',cancel);stop?.addEventListener('abort',cancel);
     const request=rec?.request(key,label),done=rec?.begin(key,undefined,output);
     const started=new Date(), c=ctx(), profile=model.slice(8);
@@ -120,7 +123,7 @@ export async function openAI(signal:AbortSignal,rec?:Recording,choice:ModelChoic
         ...(channel.tools?{tools:allowed,tool_choice:'auto',function_calling_plain_text:false}:{})
       }:native?{tools}:{};
       const startedAt=Date.now();
-      const wait=<T>(p:Promise<T>)=>atlas?untilAbort(timer.signal,p):p;
+      const wait=<T>(p:Promise<T>)=>atlas||alignment?untilAbort(timer.signal,p):p;
       if(route?.direct){
         const endpoint=route.endpoint??{chat_completion_source:'deepseek',model:modelName,secret_id:secret};
         data=await wait(isolatedPost({...endpoint,type:'quiet',stream:false,messages:payload,
@@ -129,7 +132,7 @@ export async function openAI(signal:AbortSignal,rec?:Recording,choice:ModelChoic
         data=await wait(post('backends/chat-completions/generate',timer.signal,{
           chat_completion_source:'deepseek',model:modelName,secret_id:secret,stream:false,temperature:0,max_tokens:output,...(atlas?overrides:{reasoning_effort:'off'}),
           messages:payload,...(native?{tools}:key==='work_ai'?{json_schema:responseSchema(init)}:{}),
-        },native||!!atlas));
+        },native||!!atlas||alignment));
       }else if(model==='story'){
         if(c.mainApi==='openai'&&c.generateTaskSenders?.sendOpenAIRequest){
           data=await wait<any>(c.generateTaskSenders.sendOpenAIRequest('quiet',payload,timer.signal,{
@@ -152,17 +155,24 @@ export async function openAI(signal:AbortSignal,rec?:Recording,choice:ModelChoic
       const estimate=(model==='flash'||route?.direct&&route.ds)&&quote==null?deepseekCost(data.model||route?.profile?.model||modelName,u,started):null;
       const usage=usageInfo(data);
       const finish=String(data.choices?.[0]?.finish_reason||data.stop_reason||data.candidates?.[0]?.finishReason||'');
-      const first=data.choices?.[0],calls=atlas?atlasCalls(data):first?.message?.tool_calls;
+      const first=data.choices?.[0],calls=atlas||alignment?atlasCalls(data):first?.message?.tool_calls;
       const reply=first?.message?.content??first?.text??data.content??data.results?.[0]?.text;
-      const readable=atlas?atlasText(data):'';
-      const structured=/^(?:[\[{\x60]|<function[=:]|<tool_call>)/.test(readable);
+      const readable=atlas||alignment?atlasText(data):'';
+      const structured=/^(?:[\[{\x60]|<function[=:]|<tool_call>|<call>)/.test(readable);
       costKnown=true;atlas?.charge(quote??estimate??null);
       if(atlas&&route)atlas.record?.({request:status?.request,group:status?.group,stage,model:label,route:route.info,ms:Date.now()-startedAt,
         format:calls?.length?'工具参数':structured?'结构化文字':readable?'普通文字':'未识别到内容',
         chars:JSON.stringify(payload).length,limit:output,finish:/^[a-z_]{1,32}$/i.test(finish)?finish:'未报告',
         estimated:estimate!=null,usd:quote??estimate??undefined,off:route.effort==='off',...usage});
-      request?.({model:data.model||label,input:u?.prompt_tokens,output:u?.completion_tokens,cached:u?.prompt_cache_hit_tokens,
+      request?.({model:alignment?label:data.model||label,input:alignment?usage.input:u?.prompt_tokens,
+        output:alignment?usage.out:u?.completion_tokens,cached:alignment?usage.cached:u?.prompt_cache_hit_tokens,
         usd:quote??estimate??undefined,estimated:estimate!=null});
+      if(alignment){
+        if(/max_tokens|^length$/i.test(finish))throw Error('剧情核对答复被截断');
+        if(calls?.length||/^(?:tool_calls|function_call|tool_use)$/i.test(finish))throw Error('剧情核对不接受工具调用');
+        if(!readable)throw Error('剧情核对没有收到文字');
+        done?.('ok');return readable;
+      }
       if(first?.finish_reason==='length'||atlas&&/max_tokens|^length$/i.test(first?.finish_reason||data.stop_reason||data.candidates?.[0]?.finishReason||''))throw Error('模型答复被截断'+(atlas?' · '+(usage.reasoning?'推理 '+usage.reasoning+'，答复 '+(usage.visible??'未知')+' · ':'')+(output?'指定上限 '+output:'连接或模型默认上限'):'，请缩小本批范围'));
       if(atlas){
         let result:string;
@@ -187,7 +197,11 @@ export async function openAI(signal:AbortSignal,rec?:Recording,choice:ModelChoic
     }catch(e){
       if(!costKnown)atlas?.charge(null);
       const reason=clean(String((e as Error)?.message||'模型请求失败'));
-      const error=timer.signal.aborted?'请求取消或超时':native?reason.replace(/[。！]+$/,'')+'。可切换到「兼容工具」后重试。':reason;
+      // Providers may quote arbitrary chat excerpts in an error. Keep those
+      // out of the alignment history and the diagnostic report.
+      const error=timer.signal.aborted?'请求取消或超时':alignment?
+        (/^(?:剧情核对答复被截断|剧情核对不接受工具调用|剧情核对没有收到文字|HTTP \d{3})$/.test(reason)?reason:'剧情核对请求失败，请检查模型连接。'):
+        native?reason.replace(/[。！]+$/,'')+'。可切换到「兼容工具」后重试。':reason;
       request?.({error});done?.('failed',error);throw Error(error);
     }finally{clearTimeout(clock);signal.removeEventListener('abort',cancel);stop?.removeEventListener('abort',cancel);}
   };

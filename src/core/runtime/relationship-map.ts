@@ -1,3 +1,4 @@
+import { playerIdentityId } from './player-identity';
 import { normalizeName, pairKey } from '../domain/pack';
 import type { WorldIndex } from '../domain/world-query';
 import type { RelationChange, Id } from '../domain/types';
@@ -70,7 +71,7 @@ function sharedRecords(idx:WorldIndex,player:Id|undefined,origin:Origin) {
   return shared;
 }
 
-export function relationshipMap(idx:WorldIndex,scope:RelationshipScope,spoilers:boolean,player?:Id,origin:Origin=null,snapshot?:Snapshot):RelationshipMap {
+export function relationshipMap(idx:WorldIndex,scope:RelationshipScope,spoilers:boolean,player?:Id,origin:Origin=null,snapshot?:Snapshot,previous:RelationChange[]=[]):RelationshipMap {
   if(scope==='canon') return relationsView(idx,spoilers,player,origin,true);
   const shared=sharedRecords(idx,player,origin);
   const rows=new Map<string,MapRow>();
@@ -83,6 +84,13 @@ export function relationshipMap(idx:WorldIndex,scope:RelationshipScope,spoilers:
       if(!row.ids || row.source==='pack') continue;
       const key=pairKey(...row.ids);
       rows.set(key,{...row,playerId:player,source:changes.get(key)?.fromPanel?'panel':row.source,shared:shared.get(key)?.evidence});
+    }
+    for(const {people:raw,bond} of previous.slice().reverse()){
+      const people:[Id,Id]=[playerIdentityId(idx,raw[0]),playerIdentityId(idx,raw[1])];
+      if(people[0]===people[1])continue;
+      const key=pairKey(...people);
+      if(!bond||rows.has(key)||changes.has(key)||!people.every(id=>idx.entityKind(id)==='person'))continue;
+      rows.set(key,{...base(people),source:'play',bond:'原回复记录 · '+bond,shared:shared.get(key)?.evidence});
     }
     if(player && snapshot) for(const item of snapshot.rows){
       const {name,affinity,trust,bond}=item;

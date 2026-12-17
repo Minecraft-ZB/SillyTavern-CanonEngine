@@ -1,4 +1,6 @@
-import {newId,validatePackText,type CanonEngine,type LoadedPack,type PackEdge} from '../../core';
+import {modelId,panelStore,selectModelId} from './panel-preferences';
+import {cardKey} from './atlas-source';
+import {newId,validatePackText,storyLabels,type CanonEngine,type LoadedPack,type PackEdge} from '../../core';
 import type {StHost} from './st';
 import {openAtlas} from './atlas-ui';
 import {briefId} from './atlas-pack';
@@ -17,6 +19,34 @@ const esc=(v:unknown)=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt
 const option=(id:string,name:string)=>`<option value="${esc(id)}">${esc(name)}</option>`;
 const labels={precedes:'先于',motivates:'促成',enables:'使之成为可能',related:'关联'};
 const state={ready:'待处理',failed:'失败',done:'完成'};
+const referenceLabels=[storyLabels.side,storyLabels.past,storyLabels.fiction,storyLabels.rule,storyLabels.unknown];
+
+// Keep the reading list separate from both playable scenes and passages
+// awaiting extraction. Never expose arbitrary editorial notes or raw JSON.
+export function studioReadings(sources:Draft['world']['sources']){
+  const readings:Draft['world']['sources']=[];
+  for(const {kind,id,title,locator,notes} of sources){
+    if(kind!=='editorial'||!notes?.trim())continue;
+    if(/^story_[\w.-]+$/.test(id)&&referenceLabels.some(label=>title.startsWith(label+' · '))){
+      readings.push({id,kind,title,locator,notes});
+      continue;
+    }
+    const prefix=/^fiction_[a-f0-9]{24}$/.test(id)?storyLabels.fiction+' · ':/^dream_[a-f0-9]{24}$/.test(id)?'梦境幻象 · ':'';
+    if(!prefix||!title.startsWith(prefix))continue;
+    try{
+      const data=JSON.parse(notes),r=data?.record;
+      if(data?.version!==1||data.gate!==undefined||!r||r.exclude||
+         !['history','quest','person','org','place','item','relation','rule'].includes(r.kind)||
+         typeof r.name!=='string'||title!==prefix+r.name||
+         typeof r.text!=='string'||!r.text.trim()||typeof r.result!=='string'||typeof r.condition!=='string')continue;
+      if(r.kind==='quest'){
+        if(!/^原作进程(?:·.+)?$/.test(r.condition)||/如果|假如|分支|选择|好感|变量|解锁|(?:getvar|stat_data|unlock|branch|choice)\b|[><≥≤=!&|{}]/i.test(r.condition))continue;
+      }else if(r.condition)continue;
+      readings.push({id,kind,title,locator,notes:[r.text,r.result].filter(Boolean).join('\n')});
+    }catch{/* An unrecognised source is kept in the draft, never displayed. */}
+  }
+  return readings;
+}
 const panes=['素材','时间线','编辑'];
 const shell=()=>`<header><b>${symbol('graph')} 世界线工作台</b>
 <button data-do="reset">新建</button><button data-do="load">打开</button><button data-do="save">保存草稿</button>
@@ -32,6 +62,7 @@ const shell=()=>`<header><b>${symbol('graph')} 世界线工作台</b>
 <label class="ws-expand" hidden><input type="checkbox" id="ws-expand">按新增事件扩展时间范围</label>
 <div id="ws-sandbox" hidden></div>
 <button data-do="brief" hidden>简略时间线 · 选择补全</button>
+<button data-do="readings" hidden>仅作资料</button>
 <h3>导入素材</h3>
 <button class="ws-file" data-do="atlas">世界解析中心<small>读取当前角色卡的世界书</small></button>
 <label>整理方式<select id="ws-method"><option value="read">提取原文事件</option><option value="write">按设想创作</option></select></label>
@@ -43,7 +74,7 @@ const shell=()=>`<header><b>${symbol('graph')} 世界线工作台</b>
 </section>
 <section class="ws-timeline">
 <div class="ws-row"><h3>事件时间线</h3><button data-do="add">＋ 新事件</button></div>
-<div class="ws-row"><input type="search" id="ws-find" aria-label="搜索事件" placeholder="搜索事件、人物或地点"><select id="ws-filter" aria-label="筛选事件"><option value="all">全部事件</option><option value="brief" hidden>简略时间线</option><option value="review">待核对</option><option value="estimate">含推定时间</option><option value="date">时间待定</option></select></div>
+<div class="ws-row"><input type="search" id="ws-find" aria-label="搜索事件" placeholder="搜索事件、人物或地点"><select id="ws-filter" aria-label="筛选事件"><option value="all">全部事件</option><option value="brief" hidden>简略时间线</option><option value="readings" hidden>仅作资料</option><option value="review">待核对</option><option value="estimate">含推定时间</option><option value="date">时间待定</option></select></div>
 <div class="ws-row"><small id="ws-stats"></small><button data-do="review">批量核对</button></div>
 <div id="ws-events"></div>
 </section>
@@ -53,7 +84,7 @@ const shell=()=>`<header><b>${symbol('graph')} 世界线工作台</b>
 <div class="ws-layer" hidden><article><h3></h3><div class="ws-message"></div><div class="ws-options"></div></article></div>`;
 
 interface Actions {refresh():void;configured():boolean;preview(pack:LoadedPack,back:()=>void):void;start(text:string):void}
-export function openWorldStudio(host:StHost,engine:CanonEngine,actions:Actions){
+export function openWorldStudio(host:StHost,engine:CanonEngine,actions:Actions,initial?:Draft){
   const folded=document.getElementById('ce-atlas-resume');
   if(folded){folded.click();return;}
   if(document.getElementById('ce-studio'))return;
@@ -68,6 +99,15 @@ export function openWorldStudio(host:StHost,engine:CanonEngine,actions:Actions){
     const box=find('footer span');box.textContent=message;box.classList.toggle('ws-error',bad);
   };
   let d=emptyWorld(),selected='',page=0,model='story',count=2,dirty=false,editing=false,adding=false;
+  let readings:ReturnType<typeof studioReadings>=[];
+  const limits=[1,2,4,8,16,32,64],prefs=panelStore('studio.'+(cardKey()||'unbound'));
+  const previous=prefs.read();
+  if(modelId(previous?.model))model=previous.model;
+  if(typeof previous?.count==='number'&&limits.includes(previous.count))count=previous.count;
+  if(previous?.method==='write')field('method').value='write';
+  function rememberSettings(){
+    if(!prefs.write({model,count,method:value('method')}))status('设置仅本次生效，浏览器未能保存。',true);
+  }
   let busy=false,controller:AbortController|undefined;
   const live=()=>dialog.isConnected&&account()===owner&&host.chatId()===chat;
   function pane(n:number){
@@ -122,6 +162,9 @@ export function openWorldStudio(host:StHost,engine:CanonEngine,actions:Actions){
     const count=w.sources.filter(briefId).length;
     command('brief').hidden=find('#ws-filter option[value=brief]').hidden=!count;
     command('brief').textContent='简略时间线 · '+count+' 条可补全';
+    readings=studioReadings(w.sources);
+    command('readings').hidden=find('#ws-filter option[value=readings]').hidden=!readings.length;
+    command('readings').textContent='仅作资料 · '+readings.length+' 条可查看';
     summary.textContent=w.sandbox?'沙盒资料 · '+(w.entities.length-1)+' 个实体 · '+(w.relations?.length||0)+' 组关系 · '+w.sandbox.hints.length+' 条条件与设定':'';
     draw();pane(selected?1:0);status('编辑独立草稿 · 不改变当前聊天');
   }
@@ -146,13 +189,21 @@ export function openWorldStudio(host:StHost,engine:CanonEngine,actions:Actions){
       (!q||[e.title,e.when.label,JSON.stringify(e.summary),entities([...e.entity_ids,...e.location_ids])].join(' ').toLowerCase().includes(q)));
   }
   function drawList(){
-    if(value('filter')==='brief'){
+    const reading=value('filter')==='readings';
+    field('find').placeholder=reading?'搜索资料或来源':'搜索事件、人物或地点';
+    field('find').setAttribute('aria-label',reading?'搜索资料或来源':'搜索事件');
+    find('.ws-timeline h3').textContent=reading?'仅作资料':'事件时间线';
+    command('add').hidden=reading;
+    if(reading||value('filter')==='brief'){
       const q=value('find').toLowerCase();
-      const lines=d.world.sources.filter(s=>briefId(s)&&(!q||(s.title+s.notes+s.locator).toLowerCase().includes(q)));
+      const lines=(reading?readings:d.world.sources.filter(briefId)).filter(s=>
+        !q||[s.title,s.notes,s.locator].join(' ').toLowerCase().includes(q));
       const pages=Math.max(1,Math.ceil(lines.length/80));page=Math.min(pages-1,Math.max(0,page));
       command('review').hidden=true;
-      find('#ws-stats').textContent=lines.length+' 条原文线索 · 未作为已发生事件 · 点击补全';
-      list.innerHTML=lines.slice(page*80,page*80+80).map(s=>`<button class="ws-node" data-expand="${briefId(s)}">
+      find('#ws-stats').textContent=reading?lines.length+' 条只读资料 · 展开查看，不计入事件':lines.length+' 条原文线索 · 未作为已发生事件 · 点击补全';
+      list.innerHTML=lines.slice(page*80,page*80+80).map(s=>reading?
+        `<details class="ws-proof" style="overflow-wrap:anywhere;margin-bottom:10px"><summary>${esc(s.title)}</summary><small>${esc(s.locator)}</small><p>${esc(s.notes)}</p></details>`:
+        `<button class="ws-node" data-expand="${briefId(s)}">
         <small>${esc(s.locator)} <em>补全</em></small><strong>${esc(s.title)}</strong><span>${esc(s.notes)}</span></button>`).join('')+
         (pages>1?`<div class="ws-row"><button data-do="prev" ${page?'':'disabled'}>上一页</button>${page+1} / ${pages}<button data-do="next" ${page+1<pages?'':'disabled'}>下一页</button></div>`:'');
       return;
@@ -180,11 +231,11 @@ export function openWorldStudio(host:StHost,engine:CanonEngine,actions:Actions){
     queue.innerHTML=`<h3>分段进度 · ${done} / ${ps.length}</h3>
       <progress value="${done}" max="${ps.length}"></progress>
       <label>整理模型<select id="ws-model">${modelChoices().map(o=>option(o.id,o.label)).join('')}</select></label>
-      <label>本次请求上限<select id="ws-count">${[1,2,4,8,16,32,64].map(x=>option(String(x),x+' 段'+(x>8?' · 连续整理':''))).join('')}</select></label>
+      <label>本次请求上限<select id="ws-count">${limits.map(x=>option(String(x),x+' 段'+(x>8?' · 连续整理':''))).join('')}</select></label>
       <button class="ws-primary" data-do="extract" ${n?'':'disabled'}>${n?'AI 整理接下来的 '+n+' 段':'没有待处理段落'}</button>
       ${errors.length?`<button data-do="retry">重试失败段 · ${Math.min(errors.length,count)}</button>`:''}
       <details><summary>查看各段与原文</summary><div class="ws-parts">${ps.map((p,i)=>`<button data-part="${i}">${i+1} · ${esc(p.chapter)} · ${state[p.status]} ${p.count!=null?p.count+' 项':''}</button>`).join('')}</div></details>`;
-    field('model').value=model;field('count').value=String(count);
+    selectModelId(find<HTMLSelectElement>('#ws-model'),model);field('count').value=String(count);
   }
 
   const current=()=>d.world.events.find(e=>e.id===selected);
@@ -205,7 +256,7 @@ export function openWorldStudio(host:StHost,engine:CanonEngine,actions:Actions){
     const title=(id:string)=>d.world.events.find(x=>x.id===id)?.title||id;
     editor.innerHTML=`<div class="ws-row"><h3>${adding?'新事件':'编辑事件'}</h3>${adding?'':'<button class="ws-remove" data-do="delete">删除</button>'}</div>
       ${!adding?`<details class="ws-proof" ${d.pending.includes(e.id)?'open':''}><summary>${proof?.creative?'创作提案':proof&&proof.offset<0?'引文未匹配 · 需核对':'来源与依据'}</summary>
-        <small>${esc(src.map(x=>x.title+' · '+x.locator).join(' / '))}</small>${proof?.quote?`<blockquote>${esc(proof.quote)}</blockquote>`:''}
+        <small>${esc(src.map(x=>x.title+' · '+x.locator).join(' / '))}</small>${proof?.editorial?`<small>${esc(proof.editorial)}</small>`:''}${proof?.quote?`<blockquote>${esc(proof.quote)}</blockquote>`:''}
         ${proof?'<button data-do="source">查看素材上下文</button>':''}</details>`:''}
       ${input('event','事件标题 *',e.title)}
       ${marks?`<div class="ws-clock ws-audit" data-estimate="${hasEstimate(marks)}">
@@ -437,7 +488,7 @@ export function openWorldStudio(host:StHost,engine:CanonEngine,actions:Actions){
       unfinished?unfinished+' 段尚未处理，导出只包含已整理的事件。':'',
       d.expand?'已允许向前或向后扩展原包时间。初始状态将沿用原包的事实，请核对前传是否适用。':'',
       ...result.warnings.slice(0,5).map(x=>x.path+' '+x.message),
-      d.checks?'含推定时间的事件有 '+w.events.filter(e=>hasEstimate(d.checks?.[e.id])).length+' 个。导出或入库时，时间来源标记单独保存在本浏览器当前账户，历史包只含排好的时间。':'',
+      d.checks?'含推定时间的事件有 '+w.events.filter(e=>hasEstimate(d.checks?.[e.id])).length+' 个。导出或入库时，时间来源标记单独保存，接入同步后同一账户可跨设备核对。历史包只含排好的时间。':'',
       '将生成独立历史包。不会改动现有聊天、人物记忆或绑定。书稿全文及工作台提取的引文不随新包导出。'].filter(Boolean).join('\n\n');
     ask('通过校验',info,
       ['下载历史包',async()=>{downloadPack(w.title,text);status('已导出 .canon.json，可从「打开」重新编辑'+await remember(text));}],
@@ -497,9 +548,12 @@ export function openWorldStudio(host:StHost,engine:CanonEngine,actions:Actions){
         })]);
     }]);
   }
+  function browse(filter:'brief'|'readings'){
+    page=0;field('filter').value=filter;field('find').value='';drawList();pane(1);list.scrollTop=0;
+  }
   const controls:Record<string,()=>unknown>={
     atlas:()=>openAtlas(host,engine,next=>replace(()=>{reset(next);change();})),
-    brief:()=>{page=0;field('filter').value='brief';field('find').value='';drawList();pane(1);list.scrollTop=0;},
+    brief:()=>browse('brief'),readings:()=>browse('readings'),
     close:()=>replace(close),reset:()=>replace(()=>reset(emptyWorld())),load:library,
     save:()=>{
       checkEdit();
@@ -567,10 +621,11 @@ export function openWorldStudio(host:StHost,engine:CanonEngine,actions:Actions){
       case 'ws-desc':d.world.description=el.value.trim();change();break;
       case 'ws-version':d.world.pack_version=el.value.trim();change();break;
       case 'ws-expand':d.expand=el.checked;change();break;
-      case 'ws-model':model=el.value;break;
-      case 'ws-count':count=Number(el.value);drawQueue();break;
+      case 'ws-method':rememberSettings();break;
+      case 'ws-model':model=el.value;rememberSettings();break;
+      case 'ws-count':count=Number(el.value);rememberSettings();drawQueue();break;
       case 'ws-find':case 'ws-filter':page=0;drawList();list.scrollTop=0;break;
     }
   };
-  document.body.append(dialog);dialog.showModal();reset(d);
+  document.body.append(dialog);dialog.showModal();reset(initial||d);if(initial)change();
 }

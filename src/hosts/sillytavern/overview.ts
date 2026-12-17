@@ -1,8 +1,9 @@
-import { amountText, assetState, baseKey, formatTick, visibleLedger, type CardBridge, type CanonEngine, type Holding } from '../../core';
+import { playerIdentityId, playerIdentitySource, amountText, assetState, baseKey, formatTick, visibleLedger, type CardBridge, type CanonEngine, type Holding } from '../../core';
 import type { MonitorCenter } from './monitor-ui';
 import { label, opName, outcome, stopped } from './monitor-model';
 import { symbol } from './symbol';
 import { choice, remember, floatingPosition } from './overview-position';
+import type { AssetReference } from './asset-reference';
 
 const esc=(s:unknown)=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 
@@ -31,10 +32,10 @@ function snapshot(engine:CanonEngine,bridge?:CardBridge){
   const gm=c.manifest.slice().reverse().find(m=>m.role==='gm');
   const key=gm&&baseKey(gm);
   const present=key?replay.applied.find(a=>a.key===key)?.interp.present:undefined;
-  const names=present&&[...new Set(present)].filter(id=>id!==player&&index.entityKind(id)==='person').map(id=>index.entityName(id));
+  const names=present&&[...new Set(present.map(id=>playerIdentityId(index,id)))].filter(id=>id!==player&&index.entityKind(id)==='person').map(id=>index.entityName(id));
   const now=engine.storyNow()??clock.lo;
   const [date,time]=formatTick(now,c.binding.originDate).split(' ');
-  const assets=visibleLedger(assetState(c),bridge,player);
+  const assets=visibleLedger(assetState(c),bridge,player,playerIdentitySource(index));
   const receipts=new Map<string,typeof assets.history>();
   const items=new Map(assets.items.map(x=>[x.id,x]));
   for(const r of assets.history)for(const id of r.refs){
@@ -58,7 +59,8 @@ function balance(cents:number){
   return units.replace(/\B(?=(\d{3})+(?!\d))/g,',')+(fraction==='00'?'':'.'+fraction);
 }
 
-export function mountOverview(engine:CanonEngine,assets:(target?:{account?:boolean;item?:string})=>void,read?:()=>CardBridge|undefined,openBridge?:()=>void){
+export function mountOverview(engine:CanonEngine,assets:(target?:{account?:boolean;item?:string})=>void,read?:()=>CardBridge|undefined,openBridge?:()=>void,
+  reference?:()=>AssetReference|undefined){
   const root=document.createElement('aside');
   root.id='ce-overview';
   root.hidden=true;
@@ -86,7 +88,7 @@ export function mountOverview(engine:CanonEngine,assets:(target?:{account?:boole
   document.body.append(root);
   const position=floatingPosition(root);
   let center:MonitorCenter|undefined,off:(()=>void)|undefined;
-  let enabled=choice('visible',true),wide=false,frame=0,timer:number|undefined;
+  let enabled=choice('visible',false),wide=false,frame=0,timer:number|undefined;
   let previous:typeof engine.current,revision:number|undefined,dirty=true;
   const folded={dock:choice('collapsed',false),float:choice('compact',true)};
   function fold(value:boolean){
@@ -120,8 +122,12 @@ export function mountOverview(engine:CanonEngine,assets:(target?:{account?:boole
   function scene(){
     const current=engine.current,rev=engine.campaign()?.revision;
     const bridge=read?.();
-    if(!dirty&&current===previous&&rev===revision&&bridgeStamp===bridge?.stamp)return;
-    bridgeStamp=bridge?.stamp;
+    // Re-check the selected reply even when the engine has not advanced. Card
+    // scripts can finish writing their per-reply variables after our render.
+    const ref=current&&(!bridge?.money||!bridge?.items)?reference?.():undefined;
+    const stamp=JSON.stringify([bridge?.stamp,ref?.floor,ref?.swipe,ref?.limited,ref?.wallets,ref?.items]);
+    if(!dirty&&current===previous&&rev===revision&&bridgeStamp===stamp)return;
+    bridgeStamp=stamp;
     const data=snapshot(engine,bridge);
     el('[data-card]').hidden=!bridge;
     el('[data-bridge] small').textContent=bridge&&bridge.floor>=0?'#'+bridge.floor+' · 回复 '+(bridge.swipe+1):'';
@@ -134,9 +140,16 @@ export function mountOverview(engine:CanonEngine,assets:(target?:{account?:boole
     el('[data-count]').textContent=data?.names?'同行 '+data.names.length+' 人':'';
     el('.co-cast').innerHTML=data?.names?.length?data.names.map(n=>'<span>'+esc(n)+'</span>').join(''):
       data?.names?'当前只有玩家':'本轮尚未确认';
+    // A display fallback per empty category. Never combine balances or
+    // duplicate items already managed by the engine or the explicit bridge.
+    const cardMoney=data?.player&&!bridge?.money&&!data.wallets.length&&ref?.wallets.length;
+    const cardItems=data?.player&&!bridge?.items&&!data.bag.length&&ref?.items.length;
+    const source='原卡只读 · #'+ref?.floor;
     el('.co-owner').textContent=!data?'正在核对本局记录':!data.player?'尚未绑定玩家':data.player+' · 随身 '+data.bag.length+' 项'+(data.issues?' · 有记录待核对':'');
+    if(cardItems)el('.co-owner').textContent=source+' · '+(ref?.limited?'已列出 ':'')+cardItems+' 种物品';
     el('.co-money').innerHTML=data?.wallets.length?data.wallets.map(a=>
       '<div><span>'+esc(a.name)+'</span><strong>'+balance(a.cents)+' <small>'+esc(a.currency)+'</small></strong></div>').join(''):
+      cardMoney?esc(source)+ref!.wallets.map(w=>'<div><span>'+esc(w.name)+'</span><strong>'+esc(w.tag)+'</strong></div>').join(''):
       data?.player?'未登记账户，余额未知':'等待本局账户';
     const expanded=new Set([...root.querySelectorAll<HTMLDetailsElement>('.co-bag details[open]')].map(d=>d.dataset.item));
     el('.co-bag').innerHTML=data?.bag.length?data.bag.map(x=>{
@@ -149,6 +162,11 @@ export function mountOverview(engine:CanonEngine,assets:(target?:{account?:boole
         ${x.condition?'<p>'+esc(x.description)+'</p>':''}
         ${evidence?'<p>'+esc(evidence)+'</p>':''}${latest?'<p>'+esc(latest)+'</p>':''}
         <button type="button" data-describe="${esc(x.id)}">${x.condition?'编辑说明与状态':'补充物品说明'}</button></div></details>`;
+    }).join(''):cardItems?ref!.items.map((x,i)=>{
+      const key='card:'+ref!.floor+':'+ref!.swipe+':'+i+':'+x.name;
+      return `<details data-item="${esc(key)}" ${expanded.has(key)?'open':''}>
+        <summary>${symbol('arrow')}<span>${esc(x.name)}</span><b>${esc(x.tag)}</b></summary>
+        <div>${esc(x.detail||'原卡未提供说明')}</div></details>`;
     }).join(''):data?.player?'暂无随身物品':'';
   }
   function paint(){

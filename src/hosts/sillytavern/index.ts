@@ -1,3 +1,4 @@
+import {bootSync} from './atlas-sync';
 import { forgetPrompts } from './prompt-samples';
 import { inheritCopy, rememberCopy, type NativeCopy, type PromptBook } from './prompt-book';
 // Canon Engine — SillyTavern extension entry point.
@@ -12,7 +13,7 @@ import { notifyDone, primeNotifications } from './notify';
 import { listLibrary, loadFromLibrary, libraryMemoStore, libraryPackStore } from './library';
 import { applyLoreScan } from './lorescan';
 import { warnIfMain } from './channel';
-import { installCheckpoint, leaveCheckpoint, matches, prepareCheckpoint, sourceMoved, liveBuild, checkpointScope, loadLocalBinding } from './checkpoint';
+import { installCheckpoint, leaveCheckpoint, matches, prepareCheckpoint, sourceMoved, discoverMemory, memoryBinding, liveBuild, checkpointScope, loadLocalBinding } from './checkpoint';
 import { leaveWorkshop } from './workshop';
 import { applyLocal } from './workshop-session';
 
@@ -174,6 +175,8 @@ function installUiGuards() {
 async function init() {
   const c = ctx();
   await Promise.all([loadStModule(),loadLocalBinding(import.meta.url)]);
+  await discoverMemory();
+  await bootSync(memoryBinding());
   const model = new StModel();
   host = new StHost(model);
   host.packStore = libraryPackStore;
@@ -255,6 +258,7 @@ async function init() {
     reconcileTimer=null;
     forgetPrompts();
     gen.lastDraftPrompt=null;
+    document.querySelector<HTMLDialogElement>('#ce-hub')?.close();
     document.getElementById('ce-prompts')?.remove();
     document.querySelector<HTMLDialogElement>('#ce-bridge')?.close();
     const atlas=document.querySelector<HTMLDialogElement>('#ce-atlas');

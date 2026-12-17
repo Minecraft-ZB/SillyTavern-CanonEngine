@@ -1,6 +1,6 @@
 // What the timeline window's 组织成员 and 常态 views show, worked out from a world index and the story time. The engine
 // calls these for the game in play; anything else holding a world (a pack's canon replayed to a time) calls them too.
-import type { AddressForm, Id, MindProfile, NatureVersion, RelationView } from '../domain/types';
+import type { AddressForm, Id, MindProfile, NatureVersion, Occurrence, RelationView } from '../domain/types';
 import type { WorldIndex } from '../domain/world-query';
 import { aspectReader, aspectWritten } from '../domain/aspects';
 import { factAt } from '../domain/reducer';
@@ -9,37 +9,117 @@ import { agoLabel, formatTick } from '../domain/time';
 import { memberships } from './integration';
 import { pairKey } from '../domain/pack';
 import { SCENE_GAP } from '../domain/names';
+import { playerIdentityId, playerIdentitySource } from './player-identity';
+import { redactDiagnostic } from './diagnostics';
 
 type Origin = { y: number; m: number; d: number } | null;
+export interface ProfileBrief {
+  source: 'player' | 'play' | 'pack';
+  description?: string;
+  reference?: string;
+  appearances: number;
+  last?: string;
+}
 export interface MembershipView {
-  now: { id: Id; name: string; leader: string | null; members: string[]; status: string | null; statusSince: string | null }[];
+  now: { id: Id; name: string; leader: string | null; members: string[]; status: string | null; statusSince: string | null; brief?: ProfileBrief }[];
   changes: { when: string; event: string; org: string; what: 'members' | 'leader'; op: 'set' | 'unset' | 'add' | 'remove'; names: string[]; state: 'occurred' | 'diverged' | 'pending' | 'future' }[];
   hidden: number;
 }
 /** A relation in force, as a person's 常态 view lists it: with whom, what they are, each side, since when. */
 export interface NatureViewData {
-  people: { id: Id; name: string; player?: boolean; mind?: MindProfile; versions: (NatureVersion & { from: string | null; until: string | null; state: 'now' | 'ended' | 'later' })[] }[];
+  people: { id: Id; name: string; player?: boolean; brief?: ProfileBrief; mind?: MindProfile; versions: (NatureVersion & { from: string | null; until: string | null; state: 'now' | 'ended' | 'later' })[] }[];
   hidden: number;
+}
+
+// Build only from the current replay. Book prose can describe future events;
+// in the normal view a public appearance unlocks the name, not the whole bio.
+function directory(idx: WorldIndex, spoilers: boolean, player = idx.playerId) {
+  const s = idx.state, pack = idx.pack;
+  const sources = new Map(pack.pack.sources.map(r => [r.id, r]));
+  const appearances = new Map<Id, { count: number; last?: string }>();
+  const privateCommits = new Set<string>();
+  const publicScenes: Occurrence[] = [];
+  const safe = (text: string) => !/[<>{}`]/.test(text) && redactDiagnostic(text) === text ? text.trim() : undefined;
+  for (const o of s.occurrences.values()) {
+    const record = s.recordById.get(o.recordId);
+    if (record?.visibility.mode !== 'public' || o.visibility.mode !== 'public' || !['gm','player'].includes(o.origin)) {
+      privateCommits.add(o.commitId);
+      continue;
+    }
+    if (o.inProgressOf || record.evidenceKind !== 'direct') continue;
+    publicScenes.push(o);
+    for (const id of new Set([...o.actors, ...o.affected].map(id => playerIdentityId(idx, id)))) {
+      appearances.set(id, {count: (appearances.get(id)?.count || 0) + 1, last: safe(o.title)?.slice(0, 100)});
+    }
+  }
+  // Runtime definitions are shared by every beat of a reply, including private
+  // beats. A unique, literal mention in a public account can reveal the name,
+  // but the description from that mixed reply must still be withheld.
+  function addMentions(e: { id: Id; name: string }) {
+    if (appearances.has(e.id) || e.name.length < 2 || idx.whoOne(e.name, {exact:true}) !== e.id) return;
+    const mentions = publicScenes.filter(o => o.title.includes(e.name) || o.account.includes(e.name));
+    if (mentions.length) appearances.set(e.id, {count: mentions.length, last: safe(mentions.at(-1)!.title)?.slice(0, 100)});
+  }
+  for (const e of s.runtimeEntities.values()) {
+    const r = s.recordById.get(e.recordId);
+    if (r?.visibility.mode === 'public' && privateCommits.has(r.commitId)) addMentions(e);
+  }
+  // A public scene can name a faction without using it as an actor.
+  for (const e of pack.entities.values()) if (e.kind === 'organization') addMentions(e);
+  function allowed(id: Id) {
+    const live = s.runtimeEntities.get(id);
+    if (live) {
+      const record = s.recordById.get(live.recordId);
+      return record?.visibility.mode === 'public' && (record.kind === 'persona_seed' ||
+        !privateCommits.has(record.commitId) || appearances.has(id));
+    }
+    const e = pack.entities.get(id);
+    return !!e && !e.source_refs.some(ref => ref.startsWith('gate_'));
+  }
+  function brief(id: Id): ProfileBrief | undefined {
+    const live = s.runtimeEntities.get(id), seen = appearances.get(id);
+    if (!allowed(id) || !live && !seen && !spoilers && id !== player) return;
+    const record = live && s.recordById.get(live.recordId);
+    const canDescribe = live ? record && !privateCommits.has(record.commitId) : spoilers;
+    const description = canDescribe ? safe(idx.entityNote(id)) : undefined;
+    const source = !live && spoilers && pack.entities.get(id)?.source_refs.map(k => sources.get(k)).find(r => r?.kind === 'primary');
+    return {
+      source: id === player ? 'player' : live ? 'play' : 'pack',
+      description: description && description !== idx.entityName(id) ? description : undefined,
+      reference: source ? safe([source.title, source.locator].filter(Boolean).join(' · '))?.slice(0, 140) : undefined,
+      appearances: seen?.count ?? 0, last: seen?.last,
+    };
+  }
+  return { allowed, brief };
 }
 
 /** Organizations at `tick` (leader, members, status and how old it is) and the pack's membership changes; the ones
  *  still to come only with spoilers. */
 export function membershipView(idx: WorldIndex, tick: number, origin: Origin, spoilers: boolean): MembershipView {
   const s = idx.state, pack = idx.pack;
+  const roster = directory(idx, spoilers);
   const members = memberships(idx, tick);
-  const str = (id: Id, p: string) => { const f = factAt(s, id, p, { tick }); return f.known && typeof f.value === 'string' ? f.value : null; };
+  const visible = (record?: Id) => !record || s.recordById.get(record)?.visibility.mode === 'public';
+  const str = (id: Id, p: string) => { const f = factAt(s, id, p, { tick }); return f.known && visible(f.supportRecordId) && typeof f.value === 'string' ? f.value : null; };
   const orgs = [...new Set([...pack.entities.values()].filter((e) => e.kind === 'organization').map((e) => e.id).concat([...s.runtimeEntities.values()].filter((e) => e.kind === 'organization').map((e) => e.id)))];
-  const now = orgs.map((id) => {
+  const now = orgs.filter(roster.allowed).map((id) => {
     const leader = str(id, 'leader');
     // a status holds until another is written: when it was written shows how old it is
     const st = factAt(s, id, 'status', { tick });
-    const status = st.known && typeof st.value === 'string' ? st.value : null;
-    return { id, name: idx.entityName(id), leader: leader ? idx.entityName(leader) : null, members: (members.get(id) || []).map((m) => idx.entityName(m)), status, statusSince: status && st.validFrom !== undefined ? `${formatTick(st.validFrom, origin)}, ${agoLabel(st.validFrom, tick)}` : null };
-  }).filter((o) => o.leader || o.members.length || o.status);
+    const status = st.known && visible(st.supportRecordId) && typeof st.value === 'string' ? st.value : null;
+    const list = factAt(s, id, 'members', {tick});
+    const ids = (members.get(id) || []).filter(m => roster.allowed(m) &&
+      visible(list.known ? list.supportRecordId : factAt(s, m, 'affiliation', {tick}).supportRecordId));
+    return { id, name: idx.entityName(id), brief: roster.brief(id),
+      leader: leader && roster.allowed(leader) ? idx.entityName(playerIdentityId(idx, leader)) : null,
+      members: [...new Set(ids.map(m => playerIdentityId(idx, m)))].map(m => idx.entityName(m)),
+      status, statusSince: status && st.validFrom !== undefined ? `${formatTick(st.validFrom, origin)}, ${agoLabel(st.validFrom, tick)}` : null };
+  }).filter((o) => o.leader || o.members.length || o.status || o.brief);
   const changes: MembershipView['changes'] = [];
   let hidden = 0;
   for (const t of pack.timeIndex) {
     const ev = pack.events.get(t.id)!;
+    if (ev.visibility.mode !== 'public' || ev.source_refs.some(ref => ref.startsWith('gate_'))) continue;
     const fx = ev.canonical_effects.filter((x) => ['members', 'leader'].includes(effectTarget(x).predicate));
     if (!fx.length) continue;
     const d = s.dispositions.get(t.id)?.disposition;
@@ -47,7 +127,10 @@ export function membershipView(idx: WorldIndex, tick: number, origin: Origin, sp
     if (state === 'future' && !spoilers) { hidden += fx.length; continue; }
     for (const x of fx) {
       const d = effectToDelta(x);
-      changes.push({ when: formatTick(t.lo, origin), event: ev.title, org: idx.entityName(d.entity_id), what: d.predicate as 'members' | 'leader', op: d.op, names: d.op === 'unset' ? [] : [d.value].flat().map((m) => idx.entityName(String(m))), state } as MembershipView['changes'][number]);
+      const ids = d.op === 'unset' ? [] : [d.value].flat().map(String);
+      if (!roster.allowed(d.entity_id) || !ids.every(roster.allowed)) continue;
+      const names = [...new Set(ids.map(id => playerIdentityId(idx, id)))].map(id => idx.entityName(id));
+      changes.push({ when: formatTick(t.lo, origin), event: ev.title, org: idx.entityName(d.entity_id), what: d.predicate as 'members' | 'leader', op: d.op, names, state } as MembershipView['changes'][number]);
     }
   }
   return { now, changes, hidden };
@@ -62,16 +145,20 @@ const WRITTEN = aspectWritten(['nature', 'mind'] as const);
 const READ_NOW = aspectReader(['nature'] as const);
 export function natureView(idx: WorldIndex, spoilers: boolean, player?: Id | null, origin: Origin = null): NatureViewData {
   const s = idx.state;
+  player ??= idx.playerId;
+  const roster = directory(idx, spoilers, player), linked = playerIdentitySource(idx);
   const title = (e?: Id | null) => (e ? idx.pack.events.get(e)?.title || e : null);
   const occurred = (e?: Id | null) => !!e && s.dispositions.get(e)?.disposition === 'occurred';
   let hidden = 0;
-  const all = [...[...s.runtimeEntities.values()].sort((a, b) => Number(b.id === player) - Number(a.id === player)), ...idx.pack.entities.values()].map((e) => ({ id: e.id, name: e.name, ...WRITTEN(idx, e.id) }));
-  const people: NatureViewData['people'] = all.filter((e) => e.nature?.length || e.mind).map((e) => {
+  const all = [...[...s.runtimeEntities.values()].sort((a, b) => Number(b.id === player) - Number(a.id === player)), ...idx.pack.entities.values()]
+    .filter(e => e.kind === 'person' && e.id !== linked && roster.allowed(e.id))
+    .map(e => ({ id: e.id, name: e.name, brief: roster.brief(e.id), ...WRITTEN(idx, e.id) }));
+  const people: NatureViewData['people'] = all.filter((e) => e.nature?.length || e.mind || e.brief).map((e) => {
     const nowAt = READ_NOW(idx, e.id).nature?.index ?? -1;
-    const versions = (e.nature || []).map((v, i) => ({ ...v, from: title(v.from_event), until: title(v.until_event),
+    const versions = (e.nature || []).map((v, i) => ({ ...v, from: title(v.from_event), until: spoilers || occurred(v.until_event) ? title(v.until_event) : null,
       state: (i === nowAt ? 'now' : i === 0 || occurred(v.from_event) ? 'ended' : 'later') as 'now' | 'ended' | 'later' }))
       .filter((v) => { if (v.state === 'later' && !spoilers) { hidden++; return false; } return true; });
-    return { id: e.id, name: e.name, ...(e.id === player ? { player: true } : {}), ...(e.mind ? { mind: e.mind } : {}), versions };
+    return { id: e.id, name: e.name, brief: e.brief, ...(e.id === player ? { player: true } : {}), ...(e.mind ? { mind: e.mind } : {}), versions };
   });
   return { people, hidden };
 }

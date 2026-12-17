@@ -112,7 +112,7 @@ describe('checkpoint monitoring',()=>{
   it('only tracks tagged requests and separates the failed streaming request from its fallback',async()=>{
     const r=new Recording(start,()=>{});
     vi.stubGlobal('window',{fetch:async(_url:string,init:RequestInit)=>JSON.parse(String(init.body)).stream?
-      new Response('{}',{status:400}):Response.json({usage:{prompt_tokens:400,completion_tokens:8,prompt_cache_hit_tokens:7,cost:0.05},model:'sample'})});
+      Response.json({error:{message:'stream not supported'}},{status:400}):Response.json({usage:{prompt_tokens:400,completion_tokens:8,prompt_cache_hit_tokens:7,cost:0.05},model:'sample'})});
     const {StModel,gen}=await import('../../src/hosts/sillytavern/st');
     try{
       gen.observeCall=(key,model)=>r.request(key,model);

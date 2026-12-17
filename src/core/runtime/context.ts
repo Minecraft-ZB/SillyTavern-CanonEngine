@@ -170,14 +170,19 @@ export function retrieve(index: WorldIndex, spec: RetrievalSpec): Retrieval {
 export interface HistoryPlan {
   indexed: ReadonlySet<string>;
   keep: ReadonlySet<string>;
-  report: (sample:{review:boolean; before:number; after:number; folded:number; total:number; dedup:number})=>void;
+  excerpts?: ReadonlyMap<string,{tag:string;line:string}>;
+  report: (sample:{review:boolean; before:number; after:number; folded:number; total:number; linked:number; dedup:number})=>void;
 }
 
 export interface PacketInput {
   sharedMvu?:import('./unlock').SharedValues;
   historyPlan?: HistoryPlan;
+  /** Only the story and repair calls actually include this separately verified block. */
+  storyRecall?: string;
   /** The unmodified source of both the rendered section and evaluate's engagement field. */
   decisionLines?: string[];
+  /** Suppress false PACK COVERAGE ENDED notices when the campaign runs on a reviewed original line. */
+  hasOriginalLine?: boolean;
   pack: LoadedPack;
   index: WorldIndex;
   retrieval: Retrieval;
@@ -516,47 +521,66 @@ export function framesSection(pack: LoadedPack, state: WorldState, tick: number,
 // Project only the model's copy. The rule engine, gates, repair facts and ledger
 // continue to see the full record. Never shorten an unverified or grouped scene.
 const protectedEvent = /承诺|答应|约定|发誓|誓言|保证|禁止|绝不|务必|必须|拒绝|不能|不可|底线|永远|救命|救了|救出|营救|死亡|牺牲|受伤|失忆|遗忘|秘密|身份|泄露|真相|隐瞒|暴露|债|欠|期限|限时|截止|明天|将要|任务|委托|契约|关系改变|告白|交往|分手|背叛|线索|证据|密码|暗号|promise|vow|rescue|secret|deadline|never|forbid|death|must|betray/i;
-function projectHistory(inp:PacketInput, text:string, groups:Map<string,string[]>, hist:string[], section:string) {
+function projectHistory(inp:PacketInput, groups:Map<string,string[]>, hist:string[]) {
   const plan=inp.historyPlan!;
   const pinned=new Set([...plan.keep,...inp.retrieval.entries.flatMap(e=>e.resolved.occurrenceIds)]);
   for (const [id,tags] of inp.retrieval.occurrences) if(tags.has('mentioned')) pinned.add(id);
   for (const id of [...pinned]) {
     for (const cause of inp.index.state.occurrences.get(id)?.causes||[]) pinned.add(cause);
   }
-  let folded=0, dedup=0;
+  // Even pinned facts can share *identical* text. Keep each occurrence, its time,
+  // outcomes, sources and knowledge scope. Never link a private/title-only hit.
+  const delivered=new Set(!inp.review && inp.storyRecall ? inp.storyRecall.split('\n') : []);
+  const fullQuotes=new Map<string,string>();
+  const single=new Set([...groups.values()].filter(ids=>ids.length===1).map(ids=>ids[0]));
+  let folded=0, linked=0, previousTime='';
   const lines=[...groups.values()].map((ids,i)=>{
-    if(ids.length!==1) return hist[i];
+    if(ids.length!==1){ previousTime='';return hist[i]; }
     const id=ids[0], e=inp.index.state.occurrences.get(id)!;
-    if(!plan.indexed.has(id)||pinned.has(id)||e.visibility.mode!=='public'||!['player','gm'].includes(e.origin)||
-      e.packEventId||e.linkedFrom?.length||e.inProgressOf||e.afterOf||inp.checkpointTick-e.time.hi<120) return hist[i];
+    if(!plan.indexed.has(id)||e.visibility.mode==='secret'||!['player','gm'].includes(e.origin)){
+      previousTime='';return hist[i];
+    }
     const h=inp.index.historyView(id,inp.origin)!;
-    if(protectedEvent.test([h.title,h.account,...h.evidence.map(x=>x.quote),...e.refPhrases].join(' ')))return hist[i];
-    // A title alone never overrides an established outcome, change or causal link.
-    const fields=[`- [${id}] ${h.time} — ${h.title} [索引摘要]`,
-      h.actors.length?'人物 '+h.actors.join('、'):'',
-      h.outcome.length?'结果 '+h.outcome.join('；'):'',
-      h.causes.length?'前因 '+h.causes.map(c=>c.title+' ['+c.occurrenceId+']').join('；'):'',
-      h.laterChanges.length?'后续 '+h.laterChanges.join('；'):'',
-      h.origin+' / '+h.visibility].filter(Boolean).join(' · ');
-    if(fields.length>=hist[i].length)return hist[i];
+    const excerpt=plan.excerpts?.get(id);
+    const share=e.visibility.mode==='public' && excerpt && delivered.has(excerpt.line) &&
+      excerpt.line.startsWith(excerpt.tag) && excerpt.line.endsWith(' · '+h.title+' — '+h.account);
+    const summarize=!share && !pinned.has(id) && e.visibility.mode==='public' &&
+      !e.packEventId && !e.linkedFrom?.length && !e.inProgressOf && !e.afterOf && inp.checkpointTick-e.time.hi>=120 &&
+      !protectedEvent.test([h.title,h.account,...h.evidence.map(x=>x.quote),...e.refPhrases].join(' '));
+    const time=previousTime===h.time && h.time.length>6?'同上时段':h.time;
+    previousTime=h.time;
+    const parts=[`- [${id}] ${time} — ${h.title}`+(share?'（详见补充检索'+excerpt.tag+'）':summarize?' [索引摘要]':': '+h.account)];
+    if(h.actors.length)parts.push('人物 '+h.actors.join('、'));
+    if(summarize && h.affected.length)parts.push('涉及 '+h.affected.join('、'));
+    if(summarize && h.locations.length)parts.push('地点 '+h.locations.join('、'));
+    if(h.outcome.length)parts.push('结果 '+h.outcome.join('；'));
+    if(h.causes.length)parts.push('前因 '+h.causes.map(c=>
+      (single.has(c.occurrenceId)?'':c.title+' ')+'['+c.occurrenceId+']').join('；'));
+    if(h.laterChanges.length)parts.push('后续 '+h.laterChanges.join('；'));
+    parts.push(h.origin+' / '+h.visibility);
+    if(!summarize && h.evidence.length){
+      const evidence=h.evidence.slice(0,2);
+      const key=JSON.stringify([e.recordId,e.visibility.mode,e.visibility.knower_ids,evidence]);
+      const first=fullQuotes.get(key);
+      const quotes=evidence.map(x=>'"'+x.quote.slice(0,120)+'"').join(' ');
+      const ref='同 ['+first+']';
+      parts.push('引文 '+(first&&ref.length<quotes.length?ref:quotes));
+      if(!first)fullQuotes.set(key,id);
+    }
+    const line=parts.join(' · ');
+    if(line.length>=hist[i].length)return hist[i];
+    if(share)linked++;
     folded++;
-    return fields;
+    return line;
   });
-  const before=text.length;
-  const swap=(source:string,replacement:string)=>{
-    const i=text.indexOf(source);
-    if(i<0||i!==text.lastIndexOf(source))return false;
-    text=text.slice(0,i)+replacement+text.slice(i+source.length);
-    return true;
-  };
-  if(folded && !swap(section,section.slice(0,section.length-hist.join('\n').length)+lines.join('\n'))) return text;
+  let decisions=inp.decisions, dedup=0;
   if(inp.decisions && inp.decisionLines && decisionsSection(inp.decisionLines)===inp.decisions){
     const ref=inp.review?"PLAYER'S DECISIONS (binding): see the engagement array in this input."
       :decisionsSection(sharedDecisionRules(inp.decisionLines));
-    if(ref.length<inp.decisions.length && swap(inp.decisions,ref)) dedup=inp.decisions.length-ref.length;
+    if(ref.length<inp.decisions.length){dedup=inp.decisions.length-ref.length;decisions=ref;}
   }
-  plan.report({review:!!inp.review,before,after:text.length,folded,total:hist.length,dedup});
-  return text;
+  const saved=dedup+hist.reduce((n,line,i)=>n+line.length-lines[i].length,0);
+  return {lines,decisions,folded,linked,dedup,saved};
 }
 
 /** Surface a small number of relevant hooks. The branch ledger remains the only source of actual outcomes. */
@@ -598,7 +622,7 @@ export function buildPacket(inp: PacketInput, compact = false): Packet {
   required.push(`[CANON ENGINE CONTEXT — persisted engine data for this request. Categories are distinct; do not print them.]`);
   required.push(`CLOCK & SCENE: committed story time ${formatStoryTime(index.state.clock, inp.origin)}. ${inp.sceneLabel}`);
   if (inp.leap && !inp.review) required.push(inp.leap);
-  if (checkpointTick > pack.coverage.end) required.push(`PACK COVERAGE ENDED at ${formatTick(pack.coverage.end, inp.origin)}: there is no further scheduled canon. Do not invent canonical events; continue only from actual history and the user's choices.`);
+  if (checkpointTick > pack.coverage.end && pack.events.size > 0 && !inp.hasOriginalLine) required.push(`PACK COVERAGE ENDED at ${formatTick(pack.coverage.end, inp.origin)}: there is no further scheduled canon. Do not invent canonical events; continue only from actual history and the user's choices.`);
   // Actual history
   const occIds = [...retrieval.occurrences.keys()].filter((id) => index.state.occurrences.has(id));
   occIds.sort((a, b) => index.state.occurrences.get(a)!.time.lo - index.state.occurrences.get(b)!.time.lo);
@@ -607,7 +631,8 @@ export function buildPacket(inp: PacketInput, compact = false): Packet {
   const hist = [...groups.values()].map((ids) => ids.length === 1
     ? histLine(index.historyView(ids[0], inp.origin)!, retrieval.occurrences.get(ids[0]), compact)
     : sceneHistLine(ids.map((id) => index.historyView(id, inp.origin)!), ids.map((id) => retrieval.occurrences.get(id)), compact));
-  const historySection='ACTUAL HISTORY (retrieved because causally relevant OR mentioned; actually happened in this branch):\n' + (hist.length ? hist.join('\n') : '- (no matching actual occurrences)');
+  const projected=inp.historyPlan && !compact ? projectHistory(inp,groups,hist) : undefined;
+  const historySection='ACTUAL HISTORY (retrieved because causally relevant OR mentioned; actually happened in this branch):\n' + (hist.length ? (projected?.lines??hist).join('\n') : '- (no matching actual occurrences)');
   required.push(historySection);
   // Entity state
   const ents = [...retrieval.entities.keys()].filter((id) => index.entityExists(id));
@@ -633,7 +658,7 @@ export function buildPacket(inp: PacketInput, compact = false): Packet {
   if (inp.presence) required.push(inp.presence);
   if (inp.recognition) required.push(inp.recognition);
   if (inp.companions && !inp.review) required.push(inp.companions);
-  if (inp.decisions) required.push(inp.decisions);
+  if (inp.decisions) required.push(projected?.decisions??inp.decisions);
   // Explicit canon statuses for referenced canonical events (non-occurrence distinctions)
   const canon = [...retrieval.canonEvents].map((id) => index.canonStatus(id, checkpointTick)).filter(Boolean) as CanonStatusView[];
   if (canon.length) required.push('REFERENCED CANON EVENTS — status in THIS branch (pending/future/omitted are NOT accomplished):\n' + canon.map(canonLine).join('\n'));
@@ -715,13 +740,13 @@ export function buildPacket(inp: PacketInput, compact = false): Packet {
   const frames = framesSection(pack, index.state, checkpointTick, inp.origin, [...starting.map((u) => u.event.id), ...underWay.map((u) => u.id), ...dueSoon.map((h) => h.event.id), ...openEvents.map((t) => t.id), ...canon.map((c) => c.packEventId)]);
   if (frames) required.splice(2, 0, frames);
   if (inp.review && inp.verifiedAssets) required.push(inp.verifiedAssets);
-  if (inp.review) optional.length = 0;
   optional.unshift(...sandboxHints(inp));
+  if (inp.review) optional.length = 0;
   const reqText = required.join('\n\n');
   let text = reqText;
   let truncated = false;
   for (const o of optional) {
-    if (text.length + o.length + 2 <= inp.budgetChars) text += '\n\n' + o;
+    if (text.length + (projected?.saved??0) + o.length + 2 <= inp.budgetChars) text += '\n\n' + o;
     else truncated = true;
   }
   if (reqText.length > inp.budgetChars) {
@@ -731,6 +756,7 @@ export function buildPacket(inp: PacketInput, compact = false): Packet {
   }
   const facts = [hist.join('\n'), states.join('\n')].filter(Boolean).join('\n');
   const optionalSize=text.length-reqText.length;
-  if(inp.historyPlan && !compact) text=projectHistory(inp,text,groups,hist,historySection);
+  if(projected)inp.historyPlan!.report({review:!!inp.review,before:text.length+projected.saved,after:text.length,
+    folded:projected.folded,total:hist.length,linked:projected.linked,dedup:projected.dedup});
   return { text, facts, hash: sha256(text), required: text.length-optionalSize, optional: optionalSize, truncatedOptional: truncated };
 }

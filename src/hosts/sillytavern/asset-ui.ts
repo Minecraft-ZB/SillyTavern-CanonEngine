@@ -1,6 +1,8 @@
 import { amountText, assetActions, assetState, authority, visibleLedger, type AssetActor, type AssetOperation } from '../../core';
 import type { Draft } from './workshop-data';
 import type {AssetTask} from './workshop-assets';
+import {ctx} from './st';
+import {readAssetReference,type AssetReference} from './asset-reference';
 
 const esc=(s:unknown)=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 type Action=keyof typeof assetActions;
@@ -13,7 +15,7 @@ export type AssetView={actor:string;tab:number;edit?:string};
 export function renderAssets(root:HTMLElement,draft:Draft,view:AssetView,undo:boolean,
   stage:(o:AssetOperation)=>void,ask:(actor:AssetActor,task:AssetTask)=>void,back:()=>void){
   const actors=draft.actors,bridge=draft.bridge,player=actors.find(a=>a.player)?.id;
-  const s=visibleLedger(assetState(draft.data),bridge,player);
+  const s=visibleLedger(assetState(draft.data),bridge,player,draft.identitySource);
   const names=new Map(actors.map(a=>[a.id,a.name]));
   const who=(id:string)=>names.get(id)||id;
   const byId=(id:string)=>s.items.find(x=>x.id===id);
@@ -24,6 +26,16 @@ export function renderAssets(root:HTMLElement,draft:Draft,view:AssetView,undo:bo
     const matched=choices.filter(a=>[title(a),a.id].join(' ').toLowerCase().includes(q));
     const list=q||!matched.some(a=>a.local)?matched:matched.filter(a=>a.local||a.id===selected);
     return list.map(a=>option(a.id,title(a),a.id===selected)).join('');
+  };
+  const kinds=[['person','人物'],['organization','组织'],['place','地点']] as const;
+  const directory=(filter:string,kind:string)=>{
+    const q=filter.trim().toLowerCase();
+    const entries=actors.filter(a=>!q||[title(a),a.id].join(' ').toLowerCase().includes(q));
+    return kinds.map(([id,label])=>{
+      const list=entries.filter(a=>(a.player?'person':a.kind)===id);
+      if(!list.length||kind&&kind!==id)return '';
+      return '<optgroup label="'+label+' · '+list.length+'">'+list.map(a=>option(a.id,title(a),a.id===view.actor)).join('')+'</optgroup>';
+    }).join('');
   };
   const anchor=draft.entries.slice().reverse().find(x=>x.role!=='system')??draft.entries[0];
   const tabAction:Action[]=['register','equip','open','loan','register'];
@@ -67,13 +79,11 @@ export function renderAssets(root:HTMLElement,draft:Draft,view:AssetView,undo:bo
     }).join('');
     return history().map(h=>record(h.text,[h.people.map(who).join(' → '),h.note].filter(Boolean).join(' · '),'','#'+h.floor)).join('');
   }
-  function selectActor(search:string,select:string,candidates:AssetActor[],change?:(v:string)=>void){
+  function selectActor(search:string,select:string,candidates:AssetActor[]){
     const el=rootEl<HTMLSelectElement>(select);
     rootEl<HTMLInputElement>(search).oninput=e=>{
       el.innerHTML=people((e.target as HTMLInputElement).value,el.value,candidates)||option('','未找到匹配对象');
-      if(change)change(el.value);
     };
-    if(change)el.onchange=()=>{if(el.value)change(el.value);};
   }
   function form(){
     const blocked=(action:Action)=>!!bridge&&(!player||view.actor===player)&&(
@@ -163,6 +173,13 @@ export function renderAssets(root:HTMLElement,draft:Draft,view:AssetView,undo:bo
   }
   function draw(){
     const rowsHtml=rows(),counts=[inv().length,inv().filter(x=>x.holder===view.actor&&x.slot).length,wallets().length,debts().length,history().length];
+    const mine=!!player&&view.actor===player;
+    let ref:AssetReference|undefined;
+    if(mine)try{ref=readAssetReference(ctx(),draft.data);}catch{/* non-ST or offline preview */}
+    const cards=ref?[ref.items,ref.equipment,ref.wallets,ref.debts,ref.history]:undefined;
+    const owned=(i:number)=>!!bridge&&(!player||mine)&&(i<2?bridge.items:i<4?bridge.money:false);
+    const cardRows=cards?.[view.tab];
+    const count=(i:number)=>owned(i)?'原卡':counts[i]||cards?.[i]?.length||0;
     const empty=['尚未登记物品','没有已装备的物品','余额未知','没有未清借款','还没有本局流水'][view.tab];
     const desc=['先登记物品，或让 AI 核对本轮已经发生的变化。','单件物品取回随身后即可装备，每个部位放一件。','登记确切余额后才能结算。现金与存款可分开管理。','借款双方需先登记同币种账户。','确认后会按楼层记录每项操作。'][view.tab];
     const established=counts.some(n=>n>0);
@@ -170,8 +187,21 @@ export function renderAssets(root:HTMLElement,draft:Draft,view:AssetView,undo:bo
     rootEl('.as-tools').innerHTML='<b>AI 整理</b>'+(established?'':init)+btn('ask:turn','整理本轮变化')+btn('ask:audit','全面核对资产')+
       (established?init:'')+(undo?btn('undo','撤销上一批'):'');
     rootEl('[data-as-body]').innerHTML=`<div class="as-lead"><div><div class="quiet">${actor().player?'玩家':types[actor().kind]||'本局'}</div><strong>${esc(who(view.actor))}</strong></div><div class="row">${btn('register','＋ 登记物品')+btn('open','＋ 登记账户')}</div></div>
-      <nav aria-label="资产分类">${tabs.map((k,i)=>btn('tab:'+i,k+' '+counts[i],i===view.tab?'as-active':'')).join('')}</nav>
+      <nav aria-label="资产分类">${tabs.map((k,i)=>btn('tab:'+i,k+' '+count(i),i===view.tab?'as-active':'')).join('')}</nav>
       <div class="as-scroll">${warnings()}${rowsHtml||`<div class="as-empty"><b>${empty}</b><p>${desc}</p>${btn('ask:init','从当前状态建档')}</div>`}</div>`;
+    if(ref&&cardRows&&!owned(view.tab)){
+      const box=rootEl('.as-scroll');
+      const label='原卡 · 第 '+ref.floor+' 层 · 回复 '+(ref.swipe+1)+' · 只读';
+      const guidance='只在本机展示，不发送给模型，也不计入插件账本。切换回复后请刷新资料。'+(ref.limited?'原卡列表过长，每组最多显示 120 条。':'');
+      const hint='<div class="as-source"><b>'+label+'</b><div class="as-sub">'+guidance+'</div></div>';
+      const reference=cardRows.map(x=>record(x.name,x.detail,'',x.tag)).join('');
+      if(!rowsHtml){
+        const missing=['没有读到原卡物品','没有读到原卡装备','没有读到原卡余额','没有读到未结借贷','没有读到公开流水'][view.tab];
+        box.innerHTML=warnings()+hint+(reference||'<div class="as-empty"><b>'+missing+'</b><p>本局账本也没有相关记录。原卡可能使用其他字段，可在「更多 → 变量桥接」核对。</p></div>');
+      }else if(reference){
+        box.insertAdjacentHTML('afterbegin','<details class="as-compare"><summary>对照原卡 '+cardRows.length+' 条 · 分开查看，不相加</summary>'+hint+reference+'</details><b>插件账本 · '+counts[view.tab]+' 条</b>');
+      }
+    }
     if(bridge&&(!player||view.actor===player)&&authority(bridge)){
       const guard=bridge.items&&view.tab<2||bridge.money&&[2,3].includes(view.tab);
       const hint='<p class="quiet">'+esc(authority(bridge))+'切换回复后请刷新本面板。</p>';
@@ -186,15 +216,33 @@ export function renderAssets(root:HTMLElement,draft:Draft,view:AssetView,undo:bo
     form();
   }
   root.innerHTML=`<div class="as-layout">
-    <aside><div class="title">人物与组织</div><input type="search" aria-label="查找资产主体" placeholder="搜索人物、组织、地点"><select aria-label="资产主体">${people('',view.actor)}</select>
+    <aside><div class="title">人物与组织</div>
+    <div class="as-kinds" role="group" aria-label="按类型选择资产主体">${[['','全部'],...kinds].map(([id,label])=>{
+      const size=id?actors.filter(a=>(a.player?'person':a.kind)===id).length:actors.length;
+      return '<button type="button" data-kind="'+id+'" aria-pressed="'+(!id)+'" '+(size?'':'disabled')+'>'+label+' '+size+'</button>';
+    }).join('')}</div>
+    <input type="search" aria-label="查找资产主体" placeholder="搜索人物、组织、地点"><select aria-label="资产主体">${directory('','')}</select>
     <div class="as-tools"></div>
     <p class="quiet">物品按所有人和持有人分别记录。切换回复会同步切换本层记录。AI 只拟提案，发送前可检查资料。</p></aside>
     <section data-as-body></section><form></form></div>`;
-  selectActor('aside input','aside select',actors,v=>{
+  const filter=rootEl<HTMLInputElement>('aside input'),owners=rootEl<HTMLSelectElement>('aside select');
+  let kind='';
+  function selectOwner(v:string){
     for(const target of ['section','form','.as-tools'])rootEl(target).hidden=!v;
     if(!v)return;
     view.actor=v;chosen='';act=tabAction[view.tab];draw();
-  });
+  }
+  function searchOwners(){
+    owners.innerHTML=directory(filter.value,kind)||option('','没有找到，请换个名字');
+    selectOwner(owners.value);
+  }
+  filter.oninput=searchOwners;
+  owners.onchange=()=>selectOwner(owners.value);
+  for(const b of root.querySelectorAll<HTMLButtonElement>('.as-kinds button'))b.onclick=()=>{
+    kind=b.dataset.kind||'';filter.value='';
+    for(const item of root.querySelectorAll('.as-kinds button'))item.setAttribute('aria-pressed',String(item===b));
+    searchOwners();
+  };
   root.onclick=e=>{
     const code=(e.target as Element).closest<HTMLElement>('[data-asset]')?.dataset.asset;
     if(!code)return;

@@ -1,7 +1,10 @@
+import {narrativeIdentity} from './story';
+import {panelStore} from './panel-preferences';
 import { observePrompt } from './prompt-samples';
+import { hasPromptEvidence } from './prompt-evidence';
 import { assetRows, sha256, type CanonEngine, type CampaignData } from '../../core';
 import { ctx, gen, costOf, deepseekCost, type StHost } from './st';
-import { abortable, binding, credentialLabel, parallel, planLanes, termsFor, verifyIndex, laneKey, laneName, shortlist, QUESTION_MS, type LiveInput, type Run, type Lane } from './live-recall';
+import { abortable, binding, flashCredentialLabel, parallel, planLanes, termsFor, verifyIndex, laneKey, laneName, shortlist, QUESTION_MS, type LiveInput, type Run, type Lane } from './live-recall';
 import {symbol} from './symbol';
 import { MonitorCenter } from './monitor-ui';
 import type { Recording } from './monitor-model';
@@ -11,12 +14,14 @@ declare const __CANON_CHECKPOINT__: string;
 declare const __CANON_FAMILY__: string;
 declare const __CANON_CHARACTER__: string;
 declare const __CANON_ASSET_RULES__: string;
+declare const __CANON_SERVER_RULES__: string | undefined;
 const assetRules=typeof __CANON_ASSET_RULES__==='string'?__CANON_ASSET_RULES__:'';
 export let liveBuild = typeof __CANON_CHECKPOINT__ === 'string' ? __CANON_CHECKPOINT__ : '';
 let family=typeof __CANON_FAMILY__==='string'?__CANON_FAMILY__:'';
 let character=typeof __CANON_CHARACTER__==='string'?__CANON_CHARACTER__:'';
 // A locally installed sidecar survives a normal Git pull. Never accept user names,
 // raw paths, endpoints or credentials here. The server still enforces its own binding.
+let probeMemory=false;
 export async function loadLocalBinding(url:string){
   if(liveBuild||!url)return;
   try{
@@ -26,6 +31,8 @@ export async function loadLocalBinding(url:string){
     if(response.status===404)return;
     if(!response.ok)throw Error();
     const data=await response.json();
+    if(data?.universal===true&&(data.version===1||data.version===2))probeMemory=true;
+    if(data?.version===2&&probeMemory)return;
     if(data?.version!==1||![data.scope,data.family,data.character].every(v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v)))throw Error();
     liveBuild=data.scope;
     family=data.family;
@@ -39,17 +46,64 @@ export function rootOf(c:CampaignData,expected=family){
   return [c.checkpointRoot,c.branchId,c.parentBranch].find(id=>id&&
     sha256(JSON.stringify([c.sessionId,id,c.packHash]))===expected)||undefined;
 }
+let accountSpace='';
+let serverVerify=false;
+let serverRules='';
+let boundHost:StHost|undefined;
+export function memoryServerRules(){return serverRules;}
+export function serverRulesMismatch():boolean{
+  const local=typeof __CANON_SERVER_RULES__==='string'?__CANON_SERVER_RULES__:'';
+  const remote=memoryServerRules();
+  return Boolean(local&&remote&&local!==remote);
+}
+function attachVerify(host:StHost){
+  host.verifyToken=async(character,file,token)=>{
+    if(!serverVerify||!character||!file)return undefined;
+    try{
+      const resp=await fetch('/api/plugins/canon-memory/verify',{
+        method:'POST',signal:AbortSignal.timeout(4000),redirect:'error',credentials:'same-origin',cache:'no-store',
+        headers:ctx().getRequestHeaders(),
+        body:JSON.stringify({character,file}),
+      });
+      if(!resp.ok)return undefined;
+      const data=await resp.json();
+      if(data?.ok===true)return data.saveToken===token?{ok:true,detail:'ok'}:{ok:false,detail:'older engine data on the server'};
+      if(data?.ok===false)return {ok:false,detail:typeof data.detail==='string'&&data.detail?data.detail:'verify failed'};
+      return undefined;
+    }catch{return undefined;}
+  };
+}
+export async function discoverMemory(){
+  accountSpace='';
+  serverVerify=false;
+  serverRules='';
+  if(boundHost)boundHost.verifyToken=undefined;
+  if(!probeMemory)return;
+  try{
+    const result=await post('plugins/canon-memory/capabilities',AbortSignal.timeout(2400),{});
+    if(result?.version===2&&typeof result.namespace==='string'&&/^[a-f0-9]{64}$/.test(result.namespace))accountSpace=result.namespace;
+    if(result?.verify===true){
+      serverVerify=true;
+      if(boundHost)attachVerify(boundHost);
+    }
+    if(typeof result?.serverRules==='string')serverRules=result.serverRules;
+    if(serverRulesMismatch())console.warn('[CanonEngine] 后端规则版本与前端不一致，请更新服务端。');
+  }catch{/* An older or absent service keeps its original behaviour. */}
+}
+export function memoryBinding(){return liveBuild||accountSpace;}
 function folder(){
-  if(!character)return '';
+  if(!character&&!accountSpace)return '';
   const context=ctx();
   return String(context.characters?.[context.characterId]?.avatar||'').replace(/\.[^.]+$/,'');
 }
 export function checkpointScope(host:StHost,name=host.chatId()){
   const c=host.getCampaign();
-  if(!liveBuild||host.isGroup()||!name||!c?.enabled||!c.sessionId||!c.branchId||!c.packHash)return '';
+  if(!memoryBinding()||host.isGroup()||!name||!c?.enabled||!c.sessionId||!c.branchId||!c.packHash)return '';
   const scope=binding(name,c.sessionId,c.branchId,c.packHash);
-  if(scope!==liveBuild&&!rootOf(c))return '';
   const dir=folder();
+  if(scope!==liveBuild&&!rootOf(c)){
+    return accountSpace&&dir?sha256(JSON.stringify(['chat-v2',accountSpace,dir,scope])):'';
+  }
   return dir&&sha256(JSON.stringify(dir))!==character?sha256(JSON.stringify([dir,scope])):scope;
 }
 /** Called before the engine replaces a copied chat's branch identity. The parent is never edited. */
@@ -63,7 +117,19 @@ export function prepareCheckpoint(host:StHost){
   return sha256(JSON.stringify([folder(),chat.replace(/\.jsonl$/i,''),c.sessionId]));
 }
 let enabled = true;
+let connection='';
 let maxCalls:2|4=2;
+let recallPrefs:ReturnType<typeof panelStore>|undefined,recallScope='';
+function restoreRecall(scope:string,host:StHost){
+  if(!scope||scope===recallScope&&recallPrefs?.sameOwner())return;
+  recallScope=scope;
+  recallPrefs=panelStore('recall.'+scope);
+  const p=recallPrefs.read();
+  const legacy=!!liveBuild&&(scope===liveBuild||!!rootOf(host.getCampaign()!));
+  enabled=typeof p?.enabled==='boolean'?p.enabled:legacy;
+  connection=typeof p?.connection==='string'?p.connection:'';
+  maxCalls=p?.maxCalls===4?4:2;
+}
 let latest: Run | undefined;
 let inflight: AbortController | undefined;
 let popup: HTMLDialogElement | undefined;
@@ -83,6 +149,7 @@ let syncing:string|undefined;
 export function monitorCenter(host:StHost){
   const scope=checkpointScope(host);
   if(!scope)return undefined;
+  restoreRecall(scope,host);
   if(centerScope!==scope){center?.disconnect();center=undefined;centerScope=scope;}
   return center??=new MonitorCenter(scope,()=>dbStatus);
 }
@@ -125,7 +192,7 @@ export function leaveCheckpoint() {
   clearTimeout(syncTimer);
   syncedRevision=undefined;
   enabled=true;
-  maxCalls=2;
+  maxCalls=2;recallScope='';recallPrefs=undefined;
   activePlan=undefined;
   dbStatus='等待核对本局索引';
   inflight?.abort();
@@ -213,7 +280,7 @@ function scheduleSync(host:StHost,engine:CanonEngine){
 
 function fingerprint() {
   return sha256(JSON.stringify(ctx().chat.map((m: {mes:string;swipe_id?:number;is_user:boolean}) =>
-    [m.is_user,m.swipe_id,m.mes])));
+    [m.is_user,m.swipe_id,m.is_user?m.mes:narrativeIdentity(String(m.mes||''))])));
 }
 
 export async function post(path:string, signal:AbortSignal, body?:unknown,rawTools=false) {
@@ -232,9 +299,10 @@ export async function post(path:string, signal:AbortSignal, body?:unknown,rawToo
 
 async function recall(host:StHost, engine:CanonEngine, input:LiveInput, mode:Run['mode']) {
   if (!matches(host)||input.signal.aborted)return '';
+  restoreRecall(checkpointScope(host),host);
   const available=enabled&&host.getCampaign()?.workshopPanel?.autoRecall!==false;
   if(!input.query.trim()||(mode==='live'&&!available)){
-    center?.current?.add('skip','skipped',available?'没有剧情输入':'本页或本局已关闭自动检索');
+    center?.current?.add('skip','skipped',available?'没有剧情输入':'当前聊天或本局已关闭自动检索');
     return '';
   }
   if (mode==='probe' && (inflight || engine.isBusy())) return '';
@@ -276,9 +344,10 @@ async function recall(host:StHost, engine:CanonEngine, input:LiveInput, mode:Run
       (deferred.length?' · 受预算限制未派发 '+deferred.length+' 项，保留其原始候选':'')+' · 限时 35 秒');
     pending=record?.begin('credential');
     const store = needsAI?await abortable(ac.signal,()=>post('secrets/read',ac.signal)):{};
-    const keys = store.api_key_deepseek?.filter((row:{label?:string}) => row.label===credentialLabel);
+    const targetLabel = flashCredentialLabel(ctx().extensionSettings);
+    const keys = store.api_key_deepseek?.filter((row:{id?:string;label?:string}) => connection?row.id===connection:row.label===targetLabel);
     if (needsAI && (keys?.length!==1 || !keys[0].id)) {
-      run.error = '协作密钥缺失或重名，已停止调用';
+      run.error = '请在记忆协作中选择可用的 DeepSeek 连接。本次未调用协作模型';
       pending?.('fallback',run.error);
       return '';
     }
@@ -322,9 +391,9 @@ async function recall(host:StHost, engine:CanonEngine, input:LiveInput, mode:Run
       for(const e of newest)keep.add(e.occurrenceId);
       run.savings=new Map();
       record?.add('protect','ok','保留近期、明确提及、重要约定、知情限制及候选事件。优先保留 '+keep.size+' 项，继续核对因果和时限。');
-      activePlan={operation:input.operationId,plan:{indexed:db.indexed,keep,report:sample=>{
+      activePlan={operation:input.operationId,plan:{indexed:db.indexed,keep,excerpts:run.excerpts,report:sample=>{
         run.savings?.set(sample.review?'审核':'正文',sample);
-        record?.add(sample.review?'review_reduce':'reduce','ok',sample.before+' → '+sample.after+' 字符 · 缩短 '+sample.folded+'/'+sample.total+' 组 · 重复规则减少 '+sample.dedup+' 字符');
+        record?.add(sample.review?'review_reduce':'reduce','ok',sample.before+' → '+sample.after+' 字符 · 节省 '+(sample.before-sample.after)+' 字符 · 精简 '+sample.folded+'/'+sample.total+' 组，其中 '+sample.linked+' 条与补充检索共用原文 · 重复规则减少 '+sample.dedup+' 字符');
         paint?.();
       }}};
     }else if(mode==='live')record?.add('reduce','skipped','检索不完整，保留原上下文');
@@ -346,7 +415,9 @@ async function recall(host:StHost, engine:CanonEngine, input:LiveInput, mode:Run
 }
 
 export function installCheckpoint(host:StHost,engine:CanonEngine) {
-  if (!liveBuild) return;
+  if (!memoryBinding()) return;
+  boundHost=host;
+  if(serverVerify)attachVerify(host);
   host.observeSave=attempt=>{
     const rec=center?.current;
     if(!rec||rec.entry.ended||!matches(host)||['local','probe'].includes(rec.entry.op))return;
@@ -387,10 +458,9 @@ export function installCheckpoint(host:StHost,engine:CanonEngine) {
     if(!matches(host))return;
     const rec=center?.current;
     if (latest?.mode==='live' && latest.note && rec?.entry.steps.some(s=>s.key==='recall')) {
-      const note=latest.note.trim();
-      const found=messages.some(m=>typeof m.content==='string' && m.content.includes(note));
-      if(found)latest.delivered=true;
-      rec.add('delivery',found?'ok':'fallback',found?'在正文请求中找到补充记忆':'正文请求中没有找到完整补充记忆，请检查上下文长度及预设。');
+      const found=hasPromptEvidence(messages,latest.note);
+      latest.delivered=found;
+      rec.add('delivery',found?'ok':'fallback',found?'已核对正文请求中的完整补充记忆':'正文请求中的补充记忆缺失或发生改动，请检查上下文长度及预设。');
       paint?.();
     } else rec?.add('delivery','skipped','本轮没有需要核对的补充记忆。');
   };
@@ -406,6 +476,8 @@ export function recallLabel() {
 const seconds=(ms:number)=>(ms/1000).toFixed(2)+' 秒';
 export function showRecall(host:StHost,engine:CanonEngine) {
   if (!matches(host) || popup?.open) return;
+  const scope=checkpointScope(host);
+  restoreRecall(scope,host);
   const box=popup=document.createElement('dialog');
   box.id='ce-recall';
   box.setAttribute('aria-label','2.0 记忆协作');
@@ -413,17 +485,19 @@ export function showRecall(host:StHost,engine:CanonEngine) {
     <div class="ce-recall-content">
       <div class="ce-recall-state" role="status"></div>
       <div class="ce-recall-card">
-        <h3>自动检索</h3>
+        <h3>自动检索</h3><small data-prefs role="status" hidden></small>
         <label><input type="checkbox">发言、右滑和重新生成时检索记忆</label>
         <label>每轮专项调用上限
           <select aria-label="每轮专项调用上限">
             <option value="2">2 次 · 默认</option><option value="4">4 次 · 可能增加费用</option>
           </select>
         </label>
+        <label>DeepSeek 连接<select data-connection><option value="">沿用原协作连接</option></select></label>
+        <small>每个已启用的单人聊天单独查库。新接入的聊天默认关闭付费协作，开启后才会自动发送候选记忆。连接只记录本账户的密钥编号。</small>
         <small>DeepSeek Flash · 同时最多 2 路 · 限时 35 秒</small>
         <details><summary>检索范围与费用</summary>
           按需发送世界线、人物经历、关系、场景、约定和物品片段。人物只查有知情依据的往事。最多从 3 件事补查 6 条直接前因，补查到此为止，不再请求模型。
-          按用量计费，正文与审核另计。刷新或切换聊天后恢复默认。
+          按用量计费，正文与审核另计。自动检索开关和调用上限按当前账户、当前聊天保存，已接通同步的设备可以沿用。
         </details>
       </div>
       <div class="ce-recall-card">
@@ -441,19 +515,37 @@ export function showRecall(host:StHost,engine:CanonEngine) {
     </div>`;
   const [close,local,probe,stopProbe]=box.querySelectorAll('button');
   const limit=box.querySelector('select')!;
+  function persist(){
+    if(scope!==checkpointScope(host)||recallScope!==scope)return;
+    const warning=box.querySelector<HTMLElement>('[data-prefs]')!;
+    warning.hidden=!!recallPrefs?.write({enabled,maxCalls,connection});
+    warning.textContent=warning.hidden?'':'设置仅本次生效，浏览器未能保存。';
+  }
+  const select=box.querySelector<HTMLSelectElement>('[data-connection]')!;
+  if(connection)select.add(new Option('已选择的连接 · 正在核对',connection,true,true));
+  select.onchange=()=>{connection=select.value;persist();};
+  void post('secrets/read',AbortSignal.timeout(4500)).then(data=>{
+    if(!box.open||scope!==checkpointScope(host)||!Array.isArray(data.api_key_deepseek))return;
+    select.length=1;
+    for(const [i,row] of data.api_key_deepseek.entries()){
+      if(typeof row?.id==='string'&&row.id)select.add(new Option(String(row.label||'DeepSeek '+(i+1)).replace(/sk-[\w-]{8,}/gi,'…'),row.id));
+    }
+    if(connection&&![...select.options].some(o=>o.value===connection))select.add(new Option('原连接不可用，请重新选择',connection));
+    select.value=connection;
+  }).catch(()=>{select.title='无法读取连接列表，保留原选择';});
   limit.value=String(maxCalls);
-  limit.onchange=()=>{if(!inflight){maxCalls=limit.value==='4'?4:2;preview.textContent='';paint?.();}};
+  limit.onchange=()=>{if(!inflight){maxCalls=limit.value==='4'?4:2;persist();preview.textContent='';paint?.();}};
   stopProbe.onclick=()=>{if(latest?.mode==='probe')inflight?.abort();};
   const [toggle,query]=box.querySelectorAll('input');
   const results=box.querySelector('section')!;
   toggle.checked=enabled;
   close.onclick=()=>box.close();
-  toggle.onchange=()=>{enabled=toggle.checked;paint?.();};
+  toggle.onchange=()=>{enabled=toggle.checked;persist();paint?.();};
   const preview=box.querySelector('[data-preview]')!;
   let querying=false;
   const controls=()=>{
     local.disabled=probe.disabled=querying||!query.value.trim()||!!inflight||engine.isBusy()||!engine.current;
-    limit.disabled=query.disabled=querying||!!inflight;
+    select.disabled=limit.disabled=query.disabled=querying||!!inflight;
     stopProbe.style.display=inflight&&latest?.mode==='probe'?'flex':'none';
     stopProbe.hidden=stopProbe.style.display==='none';
   };
@@ -523,7 +615,7 @@ export function showRecall(host:StHost,engine:CanonEngine) {
     line((run.mode==='probe'?'试跑':'剧情回合')+' · '+(run.error||run.phase),'color:var(--ce-accent);font-weight:bold');
     if(run.database)line(run.database);
     for(const [role,m] of run.savings||[]){
-      line(role+'记忆包 '+m.before+' → '+m.after+' 字符 · 精简 '+m.folded+'/'+m.total+' 组'+(m.dedup?' · 去重 '+m.dedup+' 字符':''));
+      line(role+'基础记忆包 '+m.before+' → '+m.after+' 字符 · 节省 '+(m.before-m.after)+' 字符 · 精简 '+m.folded+'/'+m.total+' 组'+(m.linked?' · '+m.linked+' 条与补充检索共用原文':'')+(m.dedup?' · 规则去重 '+m.dedup+' 字符':''));
     }
     if(run.cap)line('已发 '+run.calls+' / '+run.cap+' 次 · 检索 '+seconds(run.elapsed)+' · 并行重叠 '+seconds(run.overlap));
     if(run.deferred?.length)line('预算内未派发 · '+run.deferred.join('、'),'color:var(--ce-caution)');

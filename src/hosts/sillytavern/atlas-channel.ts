@@ -1,4 +1,5 @@
 import {connection} from './atlas-route';
+import {kinds,realities,domains,trackKinds,ruleScopes} from './atlas-pipeline';
 import type {Stage} from './atlas-run';
 
 export type Effort='default'|'auto'|'off'|'low'|'high'|'max';
@@ -44,16 +45,28 @@ export function routeInfo(c:any,id:string,options:Channel){
 const spec={extract:['entries','提交本组逐段提取结果'],scout:['rows','提交本组逐段粗读索引'],review:['reviews','提交本批逐段终审意见']} as const;
 export function submission(stage:Stage){
   const [key,description]=spec[stage];
-  const properties:Record<string,any>={id:{type:'integer'}};
+  const properties:Record<string,any>={id:{type:'integer',description:'原样复制输入的 id。单段始终填 1，不使用资料项或组号。'}};
   const strings={type:'array',items:{type:'string'}};
   const fields=(s:string)=>Object.fromEntries(s.split(' ').map(k=>[k,{type:'string'}]));
-  if(stage==='review')properties.issues=strings;
+  if(stage==='review')properties.issues={...strings,description:'同一段的所有具体问题放在此列表，无问题填 []。'};
   else if(stage==='scout')Object.assign(properties,fields('kind scope confidence quote why'),{
     core:{type:'boolean'},links:{type:'array',items:{type:'object',properties:{id:{type:'integer'},quote:{type:'string'}}}}});
   else Object.assign(properties,{skip:{type:'string'},items:{type:'array',items:{type:'object',properties:{
-    ...fields('kind name text quote place condition time result'),people:strings,keys:strings,day:{type:'integer',nullable:true}
+    ...fields('name text place time result trigger course'),people:strings,keys:strings,
+    beats:strings,stateChanges:strings,locations:strings,
+    kind:{type:'string',enum:Object.keys(kinds)},
+    reality:{type:'string',enum:realities},
+    domain:{type:'string',enum:domains},
+    trackKind:{type:'string',enum:trackKinds},
+    ruleScope:{type:'string',enum:ruleScopes},
+    referencedTimes:{type:'array',items:{type:'object',properties:{
+      label:{type:'string'},daysBefore:{type:'integer'},role:{type:'string'}
+    },required:['label','role']}},
+    quote:{type:'string',description:'本段 body 的连续原文，最多 120 字。保留原标点和时间单位。'},
+    condition:{type:'string',description:'quest 必填。线性原作使用原作进程·前一场景；其他分支保留原条件。'},
+    day:{type:'integer',nullable:true,description:'只填相对第 0 天的明确整数。未知或涉及年、月跨度时用 null。'}
   },required:['kind','name','text','quote']}}});
-  const rows={type:'array',items:{type:'object',properties,required:Object.keys(properties)}};
+  const rows={type:'array',minItems:1,description:'每个输入 id 恰好一行。',items:{type:'object',properties,required:Object.keys(properties)}};
   return {type:'function',function:{name:'canon_atlas_'+stage,description,parameters:{type:'object',properties:{[key]:rows},required:[key]}}};
 }
 export function reviewOverhead(o:Channel){
@@ -77,6 +90,43 @@ export function atlasCalls(data:any){
   if(Array.isArray(data?.output))return data.output.filter((v:any)=>v?.type==='function_call').map((v:any)=>({function:v}));
   return [];
 }
+// Some complete chronology responses omit just the closing quote after
+// HH:mm. Never infer a field, repair a partial object or treat prose as JSON.
+export function repairLineJSON(text:string){
+  return text.replace(/("time"\s*:\s*"(?:[01]\d|2[0-3]):[0-5]\d)(?=\s*,\s*"cause"\s*:)/g,'$1"');
+}
+// Some text transports substitute typographic quotes for JSON delimiters.
+// Keep nested quoted speech in the source literal, and reject mixed syntax.
+function outerQuotes(text:string){
+  if(!/^(?:\[\s*)?\{\s*“/.test(text)||text.includes('"'))return text;
+  let depth=0,normalized='';
+  for(const c of text){
+    if(c==='“'&&depth++===0)normalized+='"';
+    else if(c==='”'&&--depth===0)normalized+='"';
+    else normalized+=c;
+    if(depth<0)return text;
+  }
+  return depth===0?normalized:text;
+}
+// Only recover a known malformed wrapper around *complete*, nonempty
+// evidence. Never manufacture IDs or an empty review, finish an unterminated
+// value, or promote an incomplete chronology response.
+function recoverEnvelope(text:string,stage:Stage){
+  const key=spec[stage][0];
+  if(!text.startsWith('{"'+key+'"'))return;
+  let candidate=text;
+  if(stage==='review')candidate=text.replace(/"(?:[\]}]\])?\}\]\}\s*$/,'"]}]}');
+  if((stage==='extract'||stage==='review')&&text.endsWith('}]'))candidate=text+'}';
+  if(candidate===text)return;
+  let obj;
+  try{obj=JSON.parse(candidate);}catch{return;}
+  const rows=obj?.[key],row=rows?.[0];
+  if(!Array.isArray(rows)||rows.length!==1||row?.id!==1||Object.keys(obj).length!==1)return;
+  if(stage==='review'&&Array.isArray(row.issues)&&row.issues.length&&
+    row.issues.every((s:unknown)=>typeof s==='string'&&s.trim()))return obj;
+  if(stage==='extract'&&Array.isArray(row.items)&&row.items.length&&
+    row.items.every((x:any)=>['kind','name','text','quote'].every(k=>typeof x?.[k]==='string'&&x[k].trim())))return obj;
+}
 export function parseSubmission(raw:string,stage:Stage){
   let text=raw.trim().replace(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i,'$1');
   const tag=text.match(/^<function[=:]\s*([\w.-]+)>\s*([\s\S]+?)\s*<\/function>$/);
@@ -84,13 +134,22 @@ export function parseSubmission(raw:string,stage:Stage){
     if(tag[1]!=='canon_atlas_'+stage)throw Error('文本中的工具与当前步骤不符，未执行其他工具');
     text=tag[2];
   }
-  try{return JSON.parse(text);}catch{/* only repair literal whitespace and redundant closing brackets */}
+  let where='';
+  try{return JSON.parse(text);}catch(e){
+    const pos=(e as Error).message.match(/position (\d+)/)?.[1];
+    if(pos)where=' · 格式异常位置 '+pos;
+  }
+  text=outerQuotes(text);
+  if(stage==='review')text=repairLineJSON(text);
+  const recovered=recoverEnvelope(text,stage);
+  if(recovered)return recovered;
   let quoted=false,depth=0,fixed='';
   for(let i=0;i<text.length;i++){
     const c=text[i];
     if(quoted&&c==='\\'){fixed+=text.slice(i,i+2);i++;continue;}
     if(c==='"')quoted=!quoted;
     if(quoted&&/[\n\r\t]/.test(c)){fixed+=JSON.stringify(c).slice(1,-1);continue;}
+    if(!quoted&&c===','&&/^\s*[\]}]/.test(text.slice(i+1)))continue;
     fixed+=c;
     if(quoted)continue;
     if(c==='{'||c==='[')depth++;
@@ -99,7 +158,7 @@ export function parseSubmission(raw:string,stage:Stage){
       break;
     }
   }
-  throw Error('模型没有返回完整的 JSON，请检查工具参数或文字格式');
+  throw Error('模型没有返回完整的 JSON · '+(quoted||depth>0?'存在未闭合内容':'格式不匹配')+where+' · '+raw.length+' 字符');
 }
 export function submitResult(stage:Stage,calls:any){
   const f=calls?.[0]?.function;
@@ -124,9 +183,24 @@ export function atlasText(data:any){
 }
 export function decodeAtlasText(text:string,stage:Stage,tools:boolean){
   const key=spec[stage][0];
-  if(!tools&&/^<(?:function|tool_call)/.test(text))throw Error('当前步骤没有开启工具提交');
+  text=text.trim();
+  if(!tools&&/^<(?:function|tool_call|call>|invoke)/.test(text))throw Error('当前步骤没有开启工具提交');
   const wrapper=text.match(/^<tool_call>\s*([\s\S]*?)\s*<\/tool_call>$/);
-  const parsed=parseSubmission(wrapper?.[1]??text,stage);
+  const body=wrapper?.[1]??text;
+  // Some connections serialize a function as name, argument name, JSON array
+  // on separate lines. Only unwrap that exact format. The normal row checks
+  // still own source IDs, attribution, field limits and completeness.
+  if(body.startsWith('<call>')||body.startsWith('<invoke')){
+    const parts=body.startsWith('<call>')?body.match(/^<call>\s+([\w.-]+)\s+([\w.-]+)\s+(\[[\s\S]*\])\s*<\/call>$/):
+      body.replace(/(<(?:invoke|parameter)\s+name=)“([\w.-]+)”/g,'$1"$2"')
+        .match(/^<invoke\s+name="([\w.-]+)">\s*<parameter\s+name="([\w.-]+)">\s*(\[[\s\S]*\])\s*<\/parameter>\s*<\/invoke>$/);
+    if(!parts||parts[1]!=='canon_atlas_'+stage||parts[2]!==key)
+      throw Error('文字工具缺少完整列表或与当前步骤不符，未执行其他工具');
+    let rows;
+    try{rows=parseSubmission(parts[3],stage);}catch{throw Error('文字工具中的资料列表不是完整的 JSON');}
+    return submitResult(stage,[{function:{name:parts[1],arguments:{[key]:rows}}}]);
+  }
+  const parsed=parseSubmission(body,stage);
   if(parsed?.tool_calls||parsed?.function||parsed?.name&&parsed.arguments!==undefined){
     if(!tools)throw Error('当前步骤没有开启工具提交');
     return submitResult(stage,parsed.tool_calls??[parsed.function?parsed:{function:parsed}]);
@@ -136,7 +210,7 @@ export function decodeAtlasText(text:string,stage:Stage,tools:boolean){
 export function applyChannel(messages:{role:string;content:string}[],stage:Stage,o:Channel){
   return messages.map((m,i)=>i?m:{...m,content:(o.prefix?o.prefix+'\n\n':'')+
     (o.tools?m.content.replace('不要工具、正文或解释','不要正文或解释')+
-      '\n可调用一次 '+submission(stage).function.name+' 提交上面的 JSON 对象，或直接返回该对象。禁止调用其他工具。':m.content)});
+      '\n可调用一次 '+submission(stage).function.name+' 提交上面的 JSON 对象，或直接返回该对象。禁止调用其他工具。勿用 XML 或文字模拟工具调用。':m.content)});
 }
 export function usageInfo(data:any){
   const u=data?.usage??data?.usageMetadata;

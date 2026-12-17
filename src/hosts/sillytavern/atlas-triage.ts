@@ -139,6 +139,7 @@ export async function scout(opts:{
     let results:(Hint|undefined)[]=[],error='';
     try{
       const parse=async(status?:Status)=>{
+        if(status)status.units=batch.map(c=>c.unit.hash);
         const raw=await send([{role:'system',content:instruction},{role:'user',content:JSON.stringify(batch.map(input))}],status);
         const rows=decode(raw,batch,model);
         if(!rows.some(Boolean))throw Error('粗读结果缺行、重复、格式错误或引文与原文不符');

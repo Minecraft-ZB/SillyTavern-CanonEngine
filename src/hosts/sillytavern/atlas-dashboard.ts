@@ -26,6 +26,19 @@ export function dashboard(d:HTMLDialogElement,valid:()=>boolean){
   const outcomes=new Map<number,{done:number;bad:boolean}>();
   let sizes:number[]=[];
   let timer:ReturnType<typeof setInterval>|undefined,readyCount=0;
+  let framePending=false,frameId:number|undefined;
+  function scheduleUpdate(){
+    if(typeof requestAnimationFrame!=='function'){update();return;}
+    if(framePending)return;
+    framePending=true;
+    frameId=requestAnimationFrame(()=>{framePending=false;frameId=undefined;update();});
+  }
+  function cancelScheduled(){
+    if(!framePending)return;
+    framePending=false;
+    if(frameId!==undefined&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(frameId);
+    frameId=undefined;
+  }
   function activity(){
     if(!queue)return;
     const active=queue.activity();
@@ -93,10 +106,8 @@ export function dashboard(d:HTMLDialogElement,valid:()=>boolean){
     summary=c.summary;outcomes.clear();scouting=scout;passed=failed=skipped=0;extracted=ready;latest=result='';
     // Several worker events may fire in one tick. Render one frame, even
     // with a large queue, and flush final states synchronously below.
-    let pending=false;
-    queue=new AtlasRun(c.policy,signal,c.counts,()=>{
-      if(!pending){pending=true;requestAnimationFrame(()=>{pending=false;update();});}
-    });
+    cancelScheduled();
+    queue=new AtlasRun(c.policy,signal,c.counts,scheduleUpdate);
     readyCount=ready;
     timer=setInterval(()=>{if(!d.isConnected)clearInterval(timer);else activity();},1000);
     running=true;meter.max=Math.max(1,total);button('report').hidden=true;button('copyLog').textContent='复制诊断';
@@ -114,11 +125,11 @@ export function dashboard(d:HTMLDialogElement,valid:()=>boolean){
       failed+=bad;row.bad=true;
       if(error&&!queue!.log.some(x=>x.includes('第 '+group+' 组')&&x.includes(error.slice(0,36))))queue!.log.push(stage+' · '+clean(error));
     }
-    outcomes.set(group,row);update();
+    outcomes.set(group,row);scheduleUpdate();
   }
   function finish(status:string){
     if(!running)return;
-    clearInterval(timer);
+    clearInterval(timer);cancelScheduled();
     running=false;result=queue?.reason?'已暂停':status.includes('已停止')?'已停止':failed?'有失败':passed===total?'已完成':'已中断';
     if(result!=='已完成')latest=status;
     d.classList.remove('at-live');button('close').setAttribute('aria-label','关闭');

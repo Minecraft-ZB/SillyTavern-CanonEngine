@@ -6,6 +6,14 @@ export const assetStyle=`
 #ce-workshop .as-layout>:is(aside,section,form){display:block;min-height:0;padding:20px;overflow:auto}
 #ce-workshop .as-layout :is(aside,form){background:var(--ce-panel)}
 #ce-workshop .as-layout aside{border-right:1px solid var(--line)}
+#ce-workshop .as-kinds{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-top:12px}
+#ce-workshop .as-kinds button{padding:6px 1px;font-size:13px;font-variant-numeric:tabular-nums}
+#ce-workshop .as-kinds [aria-pressed=true]{color:var(--green);border-color:var(--ce-border);background:var(--ce-selected);font-weight:bold}
+#ce-workshop .as-layout aside select{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ce-workshop .as-source{margin-block:12px;padding-inline-start:12px;border-inline-start:3px solid var(--green)}
+#ce-workshop .as-source b{color:var(--green);font-size:13px}
+#ce-workshop .as-source .as-sub{font-size:13px}
+#ce-workshop .as-compare{padding:4px 0 8px;border-bottom:1px solid var(--line);margin-bottom:10px}
 #ce-workshop .as-layout form{border-left:1px solid var(--line);margin:0}
 #ce-workshop .as-layout :is(input,select,button.go){width:100%;margin-top:4px}
 #ce-workshop .as-layout label{display:block;color:var(--ce-muted);font-size:13px;margin-bottom:12px}
@@ -54,6 +62,8 @@ export const assetStyle=`
  #ce-workshop .as-layout>:is(aside,section,form){padding:12px;overflow:visible;border:0}
  #ce-workshop .as-layout aside{display:grid;grid-template-columns:1fr 1fr;gap:6px}
  #ce-workshop .as-layout aside :is(p,.title){display:none}
+ #ce-workshop .as-kinds{grid-column:span 2;grid-template-columns:repeat(4,minmax(0,1fr));margin:0}
+ #ce-workshop .as-kinds button{min-height:44px;font-size:12px;padding:3px 0}
  #ce-workshop .as-tools{margin:0;grid-column:span 2;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
  #ce-workshop .as-tools b{display:none}
  #ce-workshop .as-tools button{padding:6px 2px;font-size:13px}

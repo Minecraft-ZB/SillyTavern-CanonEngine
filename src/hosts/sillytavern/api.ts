@@ -32,7 +32,7 @@ export function publicClock(engine: CanonEngine): CanonClock {
   const st = engine.current?.replay.state;
   if (!c || !c.enabled || !st) return { active: false };
   const origin = c.binding.originDate || null;
-  const lo = st.clock.lo;
+  const lo = engine.storyNow?.()??st.clock.lo;
   const t = fromTick(lo);
   let date: string | null = null;
   let weekday: number | null = null;
@@ -42,7 +42,7 @@ export function publicClock(engine: CanonEngine): CanonClock {
     weekday = d.getUTCDay();
   }
   return {
-    active: true, packId: engine.packInfo()?.packId, tick: lo, tickHi: st.clock.hi, precision: st.clock.precision,
+    active: true, packId: engine.packInfo()?.packId, tick: lo, tickHi: lo===st.clock.lo?st.clock.hi:lo, precision: lo===st.clock.lo?st.clock.precision:'minute',
     day: t.day, minute: t.minute, date, time: `${pad(Math.floor(t.minute / 60))}:${pad(t.minute % 60)}`, weekday,
     label: formatTick(lo, origin),
     ...(() => { const f = engine.sceneFrameNow(); return f ? { frame: { id: f.id, name: f.name, main: f.main, local: f.local } } : {}; })(),

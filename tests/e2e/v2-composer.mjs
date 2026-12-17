@@ -70,15 +70,25 @@ try{
       window.center=Harness.monitorCenter(host);
     },pack);
     const action=k=>page.locator('#canon-engine-status [data-act="'+k+'"]');
+    const hub=k=>page.locator('#ce-hub[open] [data-act="'+k+'"]');
+    const openHub=()=>action('hub').click();
     const shot=async id=>{
-      const overflow=await page.evaluate(()=>[...document.querySelectorAll('#canon-engine-status,.canon-settings-body,.canon-actions,.ci-nav,.ci-main,.canon-modal,.canon-line,.canon-btn,.canon-card,#ce-overview,.co-scroll,.co-head,.co-link,.co-run')].filter(n=>n.clientWidth&&n.scrollWidth>n.clientWidth+3).map(n=>n.className));
+      const overflow=await page.evaluate(()=>[...document.querySelectorAll('#canon-engine-status,#ce-hub,#ce-hub button,.canon-settings-body,.canon-actions,.ci-nav,.ci-main,.canon-modal,.canon-line,.canon-btn,.canon-card,#ce-overview,.co-scroll,.co-head,.co-link,.co-run')].filter(n=>n.clientWidth&&n.scrollWidth>n.clientWidth+3).map(n=>n.id||n.className));
       if(process.env.MONITOR_SNAPSHOTS)await page.screenshot({path:join(process.env.MONITOR_SNAPSHOTS,'composer-'+width+'-'+id+'.png')});
       assert.deepEqual(overflow,[]);
     };
-    for(const k of ['graph','workshop','monitor','assets','more']){
-      const r=await action(k).boundingBox();
+    const launcher=await action('hub').boundingBox(),form=await page.locator('#send_form').boundingBox();
+    assert.ok(launcher&&launcher.x>=0&&launcher.x+launcher.width<=width&&launcher.y+launcher.height<=form.y+1);
+    assert.equal(await page.locator('#canon-engine-status button:visible').count(),1);
+    assert.equal(await page.locator('#ce-overview').isVisible(),false);
+    await openHub();await shot('hub');
+    for(const k of ['graph','workshop','monitor','assets','atlas','studio','prompts','bridge','guide','overview-switch']){
+      const r=await hub(k).boundingBox();
       assert.ok(r&&r.x>=0&&r.x+r.width<=width&&r.height>=(width<900?44:34),k);
     }
+    const toggle=hub('overview-switch');
+    assert.equal(await toggle.getAttribute('aria-checked'),'false');
+    await toggle.click();
     const dock=page.locator('#ce-overview'),wide=width>=1680;
     const mode=m=>page.waitForSelector('#ce-overview[data-mode='+m+']:visible');
     const readBag=async()=>{
@@ -119,16 +129,19 @@ try{
       await mode('tab');
       await page.evaluate(()=>document.querySelector('main').style.maxWidth='1100px');
       await mode('dock');
-    }else await mode('tab');
+    }else{
+      await mode('float');await readBag();
+      await dock.locator('[data-hide]').click();await mode('tab');
+    }
     await shot('ready');
     await page.locator('.canon-stats summary').click();
     const timings=await page.locator('.canon-time-row b').allTextContents();
     assert.deepEqual(timings,['200 ms','11s','2s']);
-    await action('more').click();await shot('more');
+    await openHub();await shot('more');
     const remount=()=>page.evaluate(()=>Harness.mountUi(engine,host,()=>({...Harness.DEFAULT_SETTINGS,uiLang:'zh'}),()=>null));
-    const toggle=action('overview-switch');
     assert.equal(await toggle.getAttribute('aria-checked'),'true');
     await toggle.click();await dock.waitFor({state:'hidden'});
+    await openHub();
     assert.equal(await toggle.getAttribute('aria-checked'),'false');
     await toggle.click();await mode(wide?'dock':'float');await readBag();
     await shot('overview');
@@ -180,11 +193,12 @@ try{
     }
     await dock.locator('[data-reset]').click();await inBounds();
     await dock.locator('[data-off]').click();await remount();await dock.waitFor({state:'hidden'});
+    await openHub();
     assert.equal(await toggle.getAttribute('aria-checked'),'false');
-    await action('overview').click();await mode(wide?'dock':'float');
+    await hub('overview').click();await mode(wide?'dock':'float');
     await readBag();
     if(!wide){await page.keyboard.press('Escape');await mode('tab');}
-    await action('inspect').click();assert.deepEqual(errors,[]);await page.locator('.ci-nav').waitFor();await shot('inspect');
+    await openHub();await hub('inspect').click();assert.deepEqual(errors,[]);await page.locator('.ci-nav').waitFor();await shot('inspect');
     await page.locator('.ci-scroll').evaluate(port=>{
       const section=port.querySelector('.ci-sec')||port.querySelector('.ci-page').appendChild(document.createElement('section'));
       section.className='ci-sec';
@@ -197,7 +211,6 @@ try{
          !header.contains(document.elementFromPoint(header.getBoundingClientRect().left+10,top+3)))throw Error('检查面板滚动遮挡');
     });
     await page.locator('.ci-headbar [data-act="close"]').click();
-    await action('more').click();
     await page.evaluate(()=>{
       engine.status={phase:'generating',canCancel:true,message:'正在分析本轮消息'};
       Harness.refreshUi();
@@ -208,7 +221,7 @@ try{
     await action('cancel').waitFor();
     assert.match(await page.locator('[data-stage]').textContent(),/2 项进行中/);
     assert.equal(await page.locator('.canon-track [aria-current]').textContent(),'检索');
-    if(!wide){await action('more').click();await action('overview').click();}
+    if(!wide){await openHub();await hub('overview').click();}
     const calls=txt=>dock.locator('.co-calls').filter({hasText:txt}).waitFor();
     await calls('2 路进行中');
     assert.equal(await dock.locator('.co-phases [aria-current]').textContent(),'检索');

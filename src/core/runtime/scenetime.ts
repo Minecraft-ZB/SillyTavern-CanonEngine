@@ -64,12 +64,19 @@ export function writtenMinutes(text: string): number | null {
     if (s.includes('十')) { const [a, b] = s.split('十'); return (a ? cn[a] ?? 1 : 1) * 10 + (b ? cn[b] ?? 0 : 0); }
     return cn[s] ?? 0;
   };
-  const unit: Record<string, number> = { 分钟: 1, 小时: 60, 钟头: 60, 天: 1440, 周: 10080, 星期: 10080, 月: 43200, minute: 1, hour: 60, day: 1440, week: 10080, month: 43200 };
+  const unit: Record<string, number> = { 分钟: 1, 分: 1, 小时: 60, 钟头: 60, 天: 1440, 夜: HALF_DAY, 周: 10080, 星期: 10080, 月: 43200, minute: 1, hour: 60, day: 1440, week: 10080, month: 43200 };
   const en: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, ten: 10, twenty: 20, thirty: 30, several: 3, 'a few': 3 };
   let sum = 0;
-  for (const m of t.matchAll(/(\d+|[一二两三四五六七八九十半几]+)\s*(?:个)?(半)?(分钟|小时|钟头|天|周|星期|月)(半)?|半(小时)/g)) {
-    if (m[3]) sum += (n(m[1]) + (m[2] || m[4] ? 0.5 : 0)) * unit[m[3]];
-    else if (m[5]) sum += 30;
+  for (const m of t.matchAll(/(\d+|[一二两三四五六七八九十半几]+)\s*(?:个)?(半)?(分钟|分|小时|钟头|天|夜|周|星期|月)(半)?|半(小时)/g)) {
+    if (m[3]) {
+      if (m[3] === '分') {
+        const at = m.index ?? 0;
+        const before = t.slice(Math.max(0, at - 2), at);
+        const after = t.slice(at + m[0].length);
+        if (/点[零〇]?$/.test(before) || after.startsWith('之')) continue;
+      }
+      sum += (n(m[1]) + (m[2] || m[4] ? 0.5 : 0)) * unit[m[3]];
+    } else if (m[5]) sum += 30;
   }
   for (const m of t.matchAll(/\b(\d+|an?|one|two|three|four|five|six|ten|twenty|thirty|several|a few) (minute|hour|day|week|month)s?\b|\b(half an hour)\b/gi)) {
     if (m[3]) sum += 30;

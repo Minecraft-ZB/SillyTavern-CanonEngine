@@ -2,11 +2,11 @@
 // fragments. No unbounded retries. Draining a queue never cancels an in-flight save.
 export type Stage='extract'|'review'|'scout';
 export const stageName={extract:'提取',review:'终审',scout:'粗读'};
-export type Status=((phase:'等待返回'|'模型处理中'|'解析结果'|'验证结果')=>void)&{request?:number;group?:string};
+export type Status=((phase:'等待返回'|'模型处理中'|'解析结果'|'验证结果')=>void)&{request?:number;group?:string;units?:string[];check?:boolean;repair?:string};
 export type Policy={calls:number;rpm:number;usd:number;retries:number;split:boolean;timeout:number};
 export type LaneState={active:number;max:number;limit:number;good:number;last:string;consecutive:number;cool:number};
 export const truncated=(s:string)=>/答复被截断|输出被截断|finish_reason.{0,5}length/i.test(s);
-const limited=(s:string)=>/429|限流|rate.limit|too many requests/i.test(s);
+const limited=(s:string)=>/(?:^|HTTP\s*|status[:\s]+)429\b|限流|rate.limit|too many requests/i.test(s);
 const transient=(s:string)=>limited(s)||/超时|timeout|HTTP 5\d\d|failed to fetch|network error/i.test(s);
 export class Pause extends Error {}
 export function positive(n:number){
@@ -22,7 +22,11 @@ export class AtlasRun{
   readonly lanes:Record<Stage,LaneState>;
   private stamps:number[]=[];
   private wake=new Set<()=>void>();
+  private wakeAll=()=>{for(const done of this.wake)done();};
   attempted=0;errors=0;splits=0;retries=0;spent=0;unknown=0;reason='';
+  // Only the server's world-book reader opts into format corrections. The
+  // returned instruction is generated locally, never taken from a reply.
+  retryFormat?:(status:Status,reason:string)=>string|undefined;
   readonly log:string[]=[];
   readonly audits:string[]=[];
   readonly receipts:string[]=[];
@@ -72,7 +76,7 @@ export class AtlasRun{
   }
   pause(reason:string){
     if(!this.reason)this.reason=reason;
-    for(const fn of this.wake)fn();
+    this.wakeAll();
     this.change();
   }
   check(){
@@ -91,9 +95,15 @@ export class AtlasRun{
   };
   private wait(ms:number){
     return new Promise<void>(resolve=>{
-      const done=()=>{clearTimeout(timer);this.signal.removeEventListener('abort',done);this.wake.delete(done);resolve();};
+      const done=()=>{
+        clearTimeout(timer);this.wake.delete(done);
+        if(!this.wake.size)this.signal.removeEventListener('abort',this.wakeAll);
+        resolve();
+      };
       const timer=setTimeout(done,ms);
-      this.wake.add(done);this.signal.addEventListener('abort',done,{once:true});
+      this.wake.add(done);
+      if(this.wake.size===1)this.signal.addEventListener('abort',this.wakeAll,{once:true});
+      if(this.signal.aborted||this.reason)done();
     });
   }
   private enter(lane:LaneState){
@@ -109,6 +119,7 @@ export class AtlasRun{
   split(){this.splits++;this.change();}
   async call<T>(stage:Stage,group:string,fn:(status:Status)=>Promise<T>):Promise<T>{
     const lane=this.lanes[stage];
+    let repair:string|undefined;
     for(let attempt=0;;attempt++){
       // Dispatch in the same turn as the reservation. A competing job can
       // hit the cap, but must not cancel the last already-counted request.
@@ -118,6 +129,7 @@ export class AtlasRun{
       this.active.set(number,item);
       const status:Status=phase=>{if(this.active.has(number)&&item.phase!==phase){item.phase=phase;this.change();}};
       status.request=number;status.group=group;
+      if(repair)status.repair=repair;
       this.change();
       if(stage==='review'){this.audits.push('请求 #'+number+' · '+group);this.change();}
       try{
@@ -132,17 +144,27 @@ export class AtlasRun{
         if(e instanceof Pause)throw e;
         const msg=String((e as Error)?.message||'请求失败');
         const kind=truncated(msg)?'输出截断':limited(msg)?'接口限流':msg.replace(/\d+/g,'#').slice(0,80);
+        const canRetry=!this.reason&&attempt<this.policy.retries&&this.attempted<this.policy.calls;
+        const correction=canRetry?this.retryFormat?.(status,msg):undefined;
         this.errors++;lane.good=0;
-        lane.consecutive=lane.last===kind?lane.consecutive+1:1;lane.last=kind;
+        // Dozens of HTTP 429s can arrive together for the same burst.
+        // Apply backpressure once per cooldown, not once per response.
+        const newFault=!correction&&(!limited(msg)||Date.now()>=lane.cool);
+        if(newFault){lane.consecutive=lane.last===kind?lane.consecutive+1:1;lane.last=kind;}
         this.log.push('请求 #'+number+' · '+stageName[stage]+' · '+group+(attempt?' · 重试 '+attempt:'')+' · '+(/解析|验证/.test(item.phase)?'验证失败':item.phase)+' · '+msg.slice(0,500));
-        if(limited(msg)){
+        if(limited(msg)&&newFault){
           lane.limit=Math.max(1,Math.floor(lane.limit/2));
           lane.cool=Date.now()+Math.min(30000,1000*2**attempt);
         }
         if(/Luker 实时通道未就绪|仅收到 Luker 任务回执/.test(msg))this.pause(msg);
         if(lane.consecutive>=5)this.pause(stageName[stage]+'连续 5 次出现同类错误 · '+kind);
-        if(this.reason||!transient(msg)||attempt>=this.policy.retries)throw e;
+        if(this.reason||!canRetry||!correction&&!transient(msg))throw e;
+        if(correction)repair=correction;
         this.retries++;
+        // A definite, malformed response is safe to correct immediately.
+        // The next attempt still passes through enter(), including RPM,
+        // pause, per-lane concurrency and the shared request allowance.
+        if(correction)continue;
       }finally{this.active.delete(number);lane.active--;this.change();}
       await this.wait(Math.min(15000,1000*2**attempt));
     }

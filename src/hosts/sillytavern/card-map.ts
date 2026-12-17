@@ -5,7 +5,7 @@ export type Group='status'|'money'|'items';
 export const groups={status:'状态与属性',money:'玩家资金与借贷',items:'玩家物品与装备'};
 export type Field={source:Source;tag:string;path:string[]};
 export type Binding=Field & {label:string;group:Group;share:boolean};
-export type Profile={enabled:boolean;money:boolean;items:boolean;fields:Binding[]};
+export type Profile={clock?:string;enabled:boolean;money:boolean;items:boolean;fields:Binding[]};
 export const emptyProfile=():Profile=>({enabled:false,money:false,items:false,fields:[]});
 export const sources={mvu:'MVU · stat_data',message:'其他楼层变量',panel:'文本状态栏'};
 export const mappingKey=(c:any)=>{
@@ -23,6 +23,7 @@ function get(root:any,k:string){
   const d=Object.getOwnPropertyDescriptor(root,k);
   return d&&'value' in d?d.value:undefined;
 }
+export {get as cardField};
 export const fieldId=(f:Field)=>JSON.stringify([f.source,f.tag.toLowerCase(),f.path]);
 export const pointer=(path:string[])=>'/'+path.map(k=>k.replaceAll('~','~0').replaceAll('/','~1')).join('/');
 export function pathOf(s:string){
@@ -32,12 +33,19 @@ export function pathOf(s:string){
   return path;
 }
 export function groupFor(path:string[]):Group{
+  // Offer the money group for custom currencies on new mappings. Do not
+  // invalidate an existing card's explicitly shared fields on upgrade.
+  if(path.some(k=>/^(?:\p{Script=Han}{1,8}币|credits?|silver|copper|dollars?|purse|accounts?|loans?)$/iu.test(k)))return 'money';
+  return protectedGroup(path);
+}
+function protectedGroup(path:string[]):Group{
   const s=path.join(' ');
   if(/钱包|货币|资金|金钱|现金|存款|余额|资产金额|金币|银币|元宝|点数余额|借贷|债务|money|gold|coin|wallet|balance|currency|cash|funds|debt/i.test(s))return 'money';
   if(/物品|行囊|装备|道具|武器|背包|库存|仓库|inventory|items?|bag|equipment|backpack/i.test(s))return 'items';
   return 'status';
 }
 export function verifyProfile(p:Profile){
+  if(p?.clock&&p.clock!=='off')pathOf(p.clock);
   if(!p||!Array.isArray(p.fields)||p.fields.length>24||[p.enabled,p.money,p.items].some(v=>typeof v!=='boolean'))throw Error('请检查桥接方案，最多 24 个字段。');
   const keys=new Set<string>(),names=new Set<string>();
   for(const f of p.fields){
@@ -47,7 +55,7 @@ export function verifyProfile(p:Profile){
     const key=fieldId(f),name=f.label.trim().toLowerCase();
     if(keys.has(key)||names.has(name))throw Error('字段或显示名重复，请为不同角色和来源分别命名。');
     keys.add(key);names.add(name);
-    if(f.share&&f.group==='status'&&groupFor([...f.path,f.label])!=='status')throw Error('疑似资产字段请先选择对应的资产分类并指定原卡维护，或仅在本机显示。');
+    if(f.share&&f.group==='status'&&protectedGroup([...f.path,f.label])!=='status')throw Error('疑似资产字段请先选择对应的资产分类并指定原卡维护，或仅在本机显示。');
   }
   if(p.enabled&&!p.fields.length)throw Error('请先添加至少一个字段。');
   for(const g of ['money','items'] as const){
@@ -70,7 +78,7 @@ export function guardCardText(p:Profile|undefined,before:string,after:string){
 
 // The installed Tavern Helper 4.12.2 reads message.variables[swipe_id ?? 0].
 // Never ask for "latest", select another swipe or walk backwards for a missing key.
-export function frame(c:any,entries?:SourceEntry[]){
+export function frame(c:any,entries?:Pick<SourceEntry,'index'>[]){
   const chat=c.chat||[];
   let floor=entries?entries.at(-1)?.index??-1:chat.length-1;
   while(floor>=0&&(!chat[floor]||chat[floor].is_system||chat[floor].is_user))floor--;
@@ -95,6 +103,28 @@ export function frame(c:any,entries?:SourceEntry[]){
     hasPlaceholder:/<\s*statusplaceholder\b/i.test(text),tags:[...tags],data,mvu,panel};
 }
 type Frame=ReturnType<typeof frame>;
+
+/** Match a single explicit calendar date, never a timer or a quest deadline. */
+export function mappedClock(c:any,p?:Profile,floor?:number){
+  if(p?.clock==='off')return;
+  const sample=frame(c,floor==null?undefined:[{index:floor}]);
+  if(!sample.ready||floor!=null&&sample.floor!==floor)return;
+  let paths=[['世界','当前时间'],['世界','时间'],['当前时间'],['world','current_time'],['world','time'],['current_time'],['currentTime']];
+  if(p?.clock)try{paths=[pathOf(p.clock)];}catch{return;}
+  const stamps=new Set<string>();
+  for(const path of paths){
+    let v=path.reduce<any>((o,k)=>get(o,k),sample.mvu);
+    if(Array.isArray(v))v=get(v,'0');
+    if(typeof v!=='string'||v.length>96)continue;
+    const m=v.trim().match(/^[^\d<>]{0,12}(\d{1,6})\s*[-/.年]\s*(\d\d?)\s*[-/.月]\s*(\d\d?)日?(?:\s*(?:周|星期)[一二三四五六日天])?[\sT]+(\d\d?)[:：](\d\d)(?::\d\d)?$/);
+    if(!m)continue;
+    const [y,mo,d,h,mi]=m.slice(1).map(Number);
+    const dt=new Date(Date.UTC(y,mo-1,d));
+    if(mo<1||mo>12||!d||dt.getUTCDate()!==d||h>23||mi>59)continue;
+    stamps.add(y+'-'+mo+'-'+d+' '+h+':'+m[5]);
+  }
+  return stamps.size===1?[...stamps][0]:undefined;
+}
 
 // Text is data. Do not evaluate a card's script, EJS, HTML or regex.
 export function parsePanel(text:string,tag:string){

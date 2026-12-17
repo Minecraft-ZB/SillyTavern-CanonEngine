@@ -1,5 +1,5 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
-import {parseSubmission,atlasCalls,presetText,reviewOverhead,defaultChannel,usageInfo,routeInfo,submitResult,applyChannel} from '../../src/hosts/sillytavern/atlas-channel';
+import {decodeAtlasText,parseSubmission,atlasCalls,presetText,reviewOverhead,defaultChannel,usageInfo,routeInfo,submitResult,applyChannel} from '../../src/hosts/sillytavern/atlas-channel';
 import {openAI} from '../../src/hosts/sillytavern/workshop-model';
 import {AtlasRun} from '../../src/hosts/sillytavern/atlas-run';
 afterEach(()=>vi.unstubAllGlobals());
@@ -116,6 +116,25 @@ describe('scoped world book requests',()=>{
     expect(()=>submitResult('scout',[call,call])).toThrow();
     expect(()=>submitResult('review',[{function:{name:'canon_propose'}}])).toThrow();
     expect(applyChannel(prompt,'review',{...defaultChannel,tools:false})).toEqual(prompt);
+  });
+  it('recognizes a line-based call on the ordinary text path without dispatching any host tool',async()=>{
+    const {c,q,send}=setup({proxy:'legacy'});
+    const rows=[{id:1,items:[],skip:'只有标题'},{id:2,items:[],skip:'仅排版'}];
+    const content='<call>\ncanon_atlas_extract\nentries\n'+JSON.stringify(rows)+'\n</call>';
+    c.ConnectionManagerRequestService.sendRequest.mockResolvedValue({choices:[{message:{content},finish_reason:'stop'}]});
+    expect(JSON.parse(await (await send())('atlas_extract',prompt,0))).toEqual({entries:rows});
+    expect([q.structured,q.plain,q.toolReplies]).toEqual([1,0,0]);
+    expect(c.ConnectionManagerRequestService.sendRequest).toHaveBeenCalledTimes(1);
+    expect(c.generateTaskSenders.sendOpenAIRequest).not.toHaveBeenCalled();
+  });
+  it('requires one complete stage-matched call and an enabled tool, never treating free prose as a pass',()=>{
+    const text='<call>\r\ncanon_atlas_review\r\nreviews\r\n[{"id":1,"issues":[]}]\r\n</call>';
+    expect(JSON.parse(decodeAtlasText(text,'review',true))).toEqual({reviews:[{id:1,issues:[]}]});
+    expect(JSON.parse(decodeAtlasText('<call>\ncanon_atlas_scout\nrows\n[]\n</call>','scout',true))).toEqual({rows:[]});
+    expect(()=>decodeAtlasText(text,'review',false)).toThrow(/没有开启/);
+    for(const raw of [text+text,text+' extra',text.slice(0,-7),text.replace('reviews','entries'),text.replace('canon_atlas_review','canon_propose'),
+      text.replace('[{"id":1,"issues":[]}]','{}'),text.replace('reviews','reviews\n无问题')])
+      expect(()=>decodeAtlasText(raw,'review',true)).toThrow();
   });
   it('reports unknown details and separates candidate tokens',()=>{
     expect(usageInfo({usage:{completion_tokens:13}}).visible).toBeUndefined();

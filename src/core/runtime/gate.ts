@@ -16,7 +16,7 @@ import type { TimeEvidence } from './scenetime';
 import { gateCombat, holderOf, type CombatEvalOut, type CombatReview } from '../combat';
 import { gateHostility, type HostilityEvalOut, type HostilityReview } from '../hostility';
 import { isDue, nearHard, pendingHard } from '../domain/schedule';
-import { breaksSceneBox, newId, quoteInText, sceneRoot, uniq } from '../domain/util';
+import { breaksSceneBox, newId, normalizeText, quoteInText, sceneRoot, uniq } from '../domain/util';
 import type { ClaimInput, Retrieval } from './context';
 import { withUntil } from './ends';
 import { opportunityBy, reached } from './integration';
@@ -96,6 +96,10 @@ export interface GateInput {
   retrieval: Retrieval;
   claims: ClaimInput[];
   plan: PlanRevision | null;
+  /** Only the untimed milestones offered to this reviewer, never a list supplied by the model. */
+  orderStepIds?: string[];
+  /** Only the optional side-line steps offered to this reviewer, never a list supplied by the model. */
+  sideStepIds?: string[];
   clockTick: number;
   /** Staged offscreen occurrences for HARD events crossed in this operation (eventId -> occurrence). */
   stagedHard: Map<Id, Occurrence>;
@@ -754,9 +758,51 @@ export function runGate(g: GateInput): GateResult {
 
   // ---- plan transitions ------------------------------------------------------------------------
   const enactedSteps: string[] = [];
+  const eligibleOrder = g.orderStepIds?.length ? new Set(g.orderStepIds) : null;
+  const eligibleSide = g.sideStepIds?.length ? new Set(g.sideStepIds) : null;
   for (const s of ev.step_enactments || []) {
     const step = g.plan?.steps.find((x) => x.step_id === s.step_id);
     const occ = occByRef.get(s.occurrence_ref);
+    if (!step && eligibleOrder && s.step_id.startsWith('order:')) {
+      if (!eligibleOrder.has(s.step_id)) continue;
+      // A reference is not a planner step. Attach it only to this exact, evidenced beat of the
+      // reviewed reply. Replaying a different swipe must remove its evidence with the beat.
+      const matches = ev.occurrences.filter(o => o.ref === s.occurrence_ref);
+      const source = matches[0];
+      const rec = occ && occRecords.find(r => r.eventOccurrenceIds.includes(occ.occurrenceId));
+      const quote = normalizeText(s.quote);
+      if (!occ || !rec || matches.length !== 1 || ev.decision !== 'retain' || flashback ||
+          source.backstory || source.disposition === 'ongoing' || source.disposition === 'diverged' ||
+          occ.inProgressOf || occ.undated || occ.time.hi < g.clockTick || occ.time.lo > sceneEnd.hi ||
+          (occ.origin !== 'gm' && occ.origin !== 'player') || rec.evidenceKind !== 'direct' ||
+          quote.length < 2 || !/[\p{L}\p{N}]/u.test(quote) || normalizeText(source.quote) !== quote || !normalizeText(text).includes(quote)) {
+        warnings.push('顺位剧情缺少本轮完成的直接证据，已保留当前进度。');
+        continue;
+      }
+      (rec.orderStepIds ??= []).push(s.step_id);
+      eligibleOrder.delete(s.step_id);
+      continue;
+    }
+    if (!step && eligibleSide && s.step_id.startsWith('side:')) {
+      if (!eligibleSide.has(s.step_id)) continue;
+      // Side-line objectives remain strictly bound to the active reply, while permitting diverged
+      // outcomes and any verbatim quote present in the candidate text (not necessarily identical to source.quote).
+      const matches = ev.occurrences.filter(o => o.ref === s.occurrence_ref);
+      const source = matches[0];
+      const rec = occ && occRecords.find(r => r.eventOccurrenceIds.includes(occ.occurrenceId));
+      const quote = normalizeText(s.quote);
+      if (!occ || !rec || matches.length !== 1 || ev.decision !== 'retain' || flashback ||
+          source.backstory || source.disposition === 'ongoing' ||
+          occ.inProgressOf || occ.undated || occ.time.hi < g.clockTick || occ.time.lo > sceneEnd.hi ||
+          (occ.origin !== 'gm' && occ.origin !== 'player') || rec.evidenceKind !== 'direct' ||
+          quote.length < 2 || !/[\p{L}\p{N}]/u.test(quote) || !normalizeText(text).includes(quote)) {
+        warnings.push('支线剧情缺少本轮完成的直接证据，已保留当前进度。');
+        continue;
+      }
+      (rec.sideStepIds ??= []).push(s.step_id);
+      eligibleSide.delete(s.step_id);
+      continue;
+    }
     if (!step || !occ || !hasQuote(s.quote)) { warnings.push(`step enactment ${s.step_id} ignored (unknown step/occurrence or invalid evidence)`); continue; }
     enactedSteps.push(step.step_id);
     const rec = occRecords.find((r) => r.eventOccurrenceIds.includes(occ.occurrenceId));

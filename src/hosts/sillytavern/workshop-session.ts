@@ -114,7 +114,7 @@ export class Session{
     if(write&&(!this.host.isWriter()||this.source.recoveryState.status==='unsaved'))throw Error('请先确认本页有写入权，且酒馆已成功保存。');
   }
   private guardAssets(data:CampaignData){
-    if(authority(this.draft.bridge))guardLedger(assetState(this.source),assetState(data),this.draft.bridge,this.draft.actors.find(a=>a.player)?.id);
+    if(this.draft.identitySource||authority(this.draft.bridge))guardLedger(assetState(this.source),assetState(data),this.draft.bridge,this.draft.actors.find(a=>a.player)?.id,this.draft.identitySource);
   }
   async watch<T>(op:string,signal:AbortSignal,run:(rec?:Recording)=>Promise<T>){
     this.verify();

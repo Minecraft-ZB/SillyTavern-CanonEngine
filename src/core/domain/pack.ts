@@ -249,7 +249,7 @@ export function lintPack(input: CanonPack): { errors: LintIssue[]; warnings: Lin
   // coverage / baseline
   const covStart = toTick(pack.coverage.start);
   if(pack.sandbox){
-    if(!pack.events.length&&!pack.sandbox.hints.length&&!pack.entities.some(e=>e.kind!=='world'))err('/sandbox','empty sandbox');
+    if(pack.pack_id!=='ce_chat_only_v1'&&!pack.events.length&&!pack.sandbox.hints.length&&!pack.entities.some(e=>e.kind!=='world'))err('/sandbox','empty sandbox');
     pack.sandbox.hints.forEach((h,i)=>{
       checkSources(h.source_refs,'/sandbox/hints/'+i+'/source_refs');
       if(h.kind==='quest'&&(!h.condition.trim()||!h.keys.some(k=>k.trim())))err('/sandbox/hints/'+i,'a quest requires a condition and trigger terms');

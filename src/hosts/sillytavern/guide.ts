@@ -1,6 +1,7 @@
 import {sha256,type CanonEngine} from '../../core';
 import {ctx,isGenuineSystem,type StHost} from './st';
 import {listLibrary,loadFromLibrary} from './library';
+import {chatOnlyWorld} from './world-draft';
 import {matches} from './checkpoint';
 import type {StSettings} from './settings';
 import {symbol} from './symbol';
@@ -9,7 +10,7 @@ type Actions={
   settings():StSettings;refresh():void;studio():void;bridge():void;
   bind(text:string):void;profiles():string;applyProfile(id:string):void;
 };
-const escape=(s:unknown)=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const escape=(s:unknown)=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const button=(act:string,text:string,primary=false)=>`<button type="button" data-guide="${act}" class="${primary?'cg-primary':''}">${text}</button>`;
 const note=(text:string,warn=false)=>`<aside class="${warn?'cg-cost':''}">${text}</aside>`;
 const steps=(...lines:string[])=>'<ol>'+lines.map(x=>'<li>'+x+'</li>').join('')+'</ol>';
@@ -56,7 +57,12 @@ export function createGuide(host:StHost,engine:CanonEngine,a:Actions){
         if(++retries<=25)timer=setTimeout(ready,1200);
         return;
       }
-      open();
+      // A hint in the composer never interrupts typing or covers a character card.
+      const hint=document.querySelector<HTMLElement>('#canon-engine-status .ce-welcome');
+      if(hint){
+        hint.textContent=camp?'打开世界织机，跟随教程恢复本局':'打开世界织机，跟随教程启用本局';
+        shown.add(key);
+      }
     }
     timer=setTimeout(ready,950);
   }
@@ -129,9 +135,9 @@ export function createGuide(host:StHost,engine:CanonEngine,a:Actions){
           const packs=listLibrary();
           heading='把历史包用到这段聊天';
           body=steps('选对应作品的历史包。列表里可能还有其他角色卡的资料，请核对名称和版本。','预览时检查开局时间。选<b>这段聊天开始时</b>的故事时间，不是今天的现实日期。第 0 天通常不用改。','准备好后点「确认绑定」。看完结果再选「保留绑定」。只保存草稿或存入资料库不会开启引擎。')+
-            note((old?'本局有 '+count+' 条消息。确认绑定会检查已有剧情，可能发送大量内容给模型。':'确认绑定会在本聊天保存进度，并可能调用模型。')+'点预览不会绑定。',true)+
+            note((old?'本局有 '+count+' 条消息。确认绑定会检查已有剧情，可能发送大量内容给模型。':'确认绑定会在本聊天保存进度，并可能调用模型。')+'「只用聊天建档」可跳过历史包，之后再补原作线。点预览不会绑定。',true)+
             (packs.length?`<label>历史包库<select id="cg-pack"><option value="">请选择本卡的历史包</option>${packs.map(p=>`<option value="${escape(p.hash)}">${escape(p.title)} · v${escape(p.version)}</option>`).join('')}</select></label>`:'<p>历史包库里还没有作品。可回第 3 步制作，或选本地的 .canon.json 文件。</p>')+
-            `<div class="cg-actions">${packs.length?button('pack','预览所选历史包'):''}${button('file','选本地历史包')}<input type="file" accept=".json,application/json" hidden></div>`+
+            `<div class="cg-actions">${packs.length?button('pack','预览所选历史包'):''}${button('file','选本地历史包')}${button('sandbox','只用聊天建档')}<input type="file" accept=".json,application/json" hidden></div>`+
             (!settings.taskProfileId?'<p>请先在第 2 步保存分析连接。</p>':'');
         }
       }else if(step===4){
@@ -144,7 +150,7 @@ export function createGuide(host:StHost,engine:CanonEngine,a:Actions){
         heading=camp?.enabled?'试一轮，看看有没有记住':'开启后怎样检查？';
         body=note(camp?.enabled?'引擎已开启，仍需检查下方状态和实际回复。':paused?'本局已暂停。第 4 步有恢复方法。':'本局还没启用。看完教程不会自动开启，请在第 4 步完成绑定。')+
           steps('输入框附近出现 <b>世界织机</b> 状态栏后，等到「就绪」。若提示冲突、缺少资料或保存失败，先照提示处理。','在副本发一句简单的话，例如「我把信放在桌上，等她回来。」等生成结束，在「世界线」里找这件事。','再检查原卡状态栏和背包，确认没有扣两次钱。出错时打开「详情」或「运行监控」，复制诊断报告，分享前检查是否有私密剧情。')+
-          note(matches(host)?'本局匹配了单独配置的数据库范围。可在运行监控核对实际检索情况。':'开启世界织机不等于接通独立数据库。普通聊天也能使用历史包和世界线。只有另行配置的聊天才有数据库检索与协作监控。');
+          note(matches(host)?'本局可以核对数据库。在「更多 → 记忆协作」选择连接并试查，再按需开启自动检索。专项请求会计费。':'开启世界织机不等于接通独立数据库。普通聊天也能使用历史包和世界线。请检查服务端与当前账户授权。');
       }
       el('section').innerHTML=`<h2 tabindex="-1" id="cg-title">${heading}</h2>${body}`;
       el('.cg-bar').innerHTML=button('close','稍后再说')+(step?button('back','上一步'):'')+
@@ -184,6 +190,10 @@ export function createGuide(host:StHost,engine:CanonEngine,a:Actions){
         if(act==='apply'){a.applyProfile(el<HTMLSelectElement>('#cg-model').value);draw();tell('已请求保存分析连接。没有发送模型请求。');return;}
         if(act==='bridge'){a.bridge();return;}
         if(act==='studio'){a.studio();return;}
+        if(act==='sandbox'){
+          if(!settings.taskProfileId)throw Error('请先在第 2 步选择分析连接。');
+          preview(chatOnlyWorld());return;
+        }
         if(act==='file'||act==='pack'){
           if(!settings.taskProfileId)throw Error('请先去第 2 步选择并保存分析连接。');
           if(act==='file'){el<HTMLInputElement>('input[type=file]').click();return;}

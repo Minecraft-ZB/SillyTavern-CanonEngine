@@ -1,4 +1,5 @@
 import { observePrompt } from './prompt-samples';
+import { hasPromptEvidence } from './prompt-evidence';
 // SillyTavern adapter (verified against ST 1.19.0 @ 06bde939, see COMPATIBILITY.md).
 // - managed generation: native Generate is intercepted for bound chats and aborted; the engine
 //   then generates a PRIVATE draft with Generate('quiet') (full native prompt assembly, never
@@ -8,7 +9,7 @@ import { observePrompt } from './prompt-samples';
 //   neutralized by restoring the exact task messages at CHAT_COMPLETION_PROMPT_READY.
 import { TASK_TAG, isTransient, newId, sha256, deepClone, EngineError, type HostPort, type Persona, type PublishRequest, type LoreEntry, type CampaignData, type Interpretation, type OpType, type SourceEntry, type ChatMsg, type DraftRequest, type ModelPort, type TaskName } from '../../core';
 import { HoraeAdapter } from './horae';
-import { storyForReview } from './story';
+import { narrativeIdentity, storyForReview } from './story';
 import { parseAffinity } from './affinity';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -117,25 +118,48 @@ export function contentHashOf(role: string, name: string, text: string, attach: 
   return sha256(`${role}\u0000${name}\u0000${text}\u0000${attach}`);
 }
 
+// Old manifests were hashed with illustration text. Preserve their exact
+// identity for the same swipe; only a byte-identical legacy record can seed it.
+export function transcriptHash(role:string,name:string,text:string,attach:string,id:any,expected?:string){
+  if(role!=='gm')return contentHashOf(role,name,text,attach);
+  const body=narrativeIdentity(text);
+  const key=contentHashOf(role,name,body,attach);
+  if(expected&&body!==text&&expected===contentHashOf(role,name,text,attach)&&expected!==key){
+    id.displayBase={key,legacy:expected,vid:id.vid};
+  }
+  const old=id.displayBase;
+  return old?.key===key&&old.vid===id.vid&&expected&&old.legacy===expected?old.legacy:key;
+}
+
 export class StHost implements HostPort {
   promptPolicy?: HostPort['promptPolicy'];
   cardBridge?: HostPort['cardBridge'];
+  cardDate?: HostPort['cardDate'];
   guardCardText?:(before:string,after:string)=>void;
   inheritPrompts?: HostPort['inheritPrompts'];
   recallForTurn?: HostPort['recallForTurn'];
   historyPlan?: HostPort['historyPlan'];
   monitor?: HostPort['monitor'];
   observeSave?: (attempt:number)=>ReturnType<import('../../core').MonitorSink['begin']>|undefined;
+  verifyToken?: (character: string, file: string, token: string) => Promise<{ ok: boolean; detail: string } | undefined>;
   reviewText(text: string): string { return storyForReview(text,this.settings?.()?.affinityTags,this.promptPolicy?.()); }
   panelRelations(text:string, forRecord=false) {
     const settings=this.settings?.();
     return forRecord && settings?.recordPanelTies===false ? [] : parseAffinity(text,settings?.affinityTags);
   }
+  originalHash(index:number,applied:Pick<SourceEntry,'messageId'|'variantId'|'contentHash'>){
+    const m=ctx().chat?.[index];
+    if(!m?.mes?.includes?.('<bbi_image')||m.is_user)return;
+    const text=this.selectedReply(index,applied);
+    if(text==null)return;
+    const clean=narrativeIdentity(text);
+    return clean===text?undefined:contentHashOf('gm',String(m.name||''),clean,attachmentIdentity(m));
+  }
   selectedReply(index:number, applied:Pick<SourceEntry,'messageId'|'variantId'|'contentHash'>) {
     const m=ctx().chat?.[index], id=m?.extra?.[NS];
     if (!id || id.mid!==applied.messageId || (id.vid || 'v0')!==applied.variantId || m.is_user || isGenuineSystem(m)) return null;
     const text=String(m.mes ?? '');
-    return contentHashOf('gm',String(m.name || ''),text,attachmentIdentity(m))===applied.contentHash ? text : null;
+    return transcriptHash('gm',String(m.name || ''),text,attachmentIdentity(m),id,applied.contentHash)===applied.contentHash ? text : null;
   }
   sceneTracker: HoraeAdapter | null;
   /** Set when SillyTavern hands its World Info scan to extensions (本局设定 then rewrites the scan itself). */
@@ -170,6 +194,8 @@ export class StHost implements HostPort {
     const c = ctx();
     const chat: any[] = c.chat || [];
     const out: SourceEntry[] = [];
+    const saved=this.getCampaign();
+    const previous=new Map(saved?.manifest?.map(m=>[m.messageId,m]));
     const seen = new Set<string>();
     // setting: the first message, when it is the character's (a greeting), is not story for Canon
     const skipGreeting = !!c.extensionSettings?.[NS]?.ignoreFirstMessage;
@@ -192,7 +218,15 @@ export class StHost implements HostPort {
       }
       seen.add(id.mid);
       const text = String(m.mes ?? '');
-      out.push({ index, messageId: id.mid, variantId: id.vid || 'v0', contentHash: contentHashOf(role, String(m.name || ''), text, attachmentIdentity(m)), role, name: String(m.name || ''), text });
+      const old=previous.get(id.mid);
+      let expected=old?.variantId===(id.vid||'v0')?old?.contentHash:undefined;
+      if(!expected&&role==='gm'&&saved?.interpretations&&(id.displayBase||/<bbi_image\b/i.test(text))){
+        const raw=contentHashOf(role,String(m.name||''),text,attachmentIdentity(m));
+        const prefix=id.mid+':'+(id.vid||'v0')+':';
+        if(saved.interpretations[prefix+raw]?.length)expected=raw;
+        else if(id.displayBase&&saved.interpretations[prefix+id.displayBase.legacy]?.length)expected=id.displayBase.legacy;
+      }
+      out.push({ index, messageId: id.mid, variantId: id.vid || 'v0', contentHash: transcriptHash(role,String(m.name || ''),text,attachmentIdentity(m),id,expected), role, name: String(m.name || ''), text });
     });
     return out;
   }
@@ -206,7 +240,7 @@ export class StHost implements HostPort {
   }
 
   hashAssistant(text: string): string {
-    return contentHashOf('gm', String(ctx().name2 || ''), text, '');
+    return contentHashOf('gm', String(ctx().name2 || ''), narrativeIdentity(text), '');
   }
 
   getCampaign(): CampaignData | null {
@@ -244,7 +278,7 @@ export class StHost implements HostPort {
         if (!camp) {observed?.('skipped');return;}
         const v = await this.verifySaved(token);
         if (v.ok) {observed?.('ok','读回结果与当前存档一致');return;}
-        observed?.(attempt>delays.length?'failed':'retry',req+' · '+v.detail+(attempt<=delays.length?' · '+delays[attempt]+' ms 后再试':''));
+        observed?.(attempt>delays.length?'failed':'retry',req+' · '+v.detail+(attempt<=delays.length?' · '+delays[attempt - 1]+' ms 后再试':''));
         seen.push(`attempt ${attempt}: ${req}; read-back: ${v.detail}`);
         console.warn('[CanonEngine] save not verified', seen[seen.length - 1]);
         if (attempt > delays.length) break;
@@ -259,27 +293,31 @@ export class StHost implements HostPort {
 
   /** Runs ST's save while recording what happened to its /api/chats/save request (ST swallows errors). */
   private async watchSaveRequest(run: () => Promise<unknown>): Promise<string> {
-    const orig = window.fetch;
     let info = 'SillyTavern sent no save request (save skipped: another save still running, or no chat file)';
-    const wrapped = async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      const isSave = /\/api\/chats\/save/.test(url);
-      try {
-        const r = await orig(input as RequestInfo, init);
-        if (isSave) {
-          const size = typeof init?.body === 'string' ? init.body.length : (init?.body as Blob | undefined)?.size ?? 0;
-          let body = '';
-          if (!r.ok) { try { body = (await r.clone().text()).slice(0, 160); } catch { /* ignore */ } }
-          info = `save request HTTP ${r.status}${r.statusText ? ' ' + r.statusText : ''} (${Math.round(size / 1024)} KB${(init?.headers as any)?.['Content-Encoding'] ? ', compressed' : ''})${body ? ': ' + body : ''}`;
-        }
-        return r;
-      } catch (e) {
-        if (isSave) info = `save request failed: ${(e as Error).message}`;
-        throw e;
+    let pending: Promise<void> | undefined;
+    let seq = 0;
+    const stop = observeFetch((url, init, r, err) => {
+      if (!/\/api\/chats\/save/.test(url)) return;
+      const id = ++seq;
+      if (err !== undefined) {
+        info = `save request failed: ${(err as Error)?.message ?? String(err)}`;
+        return;
       }
-    };
-    window.fetch = wrapped as typeof fetch;
-    try { await run(); } finally { if (window.fetch === wrapped) window.fetch = orig; }
+      if (!r) return;
+      const size = typeof init?.body === 'string' ? init.body.length : (init?.body as Blob | undefined)?.size ?? 0;
+      const head = `save request HTTP ${r.status}${r.statusText ? ' ' + r.statusText : ''} (${Math.round(size / 1024)} KB${(init?.headers as any)?.['Content-Encoding'] ? ', compressed' : ''})`;
+      info = head;
+      if (!r.ok) {
+        const clone = r.clone();
+        pending = clone.text().then((txt) => {
+          if (id !== seq) return;
+          const body = txt.slice(0, 160);
+          if (body) info = `${head}: ${body}`;
+        }, () => { /* ignore */ });
+      }
+    });
+    try { await run(); } finally { stop(); }
+    await pending;
     return info;
   }
 
@@ -287,8 +325,18 @@ export class StHost implements HostPort {
     const c = ctx();
     const ch = c.characters?.[c.characterId];
     if (!ch) return { ok: false, detail: 'no current character' };
+    const fileName = String(ch.chat || '').replace(/\.jsonl$/i, '');
+    if (!expected && this.verifyToken && fileName) {
+      const character = String(ch.avatar || '').replace(/\.[^.]+$/, '') || String(ch.name || '');
+      if (character) {
+        try {
+          const fast = await this.verifyToken(character, `${fileName}.jsonl`, token);
+          if (fast) return fast;
+        } catch { /* fall back to full read-back */ }
+      }
+    }
     try {
-      const resp = await fetch('/api/chats/get', { method: 'POST', headers: c.getRequestHeaders(), cache: 'no-cache', body: JSON.stringify({ ch_name: ch.name, file_name: String(ch.chat || '').replace(/\.jsonl$/, ''), avatar_url: ch.avatar }) });
+      const resp = await fetch('/api/chats/get', { method: 'POST', headers: c.getRequestHeaders(), cache: 'no-cache', body: JSON.stringify({ ch_name: ch.name, file_name: fileName, avatar_url: ch.avatar }) });
       if (!resp.ok) return { ok: false, detail: `HTTP ${resp.status} reading chat "${ch.chat}"` };
       const data = await resp.json();
       if (!Array.isArray(data) || !data.length) return { ok: false, detail: `chat "${ch.chat}" not found on the server` };
@@ -305,7 +353,8 @@ export class StHost implements HostPort {
   }
 
   workshopHash(e:SourceEntry,text:string){
-    return contentHashOf(e.role,e.name,text,attachmentIdentity(ctx().chat[e.index]));
+    const m=ctx().chat[e.index];
+    return transcriptHash(e.role,e.name,text,attachmentIdentity(m),m.extra?.[NS]||{},e.contentHash);
   }
 
   async publish(req: PublishRequest, _interp: Interpretation): Promise<void> {
@@ -452,6 +501,22 @@ export class StHost implements HostPort {
  *  analysis calls carry a task tag); other extensions' requests are not counted. */
 const usage: import('../../core').TokenUsage = { input: 0, output: 0, calls: 0, unreported: 0, storyInput: 0, storyOutput: 0, costUsd: 0, storyCostUsd: 0, costUnreported: 0, diem: 0, byTask: {} };
 let usageTapped = false;
+type FetchObserver = (url: string, init: RequestInit | undefined, res?: Response, err?: unknown) => void;
+const fetchObservers = new Set<FetchObserver>();
+function notifyFetch(url: string, init: RequestInit | undefined, res?: Response, err?: unknown) {
+  for (const obs of [...fetchObservers]) {
+    try { obs(url, init, res, err); } catch { /* observer errors must never break fetch */ }
+  }
+}
+function observeFetch(obs: FetchObserver): () => void {
+  tapUsage();
+  fetchObservers.add(obs);
+  return () => { fetchObservers.delete(obs); };
+}
+function isStreamUnsupported(text: string): boolean {
+  return /stream|sse|text\/event-stream/i.test(text) &&
+    /unsupported|not\s+(?:supported|allowed)|does\s+not\s+support|invalid|unknown|unrecognized|disallowed/i.test(text);
+}
 /** Folds an OpenAI-style event stream back into one chat.completion object (null if the text is not a stream). */
 export function sseToCompletion(text: string): any {
   let content = '', reasoning = '', finish: string | null = null, usage: any, id: any, model: any, seen = false, cost: any, unlid: any;
@@ -527,45 +592,8 @@ export function toolCallReply(message: any): { text: string; reasoning: string }
 }
 
 /** The request's cost as the provider reports it in the response, in USD (null when it reports none). */
-export function costOf(d: any): { usd: number | null; diem: number } {
-  const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : typeof x === 'string' && x.trim() !== '' && Number.isFinite(Number(x)) ? Number(x) : null);
-  const diem = num(d?.cost?.diem) || 0;
-  const usd = num(d?.cost?.usd) ?? num(d?.cost) ?? num(d?.unlid?.cost_usd) ?? num(d?.usage?.cost) ?? num(d?.usage?.cost_usd) ?? num(d?.usage?.total_cost);
-  return { usd, diem };
-}
-
-/** DeepSeek's official API reports tokens but no cost, so the cost is computed from its published prices (USD per
- *  1M tokens at peak; off-peak is half). Checked 2026-10-21 at api-docs.deepseek.com/quick_start/pricing.
- *  Update here when DeepSeek changes them. */
-const DEEPSEEK_PRICES: { match: RegExp; hit: number; miss: number; out: number }[] = [
-  { match: /pro/i, hit: 0.044, miss: 1.32, out: 3.96 },
-  { match: /./, hit: 0.006, miss: 0.3, out: 1.2 }, // deepseek-flash; legacy names are billed at the Flash price
-];
-
-/** The request goes to DeepSeek's official API: ST's DeepSeek source, or a custom endpoint at api.deepseek.com. */
-export function isDeepSeekOfficial(b: any): boolean {
-  return b?.chat_completion_source === 'deepseek' || (b?.chat_completion_source === 'custom' && /^(https?:\/\/)?api\.deepseek\.com(\/|$)/i.test(String(b?.custom_url || '').trim()));
-}
-
-/** DeepSeek's peak hours: 01:00-04:00 and 06:00-10:00 UTC, Monday to Friday (Chinese public holidays, which are
- *  off-peak, are not known here, so a holiday is priced at the peak rate). */
-export function deepseekPeak(at: Date): boolean {
-  const d = at.getUTCDay(), h = at.getUTCHours();
-  return d >= 1 && d <= 5 && ((h >= 1 && h < 4) || (h >= 6 && h < 10));
-}
-
-/** USD cost of one DeepSeek call from its usage (cache hit / miss input, output incl. reasoning), or null. */
-export function deepseekCost(model: string, u: any, at: Date): number | null {
-  const n = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : null);
-  const out = n(u?.completion_tokens), prompt = n(u?.prompt_tokens);
-  if (out === null && prompt === null) return null;
-  const hit = n(u?.prompt_cache_hit_tokens) ?? 0;
-  const miss = n(u?.prompt_cache_miss_tokens) ?? Math.max(0, (prompt ?? 0) - hit);
-  const p = DEEPSEEK_PRICES.find((x) => x.match.test(model))!;
-  const k = deepseekPeak(at) ? 1 : 0.5;
-  return ((hit * p.hit + miss * p.miss + (out ?? 0) * p.out) * k) / 1e6;
-}
-
+import {costOf,deepseekCost,isDeepSeekOfficial} from './inference-cost';
+export {costOf,deepseekCost,isDeepSeekOfficial,deepseekPeak} from './inference-cost';
 /** Request body for streaming a non-streamed Canon request to a custom (OpenAI-compatible) endpoint, or null. */
 export function streamedBody(body: string): string | null {
   let b: any;
@@ -649,19 +677,26 @@ function tapUsage() {
           const text = await readStream(r, ctrl, stallMs);
           const done = sseToCompletion(text);
           res = done ? new Response(JSON.stringify(done), { status: 200, headers: { 'Content-Type': 'application/json' } }) : new Response(text, { status: r.status, statusText: r.statusText, headers: r.headers });
-        } else if (r.status < 400 || r.status >= 500) res = r; // 4xx: the provider may refuse streaming options; retry as sent
-        else complete?.({error:'HTTP '+r.status+' · 转普通请求'});
+        } else if (r.status === 400) {
+          // Only fall back to non-streamed when the provider explicitly rejects streaming parameters before readStream.
+          const errText = await r.clone().text().catch(() => '');
+          if (isStreamUnsupported(errText)) complete?.({error:'HTTP 400 · 转普通请求'});
+          else res = r;
+        } else {
+          res = r;
+        }
       } catch (e) {
-        complete?.({error:e instanceof StreamStall?'流式响应超时':ctrl.signal.aborted?'请求中止':'流式请求失败，转普通请求'});
-        if (e instanceof StreamStall) { if (body0.includes('[CANON ENGINE CONTEXT')) lastDraftStall = e.message; throw e; }
-        if ((e as Error)?.name === 'AbortError' || init?.signal?.aborted) throw e;
+        complete?.({error:e instanceof StreamStall?'流式响应超时':ctrl.signal.aborted?'请求中止':'流式请求失败'});
+        if (e instanceof StreamStall && body0.includes('[CANON ENGINE CONTEXT')) lastDraftStall = e.message;
+        notifyFetch(url0, init, undefined, e);
+        throw e;
       }
       if (!res) complete = observe();
     }
     const startedAt = new Date();
     if (!res) {
       try { res = await orig(input, init); }
-      catch (err) { complete?.({error:init?.signal?.aborted?'请求中止':'网络请求失败'}); throw err; }
+      catch (err) { complete?.({error:init?.signal?.aborted?'请求中止':'网络请求失败'}); notifyFetch(url0, init, undefined, err); throw err; }
     }
     try {
       const body = body0;
@@ -693,6 +728,7 @@ function tapUsage() {
         }).catch(() => { usage.unreported++; usage.costUnreported!++; complete?.({error:res?.ok?'响应无法解析':'HTTP '+res?.status}); });
       }
     } catch { complete?.({error:'无法读取响应统计'}); }
+    notifyFetch(url0, init, res);
     return res;
   }) as typeof fetch;
 }
@@ -851,27 +887,7 @@ export class StModel implements ModelPort {
       gen.lastDraftInfo = null;
       // Quiet generations return only the text. Read the API's reasoning field from our own draft
       // request's response (identified by the engine context in its body), as ST does for normal replies.
-      const origFetch = window.fetch;
       const capturedReply: { reasoning?: Promise<string>; tool?: Promise<ReturnType<typeof toolCallReply>> } = {};
-      const tap = async (input: RequestInfo | URL, init?: RequestInit) => {
-        const res = await origFetch(input, init);
-        try {
-          const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-          if (url.includes('/api/backends/chat-completions/generate') && typeof init?.body === 'string' && init.body.includes('[CANON ENGINE CONTEXT') && res.ok) {
-            let maxTokens: number | undefined;
-            try { const b = JSON.parse(init.body); maxTokens = Number(b.max_tokens ?? b.max_completion_tokens) || undefined; } catch { /* stats are optional */ }
-            const body = res.clone().json().catch(() => null);
-            capturedReply.tool = body.then((d) => toolCallReply(d?.choices?.[0]?.message)).catch(() => null);
-            capturedReply.reasoning = body.then((d) => {
-              const u = d?.usage || {};
-              gen.lastDraftInfo = { finish: d?.choices?.[0]?.finish_reason || undefined, outputTokens: u.completion_tokens, reasoningTokens: u.completion_tokens_details?.reasoning_tokens, maxTokens };
-              return String(rmod.extractReasoningFromData?.(d) || '');
-            }).catch(() => '');
-          }
-        } catch { /* reasoning is optional */ }
-        return res;
-      };
-      window.fetch = tap as typeof fetch;
       c.setExtensionPrompt(EXT_PROMPT_KEY, req.engineContext, mod.extension_prompt_types.IN_CHAT, 1, false, mod.extension_prompt_roles.SYSTEM);
       // Depth 0: after the latest message, so nothing sits between the length instruction and the reply.
       c.setExtensionPrompt(EXT_LENGTH_KEY, req.lengthNote || '', mod.extension_prompt_types.IN_CHAT, 0, false, mod.extension_prompt_roles.SYSTEM);
@@ -885,6 +901,18 @@ export class StModel implements ModelPort {
       c.setExtensionPrompt(EXT_LORE_KEY, lore, mod.extension_prompt_types.IN_CHAT, 1, true, mod.extension_prompt_roles.SYSTEM);
       const onAbort = () => { try { c.stopGeneration?.(); } catch { /* ignore */ } };
       req.signal?.addEventListener('abort', onAbort, { once: true });
+      const stopTap = observeFetch((url, init, res) => {
+        if (!res || !res.ok || !url.includes('/api/backends/chat-completions/generate') || typeof init?.body !== 'string' || !init.body.includes('[CANON ENGINE CONTEXT')) return;
+        let maxTokens: number | undefined;
+        try { const b = JSON.parse(init.body); maxTokens = Number(b.max_tokens ?? b.max_completion_tokens) || undefined; } catch { /* stats are optional */ }
+        const body = res.clone().json().catch(() => null);
+        capturedReply.tool = body.then((d) => toolCallReply(d?.choices?.[0]?.message)).catch(() => null);
+        capturedReply.reasoning = body.then((d) => {
+          const u = d?.usage || {};
+          gen.lastDraftInfo = { finish: d?.choices?.[0]?.finish_reason || undefined, outputTokens: u.completion_tokens, reasoningTokens: u.completion_tokens_details?.reasoning_tokens, maxTokens };
+          return String(rmod.extractReasoningFromData?.(d) || '');
+        }).catch(() => '');
+      });
       try {
         lastDraftStall = null;
         let out: unknown;
@@ -894,8 +922,8 @@ export class StModel implements ModelPort {
         // ST trims in-chat injections that do not fit the model's context size. Never accept a
         // draft whose final prompt lost the engine context.
         const captured = gen.draft?.token === token ? gen.draft.captured : null;
-        if(captured&&req.requiredEvidence&&!captured.some((m:any)=>typeof m.content==='string'&&m.content.replace(/\r\n/g,'\n').includes(req.requiredEvidence!.trim().replace(/\r\n/g,'\n')))){
-          throw new EngineError('capacity','酒馆最终请求缺少本轮专项证据或资产，已停止采纳这份草稿。请检查上下文长度和预设。');
+        if(captured&&req.requiredEvidence&&!hasPromptEvidence(captured,req.requiredEvidence)){
+          throw new EngineError('capacity','正文请求中的补充记忆、资产或原作参考缺失或发生改动，已停止采纳这份草稿。请检查上下文长度和预设。');
         }
         if (captured && !captured.some((m: any) => typeof m.content === 'string' && m.content.includes('[CANON ENGINE CONTEXT'))) {
           throw new EngineError('capacity', 'SillyTavern dropped the 世界织机 context from the prompt because it did not fit the configured context size. Increase “Context Size (tokens)” in the API settings, or lower budgetChars in 世界织机 advanced settings.');
@@ -911,7 +939,7 @@ export class StModel implements ModelPort {
         gen.lastDraftReasoning = [(capturedReply.reasoning ? await capturedReply.reasoning : '') || parsed, viaTool?.reasoning || ''].filter(Boolean).join('\n\n');
         return text;
       } finally {
-        if (window.fetch === (tap as typeof fetch)) window.fetch = origFetch;
+        stopTap();
         req.signal?.removeEventListener('abort', onAbort);
         c.setExtensionPrompt(EXT_PROMPT_KEY, '', mod.extension_prompt_types.IN_CHAT, 1, false, mod.extension_prompt_roles.SYSTEM);
         c.setExtensionPrompt(EXT_LENGTH_KEY, '', mod.extension_prompt_types.IN_CHAT, 0, false, mod.extension_prompt_roles.SYSTEM);
@@ -944,6 +972,7 @@ export function promptReadyLast(eventData: any) {
   if (gen.draft) {
     if (HoraeAdapter.excluded && gen.draft.before) {
       // Stale Horae memory after edits: drop messages other extensions injected at prompt-ready time.
+      // Retained as a diff because Horae has no guaranteed marker across vector recall / custom templates (locked by I04).
       const before = gen.draft.before;
       for (let i = eventData.chat.length - 1; i >= 0; i--) {
         const m = eventData.chat[i];

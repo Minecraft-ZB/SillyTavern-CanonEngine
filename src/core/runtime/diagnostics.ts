@@ -10,7 +10,8 @@ export function redactDiagnostic(text: string): string {
     .replace(/(?:[A-Z]:[\\/]|\/(?:home|Users)\/)[^\r\n"<>]+/gi, '[path]')
     .replace(/((?:authorization|proxy-authorization|cookie|set-cookie)["']?\s*[:=]\s*)[^\r\n]+/gi, '$1[redacted]')
     .replace(/((?:api[-_ ]?key|access[-_ ]?token|refresh[-_ ]?token|token|secret|password|passwd|x-auth-token)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;&}]+)/gi, '$1[redacted]')
-    .replace(/\b(?:Bearer|Basic)\s+\S+|\b(?:sk-|gh[pousr]_|github_pat_)[\w.-]+/gi, '[redacted]');
+    .replace(/\b(?:Bearer|Basic)\s+\S+|\b(?:sk-|gh[pousr]_|github_pat_)[\w.-]+/gi, '[redacted]')
+    .replace(/\b(?:AIza[0-9A-Za-z_-]{20,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|xoxb-[0-9A-Za-z-]+|gsk_[0-9A-Za-z_-]{16,}|ghp_[0-9A-Za-z]{20,}|xai-[0-9A-Za-z_-]{16,})/g, '[redacted]');
 }
 
 type Result = 'ok' | 'retry' | 'failed' | 'fixed' | 'blocked' | 'pending';

@@ -29828,7 +29828,7 @@ function lintPack(input) {
   for (const [k, owners] of aliasOwners) if (owners.length > 1) warn("/entities", `alias collision "${k}" shared by ${owners.join(", ")}; runtime will treat it as ambiguous`);
   const covStart = toTick(pack2.coverage.start);
   if (pack2.sandbox) {
-    if (!pack2.events.length && !pack2.sandbox.hints.length && !pack2.entities.some((e) => e.kind !== "world")) err("/sandbox", "empty sandbox");
+    if (pack2.pack_id !== "ce_chat_only_v1" && !pack2.events.length && !pack2.sandbox.hints.length && !pack2.entities.some((e) => e.kind !== "world")) err("/sandbox", "empty sandbox");
     pack2.sandbox.hints.forEach((h, i) => {
       checkSources(h.source_refs, "/sandbox/hints/" + i + "/source_refs");
       if (h.kind === "quest" && (!h.condition.trim() || !h.keys.some((k) => k.trim()))) err("/sandbox/hints/" + i, "a quest requires a condition and trigger terms");

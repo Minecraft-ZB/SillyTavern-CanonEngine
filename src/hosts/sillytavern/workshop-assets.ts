@@ -7,7 +7,9 @@ export function proposedReceipts(draft:Draft,value:string){
   const batch=assetBatch(draft.entries,value);
   const names=new Map(draft.actors.map(a=>[a.id,a.name]));
   const next=assetState(draft.data,batch,new Set(names.keys()));
-  guardLedger(assetState(draft.data),next,draft.bridge,draft.actors.find(a=>a.player)?.id);
+  const player=draft.actors.find(a=>a.player)?.id;
+  guardLedger(assetState(draft.data),next,draft.bridge,player,draft.identitySource);
+  if(player&&draft.identitySource)names.set(draft.identitySource,names.get(player)||player);
   return next.history.filter(h=>h.batch===batch.id).map(h=>({
     people:h.people.map(id=>names.get(id)||id).join(' → '),text:h.text,note:h.note,
   }));
@@ -98,7 +100,7 @@ export function assetInquiry(draft:Draft,wish:string,pins:string[],alias=''){
   if(!actor)return;
   const mode=task||'audit';
   const located=locateAssets(draft.entries,actor,mode,alias);
-  const state=visibleLedger(assetState(draft.data),draft.bridge,draft.actors.find(a=>a.player)?.id),id=actor.id;
+  const state=visibleLedger(assetState(draft.data),draft.bridge,draft.actors.find(a=>a.player)?.id,draft.identitySource),id=actor.id;
   const items=state.items.filter(a=>a.owner===id||a.holder===id);
   const accounts=state.accounts.filter(a=>a.owner===id);
   const debts=state.debts.filter(d=>d.remaining&&accounts.some(a=>a.id===d.from||a.id===d.to));

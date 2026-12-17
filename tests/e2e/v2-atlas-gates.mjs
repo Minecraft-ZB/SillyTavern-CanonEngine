@@ -50,23 +50,29 @@ try{
           {entries:rows.map(({id,body,title})=>({id,items:[{kind:'person',name:title,text:body,quote:body}]}))});
       }},
       eventTypes:new Proxy({},{get:(_,key)=>key}),eventSource:{on(k,fn){if(k==='CHAT_CHANGED')window.changeChat=fn;},makeFirst(){},removeListener(){}},
-      characters:[{name:'雾港',avatar:'Harbor.png',data:{extensions:{world:'船坞'}}}],characterId:0,getCurrentChatId:()=>'',saveSettingsDebounced(){},getRequestHeaders:()=>({'Content-Type':'application/json'})};
+      characters:[{name:'雾港',avatar:'Harbor.png',data:{extensions:{world:'船坞'}}}],characterId:0,getCurrentChatId:()=>'船坞演示',saveSettingsDebounced(){},getRequestHeaders:()=>({'Content-Type':'application/json'})};
     window.SillyTavern={getContext:()=>context};
   });
   await page.addScriptTag({url:base+'index.js',type:'module'});
   await page.waitForFunction(()=>window.CanonEngine?.host?.promptPolicy);
-  await page.locator('#canon-engine-settings [data-act=studio]').click();
-  const a=page.locator('#ce-atlas'),s=page.locator('#ce-studio');
+  const a=page.locator('#ce-atlas');
   const click=k=>a.locator('[data-do='+k+']').click();
   const count=()=>page.evaluate(()=>calls.length);
-  const open=async()=>{await s.locator('[data-do=atlas]').click();await a.locator('footer').getByText(/扫描完成/).waitFor();};
+  const open=async()=>{
+    await page.locator('#canon-engine-top-button').click();
+    await page.locator('#ce-hub[open] [data-act=atlas]').click();
+    await a.locator('footer').getByText(/扫描完成/).waitFor();
+  };
   const check=async()=>{
     const overflow=await a.evaluate(d=>[d,...d.querySelectorAll('main,section,header,footer,article,nav,.ws-row,#at-list')].filter(el=>el.clientWidth&&el.scrollWidth>el.clientWidth+2).map(el=>[el.tagName,el.className,el.scrollWidth,el.clientWidth]));
     assert.deepEqual(overflow,[]);
   };
 
   await open();await check();
+  await a.locator('.at-books > summary').click();
   assert.match(await a.locator('#at-stats').innerText(),/纳入 3 条/);
+  await a.locator('.at-config:has(#at-size) > summary').click();
+  assert.equal(await a.locator('#at-size').inputValue(),'quality');
   assert.equal(await a.locator('#at-merge').inputValue(),'4');
   await a.locator('#at-isolated > summary').click();
   await a.locator('#at-held summary').first().click();
@@ -78,16 +84,21 @@ try{
   assert.match(await a.locator('.ws-edit').innerText(),/当前锁定/);
   assert.match(await a.locator('.ws-edit').innerText(),/群岛 \/ 声望 >= 30/);
   await shot('atlas-gates');
-  await click('run');
+  await a.locator('nav [data-step=run]').click();await click('run');
   assert.match(await a.locator('.ws-message').innerText(),/未解锁/);
   await click('yes');
   await a.locator('footer').getByText(/本轮终审完成/).waitFor();
   const tasks=await page.evaluate(()=>calls);
-  assert.equal(tasks.filter(t=>t.review).length,1);
+  const reviews=tasks.filter(t=>t.review);
+  assert.equal(reviews.length,2); // Locked and unlocked material can never share a review context.
   assert.equal(tasks.filter(t=>!t.review).length,4);
   assert.doesNotMatch(JSON.stringify(tasks),/不可送出|只在原卡显示|hiddenCheck|<%/);
-  assert.equal(tasks.find(t=>t.review).rows.length,4);
-  await click('report');assert.match(await a.locator('#at-total').innerText(),/已发终审 1 批/);await click('report');
+  assert.equal(reviews.find(t=>t.rows[0].unlock).rows.length,1);
+  const unlocked=reviews.find(t=>!t.rows[0].unlock);
+  assert.equal(unlocked.rows.length,3);
+  assert.doesNotMatch(JSON.stringify(unlocked),/港务长|声望/);
+  await click('report');assert.match(await a.locator('#at-total').innerText(),/已发终审 2 批/);await click('report');
+  await a.locator('nav [data-pane="1"]').click();
   await click('bulk');await click('yes');await a.locator('footer').getByText(/已在本机确认 3 段/).waitFor();
   assert.equal(await a.locator('[data-do=save]').isDisabled(),true);
   await a.locator('#at-filter').selectOption('gated');await a.locator('#at-list button').first().click();
@@ -100,7 +111,7 @@ try{
     if(width===390)await shot('atlas-merge-mobile');
   }
   await page.setViewportSize({width:1440,height:920});
-  await click('approve');await click('save');await click('yes');
+  await click('approve');await a.locator('nav [data-step=apply]').click();await click('save');await click('yes');
   await page.waitForFunction(()=>!document.querySelector('#ce-atlas main').inert);
   assert.ok(saved);
   const pack=JSON.parse(saved);
@@ -108,8 +119,74 @@ try{
   assert.equal(pack.sandbox.hints[0].keys.length,0);
   assert.doesNotMatch(saved,/不可送出|只在原卡显示|hiddenCheck/);
   assert.match(saved,/港务长/);assert.match(saved,/声望/);
+  await a.locator('nav [data-pane="1"]').click();
+  await a.locator('#at-filter').selectOption('done');
+  const ticks=a.locator('#at-list [data-pick]');
+  assert.equal(await ticks.count(),4);
+  await ticks.first().check();await click('reverse');
+  assert.equal(await ticks.first().isChecked(),false);
+  assert.match(await a.locator('#at-picked').innerText(),/已选 3 \/ 4/);
+  await click('deleteMany');await click('back');
+  assert.equal(await ticks.count(),4);
+  await click('deleteMany');await click('yes');
+  await a.locator('footer').getByText(/已批量删除 3 段/).waitFor();
+  assert.equal(await ticks.count(),1);
+  await a.locator('#at-filter').selectOption('removed');
+  await click('selectAll');await click('restoreMany');await click('yes');
+  await a.locator('footer').getByText(/已恢复选中 3 段/).waitFor();
+  assert.equal(await ticks.count(),0);
+  await a.locator('#at-filter').selectOption('done');assert.equal(await ticks.count(),4);
+  await click('selectAll');await click('selectNone');
+  assert.match(await a.locator('#at-picked').innerText(),/已选 0 \/ 4/);
+  await a.locator('#at-find').fill('海岬');
+  await click('selectAll');await click('writeMany');
+  assert.match(await a.locator('.ws-message').innerText(),/仅采用已确认的 1 \/ 4 段/);
+  await click('yes');await a.locator('footer').getByText(/资料已保存/).waitFor();
+  assert.match(saved,/海岬/);assert.doesNotMatch(saved,/港务长|守灯人|船会/);
+  assert.equal(await count(),tasks.length);
   assert.deepEqual(errors,[]);
   console.log('atlas gates ok · conditional extraction, joint audit, locked until confirmed, private templates, save and 4 viewports');
+  // A book larger than one page must never apply "all" only to the visible 50 rows.
+  await click('close');
+  const n=603;
+  await page.evaluate(n=>{
+    context.characters[0]={name:'星港船坞',avatar:'Ships.png',data:{extensions:{world:'船主名册'}}};
+    context.loadWorldInfo=async()=>({entries:Array.from({length:n},(_,i)=>({
+      uid:i+1,comment:'人物 · 船主'+i,content:'船主'+i+'登记了一只小船。'
+    }))});
+    calls.length=0;
+  },n);
+  await open();await click('fast');
+  assert.equal(await a.locator('#at-pref-scope').inputValue(),'once');
+  for(const id of ['parallel','audit'])assert.equal(await a.locator('#at-'+id).inputValue(),'2500');
+  await click('run');assert.equal(await count(),0);
+  assert.match(await a.locator('.ws-message').innerText(),/提取 603 组，终审 603 组/);
+  await click('yes');
+  await a.locator('footer').getByText(/本轮终审完成/).waitFor({timeout:90000});
+  const summary=await page.evaluate(()=>[false,true].map(review=>{
+    const requests=calls.filter(c=>c.review===review);
+    return [requests.length,requests.every(c=>c.rows.length===1),new Set(requests.map(c=>c.rows[0].title)).size];
+  }));
+  assert.deepEqual(summary,[[n,true,n],[n,true,n]]);
+  await page.setViewportSize({width:390,height:844});
+  await a.locator('nav [data-pane="1"]').click();
+  await a.locator('#at-filter').selectOption('valid');
+  await click('selectAll');await check();
+  assert.match(await a.locator('#at-picked').innerText(),/已选 603 \/ 603/);
+  await click('next');
+  assert.equal(await a.locator('#at-list [data-pick]:checked').count(),50);
+  await ticks.first().uncheck();await click('reverse');
+  assert.match(await a.locator('#at-picked').innerText(),/已选 1 \/ 603/);
+  await click('prev');assert.equal(await a.locator('#at-list [data-pick]:checked').count(),0);
+  await click('selectAll');await click('acceptMany');
+  assert.match(await a.locator('.ws-message').innerText(),/本次处理 603 段，跳过 0 段/);
+  await click('yes');await a.locator('footer').getByText(/已批量通过 603 段/).waitFor();
+  assert.equal(await a.locator('#at-filter').inputValue(),'done');
+  await click('writeMany');await click('yes');await a.locator('footer').getByText(/资料已保存/).waitFor();
+  assert.equal(JSON.parse(saved).entities.length,n+1);
+  assert.equal(await count(),2*n);
+  assert.deepEqual(errors,[]);
+  console.log('atlas batch ok · 603 individual reads and reviews, cross-page selection, reversal, approval and write on mobile');
 }catch(e){
   console.log(errors,await page.locator('dialog footer').allTextContents());
   await shot('atlas-failed');throw e;

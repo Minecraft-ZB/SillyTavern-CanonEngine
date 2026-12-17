@@ -11,7 +11,18 @@ const guide=page.locator('#ce-guide'),go=name=>guide.locator('[data-guide="'+nam
 const step=i=>guide.locator('[data-step="'+i+'"]').click();
 const shot=async name=>{if(process.env.STUDIO_SHOTS)await page.screenshot({path:process.env.STUDIO_SHOTS+'/'+name+'.png'});};
 const open=()=>page.locator('#canon-engine-settings [data-act=guide]').click();
-const absent=async()=>{await page.waitForTimeout(1120);assert.equal(await guide.count(),0);};
+const hint=page.locator('#canon-engine-status .ce-welcome').filter({hasText:'教程'});
+const absent=async()=>{
+  await page.waitForTimeout(1120);
+  assert.equal(await guide.count(),0);assert.equal(await hint.isVisible(),false);
+};
+const prompted=async()=>{
+  await hint.waitFor();
+  assert.equal(await guide.count(),0); // The suggestion must not interrupt play.
+  await page.locator('#canon-engine-top-button').click();
+  await page.locator('#ce-hub[open] [data-act=guide]').click();
+  await guide.waitFor();
+};
 const switchChat=(name,mode='new')=>page.evaluate(([n,m])=>window.switchTo(n,m),[name,mode]);
 try{
   page.setDefaultTimeout(5000);
@@ -20,7 +31,7 @@ try{
     const url=r.request().url();
     if(r.request().method()==='POST')posts.push(url);
     if(url===base+'checkpoint.local.json')return r.fulfill({status:404});
-    if(url===base+'index.js')return r.fulfill({contentType:'text/javascript',body:readFileSync('dist/index.js','utf8')});
+    if(url===base+'index.js')return r.fulfill({contentType:'text/javascript',body:readFileSync(process.argv[2]||'dist/index.js','utf8')});
     if(url.endsWith('.js'))return r.fulfill({contentType:'text/javascript',body:'export {}'});
     if(url==='http://localhost/')return r.fulfill({contentType:'text/html',body:'<html><meta charset="utf-8"><body style="background:#222439"><main id="sheld"><div id="send_form"><textarea id="send_textarea"></textarea></div></main><div id="extensions_settings"></div></body></html>'});
     if(url.endsWith('/demo.json'))return r.fulfill({body:pack});
@@ -66,23 +77,37 @@ try{
     });
   }
   const unchanged=async()=>assert.ok(await page.evaluate(()=>original===JSON.stringify([context.chat,context.chatMetadata])));
-  await load();await guide.waitFor();await unchanged();
+  await load();await prompted();await unchanged();
   assert.match(await guide.innerText(),/310 条消息/);
   assert.equal(await page.evaluate(()=>window.saved),undefined);
-  for(const [width,height] of [[1280,860],[390,844],[320,568],[844,390]]){
+  for(const [width,height] of [[2560,1440],[1280,860],[701,660],[390,844],[320,568],[568,320],[844,390]]){
     await page.setViewportSize({width,height});
-    assert.deepEqual(await guide.boundingBox(),{x:0,y:0,width,height});
+    const box=await guide.boundingBox();
+    assert.ok(box.x>=7.9&&box.y>=7.9&&box.width<=890&&box.height<=690,JSON.stringify(box));
+    assert.ok(Math.abs(box.x*2+box.width-width)<1&&Math.abs(box.y*2+box.height-height)<1);
+    if(width>=1280)assert.deepEqual([box.width,box.height],[890,690]);
     for(let i=0;i<6;i++){
       await step(i);
       const bad=await guide.evaluate(d=>[d,...d.querySelectorAll('main,section,footer,nav,.cg-bar,.cg-controls,header')].filter(x=>x.scrollWidth>x.clientWidth+1||x===d&&x.scrollHeight>x.clientHeight+1).map(x=>x.className||x.tagName));
       assert.deepEqual(bad,[],[width,height,i,bad].join(' '));
+      const clipped=await guide.evaluate(d=>{
+        const r=d.getBoundingClientRect();
+        return [...d.querySelectorAll('header button,footer button')].filter(b=>{
+          const p=b.getBoundingClientRect();
+          return p.left<r.left||p.top<r.top||p.bottom>r.bottom||p.right>r.right||!p.width;
+        }).map(b=>b.dataset.guide);
+      });
+      assert.deepEqual(clipped,[],[width,height,i,clipped].join(' '));
+      if(width===844&&i===0)await shot('guide-landscape');
       if(width===1280&&i===0)await shot('guide-desktop');
       if(width===390&&i===2)await shot('guide-mobile');
       if(width===320&&i===0)await shot('guide-small');
     }
   }
   await step(4);await go('bridge');await page.locator('#ce-bridge [data-do=close]').click();
-  await step(2);await go('studio');await page.locator('#ce-studio [data-do=close]').click();
+  await step(2);await go('studio');
+  assert.deepEqual(await page.locator('#ce-studio').boundingBox(),{x:0,y:0,width:844,height:390});
+  await page.locator('#ce-studio [data-do=close]').click();
   await guide.waitFor();await step(3);await go('file');
   assert.match(await guide.innerText(),/请先去第 2 步/);
   await step(1);await guide.locator('#cg-model').selectOption('__chat__');
@@ -98,36 +123,36 @@ try{
   await switchChat('race');await switchChat('group','group');await absent();
   await switchChat('');await absent();
   await switchChat('old');await absent();
-  await switchChat('new');await guide.waitFor();assert.match(await guide.innerText(),/新聊天/);
+  await switchChat('new');await prompted();assert.match(await guide.innerText(),/新聊天/);
   await go('mute');const muted=await page.evaluate(()=>saved);
   assert.equal(muted.canonEngine.guideMuted.length,1);
   assert.match(muted.canonEngine.guideMuted[0],/^[a-f0-9]{64}$/);
   await load(muted);await switchChat('new');await absent();
-  await open();await go('mute');await go('close');
-  await switchChat('other');await guide.waitFor();await go('off');
+  await open();assert.equal((await guide.boundingBox()).width,890);await go('mute');await go('close');
+  await switchChat('other');await prompted();await go('off');
   const off=await page.evaluate(()=>saved);assert.equal(off.canonEngine.guideOff,true);
   await load(off);await absent();await open();await go('off');await go('close');
-  await switchChat('active');await guide.waitFor();await go('close');
+  await switchChat('active');await prompted();await go('close');
   await page.evaluate(async text=>{
     await CanonEngine.engine.bind(text,{startTick:2000,mode:'new'});
     window.bound=structuredClone(CanonEngine.host.getCampaign());
   },pack);
   await switchChat('enabled','active');await absent();
-  await switchChat('paused','paused');await guide.waitFor();assert.match(await guide.innerText(),/已暂停/);
+  await switchChat('paused','paused');await prompted();assert.match(await guide.innerText(),/已暂停/);
   await step(3);assert.match(await guide.innerText(),/恢复引擎/);
   assert.equal(await page.evaluate(()=>CanonEngine.host.getCampaign().enabled),false);
   await switchChat('write');await page.fill('#send_textarea','typing');await absent();
-  await page.fill('#send_textarea','');await guide.waitFor();
+  await page.fill('#send_textarea','');await prompted();
   await page.keyboard.press('Escape');assert.equal(await guide.count(),0);
   await switchChat('gen');await page.evaluate(()=>emit('GENERATION_STARTED'));await absent();
   await switchChat('setup');
   await page.evaluate(()=>context.extensionSettings.canonEngine.library=[{title:'Demo',version:'1',file:'demo.json',hash:'demo'}]);
-  await guide.waitFor();await step(3);await guide.locator('#cg-pack').selectOption('demo');await go('pack');
+  await prompted();await step(3);await guide.locator('#cg-pack').selectOption('demo');await go('pack');
   await page.locator('#ce-binding .canon-confirm').click();
   await page.locator('#ce-binding .canon-follow').click();await guide.waitFor();
   assert.equal(await guide.locator('[aria-current=step]').getAttribute('data-step'),'4');
   assert.equal(await page.evaluate(()=>CanonEngine.host.getCampaign().enabled),true);
   await go('next');await go('next');assert.equal(await guide.count(),0);
   assert.deepEqual(errors,[]);assert.deepEqual(posts,[]);
-  console.log('Guide OK: automatic & manual, old/new/paused/active, races, per-chat and global preferences, isolated preview, binding, desktop & mobile');
+  console.log('Guide OK: nonblocking hint & manual entry, old/new/paused/active, races, per-chat and global preferences, isolated preview, binding, desktop & mobile');
 }catch(e){await shot('guide-failure');throw e;}finally{await browser.close();}

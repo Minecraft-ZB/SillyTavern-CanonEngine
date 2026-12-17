@@ -32,7 +32,7 @@ export const netDefaults = () => ({
   page: 0, anchor: '', hidden: new Set<string>(), labels:true, light:true, fold:false,
 });
 type Options = ReturnType<typeof netDefaults>;
-const esc = (v:string) => v.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const esc = (v:string) => v.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const cap = (v:string,n:number) => [...v].length > n ? [...v].slice(0,n).join('')+'…' : v;
 const increment = (m:Map<string,number>,k:string)=>m.set(k,(m.get(k)||0)+1);
 const person = (r:Pair,i:0|1) => 'entity:'+(r.ids?.[i] ?? (i ? r.b : r.a));
