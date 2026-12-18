@@ -508,7 +508,7 @@ export function showRecall(host:StHost,engine:CanonEngine) {
           <button>试跑专项召回</button>
           <button class="ce-stop" hidden>停止试跑</button>
         </div>
-        <small>查库不调用模型。专项召回会按量计费，两者都不会发送剧情。</small>
+        <small>查库只检索已绑定到当前聊天的事件与历史包（不含世界解析中心里尚未同步的草稿），不调用模型。专项召回会按量计费，两者都不会发送剧情。</small>
         <div data-preview aria-live="polite"></div>
       </div>
       <h3>最近一次检索</h3><section aria-live="polite"></section>

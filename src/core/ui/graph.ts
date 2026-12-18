@@ -66,6 +66,8 @@ export interface GNode {
   focused?: boolean;
   /** Time frames: the frame the event happens in (not the main one), its local start time and its color index. */
   frame?: { id: string; name: string; local: string; idx: number; linked: boolean };
+  /** 0-based chat floor where this event was recorded (used to locate the message in chat). */
+  floor?: number;
 }
 export interface GEdge { from: string; to: string; kind: string; note?: string }
 export interface GraphData {
@@ -505,7 +507,8 @@ function profileBody(b?: ProfileBrief) {
   if (!b) return '';
   const zh = getLang() === 'zh';
   const field = (k: string, x?: string) => x ? '<div class="cg-nfield"><b>' + k + '</b>' + esc(x) + '</div>' : '';
-  return field(zh ? '简档' : 'Profile', b.description)
+  const desc = b.description && zh ? b.description.replace(/^The player character\.\s*/i, '').trim() : b.description;
+  return field(zh ? '简档' : 'Profile', desc)
     + field(zh ? '最近提及' : 'Last mention', b.last)
     + field(zh ? '出处' : 'Source', b.reference);
 }
@@ -716,6 +719,25 @@ export class GraphPanel {
 
   isOpen() { return this.el.style.display !== 'none'; }
   onToggle?: (open: boolean) => void;
+  onJumpFloor?: (floor: number) => void;
+  openAt(opts: { mode?: 'current' | 'pack'; panel?: 'overview' | 'list' | 'map' | 'members' | 'nature' | 'relations'; query?: string; comparing?: boolean } = {}) {
+    if (!this.isOpen()) this.toggle(true);
+    if (opts.comparing !== undefined) this.comparing = opts.comparing && !!this.data.pack && !!this.data.current;
+    if (opts.mode && this.data[opts.mode]) {
+      this.mode = opts.mode;
+      if (opts.comparing === undefined) this.comparing = false;
+    }
+    if (opts.panel) {
+      this.panel = opts.panel;
+      if (opts.panel === 'overview' || opts.panel === 'list' || opts.panel === 'map') this.lastEvents = opts.panel;
+    }
+    if (opts.query !== undefined) {
+      this.filter = defaultFilter();
+      this.filter.q = opts.query;
+    }
+    this.resetView();
+    this.renderPanel();
+  }
   private returnFocus: HTMLElement | null = null;
   private filtered: GraphData | null = null;
   private list: ReturnType<typeof orderedEvents> | null = null;
@@ -955,7 +977,12 @@ export class GraphPanel {
           <div class="cg-options">
           ${current ? `<div class="cg-picks">${views.map((v,i) => `<button data-scope="${v}" aria-pressed="${v === this.filter.view}">${t(choices[i])}</button>`).join('')}</div>` : ''}
           <select class="text_pole cg-arc" aria-label="${t('graphAllArcs')}"><option value="">${t('graphAllArcs')}</option>${g.arcs.map((a) => `<option value="${esc(a.id)}" ${a.id === this.filter.arc ? 'selected' : ''}>${esc(a.title)}</option>`).join('')}</select>
-          <div class="cg-lanes">${LANES.filter((l) => current || l !== 'RUNTIME').map((l) => `<label class="cg-lanechk"><input type="checkbox" data-lane="${l}" ${this.filter.lanes.has(l) ? 'checked' : ''}>${laneLabel(l)}</label>`).join('')}</div>
+          ${(() => {
+            const available = LANES.filter((l) => (current || l !== 'RUNTIME') && (!g.nodes.length || g.nodes.some((n) => n.lane === l)));
+            return available.length > 1 || !current
+              ? `<div class="cg-lanes">${available.map((l) => `<label class="cg-lanechk"><input type="checkbox" data-lane="${l}" ${this.filter.lanes.has(l) ? 'checked' : ''}>${laneLabel(l)}</label>`).join('')}</div>`
+              : '';
+          })()}
           ${tool('reset', t('wlReset'))}</div></details>
           ${g.nowTick !== null ? tool('now',t('wlNow')) : ''}` : ''}
       </div>
@@ -1054,7 +1081,7 @@ export class GraphPanel {
       const data = this.relationRows(d.spoilers);
       const rows = data?.rows.filter(r=>!q || r.a.toLowerCase().includes(q)||r.b.toLowerCase().includes(q)) || [];
       if (rows.length) this.drawNetwork(canvas,null,rows);
-      else canvas.innerHTML = `<div class="cg-empty">${t(!data?'graphNoData':q?'ciNoMatch':this.mode==='current'&&!this.sharedOnly?'relNoStory':'relationsNone')}</div>`;
+      else canvas.innerHTML = `<div class="cg-empty">${!data ? t('graphNoData') : q ? t('ciNoMatch') : this.mode === 'pack' ? '当前历史包暂未载入原作人物关系。可在「世界书解析」保存资料后同步到本局。' : t(this.mode==='current'&&!this.sharedOnly?'relNoStory':'relationsNone')}</div>`;
     } else if (this.panel === 'relations') canvas.innerHTML = this.relationsHtml(d.spoilers);
     else if (this.panel === 'nature') canvas.innerHTML = this.natureHtml(d.spoilers);
     else if (this.panel === 'members') canvas.innerHTML = this.membersHtml(d.spoilers);
@@ -1156,46 +1183,54 @@ export class GraphPanel {
 
   /** 组织成员: organizations now in this game, and the pack's membership changes (upcoming ones only with spoilers). */
   private membersHtml(spoilers: boolean): string {
-    let m = this.getMembers(spoilers);
+    let m = this.getMembers(this.mode === 'pack' ? true : spoilers);
     if (!m) return `<div class="cg-empty">${t('graphNoData')}</div>`;
+    const packOnly = this.mode === 'pack';
+    if (packOnly) m = { ...m, now: m.now.filter(o => o.brief?.source === 'pack') };
     const q = this.filter.q.trim().toLowerCase();
     if (q) m = { ...m, now: m.now.filter(o => [o.name,o.leader,...o.members,o.brief?.description,o.brief?.reference,o.brief?.last].some(x => x?.toLowerCase().includes(q))),
       changes: m.changes.filter(c => [c.org,c.event,...c.names].some(x=> x.toLowerCase().includes(q))) };
     const zh = getLang() === 'zh';
+    const jumpBtn = (label: string) => `<button type="button" class="cg-filter-jump" data-filter-name="${esc(label)}">${zh ? '看相关事件 ›' : 'Events ›'}</button>`;
     const roster = m.now.filter(o => o.leader || o.members.length || o.status);
     const known = m.now.filter(o => !o.leader && !o.members.length && !o.status);
-    const briefs = known.length ? `<div class="cg-hint">${zh ? '已收录下列组织，暂未记载成员名单。' : 'Known organizations without a recorded roster.'}</div>` +
+    const briefs = known.length ? `<div class="cg-hint">${zh ? '已收录下列组织，暂未记载成员名单。点「看相关事件」可按组织筛选时间轴。' : 'Known organizations without a recorded roster.'}</div>` +
       known.map(o => {
         const title = esc(o.name) + profileLabel(o.brief), body = profileBody(o.brief);
-        return body ? `<details class="cg-nperson"${known.length <= 3 ? ' open' : ''}><summary>${title}</summary>${body}</details>` : `<div class="cg-nperson">${title}</div>`;
+        return body ? `<details class="cg-nperson"${known.length <= 3 ? ' open' : ''}><summary>${title}</summary>${body}<div class="cg-nactions">${jumpBtn(o.name)}</div></details>`
+          : `<div class="cg-nperson cg-nperson-row"><span>${title}</span>${jumpBtn(o.name)}</div>`;
       }).join('') : '';
     const now = roster.length
-      ? `<table class="canon-table cg-members"><tr><th>${t('membersOrg')}</th><th>${t('membersLeader')}</th><th>${t('membersList')}</th><th>${t('membersStatus')}</th></tr>${roster.map((o) => `<tr><td>${esc(o.name)}${profileLabel(o.brief)}${profileBody(o.brief)}</td><td>${esc(o.leader || '—')}</td><td>${esc(o.members.join('、') || '—')}</td><td>${esc(o.status || '')}${o.statusSince ? ` <span class="cg-since">(${t('membersSince')} ${esc(o.statusSince)})</span>` : ''}</td></tr>`).join('')}</table>`
-      : m.now.length ? '' : `<div class="cg-empty">${q ? t('ciNoMatch') : zh ? '暂无可见的组织记录。' : 'No visible organizations yet.'}</div>`;
+      ? `<table class="canon-table cg-members"><tr><th>${t('membersOrg')}</th><th>${t('membersLeader')}</th><th>${t('membersList')}</th><th>${t('membersStatus')}</th></tr>${roster.map((o) => `<tr><td>${esc(o.name)}${profileLabel(o.brief)}${profileBody(o.brief)}<div class="cg-nactions">${jumpBtn(o.name)}</div></td><td>${esc(o.leader || '—')}</td><td>${esc(o.members.join('、') || '—')}</td><td>${esc(o.status || '')}${o.statusSince ? ` <span class="cg-since">(${t('membersSince')} ${esc(o.statusSince)})</span>` : ''}</td></tr>`).join('')}</table>`
+      : m.now.length ? '' : `<div class="cg-empty">${q ? t('ciNoMatch') : packOnly ? '当前历史包暂未收录原作组织。可在「世界书解析」保存资料后同步到本局。' : zh ? '暂无可见的组织记录。' : 'No visible organizations yet.'}</div>`;
     const ch = m.changes.length
       ? `<table class="canon-table cg-members"><tr><th>${t('membersWhen')}</th><th>${t('membersEvent')}</th><th>${t('membersOrg')}</th><th>${t('membersChange')}</th><th></th></tr>${m.changes.map((c) => `<tr class="cg-mstate-${c.state}"><td>${esc(c.when)}</td><td>${esc(c.event)}</td><td>${esc(c.org)}</td><td>${esc(memberChange(c))}</td><td><span class="cg-key cg-s-${c.state}">${statusLabel(c.state as GStatus)}</span></td></tr>`).join('')}</table>`
       : '';
-    return `<div class="cg-memberswrap"><h4>${t('membersNowTitle')}</h4>${now}${briefs}<h4>${t('membersChangesTitle')}</h4>${ch || `<div class="cg-empty">${t('membersNoChanges')}</div>`}${m.hidden ? `<div class="cg-hint">${t('membersHidden').replace('{n}', String(m.hidden))}</div>` : ''}</div>`;
+    return `<div class="cg-memberswrap"><h4>${packOnly ? '原作组织资料' : t('membersNowTitle')}</h4>${now}${briefs}<h4>${t('membersChangesTitle')}</h4>${ch || `<div class="cg-empty">${t('membersNoChanges')}</div>`}${m.hidden ? `<div class="cg-hint">${t('membersHidden').replace('{n}', String(m.hidden))}</div>` : ''}</div>`;
   }
 
   /** 常态: each person's versions, the one in force in this game marked; the search box filters by name. */
   private natureHtml(spoilers: boolean): string {
-    const v = this.getNature(spoilers);
+    const packOnly = this.mode === 'pack';
+    const v = this.getNature(packOnly ? true : spoilers);
     if (!v) return `<div class="cg-empty">${t('graphNoData')}</div>`;
-    if (!v.people.length) return `<div class="cg-empty">${getLang() === 'zh' ? '暂无可见的角色记录。' : 'No visible characters yet.'}</div>`;
+    const scoped = packOnly ? v.people.filter(p => p.brief?.source === 'pack') : v.people;
+    if (!scoped.length) return `<div class="cg-empty">${packOnly ? '当前历史包暂未收录原作人物。可在「世界书解析」保存资料后同步到本局。' : getLang() === 'zh' ? '暂无可见的角色记录。' : 'No visible characters yet.'}</div>`;
     const q = this.filter.q.trim().toLowerCase();
-    const people = v.people.filter((p) => !q || [p.name,p.brief?.description,p.brief?.reference,p.brief?.last].some(x => x?.toLowerCase().includes(q)));
+    const people = scoped.filter((p) => !q || [p.name,p.brief?.description,p.brief?.reference,p.brief?.last].some(x => x?.toLowerCase().includes(q)));
     if (!people.length) return `<div class="cg-empty">${t('ciNoMatch')}</div>`;
+    const zh = getLang() === 'zh';
+    const jumpBtn = (label: string) => `<button type="button" class="cg-filter-jump" data-filter-name="${esc(label)}">${zh ? '看相关事件 ›' : 'Events ›'}</button>`;
     const field = (k: string, x: string) => (x.trim() ? `<div class="cg-nfield"><b>${t(k.startsWith('mind_') ? k : 'nature_' + k)}</b>${esc(x)}</div>` : '');
     const ver = (x: NatureView['people'][number]['versions'][number], player = false) => {
       const head = player ? t('naturePersona') : x.from ? t('natureFrom').replace('{e}', x.from) + (x.until ? t('natureUntil').replace('{e}', x.until) : '') : t('natureStart');
       return `<div class="cg-nver cg-nver-${x.state}"><div class="cg-nhead">${esc(head)} <span class="cg-key cg-nstate-${x.state}">${t('natureState_' + x.state)}</span>${x.why ? `<span class="cg-nwhy">${esc(x.why)}</span>` : ''}</div>${field('habits', x.habits)}${field('uses', x.uses)}${field('others', x.others)}${field('limits', x.limits)}${x.perceives?.kinds.length ? field('perceives', x.perceives.kinds.map((k) => t('perceive_' + k)).join('、') + (x.perceives.how ? `（${x.perceives.how}）` : '')) : ''}</div>`;
     };
     const mind = (m: NonNullable<NatureView['people'][number]['mind']>) => `<div class="cg-nver cg-nmind"><div class="cg-nhead">${t('mindTitle')} <span class="cg-key">${t('mindDelib_' + m.deliberation)} · ${t('mindSharp_' + m.sharpness)}</span></div>${(['approach', 'thinks_hard_about', 'pushed', 'notices', 'blind', 'speaks'] as const).map((k) => field('mind_' + k, m[k] || '')).join('')}</div>`;
-    return `<div class="cg-memberswrap cg-naturewrap"><div class="cg-hint">${t('natureNote').replace('{n}', String(people.length))}</div>${people.map((p) => {
+    return `<div class="cg-memberswrap cg-naturewrap"><div class="cg-hint">${t('natureNote').replace('{n}', String(people.length))}${zh ? ' · 点「看相关事件」可直接跳转到该人物的时间轴记录。' : ''}</div>${people.map((p) => {
       const body = profileBody(p.brief);
-      if (!p.versions.length && !p.mind && !body) return `<div class="cg-nperson">${esc(p.name)}${profileLabel(p.brief)}</div>`;
-      return `<details class="cg-nperson"${people.length <= 3 ? ' open' : ''}><summary>${esc(p.name)}${p.player ? ` <span class="cg-hint">${t('naturePlayer')}</span>` : ''}${p.versions.length > 1 ? ` <span class="cg-hint">${t('natureVersions').replace('{n}', String(p.versions.length))}</span>` : ''}${profileLabel(p.brief)}</summary>${body}${p.versions.map((x) => ver(x, !!p.player)).join('')}${p.mind ? mind(p.mind) : ''}</details>`;
+      if (!p.versions.length && !p.mind && !body) return `<div class="cg-nperson cg-nperson-row"><span>${esc(p.name)}${profileLabel(p.brief)}</span>${jumpBtn(p.name)}</div>`;
+      return `<details class="cg-nperson"${people.length <= 3 ? ' open' : ''}><summary>${esc(p.name)}${p.player ? ` <span class="cg-hint">${t('naturePlayer')}</span>` : ''}${p.versions.length > 1 ? ` <span class="cg-hint">${t('natureVersions').replace('{n}', String(p.versions.length))}</span>` : ''}${profileLabel(p.brief)}</summary>${body}<div class="cg-nactions">${jumpBtn(p.name)}</div>${p.versions.map((x) => ver(x, !!p.player)).join('')}${p.mind ? mind(p.mind) : ''}</details>`;
     }).join('')}${v.hidden ? `<div class="cg-hint">${t('natureHidden').replace('{n}', String(v.hidden))}</div>` : ''}</div>`;
   }
 
@@ -1204,7 +1239,7 @@ export class GraphPanel {
   private relationsHtml(spoilers: boolean): string {
     const v = this.relationRows(spoilers);
     if (!v) return `<div class="cg-empty">${t('graphNoData')}</div>`;
-    if (!v.rows.length) return `<div class="cg-empty">${t(this.relationScope==='story'?'relNoStory':'relationsNone')}</div>`;
+    if (!v.rows.length) return `<div class="cg-empty">${this.mode === 'pack' ? '当前历史包暂未载入原作人物关系。可在「世界书解析」保存资料后同步到本局。' : t(this.relationScope==='story'?'relNoStory':'relationsNone')}</div>`;
     const q = this.filter.q.trim().toLowerCase();
     const rows = v.rows.filter((r) => !q || r.a.toLowerCase().includes(q) || r.b.toLowerCase().includes(q));
     if (!rows.length) return `<div class="cg-empty">${t('ciNoMatch')}</div>`;
@@ -1510,9 +1545,30 @@ export class GraphPanel {
       this.openStory(Number(jump.dataset.storyTarget));
       return;
     }
+    const filterBtn = tg.closest<HTMLElement>('[data-filter-name]');
+    if (filterBtn) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const name = filterBtn.dataset.filterName || '';
+      if (name) {
+        this.comparing = false;
+        if (this.data.current) this.mode = 'current';
+        this.panel = this.lastEvents = 'list';
+        this.filter = defaultFilter();
+        this.filter.q = name;
+        this.resetView();
+        this.renderPanel();
+      }
+      return;
+    }
     for (const pop of this.el.querySelectorAll<HTMLDetailsElement>('.cg-popup[open]')) if (!pop.contains(tg)) pop.open = false;
     const b = tg.closest<HTMLElement>('[data-mode],[data-act],[data-scope],[data-index],[data-related]');
     const act = b?.dataset.act;
+    if (act === 'jump-floor') {
+      const fl = Number(b?.dataset.floor);
+      if (Number.isFinite(fl)) this.onJumpFloor?.(fl);
+      return;
+    }
     if(act==='overview-now'){if(this.searchTimer){clearTimeout(this.searchTimer);this.searchTimer=null;}this.overview?.now();return;}
     if(act==='compare-more'&&this.comparing&&this.loaded?.pack&&this.loaded?.current){
       this.compareLimit+=60;
@@ -1579,7 +1635,7 @@ export class GraphPanel {
     }
     if (b?.dataset.mode) {
       this.mode = b.dataset.mode as 'pack' | 'current';
-      if(this.panel!=='relations') this.panel = this.lastEvents;
+      if(!['relations','nature','members'].includes(this.panel)) this.panel = this.lastEvents;
       this.resetView();
       this.filter = defaultFilter();
       this.renderPanel();
@@ -1749,7 +1805,8 @@ export class GraphPanel {
       <div class="cg-detailbar"><button data-act="back">‹ ${t('wlBack')}</button><b>${this.comparing ? (id.startsWith('play:')?'本局经历':'原作参考')+' · ':''}${t('wlDetail')}</b></div>
       <h3>${esc(n.title)}</h3>
       <div class="cg-badges"><span class="cg-key cg-c-${n.lane}">${n.projection?esc(n.projection.label):laneLabel(n.lane)}</span>${n.status && n.status !== 'runtime' ? `<span class="cg-key cg-s-${n.status}">${statusLabel(n.status)}</span>` : ''}</div>
-      <div class="cg-when">${esc(n.masked ? n.short : n.when)}</div>
+      <div class="cg-when">${esc(n.masked ? n.short : n.when)}${n.floor !== undefined ? ` · <span class="cg-floor-tag">第 #${n.floor} 层</span>` : ''}</div>
+      ${n.floor !== undefined && this.onJumpFloor ? `<button type="button" class="menu_button cg-jump-floor" data-act="jump-floor" data-floor="${n.floor}">定位聊天楼层 #${n.floor} ›</button>` : ''}
       ${pairDetails(g,n)}
       ${n.required ? `<div class="cg-req"><b>${t('g_required')}</b>${esc(n.required)}</div>` : ''}
       ${n.account && !n.masked ? `<section class="cg-account"><b>${t('wlActual')}</b><p>${esc(n.account)}</p></section>` : ''}

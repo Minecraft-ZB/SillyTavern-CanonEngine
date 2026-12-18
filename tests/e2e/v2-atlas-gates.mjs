@@ -151,6 +151,7 @@ try{
   const n=603;
   await page.evaluate(n=>{
     context.characters[0]={name:'星港船坞',avatar:'Ships.png',data:{extensions:{world:'船主名册'}}};
+    context.chatMetadata={};
     context.loadWorldInfo=async()=>({entries:Array.from({length:n},(_,i)=>({
       uid:i+1,comment:'人物 · 船主'+i,content:'船主'+i+'登记了一只小船。'
     }))});

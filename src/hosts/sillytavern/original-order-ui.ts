@@ -96,7 +96,7 @@ function storyCatalogue(pane:HTMLElement, rows:OriginalEvent[], saved:OriginalOr
   const ordered = all.filter(x=>x.rank).sort((a,b)=>a.rank!-b.rank!);
   const kinds:('all'|StoryKind)[] = ['all','main','side','past','fiction','rule','unknown'];
   let scope = ordered.length ? ordered : all, selected:typeof kinds[number] = 'all', index = 0;
-  pane.innerHTML = `<aside><b>分类与草稿（未写入） · 含剧透</b>
+  pane.innerHTML = `<aside><b>全部分类总览（只读） · 含剧透</b>
     <p>本机只读查看，不调用模型，也不会写入当前生效推进队列。保留顺位、进度和未保存的草稿。</p>
     <div class="oo-kinds" role="group" aria-label="按剧情分类筛选">${kinds.map(k=>
       `<button type="button" data-kind="${k}">${k==='all'?'全部分类':storyLabels[k]}<b></b></button>`).join('')}</div>
@@ -167,13 +167,11 @@ function sideLinesView(pane: HTMLElement, rows: OriginalEvent[], campaign: { sid
       `<button type="button" data-status="${s}">${s === 'all' ? '全部状态' : sideStatusLabels[s]}<b></b></button>`).join('')}</div>
     </aside><section class="oo-gallery"><div class="oo-tools">
       <input type="search" aria-label="搜索独立支线" placeholder="搜索支线标题、摘要或来源">
-      <select aria-label="按状态筛选支线">${statuses.map(s =>
-        `<option value="${s}">${s === 'all' ? '全部状态' : sideStatusLabels[s]}</option>`).join('')}</select>
       <small>每页显示 ${sidePageSize} 条，仅只读展示当前进度。</small>
     </div><div class="oo-list"></div><nav aria-label="支线翻页"><button type="button">上一页</button>
       <small aria-live="polite"></small><button type="button">下一页</button></nav></section>`;
   const buttons = Array.from(pane.querySelectorAll<HTMLButtonElement>('.oo-kinds button'));
-  const search = pane.querySelector('input')!, select = pane.querySelector('select')!;
+  const search = pane.querySelector('input')!;
   const list = pane.querySelector<HTMLElement>('.oo-list')!, nav = pane.querySelector('nav')!;
   const [prev, next] = Array.from(nav.querySelectorAll('button'));
   function render() {
@@ -198,13 +196,12 @@ function sideLinesView(pane: HTMLElement, rows: OriginalEvent[], campaign: { sid
       ${c.line.summary ? `<p>${esc(c.line.summary)}</p>` : ''}
       ${c.reason ? `<small>${esc(c.reason)}</small>` : ''}
       ${c.line.source ? `<small>来源　${esc(c.line.source)}</small>` : ''}
-    </article>`).join('') || '<p>暂无符合条件的独立支线。</p>';
+    </article>`).join('') || (cards.length ? '<p>当前筛选下没有匹配的独立支线。</p>' : '<p>本局原作线暂未拆分出独立支线。若世界书包含同伴任务、活动或支线剧情，可在「世界书解析 → AI 编排原作线」归类为支线后自动汇总到这里。</p>');
     list.scrollTop = 0;
   }
   let timer: ReturnType<typeof setTimeout> | null = null;
   const clear = () => { if (timer) { clearTimeout(timer); timer = null; } };
-  buttons.forEach((button, i) => button.onclick = () => { clear(); filter = select.value = statuses[i] as typeof filter; page = 0; render(); });
-  select.onchange = () => { clear(); filter = select.value as typeof filter; page = 0; render(); };
+  buttons.forEach((button, i) => button.onclick = () => { clear(); filter = statuses[i] as typeof filter; page = 0; render(); });
   search.oninput = () => { clear(); page = 0; timer = setTimeout(() => { timer = null; render(); }, searchDebounceMs); };
   prev.onclick = () => { clear(); page--; render(); };
   next.onclick = () => { clear(); page++; render(); };
@@ -212,7 +209,7 @@ function sideLinesView(pane: HTMLElement, rows: OriginalEvent[], campaign: { sid
   return clear;
 }
 
-export function openOriginalOrder(engine: CanonEngine) {
+export function openOriginalOrder(engine: CanonEngine, openWorldline?: (query?: string) => void) {
   if (document.getElementById('ce-original-order')) return;
   const dialog = document.createElement('dialog');
   dialog.id = 'ce-original-order';
@@ -304,11 +301,12 @@ export function openOriginalOrder(engine: CanonEngine) {
       const pane = document.createElement('main');
       pane.className = mode === 'inspect' ? 'oo-catalogue' : 'oo-catalogue oo-sides';
       const heading = dialog.querySelector('#oo-heading')!;
-      heading.textContent = mode === 'inspect' ? '分类与草稿（未写入）' : '独立支线';
-      inspect.textContent = mode === 'inspect' ? '返回生效队列' : '分类与草稿（未写入）';
+      heading.textContent = mode === 'inspect' ? '全部分类总览（只读）' : '独立支线';
+      inspect.textContent = mode === 'inspect' ? '返回生效队列' : '全部分类总览（只读）';
       inspect.setAttribute('aria-pressed', String(mode === 'inspect'));
       sideBtn.textContent = mode === 'sides' ? '返回生效队列' : '独立支线';
       sideBtn.setAttribute('aria-pressed', String(mode === 'sides'));
+      footer.hidden = true;
       dialog.classList.add('oo-inspecting');
       const offsets = [main,...main.querySelectorAll<HTMLElement>('aside,.oo-list')].map(el=>[el,el.scrollTop] as const);
       main.replaceWith(pane);
@@ -331,10 +329,11 @@ export function openOriginalOrder(engine: CanonEngine) {
         activeOverlay = null;
         pane.replaceWith(main);
         heading.textContent = '生效推进队列（已保存）';
-        inspect.textContent = '分类与草稿（未写入）';
+        inspect.textContent = '全部分类总览（只读）';
         inspect.setAttribute('aria-pressed', 'false');
         sideBtn.textContent = '独立支线';
         sideBtn.setAttribute('aria-pressed', 'false');
+        footer.hidden = false;
         dialog.classList.remove('oo-inspecting');
         offsets.forEach(([el,y])=>{el.scrollTop=y;});
         trigger.focus();
@@ -397,8 +396,9 @@ export function openOriginalOrder(engine: CanonEngine) {
 
     function edit() {
       clearEditTimer();
+      footer.hidden = false;
       inspect.hidden = sideBtn.hidden = false;
-      inspect.textContent = '分类与草稿（未写入）';
+      inspect.textContent = '全部分类总览（只读）';
       inspect.setAttribute('aria-pressed', 'false');
       sideBtn.textContent = '独立支线';
       sideBtn.setAttribute('aria-pressed', 'false');
@@ -413,7 +413,7 @@ export function openOriginalOrder(engine: CanonEngine) {
       const phaseOf = (row:OriginalEvent):Phase => preview.phases.get(row.id) ?? (referenceOnly(row) ? 'reference' : fixedDate(row) ? 'fixed' : 'extra');
       const all = ids.map(id=>byId.get(id)).filter((r):r is OriginalEvent=>!!r);
       main.innerHTML = `<aside>
-        <b>${baseline && !changed() ? '生效推进队列（已保存）' : '分类与草稿（未写入）'}</b>
+        <b>${baseline && !changed() ? '生效推进队列（已保存）' : '草稿预览（未写入）'}</b>
         <p>按顺位时，剧情跟着你的行动走。只有正文里实际发生并经审核确认，才会进入下一幕。</p>
         <div class="oo-count">已推进 ${preview.completed} 幕　·　暂放 ${preview.paused} 幕　·　共 ${preview.phases.size} 幕</div>
         ${first ? '<p class="oo-first">起点　'+esc(first.title)+'</p>' : ''}
@@ -459,12 +459,18 @@ export function openOriginalOrder(engine: CanonEngine) {
               ${referenceOnly(row) ? '<small>这条资料不参与主线推进。</small>' : phase==='fixed' ? '<small>固定日期不会随顺位调整。</small>' : origin && phase!=='done' ? '' :
                 `<button type="button" data-start="${i}">${phase==='extra'?'加入并设为起点':phase==='done'?'从此重新推进':'设为起点'}</button>`}
               ${phase==='extra' && draft ? `<button type="button" data-insert="${i}">${next?'插到下一幕前':'加入顺位末尾'}</button>`:''}
+              ${openWorldline ? `<button type="button" data-wl="${i}">在世界线查看</button>` : ''}
             </div></article>`;
         }).join('') || '<p>没有匹配的剧情。请换个关键词或查看全部剧情。</p>';
         list.scrollTop = 0;
         list.onclick = event => {
           const button = (event.target as Element).closest<HTMLButtonElement>('button');
           if (!button) return;
+          if (button.dataset.wl !== undefined) {
+            const target = visible[Number(button.dataset.wl)];
+            if (target && openWorldline) { dialog.close(); openWorldline(target.title); }
+            return;
+          }
           const row = visible[Number(button.dataset.start ?? button.dataset.insert)];
           if (!row) return;
           const start = button.dataset.start !== undefined;

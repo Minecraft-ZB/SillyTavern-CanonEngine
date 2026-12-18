@@ -1,5 +1,5 @@
 import { resolvePolicy, sha256, validNote, promptStages, type PromptLayer, type PromptStage, type PromptPolicy, type CampaignData } from '../../core';
-import { formatAliases } from './story';
+import { formatAliases, parseExcludeTags } from './story';
 
 export interface PromptPage { current:PromptLayer; prior:{at:number;layer:PromptLayer}[] }
 export type PromptBook=Record<string,PromptPage>;
@@ -23,8 +23,8 @@ function copyKey(avatar:string,c:Source,target:string){
   return 'copy-'+sha256(JSON.stringify([avatar,c.sessionId,c.branchId,stem(target)]));
 }
 function snapshot(book:PromptBook|undefined,avatar:string,c:Source,trial:boolean):PromptPage{
-  const {mode,rules,writing,scene,status}=policyFor(book,scopeKeys(avatar,c),trial);
-  return {current:{mode,rules,...(writing?{writing}:{}),...(scene?{scene}:{}),...(status?{status}:{})},prior:[]};
+  const {mode,rules,writing,scene,status,exclude}=policyFor(book,scopeKeys(avatar,c),trial);
+  return {current:{mode,rules,...(writing?{writing}:{}),...(scene?{scene}:{}),...(status?{status}:{}),...(exclude?{exclude}:{})},prior:[]};
 }
 type Target={is_group?:boolean;avatar_url?:string;file_name?:string};
 export type NativeCopy={sourceTarget?:Target;targetTarget?:Target;branchName?:string};
@@ -61,8 +61,12 @@ export function savePage(book:PromptBook|undefined,key:string,layer:PromptLayer)
 }
 export function checkFormat(p:PromptPolicy,affinity=''){
   const safe=formatAliases(p,affinity);
-  return safe.scene!==p.scene.toLowerCase()||safe.status!==p.status.toLowerCase()
-    ? '别名应为不同的短标签名，不带尖括号或空格，不能占用默认字段、推理及关系标签。' : '';
+  if(safe.scene!==p.scene.toLowerCase()||safe.status!==p.status.toLowerCase())
+    return '别名应为不同的短标签名，不带尖括号或空格，不能占用默认字段、推理及关系标签。';
+  const extra=parseExcludeTags(p.exclude,affinity,safe.scene,safe.status);
+  if(extra.invalid.length)
+    return '额外忽略标签含无效项（'+extra.invalid.slice(0,3).join('、')+'）：请填不带尖括号的短标签名，用逗号或空格分隔，不能占用默认字段或推理标签。';
+  return '';
 }
 export function conflicts(p:PromptPolicy,sample:string,card:string){
   const warnings:string[]=[];

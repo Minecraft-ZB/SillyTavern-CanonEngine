@@ -21,14 +21,14 @@ export function modelChoices(){
   }catch{/* Connection Manager disabled */}
   return options;
 }
-export function preferences(scope:string,value?:ModelChoice):ModelChoice{
+export function preferences(scope:string,value?:ModelChoice,fallbackModel?:string):ModelChoice{
   const settings=panelStore('workshop.'+scope);
   try{
     if(value){settings.write({...value},true);return value;}
     const saved=settings.read()??JSON.parse(localStorage.getItem('canon-workshop.model.'+scope)||'null');
     if(typeof saved?.model==='string'&&['tools','native','json','read'].includes(saved.mode))return saved;
   }catch{/* session-only choice when storage is disabled */}
-  return value||{...defaults};
+  return value||{...defaults,...(fallbackModel?{model:fallbackModel}:{})};
 }
 const str={type:'string'},start={type:'integer',minimum:0};
 const object=(properties:object,required:string[])=>({type:'object',properties,required,additionalProperties:false});

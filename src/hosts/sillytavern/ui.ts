@@ -142,11 +142,13 @@ export function mountUi(engine: CanonEngine, host: StHost, settings: typeof getS
   mountStatus();
   mountTopButton();
   overview?.destroy();
-  overview=memoryBinding()?mountOverview(E,(target)=>openWorkshop(H,E,getSettings,true,target),()=>host.cardBridge?.(),()=>openCardBridge(H,E,getSettings,refreshUi),
-    ()=>{const saved=E.campaign();return saved?readAssetReference(ctx(),saved):undefined;}):undefined;
+  overview=memoryBinding()?mountOverview(E,(target)=>openWorkshop(H,E,getSettings,true,target,()=>openGraph()),()=>host.cardBridge?.(),()=>openCardBridge(H,E,getSettings,refreshUi),
+    ()=>{const saved=E.campaign();return saved?readAssetReference(ctx(),saved):undefined;},
+    {graph:opts=>graphPanel?.openAt(opts),order:()=>openOriginalOrder(E,q=>graphPanel?.openAt({mode:'pack',panel:'overview',query:q}))}):undefined;
   inspector = createInspector({
     engine: () => E, settings: () => getSettings(), saveSettings: () => ctx().saveSettingsDebounced?.(), refreshUi, toast, tip,
     lastDraftPrompt: () => gen.lastDraftPrompt,
+    openPlayerIdentity: () => { try { openPlayerIdentity(E); } catch (err) { reportError('player-identity', err); } },
   });
   refreshUi();
 }
@@ -206,6 +208,19 @@ function mountTopButton() {
     if (back) queueMicrotask(() => { if (graphPanel?.isOpen()) graphPanel.toggle(false); back(); });
   };
   graphPanel.onToggle = (open) => { if(!open)renderInspector(); };
+  graphPanel.onJumpFloor = (floor) => {
+    graphPanel?.toggle(false);
+    const target = document.querySelector<HTMLElement>(`#chat .mes[mesid="${floor}"]`);
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      target.classList.remove('ce-floor-flash');
+      void target.offsetWidth;
+      target.classList.add('ce-floor-flash');
+      setTimeout(() => target.classList.remove('ce-floor-flash'), 2400);
+    } else {
+      toast('info', `第 #${floor} 层尚未加载到当前聊天视图中，可先向上滚动聊天记录后再定位。`);
+    }
+  };
 
 }
 
@@ -225,19 +240,36 @@ function showHub(){
   const dialog=document.querySelector<HTMLDialogElement>('#ce-hub')!;
   if(dialog.open)return;
   const camp=E.campaign(),monitor=camp&&monitorCenter(H);
-  const act=(key:Parameters<typeof symbol>[0],label:string,action:string=key,desc='')=>
-    `<button type="button" data-act="${action}">${symbol(key)}<span>${esc(label)}${desc?'<small>'+esc(desc)+'</small>':''}</span></button>`;
+  if(monitor)monitor.onOpenPrompts=()=>openPrompts(H,E,getSettings);
+  const pi=camp?.enabled?E.playerIdentityView?.():null;
+  const piMatches=pi&&!pi.sourceId?pi.candidates.filter(c=>c.matched&&c.id!==pi.playerId).length:0;
+  const nextProg=camp?.enabled&&camp.originalOrder?E.originalProgress():null;
+  const nextRank=camp?.originalOrder&&nextProg&&nextProg.at<camp.originalOrder.ids.length?nextProg.at+1:0;
+  const orderDesc=camp?.originalOrder?(nextRank?'下一幕 第 '+nextRank+' 幕 · 含剧透':'顺位已走完 · 含剧透'):'按日历参考 · 含剧透';
+  const monWarn=!!monitor?.needsAttention;
+  const monRun=!!(monitor?.latest&&!monitor.latest.ended);
+  const act=(key:Parameters<typeof symbol>[0],label:string,action:string=key,desc='',extra='')=>
+    `<button type="button" data-act="${action}" ${extra}>${symbol(key)}<span>${esc(label)}${desc?'<small>'+esc(desc)+'</small>':''}</span></button>`;
+  const setupButtons=`${act('graph','世界书解析','atlas','选择模型 → 解析 → 审核 → 入库')}
+      ${act('graph','世界线工作台','studio','导入或编辑资料包草稿')}
+      ${act('workshop',camp?'使用教程':'启用本局','guide','新手引导与连接设置')}`;
+  const playButtons=camp?`${act('graph',t('wlTitle'),'graph','时间轴、因果图、人物与关系')}
+    ${camp.enabled?act('clock','原作顺位','original-order',orderDesc)
+      +act('inspect','玩家身份','player-identity',piMatches?'有 '+piMatches+' 位同名人物待核对':camp.playerIdentity?'已关联 · 查看或解除':'核对本局与历史同名',piMatches?'data-attention="yes"':''):''}
+    ${monitor?act('monitor',monWarn?'运行监控 · 有异常':monRun?'运行监控 · 运行中':'运行监控','monitor',monWarn?'查看拦截原因与排查建议':'请求耗时、日志与诊断',monWarn?'data-attention="yes"':'')
+      +act('assets','资产','assets','余额、随身物品与流水')
+      +act('workshop','AI 工作台','workshop','让 AI 查剧情并提案修改')
+      +act('recall',recallLabel(),'recall','查库测试与专项召回设置'):''}
+    ${act('inspect',t('inspect'),'inspect','玩家档案、事实、敌对与调试')}
+    ${!E.isBusy()&&camp.enabled&&(getLock()?.isOwner()??true)?(E.pendingLeap()?act('leap',t('leapNext'),'leap-next','继续分段跳跃'):'')+act('leap',t('leap'),'leap','快进故事时间并总结经过'):''}`:'';
+  const prefsButtons=`${act('prompts','提示词管理','prompts','叙事方案与预设标签识别')}
+    ${act('graph','变量桥接','bridge','读取原卡状态栏与 MVU')}
+    ${monitor?act('overview','本局速览','overview','右侧悬浮时间、在场人物与背包')
+      +act('power',overview?.enabled?'关闭悬浮窗':'启用悬浮窗','overview-switch',overview?.enabled?'当前已显示在屏幕侧边':'打开常驻悬浮速览'):''}`;
   dialog.innerHTML=`<header><b>世界织机</b><span>${camp?.enabled?'已启用 · 本局':'未启用'}</span><button type="button" data-act="close" aria-label="关闭">${symbol('close')}</button></header>
-    <div class="ch-main">${act('graph','世界书解析','atlas','选择模型 → 解析 → 批量审核 → 应用')}
-      ${act('graph','世界线工作台','studio','导入或编辑资料包')}
-      ${act('workshop',camp?'使用教程':'启用本局','guide','新手引导与连接设置')}
-    </div>
-    ${camp?`<h4>本局</h4><div>${act('graph',t('wlTitle'))}
-    ${camp.enabled?act('clock','原作顺位','original-order',(camp.originalOrder?'按剧情推进':'按日历参考')+' · 含剧透')+act('inspect','玩家身份','player-identity',camp.playerIdentity?'查看或解除关联':'核对同名人物'):''}${monitor?act('assets','资产')+act('workshop','AI 工作台')+act('monitor','运行监控')+act('recall',recallLabel()):''}${act('inspect',t('inspect'))}
-    ${!E.isBusy()&&camp.enabled&&(getLock()?.isOwner()??true)?(E.pendingLeap()?act('leap',t('leapNext'),'leap-next'):'')+act('leap',t('leap')):''}</div>`:''}
-    <h4>偏好与工具</h4><div>${act('prompts','提示词管理')}${act('graph','变量桥接','bridge')}
-    ${monitor?act('overview','本局速览')+act('power',overview?.enabled?'关闭悬浮窗':'启用悬浮窗','overview-switch'):''}
-    </div>`;
+    ${camp?.enabled
+      ? `<div class="ch-main">${playButtons}</div><h4>准备与资料</h4><div>${setupButtons}</div><h4>偏好与工具</h4><div>${prefsButtons}</div>`
+      : `<div class="ch-main">${setupButtons}</div>${camp?`<h4>本局</h4><div>${playButtons}</div>`:''}<h4>偏好与工具</h4><div>${prefsButtons}</div>`}`;
   const toggle=dialog.querySelector<HTMLButtonElement>('[data-act=overview-switch]');
   if(toggle){toggle.setAttribute('role','switch');toggle.setAttribute('aria-checked',String(!!overview?.enabled));}
   dialog.showModal();
@@ -261,7 +293,7 @@ function mountStatus() {
     const act = b.dataset.act;
     if(act==='hub'){showHub();return;}
     if(hub.open)hub.close();
-    if(act==='atlas')void openAtlas(H,E,studio).catch(e=>reportError('atlas',e));
+    if(act==='atlas')void openAtlas(H,E,studio,undefined,undefined,text=>void updateOrRelink(text)).catch(e=>reportError('atlas',e));
     if (act === 'prompts') openPrompts(H,E,getSettings);
     if (act === 'studio') studio();
     if (act === 'guide') guide?.open();
@@ -269,16 +301,16 @@ function mountStatus() {
       try { openPlayerIdentity(E); } catch (err) { reportError('player-identity',err); }
     }
     if (act === 'original-order') {
-      try { openOriginalOrder(E); } catch (err) { reportError('original-order',err); }
+      try { openOriginalOrder(E, q => graphPanel?.openAt({ mode: 'pack', panel: 'overview', query: q })); } catch (err) { reportError('original-order',err); }
     }
     if (act === 'bridge') openCardBridge(H,E,getSettings,refreshUi);
     if (act === 'graph') openGraph();
     if (act === 'recall') showRecall(H, E);
-    if (act === 'workshop') openWorkshop(H,E,getSettings);
+    if (act === 'workshop') openWorkshop(H,E,getSettings,false,undefined,()=>openGraph());
     if (act === 'overview') overview?.open();
     if (act === 'overview-switch') overview?.toggle();
-    if (act === 'assets') openWorkshop(H,E,getSettings,true);
-    if (act === 'monitor') monitorCenter(H)?.show();
+    if (act === 'assets') openWorkshop(H,E,getSettings,true,undefined,()=>openGraph());
+    if (act === 'monitor') { const m = monitorCenter(H); if (m) { m.onOpenPrompts = () => openPrompts(H, E, getSettings); m.show(); } }
     if (act === 'monitor-copy') void monitorCenter(H)?.quickCopy();
     if (act === 'inspect') toggleInspector(true);
     if (act === 'cancel') E.cancel();
@@ -413,15 +445,31 @@ function renderStatus() {
   // answers a game before got for the same question (the pack's memo): not asked again, not paid for
   const memoPart = (tm?.memo ? ` · <span class="canon-memo" title="${esc(t('memoNote'))}">${t('memoUsed').replace('{n}', String(tm.memo))}</span>` : '')
     + (tm?.memoStale?.length ? ` · <span class="canon-memo" title="${esc(t('memoStaleNote'))}">${t('memoStale').replace('{steps}', tm.memoStale.map((s) => t('step_' + s)).join('、'))}</span>` : '');
+  const monitor=monitorCenter(H);
+  if(monitor)monitor.onOpenPrompts=()=>openPrompts(H,E,getSettings);
   const timing = !busy && !conflict && tm && tm.steps.length
-    ? `<span class="canon-timing" title="${esc([...tm.steps.map((s) => `${t('step_' + s.step)}: ${dur(s.ms)}${s.count > 1 ? ` ×${s.count}` : ''}${s.retries ? ` (${t('resent')} ${s.retries})` : ''}`), ...(E.settings.debug && tm.repairs?.length ? tm.repairs.flatMap((v, i) => ['', `${t('repairWhy').replace('{n}', String(i + 1))}:`, ...v.map((x) => `- ${x}`)]) : []), ...(tm.rejects?.length ? ['', `${t('resentWhy')}:`, ...tm.rejects] : []), ...(tm.fixes?.length ? ['', `${t('fixedWhy')}:`, ...tm.fixes] : [])].join('\n'))}"><span class="canon-timing-title">${getLang()==='en'?'By first start · repeated steps combined':'按首次开始排序 · 同一步骤合并显示'}</span>${tm.steps.map((s,i)=>`<span class="canon-time-row"><small>${String(i+1).padStart(2,'0')}</small><span>${esc(t('step_'+s.step))}${s.count>1?' ×'+s.count:''}${s.retries?' · '+esc(t('resent'))+' '+s.retries:''}</span><b>${dur(s.ms)}</b></span>`).join('')}${replyPart}${tokenPart}${memoPart}</span>`
+    ? `<span class="canon-timing" title="${esc([...tm.steps.map((s) => `${t('step_' + s.step)}: ${dur(s.ms)}${s.count > 1 ? ` ×${s.count}` : ''}${s.retries ? ` (${t('resent')} ${s.retries})` : ''}`), ...(E.settings.debug && tm.repairs?.length ? tm.repairs.flatMap((v, i) => ['', `${t('repairWhy').replace('{n}', String(i + 1))}:`, ...v.map((x) => `- ${x}`)]) : []), ...(tm.rejects?.length ? ['', `${t('resentWhy')}:`, ...tm.rejects] : []), ...(tm.fixes?.length ? ['', `${t('fixedWhy')}:`, ...tm.fixes] : [])].join('\n'))}"><span class="canon-timing-title">${getLang()==='en'?'By first start · repeated steps combined':'按首次开始排序 · 同一步骤合并显示'}</span>${tm.steps.map((s,i)=>`<span class="canon-time-row"><small>${String(i+1).padStart(2,'0')}</small><span>${esc(t('step_'+s.step))}${s.count>1?' ×'+s.count:''}${s.retries?' · '+esc(t('resent'))+' '+s.retries:''}</span><b>${dur(s.ms)}</b></span>`).join('')}${replyPart}${tokenPart}${memoPart}${monitor?`<div class="canon-timing-foot"><button type="button" class="canon-btn" data-act="monitor">${symbol('monitor')}<span>${monitor.needsAttention?'查看运行监控（有异常）':'查看运行监控详情'}</span></button></div>`:''}</span>`
     : '';
   el.dataset.phase = conflict ? 'conflict' : phase;
-  const monitor=monitorCenter(H);
   overview?.update(monitor);
   const act=(key:Parameters<typeof symbol>[0],label:string,extra='',action:string=key)=>
     `<button type="button" class="canon-btn" data-act="${action}" ${extra}>${symbol(key)}<span>${esc(label)}</span></button>`;
 
+  let quickPills='';
+  if(camp.enabled&&!busy&&!conflict&&!err&&E.current){
+    const now=E.storyNow()??E.current.replay.state.clock.lo;
+    const clockText=formatTick(now,camp.binding.originDate).split(' ').slice(0,2).join(' ');
+    quickPills+=`<button type="button" class="canon-btn canon-quick-pill" data-act="graph" title="打开世界线">${symbol('clock')}<span>${esc(clockText)}</span></button>`;
+    if(camp.originalOrder){
+      const prog=E.originalProgress();
+      const nextIdx=prog&&prog.at<camp.originalOrder.ids.length?prog.at:-1;
+      const nextRow=nextIdx>=0?camp.originalLine?.find(r=>r.id===camp.originalOrder!.ids[nextIdx]):undefined;
+      if(nextRow){
+        const shortTitle=[...nextRow.title].length>11?[...nextRow.title].slice(0,10).join('')+'…':nextRow.title;
+        quickPills+=`<button type="button" class="canon-btn canon-quick-pill canon-next-pill" data-act="original-order" title="${esc('下一幕：第 '+(nextIdx+1)+' 幕 '+nextRow.title)}"><span>${esc('第 '+(nextIdx+1)+' 幕 · '+shortTitle)}</span></button>`;
+      }
+    }
+  }
   const actions=`${busy && st.canCancel!==false?act('close',t('cancel'),'','cancel'):''}
     ${!busy&&(err||conflict)?`<button class="canon-btn" data-act="retry">${t('retry')}</button>
       <button class="canon-btn" data-act="diagnostic" title="${esc(t('diagnostic'))}">${t('reportOpen')}</button>`:''}
@@ -429,6 +477,7 @@ function renderStatus() {
   const focus=el.contains(document.activeElement)?(document.activeElement as HTMLElement).dataset.act:undefined;
   el.innerHTML = `${launch}<div class="canon-line">
     <span class="canon-flag"><span class="canon-dot"></span><span class="canon-phase">${esc(t('phase_' + (conflict ? 'conflict' : phase)))}</span></span>
+    ${quickPills}
     <span class="canon-msg" role="status" title="${esc(msg)}"><span data-stage>${esc(monitor?.liveLabel()||'')}</span><span>${esc(msg)}</span></span>
     ${!camp.enabled?'<small class="ce-welcome"></small>':''}
     ${timing && tm ? `<details class="canon-stats" ${el.querySelector('.canon-stats[open]') ? 'open' : ''}><summary title="${t('wlDuration')}">${t('lastTurn')} ${dur(tm.totalMs)}${rp?.finish === 'length' ? ' · ' + t('cutOff') : ''}</summary>${timing}</details>` : ''}
@@ -981,7 +1030,7 @@ function detectCompetingLore(): { books: string[]; gmRule: boolean } {
   const books = new Set<string>();
   try {
     const c = ctx();
-    const re = /(历史|時間線|时间线|年表|history|timeline|chronolog)/i;
+    const re = /(历史|時間線|时间线|年表|主线|剧情|章节|history|timeline|chronolog|story|plot|chapter)/i;
     const rawChat = c.chatMetadata?.world_info;
     const sel: string[] = Array.isArray(rawChat) ? rawChat.map(String).filter(Boolean) : rawChat ? [String(rawChat)] : [];
     const global = (c as any).worldInfo?.globalSelect || [];

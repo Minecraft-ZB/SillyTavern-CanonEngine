@@ -52,7 +52,7 @@ try{
     await page.getByLabel('按进度筛选').selectOption('pending');
     await $('.oo-list [data-start]').first().click();
     assert.match(await $('.oo-first').innerText(),/港口旧事 12$/);
-    await click('分类与草稿（未写入）');
+    await click('全部分类总览（只读）');
     await page.evaluate(()=>window.finish());
     const count=kind=>$('.oo-kinds [data-kind="'+kind+'"] b').innerText();
     assert.deepEqual(await Promise.all(['all','main','side','past','fiction','unknown'].map(count)),['514','510','1','1','1','1']);
@@ -81,7 +81,7 @@ try{
     assert.ok(await noOverflow());
     await click('返回生效队列');
     assert.match(await $('.oo-first').innerText(),/港口旧事 12$/);
-    await click('分类与草稿（未写入）');
+    await click('全部分类总览（只读）');
     await $('.oo-kinds').waitFor();
     await page.keyboard.press('Escape');
     await $('.oo-first').waitFor();
@@ -91,7 +91,7 @@ try{
     await click('关闭原作顺位');
     await page.locator('dialog').waitFor({state:'detached'});
     await page.evaluate(()=>window.openOrder());
-    await click('分类与草稿（未写入）');
+    await click('全部分类总览（只读）');
     await page.evaluate(()=>{window.switchChat();window.finish()});
     assert.match(await $('main').innerText(),/聊天或原作线已变化/);
     assert.equal(await $('article').count(),0);

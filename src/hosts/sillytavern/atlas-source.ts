@@ -56,7 +56,7 @@ export async function booksForCard():Promise<BookSet>{
   try{wi=await import(/* @vite-ignore */ url);}catch{/* older hosts may expose only loadWorldInfo */}
   const books:Book[]=[];
   const add=(name:unknown,role:string,selected=false,embedded?:Book['embedded'])=>{
-    if(typeof name==='string'&&name.trim()&&!books.some(b=>b.name===name))books.push({name,role,selected,embedded});
+    if(typeof name==='string'&&name.trim()&&!/^__[^_].*__$/.test(name.trim())&&!books.some(b=>b.name===name))books.push({name,role,selected,embedded});
   };
   const data=ch.data||{};
   const main=data.extensions?.world;
@@ -67,7 +67,7 @@ export async function booksForCard():Promise<BookSet>{
   const fields=[['角色描述',data.description??ch.description],['性格',data.personality??ch.personality],['场景',data.scenario??ch.scenario]]
     .filter(([,content])=>typeof content==='string'&&content.trim()).map(([comment,content],uid)=>({uid,comment,content}));
   if(fields.length)add('〔角色卡正文〕','角色卡',false,fields);
-  for(const name of collectChatWorldNames(c,wi))add(name,'本聊天');
+  for(const name of collectChatWorldNames(c,wi))add(name,'本聊天',true);
   for(const name of wi.selected_world_info||[])add(name,'全局');
   try{
     const ext=c.chatCompletionSettings?.extensions;

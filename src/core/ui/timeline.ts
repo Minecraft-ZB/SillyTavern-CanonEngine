@@ -107,6 +107,26 @@ export function timelineData(engine: CanonEngine): { pack: GraphData | null; cur
   }
   if (cur && now !== null) cur.nowTick = now;
   if(cur&&camp&&src.state&&typeof engine.cardTick==='function')historicalClocks(cur,engine,camp,src.state);
+  if (cur && camp) {
+    const floorOfMsg = new Map(camp.manifest.map((m, i) => [m.messageId, i]));
+    const occFloor = new Map<string, number>();
+    const packFloor = new Map<string, number>();
+    for (const r of camp.ledgerRecords) {
+      const ref = r.sourceRefs.find(x => floorOfMsg.has(x.messageId));
+      const fl = ref ? floorOfMsg.get(ref.messageId) : undefined;
+      if (fl === undefined) continue;
+      for (const o of r.occurrences || []) {
+        if (!occFloor.has(o.occurrenceId)) occFloor.set(o.occurrenceId, fl);
+        if (o.packEventId && !packFloor.has(o.packEventId)) packFloor.set(o.packEventId, fl);
+      }
+      for (const id of r.eventOccurrenceIds || []) if (!occFloor.has(id)) occFloor.set(id, fl);
+      if (r.packEventId && !packFloor.has(r.packEventId)) packFloor.set(r.packEventId, fl);
+    }
+    for (const n of cur.nodes) {
+      const fl = n.members?.map(id => occFloor.get(id)).find(x => x !== undefined) ?? occFloor.get(n.id) ?? packFloor.get(n.id);
+      if (fl !== undefined) n.floor = fl;
+    }
+  }
   const frameNow = (() => { try { return engine.sceneFrameNow(); } catch { return null; } })();
   if (cur?.frames && frameNow) cur.frames.now = frameNow;
   if (cur) { const f = engine.focusEvents(); for (const n of cur.nodes) if (f.has(n.id) && (n.status === 'future' || n.status === 'pending')) { n.focused = true; n.title = '★ ' + n.title; } }

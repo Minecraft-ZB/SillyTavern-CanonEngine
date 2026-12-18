@@ -886,14 +886,24 @@ export class CanonEngine {
         this.progressBase = `Examining message ${issue.index + 1}/${entries.length} (${issue.entry.role === 'user' ? 'player' : 'GM'})`;
         this.setStatus('reconciling', this.progressBase);
         this.examiningInput = !!this.opActive && issue.index === entries.length - 1 && issue.entry.role === 'user';
+        // Pre-binding messages on an existing chat were already written and accepted by the player before
+        // WorldLoom was enabled. Accept them as-is on their first backfill (waivers stay recorded on the
+        // interpretation) so a long import does not stall on every historical preset quirk; later edits still
+        // get full conflict checking because the messageId already has an earlier interpretation.
+        const importAccept = issue.status === 'missing'
+          && c.binding.mode === 'existing'
+          && issue.index < (c.binding.examinedMessages || 0)
+          && !Object.keys(c.interpretations).some((k) => k.startsWith(`${issue.entry.messageId}:`));
         const interp = issue.status === 'missing'
-          ? await this.interpretMessage(issue.entry, issue.index, entries, r, opts.signal, null)
+          ? await this.interpretMessage(issue.entry, issue.index, entries, r, opts.signal, null, importAccept)
           : await this.interpretMessage(issue.entry, issue.index, entries, r, opts.signal, issue.reasons, issue.candidates.some((x) => x.accepted));
         // the chat changed while the model was working: what is under the host now is another chat's conversation
         if (this.host.chatId() !== chatAtStart || this.campaign() !== c) throw new EngineError('stale_response', 'chat changed during reconciliation');
         const list = interpretationsFor(c.interpretations, interp.key).filter((x) => !sameBasis(x, interp));
         list.push(interp);
         c.interpretations[interp.key] = list.slice(-6);
+        // Checkpoint long backfills every 10 interpreted messages so a refresh or cancel never discards paid work.
+        if (guard % 10 === 0) { try { await this.host.save(); } catch { /* retried at end */ } }
         // Fences: abort if the source moved meanwhile.
         const now = this.transcriptFor(opts);
         if (earliestChange(entries.map((e) => ({ ...e })), now) !== -1) { entries = now; }
@@ -908,6 +918,7 @@ export class CanonEngine {
       // stopped by the player, or overtaken by a change of the conversation: nothing failed (what is still to be
       // read is read by the next rebuild or turn)
       if (err.kind === 'cancelled' || err.kind === 'stale_response') {
+        if (err.kind === 'cancelled' && guard > 0) { try { await this.host.save(); } catch { /* best-effort checkpoint */ } }
         if (!this.opActive) this.setStatus(c.recoveryState.status === 'ok' ? 'idle' : prevPhase, c.recoveryState.status === 'ok' ? 'Cancelled.' : this.status.message);
         throw e;
       }
@@ -1642,7 +1653,7 @@ export class CanonEngine {
   }): Promise<ReviewResult> {
     // Keep the original for identity and publication. The gate, discovery, retrieval and
     // evaluator must all see the same narrative, even when staged events cause a second pass.
-    const a = { ...input, text: this.host.reviewText?.(input.text) ?? input.text };
+    const a = { ...input, text: this.host.reviewText?.(input.text, input.mode) ?? input.text };
     const { index } = a;
     const pack = index.pack;
     const tick = index.state.clock.lo;

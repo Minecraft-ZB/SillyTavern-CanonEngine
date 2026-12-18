@@ -19,6 +19,7 @@ export interface InspectorDeps {
   toast: (level: 'info' | 'error' | 'warning', msg: string) => void;
   tip: (key: string) => string;
   lastDraftPrompt: () => unknown;
+  openPlayerIdentity?: () => void;
 }
 
 type View = ReturnType<CanonEngine['inspector']>;
@@ -88,12 +89,15 @@ export function createInspector(d: InspectorDeps) {
     const todo: string[] = [];
     const go = (tabId: string, text: string, tone: string) => `<button class="ci-todo ci-${tone}" data-tab="${tabId}">${esc(text)} <span class="ci-arrow">›</span></button>`;
     if (ni?.personaChanged) todo.push(go('identity', t('niChanged'), 'warn'));
+    const pi = E().playerIdentityView?.();
+    const piMatches = pi && !pi.sourceId ? pi.candidates.filter((c) => c.matched && c.id !== pi.playerId).length : 0;
+    if (piMatches > 0 && d.openPlayerIdentity) todo.push(`<button class="ci-todo ci-accent" data-act="open-player-identity">发现 ${piMatches} 位与玩家同名的历史人物待核对 <span class="ci-arrow">›</span></button>`);
     if (ni && ni.unanswered.length) todo.push(go('contacts', t('ciTodoUnanswered').replace('{n}', String(ni.unanswered.length)), 'accent'));
     if (w?.unchecked.length) todo.push(go('world', t('ciTodoUnchecked').replace('{n}', String(w.unchecked.length)), 'warn'));
     if (w?.overrides.some((o) => o.stale)) todo.push(go('world', t('ciTodoStale'), 'warn'));
     if (v.recovery.status !== 'ok') todo.push(`<div class="ci-todo ci-bad">${esc(v.recovery.status)} ${esc(v.recovery.reason || '')}</div>`);
     const tile = (label: string, value: string, sub = '') => `<div class="ci-tile"><div class="ci-tile-l">${esc(label)}</div><div class="ci-tile-v">${esc(value)}</div>${sub ? `<div class="ci-tile-s">${esc(sub)}</div>` : ''}</div>`;
-    const tiles = `<div class="ci-tiles">${tile(t('ciTime'), v.time)}${tile(t('ciPack'), v.title, `hash ${v.packHash}`)}${tile(t('ciRevision'), `rev ${v.revision}`, `branch ${v.branchId.slice(0, 12)}`)}${tile(t('ciCounts'), `${v.occurrences.length} · ${v.facts.length}`, t('ciCountsSub'))}</div>`;
+    const tiles = `<div class="ci-tiles">${tile(t('ciTime'), v.time)}${tile(t('ciPack'), v.title, `校验 ${v.packHash.slice(0, 8)}`)}${tile(t('ciRevision'), `第 ${v.revision} 版`, `分支 ${v.branchId.slice(0, 8)}`)}${tile(t('ciCounts'), `${v.occurrences.length} · ${v.facts.length}`, t('ciCountsSub'))}</div>`;
     const notices = v.notices.slice().reverse().map((n, i) => item(`notice-${i}`, `${chip(n.level === 'error' ? t('ciError') : n.level === 'warn' ? t('ciWarn') : t('ciInfo'), n.level === 'error' ? 'bad' : n.level === 'warn' ? 'warn' : '')}`, esc(n.text)));
     void spoilers;
     return {
@@ -554,6 +558,7 @@ export function createInspector(d: InspectorDeps) {
       const act = b.dataset.act;
       const E0 = E();
       if (act === 'close') return toggle(false);
+      if (act === 'open-player-identity') { toggle(false); d.openPlayerIdentity?.(); return; }
       // a form of address more or less in a relation being edited (saved with the relation)
       if (act === 'addr-add') { b.closest('.ci-side')?.querySelector('.ci-addr')?.insertAdjacentHTML('beforeend', addrRow(null)); return; }
       if (act === 'addr-del') { b.closest('.ci-addr-row')?.remove(); return; }

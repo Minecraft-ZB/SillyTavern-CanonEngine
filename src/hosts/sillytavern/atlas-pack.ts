@@ -27,6 +27,10 @@ export function included(d:Draft|undefined){
   return (u:Unit)=>u.refs.some(r=>ids.has(id('src',r,u.hash)));
 }
 export const briefId=(s:CanonPack['sources'][number])=>s.kind==='editorial'?s.id.match(/^brief_([a-f0-9]{24})_\d+$/)?.[1]:undefined;
+/** Hard validation errors that block packing a single item. Empty `history.result` is tolerated when `text` already describes the event (filled at pack time so `line.*` cache hashes stay intact). */
+export function blockingProblems(r:Item,u:Unit){
+  return problems(r,u).filter(p=>!(r.kind==='history'&&r.text.trim()&&p==='历史缺少实际结果'));
+}
 // Supplement only a copy of the author's draft. Keep its manual edits, origin and links.
 export function atlasDraft(title:string,units:Unit[],cache:Cache,brief:{u:Unit;m:Mark}[]=[],origin?:number,base?:Draft){
   const d=base?structuredClone(base):emptyWorld(),w=d.world;
@@ -78,7 +82,7 @@ export function atlasDraft(title:string,units:Unit[],cache:Cache,brief:{u:Unit;m
       return key;
     }));
     for(const r of rows){
-      const issues=problems(r,u);
+      const issues=blockingProblems(r,u);
       if(issues.length)throw Error(r.name+' · '+issues.join('、'));
       const kind=r.kind;
       const ref=u.refs[0],route=/^原作进程(?:$|·)/.test(r.condition)&&linearBeat(r,u);
@@ -174,7 +178,7 @@ export function atlasDraft(title:string,units:Unit[],cache:Cache,brief:{u:Unit;m
       if(prior){prior.source_refs=union(prior.source_refs,refs);continue;}
       if(kind==='history'){
         const e=blankScene(refs[0]);
-        e.id=key;e.title=r.name;e.summary={course:r.text,result:r.result};
+        e.id=key;e.title=r.name;e.summary={course:r.text,result:r.result||r.text};
         e.source_refs=refs;e.entity_ids=r.people.map(n=>entity('person',n,refs));
         e.location_ids=r.place?[entity('place',r.place,refs)]:[];
         const p:Passage={id:u.hash,hash:u.hash,source:refs[0],chapter:u.refs[0].title,offset:0,body:u.body,creative:false,status:'done'};

@@ -94,6 +94,24 @@ export function outcome(e:Entry){
   if(e.op==='db_sync')return '索引已核对';
   return e.steps.some(issue)?'完成 · 有异常':e.steps.some(s=>s.state==='fixed')?'完成 · 有修正':'已完成';
 }
+export function isTagOrThinkingIssue(e?:Entry){
+  if(!e)return false;
+  return e.steps.some(s=>issue(s)&&/thinking marker|own reasoning|engine_label_in_prose|leaks internal|预设标签|额外忽略标签/i.test(s.detail||'')||(s.key==='gate'&&s.state==='blocked'));
+}
+export function humanizeDetail(detail?:string){
+  if(!detail)return '';
+  let out=detail;
+  if(/own reasoning of its writer|thinking marker/i.test(out)){
+    out='【思考标签误入正文】回复里残留了未剥离的思考块（如 <think>），触发了系统拦截。请检查预设格式，或在「提示词管理」启用「协作叙事」并核对标签。\n原信息：'+out;
+  }else if(/engine_label_in_prose|leaks internal/i.test(out)){
+    out='【正文出现未识别的外部标签】审核模型把正文外的面板/思路标签当成了系统提示泄露。如果这是世界书或预设自带标签，请去「提示词管理 → 正文与状态栏标签 → 额外忽略标签」加入该标签名。\n原信息：'+out;
+  }
+  const sameLen=out.match(/原文\s*(\d+)\s*字符\s*·\s*实际送审\s*(\d+)\s*字符/);
+  if(sameLen&&sameLen[1]===sameLen[2]&&Number(sameLen[1])>2000&&/blocked|未通过|思考|标签|reasoning|engine_label/i.test(out)){
+    out+='\n提示：原文长度与送审长度完全一致，说明预设面板未被剥离（常见原因是预设末尾多写了闭合标签，或正文未包在已识别标签内）。';
+  }
+  return out;
+}
 export function reasonHelp(s:Step){
   const d=s.detail||'';
   if(s.key.startsWith('alignment')&&/超时|请求失败|取消/.test(d))

@@ -12,6 +12,7 @@ import {assetWish,proposedReceipts} from './workshop-assets';
 import {addThread,currentThread,emptyBook,notebook,proposalBase,remember,restorable} from './workshop-history';
 import {clean} from './monitor-model';
 import {modelChoices,preferences,type ModelChoice} from './workshop-model';
+import {storyForRetainedReview} from './story';
 
 const esc=(s:unknown)=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 const button=(act:string,label:string,kind='',id='')=>`<button type="button" data-act="${act}" class="${kind}" data-id="${esc(id)}">${esc(label)}</button>`;
@@ -29,14 +30,14 @@ const examples=['查一查最近三轮，人物的知情范围有没有矛盾？
 let exit:(()=>void)|undefined;
 export function leaveWorkshop(){exit?.();exit=undefined;}
 
-export function openWorkshop(host:StHost,engine:CanonEngine,global:()=>Partial<EngineSettings>,startAssets=false,target?:{account?:boolean;item?:string}){
+export function openWorkshop(host:StHost,engine:CanonEngine,global:()=>Partial<EngineSettings>,startAssets=false,target?:{account?:boolean;item?:string},openGraph?:()=>void){
   if(!matches(host)||exit)return;
   const d=document.createElement('dialog');
   d.id='ce-workshop';d.setAttribute('aria-label','AI 工作台');
   d.innerHTML=`<style>${workshopStyle}${assetStyle}</style>
   <div class="top row spread">
     <div class="brand">${symbol('workshop')}<span>AI 工作台</span><small class="quiet" data-version>当前检查点</small></div>
-    <div class="row">${button('assets','资产')}${button('monitor','监控') }<button data-act="refresh" aria-label="刷新资料" title="刷新资料">${symbol('refresh')}</button><button data-act="close" aria-label="关闭" title="关闭">${symbol('close')}</button></div>
+    <div class="row">${openGraph?button('graph','世界线'):''}${button('assets','资产')}${button('monitor','监控') }<button data-act="refresh" aria-label="刷新资料" title="刷新资料">${symbol('refresh')}</button><button data-act="close" aria-label="关闭" title="关闭">${symbol('close')}</button></div>
   </div>
   <div class="hint" role="status"></div>
   <div class="sync-warning" role="alert" hidden><span></span>${button('retrySync','仅重试同步')}</div>
@@ -158,9 +159,15 @@ export function openWorkshop(host:StHost,engine:CanonEngine,global:()=>Partial<E
     if(!session)return;
     const {total,rows}=search(browsing,q.value,group.value,0,limit);
     el('[data-count]').textContent=total+' 项';
+    const aliases=host.settings()?.affinityTags||'',policy=host.promptPolicy?.();
+    const snippet=(s:typeof rows[number])=>{
+      const raw=s.values['原文'];
+      if(raw&&s.group==='聊天')return storyForRetainedReview(raw,aliases,policy).replace(/\s+/g,' ').slice(0,90);
+      return (raw||s.values['经过']||s.values['摘要']||s.values['本局内容']||Object.keys(s.values).join(' · ')).slice(0,90);
+    };
     list.innerHTML=rows.map(s=>`<button data-act="open" data-id="${esc(s.id)}" data-active="${selected===s.id?'yes':'no'}" class="item">
       <b>${esc(s.group)}　${esc(s.id)}</b><span>${esc(s.title)}</span>
-      <span class="quiet">${esc((s.values['原文']||s.values['经过']||s.values['摘要']||s.values['本局内容']||Object.keys(s.values).join(' · ')).slice(0,90))}</span></button>`).join('')+
+      <span class="quiet">${esc(snippet(s))}</span></button>`).join('')+
       (rows.length<total?button('more','查看更多','choice'):total?'':'<div class="tile">没有匹配的资料，请换个关键词。</div>');
   }
   function drawThread(){
@@ -298,7 +305,9 @@ export function openWorkshop(host:StHost,engine:CanonEngine,global:()=>Partial<E
     if(!d.open||chat!==host.chatId()||host.getCampaign()!==id)throw Error('本局已经变化，未读取旧资料');
     const next=session=new Session(engine,host,lore);
     const options=modelChoices();
-    next.choice=preferences(next.scope);
+    const taskId=String((global() as {taskProfileId?:string})?.taskProfileId||'');
+    const preferred=taskId&&taskId!=='__chat__'&&options.some(o=>o.id==='profile:'+taskId)?'profile:'+taskId:undefined;
+    next.choice=preferences(next.scope,undefined,preferred);
     if(!options.some(o=>o.id===next.choice.model))options.push({id:next.choice.model,label:'原连接已失效，请重选'});
     model.replaceChildren(...options.map(o=>new Option(o.label,o.id)));
     model.value=next.choice.model;tools.value=next.choice.mode;
@@ -478,6 +487,7 @@ export function openWorkshop(host:StHost,engine:CanonEngine,global:()=>Partial<E
     const act=b.dataset.act!,id=b.dataset.id||'';
     if(act==='tab'){choose(Number(id));return;}
     if(act==='monitor'){monitorCenter(host)?.show();return;}
+    if(act==='graph'){if(!writing){shutdown();openGraph?.();}return;}
     if(act==='close'){if(!writing)shutdown();return;}
     if(act==='stop'){if(!writing)ctrl?.abort();return;}
     void run(signal=>handle(act,id,signal));

@@ -49,7 +49,12 @@ function snapshot(engine:CanonEngine,bridge?:CardBridge){
       x.unique?'编号 '+x.unique:''].filter(Boolean).join(' · ');
     return {...x,description,first,last};
   }):[];
+  const order=c.originalOrder,prog=order?engine.originalProgress():null;
+  const nextRank=order&&prog&&prog.at<order.ids.length?prog.at+1:undefined;
+  const nextId=nextRank?order!.ids[nextRank-1]:undefined;
+  const nextTitle=nextId?c.originalLine?.find(r=>r.id===nextId)?.title:undefined;
   return {date,time:(now===clock.lo&&clock.hi!==clock.lo?'约 ':'')+time,names,
+    nextBeat:nextRank&&nextTitle?{rank:nextRank,total:order!.ids.length,title:nextTitle}:undefined,
     player:player&&(profile?.personaName||index.entityName(player)),
     bag,wallets:assets.accounts.filter(a=>a.owner===player),issues:assets.issues.length};
 }
@@ -60,7 +65,8 @@ function balance(cents:number){
 }
 
 export function mountOverview(engine:CanonEngine,assets:(target?:{account?:boolean;item?:string})=>void,read?:()=>CardBridge|undefined,openBridge?:()=>void,
-  reference?:()=>AssetReference|undefined){
+  reference?:()=>AssetReference|undefined,
+  nav?:{graph?:(opts?:{panel?:'overview'|'list'|'map'|'members'|'nature'|'relations';query?:string})=>void;order?:()=>void}){
   const root=document.createElement('aside');
   root.id='ce-overview';
   root.hidden=true;
@@ -70,10 +76,12 @@ export function mountOverview(engine:CanonEngine,assets:(target?:{account?:boole
     <div class="co-head"><b title="拖动标题栏移动">${symbol('grip')}本局速览</b>
       <button type="button" data-reset aria-label="复位悬浮窗" title="恢复默认位置">${symbol('refresh')}</button>
       <button type="button" data-hide aria-label="收起本局速览" title="收成小窗">${symbol('minimize')}</button>
-      <button type="button" data-off aria-label="关闭悬浮窗" title="完全隐藏，可从更多重新开启">${symbol('close')}</button></div>
+      <button type="button" data-off aria-label="关闭悬浮窗" title="完全隐藏，可从「世界织机」重新开启">${symbol('close')}</button></div>
     <div class="co-scroll">
-      <section class="co-clock"><div><span>${symbol('clock')}剧情时间</span><strong data-time></strong></div>
+      <section class="co-clock" role="button" tabindex="0" data-clock-jump title="点击打开世界线"><div><span>${symbol('clock')}剧情时间</span><strong data-time></strong></div>
         <div><b data-date></b><small data-local></small></div></section>
+      <section data-next-beat hidden><button type="button" class="co-link" data-order>${symbol('clock')}下一幕<small data-beat-rank></small>${symbol('arrow')}</button>
+        <div class="co-beat-title"></div></section>
       <section><button type="button" class="co-link" data-monitor>${symbol('monitor')}模型请求<small>运行监控</small>${symbol('arrow')}</button>
         <div class="co-run"><div class="co-status"><b role="status"></b><time></time></div>
           <div class="co-phases"></div><div class="co-calls"></div></div></section>
@@ -137,8 +145,14 @@ export function mountOverview(engine:CanonEngine,assets:(target?:{account?:boole
     previous=current;revision=rev;dirty=false;
     el('[data-date]').textContent=data?.date||'核对中';
     el('[data-time]').textContent=data?.time||'--:--';
+    const beatBox=el('[data-next-beat]');
+    beatBox.hidden=!data?.nextBeat;
+    if(data?.nextBeat){
+      el('[data-beat-rank]').textContent='第 '+data.nextBeat.rank+' / '+data.nextBeat.total+' 幕';
+      el('.co-beat-title').textContent=data.nextBeat.title;
+    }
     el('[data-count]').textContent=data?.names?'同行 '+data.names.length+' 人':'';
-    el('.co-cast').innerHTML=data?.names?.length?data.names.map(n=>'<span>'+esc(n)+'</span>').join(''):
+    el('.co-cast').innerHTML=data?.names?.length?data.names.map(n=>'<button type="button" class="co-cast-chip" data-cast="'+esc(n)+'" title="点击在世界线中筛选该角色">'+esc(n)+'</button>').join(''):
       data?.names?'当前只有玩家':'本轮尚未确认';
     // A display fallback per empty category. Never combine balances or
     // duplicate items already managed by the engine or the explicit bridge.
@@ -234,6 +248,14 @@ export function mountOverview(engine:CanonEngine,assets:(target?:{account?:boole
   };
   el('[data-monitor]').onclick=()=>center?.show();
   el('[data-bridge]').onclick=()=>openBridge?.();
+  el('[data-order]').onclick=()=>nav?.order?.();
+  const clockBox=el('[data-clock-jump]');
+  clockBox.onclick=()=>nav?.graph?.();
+  clockBox.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();nav?.graph?.();}};
+  el('.co-cast').onclick=e=>{
+    const chip=(e.target as Element).closest<HTMLElement>('[data-cast]');
+    if(chip?.dataset.cast)nav?.graph?.({panel:'list',query:chip.dataset.cast});
+  };
   function update(next?:MonitorCenter){
     if(center===next){if(center)schedule();return;}
     off?.();stop();

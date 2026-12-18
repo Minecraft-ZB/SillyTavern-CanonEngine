@@ -1,6 +1,6 @@
 import {panelStore} from './panel-preferences';
 import { type MonitorStart } from '../../core';
-import { Recording, progressRows, historyKind, generationStage, type ProgressOrder, type Entry, type Step, label, states, report, duration, firstIssue, issue, reasonHelp, describeCall, stopped, outcome, opName, amount, money, caption } from './monitor-model';
+import { Recording, progressRows, historyKind, generationStage, type ProgressOrder, type Entry, type Step, label, states, report, duration, firstIssue, issue, reasonHelp, humanizeDetail, isTagOrThinkingIssue, describeCall, stopped, outcome, opName, amount, money, caption } from './monitor-model';
 import {symbol} from './symbol';
 import { style } from './monitor-style';
 
@@ -11,7 +11,7 @@ const pending=(e:Entry)=>e.steps.filter(s=>s.state==='pending');
 const headings=['执行进度','模型调用','记忆检索','历史记录'];
 function stepRow(s:Step,i:number,e:Entry,opened:boolean){
   const detail=[label(s.key)+' · '+s.key,'开始于 +'+s.at+' ms'+(s.ms!=null?' · 耗时 '+s.ms+' ms':''),
-    s.budget?'输出上限 '+s.budget+' Token':'',s.detail,issue(s)?reasonHelp(s):'',
+    s.budget?'输出上限 '+s.budget+' Token':'',issue(s)?humanizeDetail(s.detail):s.detail,issue(s)?reasonHelp(s):'',
     caption(s)?'\n事件标题（只在本页显示，不写入报告）\n'+caption(s):''].filter(Boolean).join('\n');
   return `<details class="step" data-state="${s.state}" data-index="${i}" ${opened?'open':''}>
     <summary class="summary"><span class="num">${String(i+1).padStart(2,'0')}</span><span>${esc(label(s.key))}${s.attempt?' · 第'+s.attempt+'次':''}</span>
@@ -62,6 +62,7 @@ export class MonitorCenter {
   private lastKey='';
   private epoch=0;
   current?:Recording;
+  onOpenPrompts?:()=>void;
   constructor(scope:string,private status:()=>string){
     const order=this.prefs.read()?.order;
     if(order==='start'||order==='duration')this.order=order;
@@ -207,6 +208,7 @@ export class MonitorCenter {
   private async click(b:HTMLButtonElement){
     const act=b.dataset.do;
     if(act==='close'){this.close();return;}
+    if(act==='open-prompts'){this.close();this.onOpenPrompts?.();return;}
     const e=this.entry;
     if(act==='copy'&&e){
       const ok=await clipboard(report(e),this.dialog!);
@@ -254,7 +256,7 @@ export class MonitorCenter {
     const bar=d.querySelector<HTMLElement>('.bar')!;
     if(!e){
       bar.innerHTML='<div><div class="headline ok">等待第一条记录</div><div class="small">'+esc(this.status())+'</div></div>';
-      body.innerHTML='<div class="box"><b>发消息后，点这里看实时进度</b>\n从读取输入到保存回复，每个实际执行的步骤都会显示在这里。也可以先在「更多 → 记忆协作」里点「仅查数据库」，查看一次不调用模型的检索。</div><div class="small">监控从本版启用后开始记录。'+(this.storageFailed?'浏览器暂时无法保存历史。':'本浏览器最多保留 20 次记录。')+'</div>';return;
+      body.innerHTML='<div class="box"><b>发消息后，点这里看实时进度</b>\n从读取输入到保存回复，每个实际执行的步骤都会显示在这里。也可以先在「世界织机 → 记忆协作」里点「仅查数据库」，查看一次不调用模型的检索。</div><div class="small">监控从本版启用后开始记录。'+(this.storageFailed?'浏览器暂时无法保存历史。':'本浏览器最多保留 20 次记录。')+'</div>';return;
     }
     const live=pending(e),primary=live.at(-1),issues=e.steps.filter(issue).length;
     const state=stopped(e)?'failed':e.ended?e.steps.some(issue)?'fallback':'ok':'pending';
@@ -278,7 +280,10 @@ export class MonitorCenter {
     else {
       const first=firstIssue(e),problem=e.steps[first];
       if(this.tab===0){
-        if(problem||e.reason)html+=`<div class="box ${stopped(e)?'problem':'warn'}">${e.reason?'<b>停止位置 · '+esc(label(e.stop||'operation'))+'</b>\n'+esc(e.reason.slice(0,360))+'\n':''}${problem?'<b>'+(problem.state==='fixed'?'首次修正':'首次异常')+' · #'+(first+1)+' '+esc(label(problem.key))+'</b>\n'+esc((problem.detail||'').slice(0,220))+'\n<button class="jump" data-do="jump">定位这一步 ↓</button>':''}</div>`;
+        if(problem||e.reason){
+          const tagHint=isTagOrThinkingIssue(e)&&this.onOpenPrompts?' <button class="jump" data-do="open-prompts">去提示词管理调整标签 ›</button>':'';
+          html+=`<div class="box ${stopped(e)?'problem':'warn'}">${e.reason?'<b>停止位置 · '+esc(label(e.stop||'operation'))+'</b>\n'+esc(humanizeDetail(e.reason).slice(0,360))+'\n':''}${problem?'<b>'+(problem.state==='fixed'?'首次修正':'首次异常')+' · #'+(first+1)+' '+esc(label(problem.key))+'</b>\n'+esc(humanizeDetail(problem.detail||'').slice(0,260))+'\n<button class="jump" data-do="jump">定位这一步 ↓</button>'+tagHint:''}</div>`;
+        }
       }else html+='<div class="box small">当前连接 · '+esc(this.status())+'\n以下为所选操作当时的筛选和精简记录。</div>';
       const groups=['进行中','需要处理','重试、回退与修正','已结束'];
       let last=-1;

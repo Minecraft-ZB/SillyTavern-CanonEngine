@@ -74,7 +74,7 @@ try{
     assert.deepEqual(overflow,[]);
   };
   await open();await check();assert.equal(await count(),0);
-  assert.deepEqual(await page.evaluate(()=>books),['船坞','航线图']);
+  assert.deepEqual(await page.evaluate(()=>books),['船坞','航线图','不相关聊天书']);
   await a.locator('#at-merge').fill('1'); // legacy single-group review and retry
   await click('run');assert.equal(await count(),0);await click('yes');
   await a.locator('footer').getByText(/失败 1 组/).waitFor();
@@ -187,6 +187,7 @@ try{
   await s.locator('.ws-layer').getByText('放弃并继续').click();
   await page.evaluate(()=>{
     context.characters[0]={name:'北岸群岛',avatar:'Isles.png',data:{extensions:{world:'灯塔手记'}}};
+    context.chatMetadata={};
     context.loadWorldInfo=async()=>({entries:[
       {uid:1,comment:'雾中来船',content:'2020年8月2日，白帆船队驶入雾港。'},
       {uid:2,comment:'船长的手记',content:'白帆船队的船长受命寻找银铃。'},

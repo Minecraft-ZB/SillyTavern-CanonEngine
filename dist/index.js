@@ -35369,7 +35369,7 @@ function projectPlayerIdentity(index, c) {
 
 // src/core/runtime/types.ts
 var STORAGE_VERSION = 1;
-var ENGINE_RELEASE = "1.89.1";
+var ENGINE_RELEASE = "1.90.0";
 
 // src/core/runtime/lore.ts
 var norm = (s) => s.normalize("NFKC").trim().toLowerCase();
@@ -39816,7 +39816,8 @@ function profileBody(b) {
   if (!b) return "";
   const zh = getLang() === "zh";
   const field3 = (k, x) => x ? '<div class="cg-nfield"><b>' + k + "</b>" + esc3(x) + "</div>" : "";
-  return field3(zh ? "\u7B80\u6863" : "Profile", b.description) + field3(zh ? "\u6700\u8FD1\u63D0\u53CA" : "Last mention", b.last) + field3(zh ? "\u51FA\u5904" : "Source", b.reference);
+  const desc2 = b.description && zh ? b.description.replace(/^The player character\.\s*/i, "").trim() : b.description;
+  return field3(zh ? "\u7B80\u6863" : "Profile", desc2) + field3(zh ? "\u6700\u8FD1\u63D0\u53CA" : "Last mention", b.last) + field3(zh ? "\u51FA\u5904" : "Source", b.reference);
 }
 function addressText(list2) {
   return list2.map((f) => `\u300C${f.term}\u300D\uFF08${t("addrUse_" + f.use)}${f.when ? `\uFF1A${f.when}` : ""}\uFF09`).join("\uFF1B");
@@ -39989,6 +39990,25 @@ var GraphPanel = class {
     return this.el.style.display !== "none";
   }
   onToggle;
+  onJumpFloor;
+  openAt(opts = {}) {
+    if (!this.isOpen()) this.toggle(true);
+    if (opts.comparing !== void 0) this.comparing = opts.comparing && !!this.data.pack && !!this.data.current;
+    if (opts.mode && this.data[opts.mode]) {
+      this.mode = opts.mode;
+      if (opts.comparing === void 0) this.comparing = false;
+    }
+    if (opts.panel) {
+      this.panel = opts.panel;
+      if (opts.panel === "overview" || opts.panel === "list" || opts.panel === "map") this.lastEvents = opts.panel;
+    }
+    if (opts.query !== void 0) {
+      this.filter = defaultFilter();
+      this.filter.q = opts.query;
+    }
+    this.resetView();
+    this.renderPanel();
+  }
   returnFocus = null;
   filtered = null;
   list = null;
@@ -40229,7 +40249,10 @@ var GraphPanel = class {
           <div class="cg-options">
           ${current ? `<div class="cg-picks">${views.map((v, i) => `<button data-scope="${v}" aria-pressed="${v === this.filter.view}">${t(choices3[i])}</button>`).join("")}</div>` : ""}
           <select class="text_pole cg-arc" aria-label="${t("graphAllArcs")}"><option value="">${t("graphAllArcs")}</option>${g.arcs.map((a) => `<option value="${esc3(a.id)}" ${a.id === this.filter.arc ? "selected" : ""}>${esc3(a.title)}</option>`).join("")}</select>
-          <div class="cg-lanes">${allLanes.filter((l) => current || l !== "RUNTIME").map((l) => `<label class="cg-lanechk"><input type="checkbox" data-lane="${l}" ${this.filter.lanes.has(l) ? "checked" : ""}>${laneLabel(l)}</label>`).join("")}</div>
+          ${(() => {
+      const available = allLanes.filter((l) => (current || l !== "RUNTIME") && (!g.nodes.length || g.nodes.some((n) => n.lane === l)));
+      return available.length > 1 || !current ? `<div class="cg-lanes">${available.map((l) => `<label class="cg-lanechk"><input type="checkbox" data-lane="${l}" ${this.filter.lanes.has(l) ? "checked" : ""}>${laneLabel(l)}</label>`).join("")}</div>` : "";
+    })()}
           ${tool2("reset", t("wlReset"))}</div></details>
           ${g.nowTick !== null ? tool2("now", t("wlNow")) : ""}` : ""}
       </div>
@@ -40346,7 +40369,7 @@ var GraphPanel = class {
       const data = this.relationRows(d.spoilers);
       const rows = data?.rows.filter((r) => !q || r.a.toLowerCase().includes(q) || r.b.toLowerCase().includes(q)) || [];
       if (rows.length) this.drawNetwork(canvas, null, rows);
-      else canvas.innerHTML = `<div class="cg-empty">${t(!data ? "graphNoData" : q ? "ciNoMatch" : this.mode === "current" && !this.sharedOnly ? "relNoStory" : "relationsNone")}</div>`;
+      else canvas.innerHTML = `<div class="cg-empty">${!data ? t("graphNoData") : q ? t("ciNoMatch") : this.mode === "pack" ? "\u5F53\u524D\u5386\u53F2\u5305\u6682\u672A\u8F7D\u5165\u539F\u4F5C\u4EBA\u7269\u5173\u7CFB\u3002\u53EF\u5728\u300C\u4E16\u754C\u4E66\u89E3\u6790\u300D\u4FDD\u5B58\u8D44\u6599\u540E\u540C\u6B65\u5230\u672C\u5C40\u3002" : t(this.mode === "current" && !this.sharedOnly ? "relNoStory" : "relationsNone")}</div>`;
     } else if (this.panel === "relations") canvas.innerHTML = this.relationsHtml(d.spoilers);
     else if (this.panel === "nature") canvas.innerHTML = this.natureHtml(d.spoilers);
     else if (this.panel === "members") canvas.innerHTML = this.membersHtml(d.spoilers);
@@ -40446,8 +40469,10 @@ var GraphPanel = class {
   }
   /** 组织成员: organizations now in this game, and the pack's membership changes (upcoming ones only with spoilers). */
   membersHtml(spoilers) {
-    let m = this.getMembers(spoilers);
+    let m = this.getMembers(this.mode === "pack" ? true : spoilers);
     if (!m) return `<div class="cg-empty">${t("graphNoData")}</div>`;
+    const packOnly = this.mode === "pack";
+    if (packOnly) m = { ...m, now: m.now.filter((o) => o.brief?.source === "pack") };
     const q = this.filter.q.trim().toLowerCase();
     if (q) m = {
       ...m,
@@ -40455,34 +40480,39 @@ var GraphPanel = class {
       changes: m.changes.filter((c) => [c.org, c.event, ...c.names].some((x) => x.toLowerCase().includes(q)))
     };
     const zh = getLang() === "zh";
+    const jumpBtn = (label4) => `<button type="button" class="cg-filter-jump" data-filter-name="${esc3(label4)}">${zh ? "\u770B\u76F8\u5173\u4E8B\u4EF6 \u203A" : "Events \u203A"}</button>`;
     const roster = m.now.filter((o) => o.leader || o.members.length || o.status);
     const known2 = m.now.filter((o) => !o.leader && !o.members.length && !o.status);
-    const briefs = known2.length ? `<div class="cg-hint">${zh ? "\u5DF2\u6536\u5F55\u4E0B\u5217\u7EC4\u7EC7\uFF0C\u6682\u672A\u8BB0\u8F7D\u6210\u5458\u540D\u5355\u3002" : "Known organizations without a recorded roster."}</div>` + known2.map((o) => {
+    const briefs = known2.length ? `<div class="cg-hint">${zh ? "\u5DF2\u6536\u5F55\u4E0B\u5217\u7EC4\u7EC7\uFF0C\u6682\u672A\u8BB0\u8F7D\u6210\u5458\u540D\u5355\u3002\u70B9\u300C\u770B\u76F8\u5173\u4E8B\u4EF6\u300D\u53EF\u6309\u7EC4\u7EC7\u7B5B\u9009\u65F6\u95F4\u8F74\u3002" : "Known organizations without a recorded roster."}</div>` + known2.map((o) => {
       const title3 = esc3(o.name) + profileLabel(o.brief), body2 = profileBody(o.brief);
-      return body2 ? `<details class="cg-nperson"${known2.length <= 3 ? " open" : ""}><summary>${title3}</summary>${body2}</details>` : `<div class="cg-nperson">${title3}</div>`;
+      return body2 ? `<details class="cg-nperson"${known2.length <= 3 ? " open" : ""}><summary>${title3}</summary>${body2}<div class="cg-nactions">${jumpBtn(o.name)}</div></details>` : `<div class="cg-nperson cg-nperson-row"><span>${title3}</span>${jumpBtn(o.name)}</div>`;
     }).join("") : "";
-    const now = roster.length ? `<table class="canon-table cg-members"><tr><th>${t("membersOrg")}</th><th>${t("membersLeader")}</th><th>${t("membersList")}</th><th>${t("membersStatus")}</th></tr>${roster.map((o) => `<tr><td>${esc3(o.name)}${profileLabel(o.brief)}${profileBody(o.brief)}</td><td>${esc3(o.leader || "\u2014")}</td><td>${esc3(o.members.join("\u3001") || "\u2014")}</td><td>${esc3(o.status || "")}${o.statusSince ? ` <span class="cg-since">(${t("membersSince")} ${esc3(o.statusSince)})</span>` : ""}</td></tr>`).join("")}</table>` : m.now.length ? "" : `<div class="cg-empty">${q ? t("ciNoMatch") : zh ? "\u6682\u65E0\u53EF\u89C1\u7684\u7EC4\u7EC7\u8BB0\u5F55\u3002" : "No visible organizations yet."}</div>`;
+    const now = roster.length ? `<table class="canon-table cg-members"><tr><th>${t("membersOrg")}</th><th>${t("membersLeader")}</th><th>${t("membersList")}</th><th>${t("membersStatus")}</th></tr>${roster.map((o) => `<tr><td>${esc3(o.name)}${profileLabel(o.brief)}${profileBody(o.brief)}<div class="cg-nactions">${jumpBtn(o.name)}</div></td><td>${esc3(o.leader || "\u2014")}</td><td>${esc3(o.members.join("\u3001") || "\u2014")}</td><td>${esc3(o.status || "")}${o.statusSince ? ` <span class="cg-since">(${t("membersSince")} ${esc3(o.statusSince)})</span>` : ""}</td></tr>`).join("")}</table>` : m.now.length ? "" : `<div class="cg-empty">${q ? t("ciNoMatch") : packOnly ? "\u5F53\u524D\u5386\u53F2\u5305\u6682\u672A\u6536\u5F55\u539F\u4F5C\u7EC4\u7EC7\u3002\u53EF\u5728\u300C\u4E16\u754C\u4E66\u89E3\u6790\u300D\u4FDD\u5B58\u8D44\u6599\u540E\u540C\u6B65\u5230\u672C\u5C40\u3002" : zh ? "\u6682\u65E0\u53EF\u89C1\u7684\u7EC4\u7EC7\u8BB0\u5F55\u3002" : "No visible organizations yet."}</div>`;
     const ch = m.changes.length ? `<table class="canon-table cg-members"><tr><th>${t("membersWhen")}</th><th>${t("membersEvent")}</th><th>${t("membersOrg")}</th><th>${t("membersChange")}</th><th></th></tr>${m.changes.map((c) => `<tr class="cg-mstate-${c.state}"><td>${esc3(c.when)}</td><td>${esc3(c.event)}</td><td>${esc3(c.org)}</td><td>${esc3(memberChange(c))}</td><td><span class="cg-key cg-s-${c.state}">${statusLabel(c.state)}</span></td></tr>`).join("")}</table>` : "";
-    return `<div class="cg-memberswrap"><h4>${t("membersNowTitle")}</h4>${now}${briefs}<h4>${t("membersChangesTitle")}</h4>${ch || `<div class="cg-empty">${t("membersNoChanges")}</div>`}${m.hidden ? `<div class="cg-hint">${t("membersHidden").replace("{n}", String(m.hidden))}</div>` : ""}</div>`;
+    return `<div class="cg-memberswrap"><h4>${packOnly ? "\u539F\u4F5C\u7EC4\u7EC7\u8D44\u6599" : t("membersNowTitle")}</h4>${now}${briefs}<h4>${t("membersChangesTitle")}</h4>${ch || `<div class="cg-empty">${t("membersNoChanges")}</div>`}${m.hidden ? `<div class="cg-hint">${t("membersHidden").replace("{n}", String(m.hidden))}</div>` : ""}</div>`;
   }
   /** 常态: each person's versions, the one in force in this game marked; the search box filters by name. */
   natureHtml(spoilers) {
-    const v = this.getNature(spoilers);
+    const packOnly = this.mode === "pack";
+    const v = this.getNature(packOnly ? true : spoilers);
     if (!v) return `<div class="cg-empty">${t("graphNoData")}</div>`;
-    if (!v.people.length) return `<div class="cg-empty">${getLang() === "zh" ? "\u6682\u65E0\u53EF\u89C1\u7684\u89D2\u8272\u8BB0\u5F55\u3002" : "No visible characters yet."}</div>`;
+    const scoped = packOnly ? v.people.filter((p) => p.brief?.source === "pack") : v.people;
+    if (!scoped.length) return `<div class="cg-empty">${packOnly ? "\u5F53\u524D\u5386\u53F2\u5305\u6682\u672A\u6536\u5F55\u539F\u4F5C\u4EBA\u7269\u3002\u53EF\u5728\u300C\u4E16\u754C\u4E66\u89E3\u6790\u300D\u4FDD\u5B58\u8D44\u6599\u540E\u540C\u6B65\u5230\u672C\u5C40\u3002" : getLang() === "zh" ? "\u6682\u65E0\u53EF\u89C1\u7684\u89D2\u8272\u8BB0\u5F55\u3002" : "No visible characters yet."}</div>`;
     const q = this.filter.q.trim().toLowerCase();
-    const people = v.people.filter((p) => !q || [p.name, p.brief?.description, p.brief?.reference, p.brief?.last].some((x) => x?.toLowerCase().includes(q)));
+    const people = scoped.filter((p) => !q || [p.name, p.brief?.description, p.brief?.reference, p.brief?.last].some((x) => x?.toLowerCase().includes(q)));
     if (!people.length) return `<div class="cg-empty">${t("ciNoMatch")}</div>`;
+    const zh = getLang() === "zh";
+    const jumpBtn = (label4) => `<button type="button" class="cg-filter-jump" data-filter-name="${esc3(label4)}">${zh ? "\u770B\u76F8\u5173\u4E8B\u4EF6 \u203A" : "Events \u203A"}</button>`;
     const field3 = (k, x) => x.trim() ? `<div class="cg-nfield"><b>${t(k.startsWith("mind_") ? k : "nature_" + k)}</b>${esc3(x)}</div>` : "";
     const ver = (x, player = false) => {
       const head = player ? t("naturePersona") : x.from ? t("natureFrom").replace("{e}", x.from) + (x.until ? t("natureUntil").replace("{e}", x.until) : "") : t("natureStart");
       return `<div class="cg-nver cg-nver-${x.state}"><div class="cg-nhead">${esc3(head)} <span class="cg-key cg-nstate-${x.state}">${t("natureState_" + x.state)}</span>${x.why ? `<span class="cg-nwhy">${esc3(x.why)}</span>` : ""}</div>${field3("habits", x.habits)}${field3("uses", x.uses)}${field3("others", x.others)}${field3("limits", x.limits)}${x.perceives?.kinds.length ? field3("perceives", x.perceives.kinds.map((k) => t("perceive_" + k)).join("\u3001") + (x.perceives.how ? `\uFF08${x.perceives.how}\uFF09` : "")) : ""}</div>`;
     };
     const mind2 = (m) => `<div class="cg-nver cg-nmind"><div class="cg-nhead">${t("mindTitle")} <span class="cg-key">${t("mindDelib_" + m.deliberation)} \xB7 ${t("mindSharp_" + m.sharpness)}</span></div>${["approach", "thinks_hard_about", "pushed", "notices", "blind", "speaks"].map((k) => field3("mind_" + k, m[k] || "")).join("")}</div>`;
-    return `<div class="cg-memberswrap cg-naturewrap"><div class="cg-hint">${t("natureNote").replace("{n}", String(people.length))}</div>${people.map((p) => {
+    return `<div class="cg-memberswrap cg-naturewrap"><div class="cg-hint">${t("natureNote").replace("{n}", String(people.length))}${zh ? " \xB7 \u70B9\u300C\u770B\u76F8\u5173\u4E8B\u4EF6\u300D\u53EF\u76F4\u63A5\u8DF3\u8F6C\u5230\u8BE5\u4EBA\u7269\u7684\u65F6\u95F4\u8F74\u8BB0\u5F55\u3002" : ""}</div>${people.map((p) => {
       const body2 = profileBody(p.brief);
-      if (!p.versions.length && !p.mind && !body2) return `<div class="cg-nperson">${esc3(p.name)}${profileLabel(p.brief)}</div>`;
-      return `<details class="cg-nperson"${people.length <= 3 ? " open" : ""}><summary>${esc3(p.name)}${p.player ? ` <span class="cg-hint">${t("naturePlayer")}</span>` : ""}${p.versions.length > 1 ? ` <span class="cg-hint">${t("natureVersions").replace("{n}", String(p.versions.length))}</span>` : ""}${profileLabel(p.brief)}</summary>${body2}${p.versions.map((x) => ver(x, !!p.player)).join("")}${p.mind ? mind2(p.mind) : ""}</details>`;
+      if (!p.versions.length && !p.mind && !body2) return `<div class="cg-nperson cg-nperson-row"><span>${esc3(p.name)}${profileLabel(p.brief)}</span>${jumpBtn(p.name)}</div>`;
+      return `<details class="cg-nperson"${people.length <= 3 ? " open" : ""}><summary>${esc3(p.name)}${p.player ? ` <span class="cg-hint">${t("naturePlayer")}</span>` : ""}${p.versions.length > 1 ? ` <span class="cg-hint">${t("natureVersions").replace("{n}", String(p.versions.length))}</span>` : ""}${profileLabel(p.brief)}</summary>${body2}<div class="cg-nactions">${jumpBtn(p.name)}</div>${p.versions.map((x) => ver(x, !!p.player)).join("")}${p.mind ? mind2(p.mind) : ""}</details>`;
     }).join("")}${v.hidden ? `<div class="cg-hint">${t("natureHidden").replace("{n}", String(v.hidden))}</div>` : ""}</div>`;
   }
   /** 角色关系: a table, one row a relation — in force in this game now, or (spoilers) a pack stage still to come; the
@@ -40490,7 +40520,7 @@ var GraphPanel = class {
   relationsHtml(spoilers) {
     const v = this.relationRows(spoilers);
     if (!v) return `<div class="cg-empty">${t("graphNoData")}</div>`;
-    if (!v.rows.length) return `<div class="cg-empty">${t(this.relationScope === "story" ? "relNoStory" : "relationsNone")}</div>`;
+    if (!v.rows.length) return `<div class="cg-empty">${this.mode === "pack" ? "\u5F53\u524D\u5386\u53F2\u5305\u6682\u672A\u8F7D\u5165\u539F\u4F5C\u4EBA\u7269\u5173\u7CFB\u3002\u53EF\u5728\u300C\u4E16\u754C\u4E66\u89E3\u6790\u300D\u4FDD\u5B58\u8D44\u6599\u540E\u540C\u6B65\u5230\u672C\u5C40\u3002" : t(this.relationScope === "story" ? "relNoStory" : "relationsNone")}</div>`;
     const q = this.filter.q.trim().toLowerCase();
     const rows = v.rows.filter((r) => !q || r.a.toLowerCase().includes(q) || r.b.toLowerCase().includes(q));
     if (!rows.length) return `<div class="cg-empty">${t("ciNoMatch")}</div>`;
@@ -40810,9 +40840,30 @@ var GraphPanel = class {
       this.openStory(Number(jump.dataset.storyTarget));
       return;
     }
+    const filterBtn = tg.closest("[data-filter-name]");
+    if (filterBtn) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const name4 = filterBtn.dataset.filterName || "";
+      if (name4) {
+        this.comparing = false;
+        if (this.data.current) this.mode = "current";
+        this.panel = this.lastEvents = "list";
+        this.filter = defaultFilter();
+        this.filter.q = name4;
+        this.resetView();
+        this.renderPanel();
+      }
+      return;
+    }
     for (const pop of this.el.querySelectorAll(".cg-popup[open]")) if (!pop.contains(tg)) pop.open = false;
     const b = tg.closest("[data-mode],[data-act],[data-scope],[data-index],[data-related]");
     const act = b?.dataset.act;
+    if (act === "jump-floor") {
+      const fl = Number(b?.dataset.floor);
+      if (Number.isFinite(fl)) this.onJumpFloor?.(fl);
+      return;
+    }
     if (act === "overview-now") {
       if (this.searchTimer) {
         clearTimeout(this.searchTimer);
@@ -40899,7 +40950,7 @@ var GraphPanel = class {
     }
     if (b?.dataset.mode) {
       this.mode = b.dataset.mode;
-      if (this.panel !== "relations") this.panel = this.lastEvents;
+      if (!["relations", "nature", "members"].includes(this.panel)) this.panel = this.lastEvents;
       this.resetView();
       this.filter = defaultFilter();
       this.renderPanel();
@@ -41106,7 +41157,8 @@ var GraphPanel = class {
       <div class="cg-detailbar"><button data-act="back">\u2039 ${t("wlBack")}</button><b>${this.comparing ? (id2.startsWith("play:") ? "\u672C\u5C40\u7ECF\u5386" : "\u539F\u4F5C\u53C2\u8003") + " \xB7 " : ""}${t("wlDetail")}</b></div>
       <h3>${esc3(n.title)}</h3>
       <div class="cg-badges"><span class="cg-key cg-c-${n.lane}">${n.projection ? esc3(n.projection.label) : laneLabel(n.lane)}</span>${n.status && n.status !== "runtime" ? `<span class="cg-key cg-s-${n.status}">${statusLabel(n.status)}</span>` : ""}</div>
-      <div class="cg-when">${esc3(n.masked ? n.short : n.when)}</div>
+      <div class="cg-when">${esc3(n.masked ? n.short : n.when)}${n.floor !== void 0 ? ` \xB7 <span class="cg-floor-tag">\u7B2C #${n.floor} \u5C42</span>` : ""}</div>
+      ${n.floor !== void 0 && this.onJumpFloor ? `<button type="button" class="menu_button cg-jump-floor" data-act="jump-floor" data-floor="${n.floor}">\u5B9A\u4F4D\u804A\u5929\u697C\u5C42 #${n.floor} \u203A</button>` : ""}
       ${pairDetails(g, n)}
       ${n.required ? `<div class="cg-req"><b>${t("g_required")}</b>${esc3(n.required)}</div>` : ""}
       ${n.account && !n.masked ? `<section class="cg-account"><b>${t("wlActual")}</b><p>${esc3(n.account)}</p></section>` : ""}
@@ -41237,6 +41289,26 @@ function timelineData(engine2) {
   }
   if (cur && now !== null) cur.nowTick = now;
   if (cur && camp && src.state && typeof engine2.cardTick === "function") historicalClocks(cur, engine2, camp, src.state);
+  if (cur && camp) {
+    const floorOfMsg = new Map(camp.manifest.map((m, i) => [m.messageId, i]));
+    const occFloor = /* @__PURE__ */ new Map();
+    const packFloor = /* @__PURE__ */ new Map();
+    for (const r of camp.ledgerRecords) {
+      const ref = r.sourceRefs.find((x) => floorOfMsg.has(x.messageId));
+      const fl = ref ? floorOfMsg.get(ref.messageId) : void 0;
+      if (fl === void 0) continue;
+      for (const o of r.occurrences || []) {
+        if (!occFloor.has(o.occurrenceId)) occFloor.set(o.occurrenceId, fl);
+        if (o.packEventId && !packFloor.has(o.packEventId)) packFloor.set(o.packEventId, fl);
+      }
+      for (const id2 of r.eventOccurrenceIds || []) if (!occFloor.has(id2)) occFloor.set(id2, fl);
+      if (r.packEventId && !packFloor.has(r.packEventId)) packFloor.set(r.packEventId, fl);
+    }
+    for (const n of cur.nodes) {
+      const fl = n.members?.map((id2) => occFloor.get(id2)).find((x) => x !== void 0) ?? occFloor.get(n.id) ?? packFloor.get(n.id);
+      if (fl !== void 0) n.floor = fl;
+    }
+  }
   const frameNow = (() => {
     try {
       return engine2.sceneFrameNow();
@@ -47003,7 +47075,7 @@ function validNote(text2) {
   return typeof text2 === "string" && text2.length <= 2e3 && !/[\x00-\x08\x0b\x0c\x0e-\x1f]|\{\{|\[CANON[ _]ENGINE/i.test(text2);
 }
 function resolvePolicy(trial, layers, local) {
-  const p = { mode: trial ? "guided" : "legacy", rules: {}, scene: "", status: "", local };
+  const p = { mode: trial ? "guided" : "legacy", rules: {}, scene: "", status: "", exclude: "", local };
   const mode = (s) => s === "legacy" || s === "guided" || s === "character";
   for (const layer of layers) {
     if (!layer) continue;
@@ -47012,7 +47084,7 @@ function resolvePolicy(trial, layers, local) {
       p.mode = layer.mode;
       for (const r of Object.values(p.rules)) delete r.mode;
     }
-    for (const key2 of ["scene", "status"]) if (typeof layer[key2] === "string") p[key2] = layer[key2];
+    for (const key2 of ["scene", "status", "exclude"]) if (typeof layer[key2] === "string") p[key2] = layer[key2];
     for (const k of Object.keys(promptStages)) {
       const rule2 = layer.rules?.[k];
       if (!rule2) continue;
@@ -53160,11 +53232,18 @@ var CanonEngine = class _CanonEngine {
         this.progressBase = `Examining message ${issue3.index + 1}/${entries.length} (${issue3.entry.role === "user" ? "player" : "GM"})`;
         this.setStatus("reconciling", this.progressBase);
         this.examiningInput = !!this.opActive && issue3.index === entries.length - 1 && issue3.entry.role === "user";
-        const interp = issue3.status === "missing" ? await this.interpretMessage(issue3.entry, issue3.index, entries, r, opts.signal, null) : await this.interpretMessage(issue3.entry, issue3.index, entries, r, opts.signal, issue3.reasons, issue3.candidates.some((x) => x.accepted));
+        const importAccept = issue3.status === "missing" && c.binding.mode === "existing" && issue3.index < (c.binding.examinedMessages || 0) && !Object.keys(c.interpretations).some((k) => k.startsWith(`${issue3.entry.messageId}:`));
+        const interp = issue3.status === "missing" ? await this.interpretMessage(issue3.entry, issue3.index, entries, r, opts.signal, null, importAccept) : await this.interpretMessage(issue3.entry, issue3.index, entries, r, opts.signal, issue3.reasons, issue3.candidates.some((x) => x.accepted));
         if (this.host.chatId() !== chatAtStart || this.campaign() !== c) throw new EngineError("stale_response", "chat changed during reconciliation");
         const list2 = interpretationsFor(c.interpretations, interp.key).filter((x) => !sameBasis(x, interp));
         list2.push(interp);
         c.interpretations[interp.key] = list2.slice(-6);
+        if (guard2 % 10 === 0) {
+          try {
+            await this.host.save();
+          } catch {
+          }
+        }
         const now = this.transcriptFor(opts);
         if (earliestChange(entries.map((e) => ({ ...e })), now) !== -1) {
           entries = now;
@@ -53178,6 +53257,12 @@ var CanonEngine = class _CanonEngine {
       if (this.host.chatId() !== chatAtStart || this.campaign() !== c) throw new EngineError("stale_response", "chat changed during reconciliation");
       const err = e;
       if (err.kind === "cancelled" || err.kind === "stale_response") {
+        if (err.kind === "cancelled" && guard2 > 0) {
+          try {
+            await this.host.save();
+          } catch {
+          }
+        }
         if (!this.opActive) this.setStatus(c.recoveryState.status === "ok" ? "idle" : prevPhase, c.recoveryState.status === "ok" ? "Cancelled." : this.status.message);
         throw e;
       }
@@ -53939,7 +54024,7 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
   // ---------------------------------------------------------------------------------------------
   // Candidate review: whole-draft discovery -> fresh retrieval -> evaluator -> deterministic gate
   async reviewCandidate(input2) {
-    const a = { ...input2, text: this.host.reviewText?.(input2.text) ?? input2.text };
+    const a = { ...input2, text: this.host.reviewText?.(input2.text, input2.mode) ?? input2.text };
     const { index } = a;
     const pack2 = index.pack;
     const tick2 = index.state.clock.lo;
@@ -57971,12 +58056,15 @@ function createInspector(d) {
     const todo = [];
     const go = (tabId, text2, tone) => `<button class="ci-todo ci-${tone}" data-tab="${tabId}">${esc7(text2)} <span class="ci-arrow">\u203A</span></button>`;
     if (ni?.personaChanged) todo.push(go("identity", t("niChanged"), "warn"));
+    const pi = E2().playerIdentityView?.();
+    const piMatches = pi && !pi.sourceId ? pi.candidates.filter((c) => c.matched && c.id !== pi.playerId).length : 0;
+    if (piMatches > 0 && d.openPlayerIdentity) todo.push(`<button class="ci-todo ci-accent" data-act="open-player-identity">\u53D1\u73B0 ${piMatches} \u4F4D\u4E0E\u73A9\u5BB6\u540C\u540D\u7684\u5386\u53F2\u4EBA\u7269\u5F85\u6838\u5BF9 <span class="ci-arrow">\u203A</span></button>`);
     if (ni && ni.unanswered.length) todo.push(go("contacts", t("ciTodoUnanswered").replace("{n}", String(ni.unanswered.length)), "accent"));
     if (w?.unchecked.length) todo.push(go("world", t("ciTodoUnchecked").replace("{n}", String(w.unchecked.length)), "warn"));
     if (w?.overrides.some((o) => o.stale)) todo.push(go("world", t("ciTodoStale"), "warn"));
     if (v.recovery.status !== "ok") todo.push(`<div class="ci-todo ci-bad">${esc7(v.recovery.status)} ${esc7(v.recovery.reason || "")}</div>`);
     const tile = (label4, value, sub = "") => `<div class="ci-tile"><div class="ci-tile-l">${esc7(label4)}</div><div class="ci-tile-v">${esc7(value)}</div>${sub ? `<div class="ci-tile-s">${esc7(sub)}</div>` : ""}</div>`;
-    const tiles = `<div class="ci-tiles">${tile(t("ciTime"), v.time)}${tile(t("ciPack"), v.title, `hash ${v.packHash}`)}${tile(t("ciRevision"), `rev ${v.revision}`, `branch ${v.branchId.slice(0, 12)}`)}${tile(t("ciCounts"), `${v.occurrences.length} \xB7 ${v.facts.length}`, t("ciCountsSub"))}</div>`;
+    const tiles = `<div class="ci-tiles">${tile(t("ciTime"), v.time)}${tile(t("ciPack"), v.title, `\u6821\u9A8C ${v.packHash.slice(0, 8)}`)}${tile(t("ciRevision"), `\u7B2C ${v.revision} \u7248`, `\u5206\u652F ${v.branchId.slice(0, 8)}`)}${tile(t("ciCounts"), `${v.occurrences.length} \xB7 ${v.facts.length}`, t("ciCountsSub"))}</div>`;
     const notices = v.notices.slice().reverse().map((n, i) => item(`notice-${i}`, `${chip4(n.level === "error" ? t("ciError") : n.level === "warn" ? t("ciWarn") : t("ciInfo"), n.level === "error" ? "bad" : n.level === "warn" ? "warn" : "")}`, esc7(n.text)));
     void spoilers;
     return {
@@ -58477,6 +58565,11 @@ function createInspector(d) {
       const act = b.dataset.act;
       const E0 = E2();
       if (act === "close") return toggle(false);
+      if (act === "open-player-identity") {
+        toggle(false);
+        d.openPlayerIdentity?.();
+        return;
+      }
       if (act === "addr-add") {
         b.closest(".ci-side")?.querySelector(".ci-addr")?.insertAdjacentHTML("beforeend", addrRow(null));
         return;
@@ -58789,6 +58882,24 @@ function outcome(e) {
   if (e.op === "db_sync") return "\u7D22\u5F15\u5DF2\u6838\u5BF9";
   return e.steps.some(issue) ? "\u5B8C\u6210 \xB7 \u6709\u5F02\u5E38" : e.steps.some((s) => s.state === "fixed") ? "\u5B8C\u6210 \xB7 \u6709\u4FEE\u6B63" : "\u5DF2\u5B8C\u6210";
 }
+function isTagOrThinkingIssue(e) {
+  if (!e) return false;
+  return e.steps.some((s) => issue(s) && /thinking marker|own reasoning|engine_label_in_prose|leaks internal|预设标签|额外忽略标签/i.test(s.detail || "") || s.key === "gate" && s.state === "blocked");
+}
+function humanizeDetail(detail) {
+  if (!detail) return "";
+  let out = detail;
+  if (/own reasoning of its writer|thinking marker/i.test(out)) {
+    out = "\u3010\u601D\u8003\u6807\u7B7E\u8BEF\u5165\u6B63\u6587\u3011\u56DE\u590D\u91CC\u6B8B\u7559\u4E86\u672A\u5265\u79BB\u7684\u601D\u8003\u5757\uFF08\u5982 <think>\uFF09\uFF0C\u89E6\u53D1\u4E86\u7CFB\u7EDF\u62E6\u622A\u3002\u8BF7\u68C0\u67E5\u9884\u8BBE\u683C\u5F0F\uFF0C\u6216\u5728\u300C\u63D0\u793A\u8BCD\u7BA1\u7406\u300D\u542F\u7528\u300C\u534F\u4F5C\u53D9\u4E8B\u300D\u5E76\u6838\u5BF9\u6807\u7B7E\u3002\n\u539F\u4FE1\u606F\uFF1A" + out;
+  } else if (/engine_label_in_prose|leaks internal/i.test(out)) {
+    out = "\u3010\u6B63\u6587\u51FA\u73B0\u672A\u8BC6\u522B\u7684\u5916\u90E8\u6807\u7B7E\u3011\u5BA1\u6838\u6A21\u578B\u628A\u6B63\u6587\u5916\u7684\u9762\u677F/\u601D\u8DEF\u6807\u7B7E\u5F53\u6210\u4E86\u7CFB\u7EDF\u63D0\u793A\u6CC4\u9732\u3002\u5982\u679C\u8FD9\u662F\u4E16\u754C\u4E66\u6216\u9884\u8BBE\u81EA\u5E26\u6807\u7B7E\uFF0C\u8BF7\u53BB\u300C\u63D0\u793A\u8BCD\u7BA1\u7406 \u2192 \u6B63\u6587\u4E0E\u72B6\u6001\u680F\u6807\u7B7E \u2192 \u989D\u5916\u5FFD\u7565\u6807\u7B7E\u300D\u52A0\u5165\u8BE5\u6807\u7B7E\u540D\u3002\n\u539F\u4FE1\u606F\uFF1A" + out;
+  }
+  const sameLen = out.match(/原文\s*(\d+)\s*字符\s*·\s*实际送审\s*(\d+)\s*字符/);
+  if (sameLen && sameLen[1] === sameLen[2] && Number(sameLen[1]) > 2e3 && /blocked|未通过|思考|标签|reasoning|engine_label/i.test(out)) {
+    out += "\n\u63D0\u793A\uFF1A\u539F\u6587\u957F\u5EA6\u4E0E\u9001\u5BA1\u957F\u5EA6\u5B8C\u5168\u4E00\u81F4\uFF0C\u8BF4\u660E\u9884\u8BBE\u9762\u677F\u672A\u88AB\u5265\u79BB\uFF08\u5E38\u89C1\u539F\u56E0\u662F\u9884\u8BBE\u672B\u5C3E\u591A\u5199\u4E86\u95ED\u5408\u6807\u7B7E\uFF0C\u6216\u6B63\u6587\u672A\u5305\u5728\u5DF2\u8BC6\u522B\u6807\u7B7E\u5185\uFF09\u3002";
+  }
+  return out;
+}
 function reasonHelp(s) {
   const d = s.detail || "";
   if (s.key.startsWith("alignment") && /超时|请求失败|取消/.test(d))
@@ -59093,12 +59204,58 @@ function parseAffinity(text2, aliases = "") {
 }
 
 // src/hosts/sillytavern/story.ts
-var validAlias = (s) => /^[\p{L}_][\p{L}\d_-]{0,39}$/u.test(s) && !/^(?:story_scene|locator|bbi_image|combat_driver|story_driver|memory_log|wlog|status|affinity|selection|options|think|thinking|analysis|reasoning|script|style|updatevariable|statusplaceholderimpl|jsonpatch)$/i.test(s);
+var validAlias = (s) => /^[\p{L}_][\p{L}\d_-]{0,39}$/u.test(s) && !/^(?:story_scene|locator|bbi_image|combat_driver|story_driver|memory_log|wlog|status|affinity|selection|options|think|thinking|acg_think|analysis|reasoning|script|style|updatevariable|statusplaceholderimpl|jsonpatch)$/i.test(s);
 function formatAliases(format2 = {}, aliases = "") {
   const names5 = panelTags(aliases);
   const safe4 = (s = "") => validAlias(s) && !names5.includes(s.toLowerCase()) ? s.toLowerCase() : "";
   const scene = safe4(format2.scene), status2 = safe4(format2.status);
   return scene && scene === status2 ? { scene: "", status: "" } : { scene, status: status2 };
+}
+function parseExcludeTags(raw2 = "", aliases = "", scene = "", status2 = "") {
+  const names5 = new Set([...panelTags(aliases), scene.toLowerCase(), status2.toLowerCase()].filter(Boolean));
+  const tags = [], invalid2 = [];
+  for (const part of String(raw2 || "").split(/[\s,，、;；]+/).map((s) => s.trim()).filter(Boolean)) {
+    const lower = part.toLowerCase();
+    if (!validAlias(part) || names5.has(lower)) {
+      invalid2.push(part);
+      continue;
+    }
+    if (!tags.includes(lower)) tags.push(lower);
+  }
+  return { tags: tags.slice(0, 16), invalid: invalid2 };
+}
+var HTML_INLINE_TAGS = /^(?:p|br|b|i|u|s|em|strong|span|div|small|sub|sup|font|hr|ul|ol|li|details|summary|blockquote|code|pre|table|thead|tbody|tr|td|th|h[1-6]|ruby|rt|rp|a|img|del|ins|mark|center|time_format|locator|nl|characters|size|section|article|header|footer|aside|nav|main|figure|figcaption|label|input|button|select|option|textarea)$/i;
+var escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function stripBalancedCustom(raw2, custom) {
+  if (!custom.length) return raw2;
+  let text2 = raw2;
+  for (const tag3 of custom) {
+    const safe4 = escapeRegex(tag3);
+    const openRe = new RegExp(`<${safe4}(?:\\s[^<>]*)?>`, "i");
+    const closeRe = new RegExp(`<\\/${safe4}\\s*>`, "i");
+    if (!openRe.test(text2) && !closeRe.test(text2)) continue;
+    const blockRe = new RegExp(`<${safe4}(?:\\s[^<>]*)?>(?:(?!<\\/?${safe4}(?:[\\s/>]))[\\s\\S])*<\\/${safe4}\\s*>`, "gi");
+    const next = text2.replace(blockRe, "");
+    if (openRe.test(next)) return raw2;
+    text2 = next.replace(new RegExp(`<\\/${safe4}\\s*>`, "gi"), "");
+  }
+  return text2.trim() ? text2.replace(/\n{3,}/g, "\n\n").trim() : raw2;
+}
+function detectExtraWrapperTags(raw2, aliases = "", format2 = {}) {
+  const cleaned = storyForReview(raw2, aliases, format2);
+  const { scene, status: status2 } = formatAliases(format2, aliases);
+  const { tags: existing } = parseExcludeTags(format2.exclude, aliases, scene, status2);
+  const skip2 = new Set([...existing, ...panelTags(aliases), scene, status2].filter(Boolean));
+  const found = [];
+  const re = /<([\p{L}_][\p{L}\d_-]{0,39})(?:\s[^<>]*)?>([\s\S]*?)<\/\1\s*>/giu;
+  for (const m of cleaned.matchAll(re)) {
+    const name4 = m[1].toLowerCase();
+    if (skip2.has(name4) || found.includes(name4) || HTML_INLINE_TAGS.test(name4) || !validAlias(name4)) continue;
+    if (!m[2].trim()) continue;
+    found.push(name4);
+    if (found.length >= 6) break;
+  }
+  return found;
 }
 function narrativeIdentity(text2) {
   if (!/<bbi_image\b/i.test(text2)) return text2;
@@ -59116,12 +59273,15 @@ function withoutVariableFooter(text2) {
 }
 function storyForReview(raw2, aliases = "", format2 = {}) {
   const { scene, status: status2 } = formatAliases(format2, aliases);
+  const { tags: customExclude } = parseExcludeTags(format2.exclude, aliases, scene, status2);
   const original = raw2;
   raw2 = withoutVariableFooter(raw2);
   if (/<\/?UpdateVariable\b/i.test(raw2)) return original;
-  if (!/<story_scene[\s>]/i.test(raw2) && (!scene || !raw2.toLowerCase().includes("<" + scene))) return raw2;
-  const extra = [scene, status2].filter(Boolean).map((s) => "|" + s).join("");
-  const tags = new RegExp(String.raw`<(\/?)(story_scene|locator|bbi_image|combat_driver|story_driver|memory_log|wlog|status|${panelTags(aliases).join("|")}|selection|options${extra})(?:\s[^<>]*)?>`, "gi");
+  if (!/<story_scene[\s>]/i.test(raw2) && (!scene || !raw2.toLowerCase().includes("<" + scene))) {
+    return customExclude.length ? stripBalancedCustom(raw2, customExclude) : raw2;
+  }
+  const extra = [scene, status2, ...customExclude].filter(Boolean).map((s) => "|" + escapeRegex(s)).join("");
+  const tags = new RegExp(String.raw`<(\/?)(story_scene|locator|bbi_image|combat_driver|story_driver|memory_log|wlog|status|think|thinking|acg_think|${panelTags(aliases).map(escapeRegex).join("|")}|selection|options${extra})(?:\s[^<>]*)?>`, "gi");
   const parts2 = [];
   const stack = [];
   let cursor = 0;
@@ -59139,6 +59299,10 @@ function storyForReview(raw2, aliases = "", format2 = {}) {
       if (chunk.trim()) parts2.push(chunk);
     }
     if (match[1]) {
+      if (!stack.length && tag3 !== "story_scene" && tag3 !== "locator") {
+        cursor = match.index + match[0].length;
+        continue;
+      }
       if (stack.pop() !== name4) return raw2;
     } else {
       if (tag3 === "story_scene") {
@@ -59157,6 +59321,55 @@ function storyForReview(raw2, aliases = "", format2 = {}) {
   if (stack.length || !hasProse) return raw2;
   parts2.push(raw2.slice(cursor));
   return parts2.join("\n").trim();
+}
+function storyForRetainedReview(raw2, aliases = "", format2 = {}) {
+  const { scene, status: status2 } = formatAliases(format2, aliases);
+  const { tags: customExclude } = parseExcludeTags(format2.exclude, aliases, scene, status2);
+  let text2 = withoutVariableFooter(raw2);
+  text2 = text2.replace(/<!--[\s\S]*?-->/g, "");
+  for (const tag3 of ["thinking", "think", "acg_think", "cot"]) {
+    const reBlock = new RegExp(`<${tag3}(?:\\s[^<>]*)?>[\\s\\S]*?<\\/${tag3}\\s*>`, "gi");
+    text2 = text2.replace(reBlock, "");
+    const closeRe = new RegExp(`<\\/${tag3}\\s*>`, "i");
+    const openRe = new RegExp(`<${tag3}(?:\\s[^<>]*)?>`, "i");
+    const m = closeRe.exec(text2);
+    if (m && !openRe.test(text2.slice(0, m.index))) {
+      const after = text2.slice(m.index + m[0].length).trim();
+      if (after) text2 = after;
+    }
+  }
+  const hidden2 = [
+    "combat_driver",
+    "story_driver",
+    "memory_log",
+    "wlog",
+    "status",
+    "branches",
+    "selection",
+    "options",
+    "bbi_image",
+    "anti_protagonist_halo_protocol",
+    "butterfly_effect_protocol",
+    "h-guide",
+    ...panelTags(aliases),
+    ...status2 ? [status2] : [],
+    ...customExclude
+  ].filter(Boolean);
+  for (let pass = 0; pass < 3; pass++) {
+    const prev = text2;
+    for (const h of hidden2) {
+      const safe4 = escapeRegex(h);
+      const re = new RegExp(`<${safe4}(?:\\s[^<>]*)?>(?:(?!<\\/?${safe4}(?:[\\s/>]))[\\s\\S])*<\\/${safe4}\\s*>`, "gi");
+      text2 = text2.replace(re, "");
+    }
+    if (text2 === prev) break;
+  }
+  const allHidden = [...hidden2, "think", "thinking", "acg_think", "cot"].map(escapeRegex);
+  text2 = text2.replace(new RegExp(`<\\/(?:${allHidden.join("|")})\\s*>`, "gi"), "");
+  const containers = ["story_scene", "content", "locator", "time_format", ...scene ? [scene] : []].map(escapeRegex);
+  text2 = text2.replace(new RegExp(`<\\/?(?:${containers.join("|")})(?:\\s[^<>]*)?>`, "gi"), "\n");
+  text2 = text2.replace(/\n{3,}/g, "\n\n").trim();
+  return text2 || storyForReview(raw2, aliases, format2);
 }
 
 // src/hosts/sillytavern/inference-cost.ts
@@ -59286,8 +59499,9 @@ var StHost = class {
   monitor;
   observeSave;
   verifyToken;
-  reviewText(text2) {
-    return storyForReview(text2, this.settings?.()?.affinityTags, this.promptPolicy?.());
+  reviewText(text2, mode) {
+    const aliases = this.settings?.()?.affinityTags, policy = this.promptPolicy?.();
+    return mode === "retained" ? storyForRetainedReview(text2, aliases, policy) : storyForReview(text2, aliases, policy);
   }
   panelRelations(text2, forRecord = false) {
     const settings = this.settings?.();
@@ -60966,8 +61180,8 @@ function copyKey(avatar, c, target) {
   return "copy-" + sha256(JSON.stringify([avatar, c.sessionId, c.branchId, stem(target)]));
 }
 function snapshot(book, avatar, c, trial) {
-  const { mode, rules: rules2, writing, scene, status: status2 } = policyFor(book, scopeKeys(avatar, c), trial);
-  return { current: { mode, rules: rules2, ...writing ? { writing } : {}, ...scene ? { scene } : {}, ...status2 ? { status: status2 } : {} }, prior: [] };
+  const { mode, rules: rules2, writing, scene, status: status2, exclude } = policyFor(book, scopeKeys(avatar, c), trial);
+  return { current: { mode, rules: rules2, ...writing ? { writing } : {}, ...scene ? { scene } : {}, ...status2 ? { status: status2 } : {}, ...exclude ? { exclude } : {} }, prior: [] };
 }
 function rememberCopy(book, avatar, c, trial, event) {
   const from = event?.sourceTarget, to = event?.targetTarget;
@@ -60996,7 +61210,12 @@ function savePage(book, key2, layer) {
 }
 function checkFormat(p, affinity = "") {
   const safe4 = formatAliases(p, affinity);
-  return safe4.scene !== p.scene.toLowerCase() || safe4.status !== p.status.toLowerCase() ? "\u522B\u540D\u5E94\u4E3A\u4E0D\u540C\u7684\u77ED\u6807\u7B7E\u540D\uFF0C\u4E0D\u5E26\u5C16\u62EC\u53F7\u6216\u7A7A\u683C\uFF0C\u4E0D\u80FD\u5360\u7528\u9ED8\u8BA4\u5B57\u6BB5\u3001\u63A8\u7406\u53CA\u5173\u7CFB\u6807\u7B7E\u3002" : "";
+  if (safe4.scene !== p.scene.toLowerCase() || safe4.status !== p.status.toLowerCase())
+    return "\u522B\u540D\u5E94\u4E3A\u4E0D\u540C\u7684\u77ED\u6807\u7B7E\u540D\uFF0C\u4E0D\u5E26\u5C16\u62EC\u53F7\u6216\u7A7A\u683C\uFF0C\u4E0D\u80FD\u5360\u7528\u9ED8\u8BA4\u5B57\u6BB5\u3001\u63A8\u7406\u53CA\u5173\u7CFB\u6807\u7B7E\u3002";
+  const extra = parseExcludeTags(p.exclude, affinity, safe4.scene, safe4.status);
+  if (extra.invalid.length)
+    return "\u989D\u5916\u5FFD\u7565\u6807\u7B7E\u542B\u65E0\u6548\u9879\uFF08" + extra.invalid.slice(0, 3).join("\u3001") + "\uFF09\uFF1A\u8BF7\u586B\u4E0D\u5E26\u5C16\u62EC\u53F7\u7684\u77ED\u6807\u7B7E\u540D\uFF0C\u7528\u9017\u53F7\u6216\u7A7A\u683C\u5206\u9694\uFF0C\u4E0D\u80FD\u5360\u7528\u9ED8\u8BA4\u5B57\u6BB5\u6216\u63A8\u7406\u6807\u7B7E\u3002";
+  return "";
 }
 function conflicts(p, sample, card3) {
   const warnings = [];
@@ -61935,7 +62154,7 @@ function stepRow(s, i, e, opened) {
     label3(s.key) + " \xB7 " + s.key,
     "\u5F00\u59CB\u4E8E +" + s.at + " ms" + (s.ms != null ? " \xB7 \u8017\u65F6 " + s.ms + " ms" : ""),
     s.budget ? "\u8F93\u51FA\u4E0A\u9650 " + s.budget + " Token" : "",
-    s.detail,
+    issue(s) ? humanizeDetail(s.detail) : s.detail,
     issue(s) ? reasonHelp(s) : "",
     caption(s) ? "\n\u4E8B\u4EF6\u6807\u9898\uFF08\u53EA\u5728\u672C\u9875\u663E\u793A\uFF0C\u4E0D\u5199\u5165\u62A5\u544A\uFF09\n" + caption(s) : ""
   ].filter(Boolean).join("\n");
@@ -62016,6 +62235,7 @@ var MonitorCenter = class {
   lastKey = "";
   epoch = 0;
   current;
+  onOpenPrompts;
   save() {
     try {
       localStorage.setItem(this.storage, JSON.stringify(this.entries.filter((e) => e.ended).slice(0, 20)));
@@ -62191,6 +62411,11 @@ var MonitorCenter = class {
       this.close();
       return;
     }
+    if (act === "open-prompts") {
+      this.close();
+      this.onOpenPrompts?.();
+      return;
+    }
     const e = this.entry;
     if (act === "copy" && e) {
       const ok = await clipboard(report(e), this.dialog);
@@ -62275,7 +62500,7 @@ var MonitorCenter = class {
     const bar = d.querySelector(".bar");
     if (!e) {
       bar.innerHTML = '<div><div class="headline ok">\u7B49\u5F85\u7B2C\u4E00\u6761\u8BB0\u5F55</div><div class="small">' + esc8(this.status()) + "</div></div>";
-      body2.innerHTML = '<div class="box"><b>\u53D1\u6D88\u606F\u540E\uFF0C\u70B9\u8FD9\u91CC\u770B\u5B9E\u65F6\u8FDB\u5EA6</b>\n\u4ECE\u8BFB\u53D6\u8F93\u5165\u5230\u4FDD\u5B58\u56DE\u590D\uFF0C\u6BCF\u4E2A\u5B9E\u9645\u6267\u884C\u7684\u6B65\u9AA4\u90FD\u4F1A\u663E\u793A\u5728\u8FD9\u91CC\u3002\u4E5F\u53EF\u4EE5\u5148\u5728\u300C\u66F4\u591A \u2192 \u8BB0\u5FC6\u534F\u4F5C\u300D\u91CC\u70B9\u300C\u4EC5\u67E5\u6570\u636E\u5E93\u300D\uFF0C\u67E5\u770B\u4E00\u6B21\u4E0D\u8C03\u7528\u6A21\u578B\u7684\u68C0\u7D22\u3002</div><div class="small">\u76D1\u63A7\u4ECE\u672C\u7248\u542F\u7528\u540E\u5F00\u59CB\u8BB0\u5F55\u3002' + (this.storageFailed ? "\u6D4F\u89C8\u5668\u6682\u65F6\u65E0\u6CD5\u4FDD\u5B58\u5386\u53F2\u3002" : "\u672C\u6D4F\u89C8\u5668\u6700\u591A\u4FDD\u7559 20 \u6B21\u8BB0\u5F55\u3002") + "</div>";
+      body2.innerHTML = '<div class="box"><b>\u53D1\u6D88\u606F\u540E\uFF0C\u70B9\u8FD9\u91CC\u770B\u5B9E\u65F6\u8FDB\u5EA6</b>\n\u4ECE\u8BFB\u53D6\u8F93\u5165\u5230\u4FDD\u5B58\u56DE\u590D\uFF0C\u6BCF\u4E2A\u5B9E\u9645\u6267\u884C\u7684\u6B65\u9AA4\u90FD\u4F1A\u663E\u793A\u5728\u8FD9\u91CC\u3002\u4E5F\u53EF\u4EE5\u5148\u5728\u300C\u4E16\u754C\u7EC7\u673A \u2192 \u8BB0\u5FC6\u534F\u4F5C\u300D\u91CC\u70B9\u300C\u4EC5\u67E5\u6570\u636E\u5E93\u300D\uFF0C\u67E5\u770B\u4E00\u6B21\u4E0D\u8C03\u7528\u6A21\u578B\u7684\u68C0\u7D22\u3002</div><div class="small">\u76D1\u63A7\u4ECE\u672C\u7248\u542F\u7528\u540E\u5F00\u59CB\u8BB0\u5F55\u3002' + (this.storageFailed ? "\u6D4F\u89C8\u5668\u6682\u65F6\u65E0\u6CD5\u4FDD\u5B58\u5386\u53F2\u3002" : "\u672C\u6D4F\u89C8\u5668\u6700\u591A\u4FDD\u7559 20 \u6B21\u8BB0\u5F55\u3002") + "</div>";
       return;
     }
     const live = pending(e), primary = live.at(-1), issues = e.steps.filter(issue).length;
@@ -62302,7 +62527,10 @@ var MonitorCenter = class {
     else {
       const first = firstIssue(e), problem2 = e.steps[first];
       if (this.tab === 0) {
-        if (problem2 || e.reason) html += `<div class="box ${stopped(e) ? "problem" : "warn"}">${e.reason ? "<b>\u505C\u6B62\u4F4D\u7F6E \xB7 " + esc8(label3(e.stop || "operation")) + "</b>\n" + esc8(e.reason.slice(0, 360)) + "\n" : ""}${problem2 ? "<b>" + (problem2.state === "fixed" ? "\u9996\u6B21\u4FEE\u6B63" : "\u9996\u6B21\u5F02\u5E38") + " \xB7 #" + (first + 1) + " " + esc8(label3(problem2.key)) + "</b>\n" + esc8((problem2.detail || "").slice(0, 220)) + '\n<button class="jump" data-do="jump">\u5B9A\u4F4D\u8FD9\u4E00\u6B65 \u2193</button>' : ""}</div>`;
+        if (problem2 || e.reason) {
+          const tagHint = isTagOrThinkingIssue(e) && this.onOpenPrompts ? ' <button class="jump" data-do="open-prompts">\u53BB\u63D0\u793A\u8BCD\u7BA1\u7406\u8C03\u6574\u6807\u7B7E \u203A</button>' : "";
+          html += `<div class="box ${stopped(e) ? "problem" : "warn"}">${e.reason ? "<b>\u505C\u6B62\u4F4D\u7F6E \xB7 " + esc8(label3(e.stop || "operation")) + "</b>\n" + esc8(humanizeDetail(e.reason).slice(0, 360)) + "\n" : ""}${problem2 ? "<b>" + (problem2.state === "fixed" ? "\u9996\u6B21\u4FEE\u6B63" : "\u9996\u6B21\u5F02\u5E38") + " \xB7 #" + (first + 1) + " " + esc8(label3(problem2.key)) + "</b>\n" + esc8(humanizeDetail(problem2.detail || "").slice(0, 260)) + '\n<button class="jump" data-do="jump">\u5B9A\u4F4D\u8FD9\u4E00\u6B65 \u2193</button>' + tagHint : ""}</div>`;
+        }
       } else html += '<div class="box small">\u5F53\u524D\u8FDE\u63A5 \xB7 ' + esc8(this.status()) + "\n\u4EE5\u4E0B\u4E3A\u6240\u9009\u64CD\u4F5C\u5F53\u65F6\u7684\u7B5B\u9009\u548C\u7CBE\u7B80\u8BB0\u5F55\u3002</div>";
       const groups3 = ["\u8FDB\u884C\u4E2D", "\u9700\u8981\u5904\u7406", "\u91CD\u8BD5\u3001\u56DE\u9000\u4E0E\u4FEE\u6B63", "\u5DF2\u7ED3\u675F"];
       let last2 = -1;
@@ -62844,7 +63072,7 @@ function showRecall(host2, engine2) {
           <button>\u8BD5\u8DD1\u4E13\u9879\u53EC\u56DE</button>
           <button class="ce-stop" hidden>\u505C\u6B62\u8BD5\u8DD1</button>
         </div>
-        <small>\u67E5\u5E93\u4E0D\u8C03\u7528\u6A21\u578B\u3002\u4E13\u9879\u53EC\u56DE\u4F1A\u6309\u91CF\u8BA1\u8D39\uFF0C\u4E24\u8005\u90FD\u4E0D\u4F1A\u53D1\u9001\u5267\u60C5\u3002</small>
+        <small>\u67E5\u5E93\u53EA\u68C0\u7D22\u5DF2\u7ED1\u5B9A\u5230\u5F53\u524D\u804A\u5929\u7684\u4E8B\u4EF6\u4E0E\u5386\u53F2\u5305\uFF08\u4E0D\u542B\u4E16\u754C\u89E3\u6790\u4E2D\u5FC3\u91CC\u5C1A\u672A\u540C\u6B65\u7684\u8349\u7A3F\uFF09\uFF0C\u4E0D\u8C03\u7528\u6A21\u578B\u3002\u4E13\u9879\u53EC\u56DE\u4F1A\u6309\u91CF\u8BA1\u8D39\uFF0C\u4E24\u8005\u90FD\u4E0D\u4F1A\u53D1\u9001\u5267\u60C5\u3002</small>
         <div data-preview aria-live="polite"></div>
       </div>
       <h3>\u6700\u8FD1\u4E00\u6B21\u68C0\u7D22</h3><section aria-live="polite"></section>
@@ -63361,7 +63589,7 @@ async function booksForCard() {
   }
   const books = [];
   const add2 = (name4, role2, selected = false, embedded2) => {
-    if (typeof name4 === "string" && name4.trim() && !books.some((b) => b.name === name4)) books.push({ name: name4, role: role2, selected, embedded: embedded2 });
+    if (typeof name4 === "string" && name4.trim() && !/^__[^_].*__$/.test(name4.trim()) && !books.some((b) => b.name === name4)) books.push({ name: name4, role: role2, selected, embedded: embedded2 });
   };
   const data = ch.data || {};
   const main = data.extensions?.world;
@@ -63371,7 +63599,7 @@ async function booksForCard() {
   for (const name4 of collectExtraWorldNames(ch, wi)) add2(name4, "\u89D2\u8272\u9644\u52A0", true);
   const fields2 = [["\u89D2\u8272\u63CF\u8FF0", data.description ?? ch.description], ["\u6027\u683C", data.personality ?? ch.personality], ["\u573A\u666F", data.scenario ?? ch.scenario]].filter(([, content]) => typeof content === "string" && content.trim()).map(([comment, content], uid) => ({ uid, comment, content }));
   if (fields2.length) add2("\u3014\u89D2\u8272\u5361\u6B63\u6587\u3015", "\u89D2\u8272\u5361", false, fields2);
-  for (const name4 of collectChatWorldNames(c, wi)) add2(name4, "\u672C\u804A\u5929");
+  for (const name4 of collectChatWorldNames(c, wi)) add2(name4, "\u672C\u804A\u5929", true);
   for (const name4 of wi.selected_world_info || []) add2(name4, "\u5168\u5C40");
   try {
     const ext = c.chatCompletionSettings?.extensions;
@@ -64685,7 +64913,7 @@ function modelChoices() {
   }
   return options2;
 }
-function preferences2(scope2, value) {
+function preferences2(scope2, value, fallbackModel) {
   const settings = panelStore("workshop." + scope2);
   try {
     if (value) {
@@ -64696,7 +64924,7 @@ function preferences2(scope2, value) {
     if (typeof saved?.model === "string" && ["tools", "native", "json", "read"].includes(saved.mode)) return saved;
   } catch {
   }
-  return value || { ...defaults2 };
+  return value || { ...defaults2, ...fallbackModel ? { model: fallbackModel } : {} };
 }
 var str2 = { type: "string" };
 var start = { type: "integer", minimum: 0 };
@@ -65736,9 +65964,11 @@ function openPrompts(host2, engine2, settings) {
       <details class="cp-format"><summary>\u6B63\u6587\u4E0E\u72B6\u6001\u680F\u6807\u7B7E</summary>
         <div class="cp-pair"><label>\u6B63\u6587\u522B\u540D<input maxlength="40" id="cp-scene" placeholder="\u4F8B\u5982 content"></label>
         <label>\u72B6\u6001\u680F\u522B\u540D<input maxlength="40" id="cp-status" placeholder="\u4F8B\u5982 player_status"></label></div>
-        <small>\u6BCF\u9879\u586B\u4E00\u4E2A\u6807\u7B7E\u540D\u3002\u4FDD\u7559 story_scene \u548C status\u3002\u4EC5\u5206\u79BB\u5B8C\u6574\u7684\u5DF2\u77E5\u533A\u5757\uFF0C\u5B58\u6863\u539F\u6587\u4E0D\u53D8\u3002</small>
+        <div class="cp-pair"><label>\u989D\u5916\u5FFD\u7565\u6807\u7B7E<input maxlength="200" id="cp-exclude" placeholder="\u4F8B\u5982 silu, weizhi\uFF08\u9017\u53F7\u6216\u7A7A\u683C\u5206\u9694\uFF09"></label></div>
+        <small>\u522B\u540D\u5404\u586B\u4E00\u4E2A\u77ED\u6807\u7B7E\u540D\uFF1B\u989D\u5916\u5FFD\u7565\u6807\u7B7E\u7528\u4E8E\u6392\u9664\u4E16\u754C\u4E66\u6216\u9884\u8BBE\u9644\u5E26\u7684\u975E\u6B63\u6587\u533A\u5757\uFF08\u5982\u601D\u8DEF\u3001\u4F4D\u7F6E\u9762\u677F\uFF09\uFF0C\u4E0D\u5E26\u5C16\u62EC\u53F7\u3002\u5B58\u6863\u539F\u6587\u4E0D\u53D8\u3002</small>
         <div class="cp-sample"></div></details>
       <div class="cp-alert" role="status"></div>
+      <div class="cp-quick" hidden></div>
       <div class="cp-tabs" role="group" aria-label="\u9884\u89C8\u5185\u5BB9">
         <button data-tab="next">\u751F\u6548\u9884\u89C8</button><button data-tab="old">\u539F\u7248</button>
         <button data-tab="last">\u6700\u8FD1\u8BF7\u6C42</button><button data-tab="archive">\u5176\u4ED6\u6A21\u677F</button>
@@ -65753,7 +65983,8 @@ function openPrompts(host2, engine2, settings) {
   const cmd = (id2) => find('[data-cmd="' + id2 + '"]');
   const note2 = find("#cp-note"), scope2 = select("scope"), mode = select("mode"), single = select("rule"), sub = select("sub"), mobile = select("mobile");
   const writing = find("#cp-writing");
-  const scene = find("#cp-scene"), status2 = find("#cp-status");
+  const scene = find("#cp-scene"), status2 = find("#cp-status"), exclude = find("#cp-exclude");
+  const formatDetails = find(".cp-format"), quick = find(".cp-quick");
   const main = find(".cp-main"), pre = find("pre"), feedback = find("footer span"), overlay = find(".cp-confirm"), body2 = find(".cp-confirm section>div");
   let k = "story", tab = "next", key2 = keys4.at(-1), draft = {}, start2 = "", version = "";
   let decision;
@@ -65792,15 +66023,60 @@ function openPrompts(host2, engine2, settings) {
   function render() {
     const p = policy(), enabled2 = promptMode(p, k);
     const warn = conflicts(p, sample, cardText);
-    const bad = checkFormat(p, host2.settings()?.affinityTags);
+    const affinity = host2.settings()?.affinityTags || "";
+    const bad = checkFormat(p, affinity);
     if (bad) warn.unshift(bad);
+    let extraDetected = [];
+    let needGuided = false;
+    if (sample) {
+      const structured = /<(?:story_scene|status|selection|affinity|story_driver|player_status|UpdateVariable)\b/i.test(sample);
+      const storyMode = p.rules.story?.mode ?? p.mode, repairMode = p.rules.repair?.mode ?? p.mode;
+      needGuided = structured && (storyMode === "legacy" || repairMode === "legacy");
+      extraDetected = detectExtraWrapperTags(sample, affinity, p);
+    }
     if (k === "story" && sample) {
-      const prose2 = storyForReview(sample, host2.settings()?.affinityTags, p);
+      const prose2 = storyForReview(sample, affinity, p);
       const split = prose2 !== sample;
       find(".cp-sample").textContent = "\u6700\u8FD1\u4E00\u6761\u56DE\u590D \xB7 " + (split ? "\u5BA1\u6838\u526F\u672C " + count(sample.length) + " \u2192 " + count(prose2.length) + " \u5B57\u7B26" : "\u4FDD\u7559\u5168\u6587\u5BA1\u6838");
       if (!split && /<(?:status|story_driver|player_status|affinity|selection)[\s>]/i.test(sample)) warn.push("\u6700\u8FD1\u56DE\u590D\u4E2D\u4ECD\u6709\u9762\u677F\u8FDB\u5165\u5BA1\u6838\uFF0C\u8BF7\u5C55\u5F00\u4E0A\u65B9\u6807\u7B7E\u8BBE\u7F6E\uFF0C\u6838\u5BF9\u6B63\u6587\u8FB9\u754C\u3002");
+      if (extraDetected.length) warn.push("\u6700\u8FD1\u56DE\u590D\u4E2D\u68C0\u6D4B\u5230\u53EF\u80FD\u5C5E\u4E8E\u9884\u8BBE\u6216\u4E16\u754C\u4E66\u7684\u533A\u5757\u6807\u7B7E\uFF1A" + extraDetected.map((t2) => "<" + t2 + ">").join("\u3001") + "\u3002\u5982\u975E\u6B63\u6587\uFF0C\u53EF\u4E00\u952E\u52A0\u5165\u300C\u989D\u5916\u5FFD\u7565\u6807\u7B7E\u300D\u907F\u514D\u8BEF\u62E6\u3002");
     }
     find(".cp-alert").textContent = warn.slice(0, 4).join("\n");
+    quick.replaceChildren();
+    if (needGuided) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "cp-quick-btn";
+      b.textContent = "\u4E00\u952E\u5207\u5230\u534F\u4F5C\u53D9\u4E8B\uFF08\u4FDD\u9762\u677F\uFF09";
+      b.onclick = () => {
+        draft.mode = "guided";
+        if (draft.rules?.story?.mode === "legacy") {
+          delete draft.rules.story.mode;
+          if (!draft.rules.story.note) delete draft.rules.story;
+        }
+        if (draft.rules?.repair?.mode === "legacy") {
+          delete draft.rules.repair.mode;
+          if (!draft.rules.repair.note) delete draft.rules.repair;
+        }
+        if (draft.rules && !Object.keys(draft.rules).length) delete draft.rules;
+        refresh();
+      };
+      quick.append(b);
+    }
+    if (extraDetected.length) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "cp-quick-btn";
+      b.textContent = "\u5FFD\u7565\u68C0\u6D4B\u5230\u7684\u6807\u7B7E\uFF08" + extraDetected.join(", ") + "\uFF09";
+      b.onclick = () => {
+        const cur = parseExcludeTags(draft.exclude || "", affinity, draft.scene || "", draft.status || "").tags;
+        draft.exclude = [.../* @__PURE__ */ new Set([...cur, ...extraDetected])].join(", ");
+        formatDetails.open = true;
+        refresh();
+      };
+      quick.append(b);
+    }
+    quick.hidden = !quick.childElementCount;
     find(".cp-applied").textContent = (camp?.enabled ? "\u672C\u5C40" : "\u9ED8\u8BA4") + " \xB7 " + modeNames[p.mode] + (changed2() ? " \xB7 \u8349\u7A3F" : "");
     find(".cp-caption").textContent = titles2[k];
     find(".cp-heading strong").textContent = promptStages[k];
@@ -65846,6 +66122,7 @@ function openPrompts(host2, engine2, settings) {
     note2.value = r?.note || "";
     scene.value = draft.scene || "";
     status2.value = draft.status || "";
+    exclude.value = draft.exclude || "";
     find(".cp-format").hidden = find(".cp-writing").hidden = k !== "story";
     writing.value = draft.writing || "";
     writing.placeholder = defaultWriting;
@@ -65941,7 +66218,7 @@ function openPrompts(host2, engine2, settings) {
     changeWriting();
     writing.focus();
   };
-  for (const [el, name4] of [[scene, "scene"], [status2, "status"]]) el.oninput = () => {
+  for (const [el, name4] of [[scene, "scene"], [status2, "status"], [exclude, "exclude"]]) el.oninput = () => {
     if (el.value.trim()) draft[name4] = el.value.trim();
     else delete draft[name4];
     render();
@@ -65978,7 +66255,7 @@ function openPrompts(host2, engine2, settings) {
       scopeText,
       before.mode !== draft.mode ? "\u9ED8\u8BA4\u65B9\u6848\u6539\u4E3A" + (draft.mode ? modeNames[draft.mode] : "\u7EE7\u627F") : "",
       changedSteps.length ? "\u8C03\u6574\u6B65\u9AA4 \xB7 " + changedSteps.join("\u3001") : "",
-      before.scene !== draft.scene || before.status !== draft.status ? "\u66F4\u65B0\u6807\u7B7E\u8BC6\u522B\u89C4\u5219" : "",
+      before.scene !== draft.scene || before.status !== draft.status || before.exclude !== draft.exclude ? "\u66F4\u65B0\u6807\u7B7E\u8BC6\u522B\u89C4\u5219" : "",
       before.writing !== draft.writing ? "\u66F4\u65B0\u6B63\u6587\u5199\u4F5C\u89C4\u5219" : "",
       "\u8BBE\u7F6E\u968F\u9152\u9986\u8D26\u6237\u4FDD\u5B58\u3002\u4ECE\u4E0B\u4E00\u6B21\u8BF7\u6C42\u751F\u6548\uFF0C\u4E0D\u4F1A\u6539\u5199\u65E7\u6D88\u606F\u6216\u91CD\u65B0\u8BF7\u6C42\u6A21\u578B\u3002"
     ];
@@ -66191,10 +66468,15 @@ function snapshot2(engine2, bridge) {
     ].filter(Boolean).join(" \xB7 ");
     return { ...x, description, first, last: last2 };
   }) : [];
+  const order = c.originalOrder, prog = order ? engine2.originalProgress() : null;
+  const nextRank = order && prog && prog.at < order.ids.length ? prog.at + 1 : void 0;
+  const nextId2 = nextRank ? order.ids[nextRank - 1] : void 0;
+  const nextTitle = nextId2 ? c.originalLine?.find((r) => r.id === nextId2)?.title : void 0;
   return {
     date: date3,
     time: (now === clock.lo && clock.hi !== clock.lo ? "\u7EA6 " : "") + time,
     names: names5,
+    nextBeat: nextRank && nextTitle ? { rank: nextRank, total: order.ids.length, title: nextTitle } : void 0,
     player: player && (profile3?.personaName || index.entityName(player)),
     bag,
     wallets: assets.accounts.filter((a) => a.owner === player),
@@ -66205,7 +66487,7 @@ function balance(cents) {
   const [units, fraction] = amountText(cents).split(".");
   return units.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (fraction === "00" ? "" : "." + fraction);
 }
-function mountOverview2(engine2, assets, read2, openBridge, reference) {
+function mountOverview2(engine2, assets, read2, openBridge, reference, nav) {
   const root = document.createElement("aside");
   root.id = "ce-overview";
   root.hidden = true;
@@ -66215,10 +66497,12 @@ function mountOverview2(engine2, assets, read2, openBridge, reference) {
     <div class="co-head"><b title="\u62D6\u52A8\u6807\u9898\u680F\u79FB\u52A8">${symbol("grip")}\u672C\u5C40\u901F\u89C8</b>
       <button type="button" data-reset aria-label="\u590D\u4F4D\u60AC\u6D6E\u7A97" title="\u6062\u590D\u9ED8\u8BA4\u4F4D\u7F6E">${symbol("refresh")}</button>
       <button type="button" data-hide aria-label="\u6536\u8D77\u672C\u5C40\u901F\u89C8" title="\u6536\u6210\u5C0F\u7A97">${symbol("minimize")}</button>
-      <button type="button" data-off aria-label="\u5173\u95ED\u60AC\u6D6E\u7A97" title="\u5B8C\u5168\u9690\u85CF\uFF0C\u53EF\u4ECE\u66F4\u591A\u91CD\u65B0\u5F00\u542F">${symbol("close")}</button></div>
+      <button type="button" data-off aria-label="\u5173\u95ED\u60AC\u6D6E\u7A97" title="\u5B8C\u5168\u9690\u85CF\uFF0C\u53EF\u4ECE\u300C\u4E16\u754C\u7EC7\u673A\u300D\u91CD\u65B0\u5F00\u542F">${symbol("close")}</button></div>
     <div class="co-scroll">
-      <section class="co-clock"><div><span>${symbol("clock")}\u5267\u60C5\u65F6\u95F4</span><strong data-time></strong></div>
+      <section class="co-clock" role="button" tabindex="0" data-clock-jump title="\u70B9\u51FB\u6253\u5F00\u4E16\u754C\u7EBF"><div><span>${symbol("clock")}\u5267\u60C5\u65F6\u95F4</span><strong data-time></strong></div>
         <div><b data-date></b><small data-local></small></div></section>
+      <section data-next-beat hidden><button type="button" class="co-link" data-order>${symbol("clock")}\u4E0B\u4E00\u5E55<small data-beat-rank></small>${symbol("arrow")}</button>
+        <div class="co-beat-title"></div></section>
       <section><button type="button" class="co-link" data-monitor>${symbol("monitor")}\u6A21\u578B\u8BF7\u6C42<small>\u8FD0\u884C\u76D1\u63A7</small>${symbol("arrow")}</button>
         <div class="co-run"><div class="co-status"><b role="status"></b><time></time></div>
           <div class="co-phases"></div><div class="co-calls"></div></div></section>
@@ -66281,8 +66565,14 @@ function mountOverview2(engine2, assets, read2, openBridge, reference) {
     dirty = false;
     el("[data-date]").textContent = data?.date || "\u6838\u5BF9\u4E2D";
     el("[data-time]").textContent = data?.time || "--:--";
+    const beatBox = el("[data-next-beat]");
+    beatBox.hidden = !data?.nextBeat;
+    if (data?.nextBeat) {
+      el("[data-beat-rank]").textContent = "\u7B2C " + data.nextBeat.rank + " / " + data.nextBeat.total + " \u5E55";
+      el(".co-beat-title").textContent = data.nextBeat.title;
+    }
     el("[data-count]").textContent = data?.names ? "\u540C\u884C " + data.names.length + " \u4EBA" : "";
-    el(".co-cast").innerHTML = data?.names?.length ? data.names.map((n) => "<span>" + esc9(n) + "</span>").join("") : data?.names ? "\u5F53\u524D\u53EA\u6709\u73A9\u5BB6" : "\u672C\u8F6E\u5C1A\u672A\u786E\u8BA4";
+    el(".co-cast").innerHTML = data?.names?.length ? data.names.map((n) => '<button type="button" class="co-cast-chip" data-cast="' + esc9(n) + '" title="\u70B9\u51FB\u5728\u4E16\u754C\u7EBF\u4E2D\u7B5B\u9009\u8BE5\u89D2\u8272">' + esc9(n) + "</button>").join("") : data?.names ? "\u5F53\u524D\u53EA\u6709\u73A9\u5BB6" : "\u672C\u8F6E\u5C1A\u672A\u786E\u8BA4";
     const cardMoney = data?.player && !bridge?.money && !data.wallets.length && ref?.wallets.length;
     const cardItems = data?.player && !bridge?.items && !data.bag.length && ref?.items.length;
     const source = "\u539F\u5361\u53EA\u8BFB \xB7 #" + ref?.floor;
@@ -66389,6 +66679,19 @@ function mountOverview2(engine2, assets, read2, openBridge, reference) {
   };
   el("[data-monitor]").onclick = () => center2?.show();
   el("[data-bridge]").onclick = () => openBridge?.();
+  el("[data-order]").onclick = () => nav?.order?.();
+  const clockBox = el("[data-clock-jump]");
+  clockBox.onclick = () => nav?.graph?.();
+  clockBox.onkeydown = (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      nav?.graph?.();
+    }
+  };
+  el(".co-cast").onclick = (e) => {
+    const chip5 = e.target.closest("[data-cast]");
+    if (chip5?.dataset.cast) nav?.graph?.({ panel: "list", query: chip5.dataset.cast });
+  };
   function update(next) {
     if (center2 === next) {
       if (center2) schedule();
@@ -66561,7 +66864,9 @@ function parsePanel(text2, tag3) {
   }
   const out = /* @__PURE__ */ Object.create(null), seen = /* @__PURE__ */ new Set();
   for (const s of raw2.split(/\r?\n/)) {
-    const match = s.trim().replace(/^[^\p{L}\p{N}_]+/u, "").match(/^([^:：=|｜]{1,64}?)\s*[:：=]\s*(.+)$/u);
+    const trimmed = s.trim();
+    const bracket = trimmed.match(/^[【\[]([^【】\[\]\r\n]{1,64}?)[】\]]\s*[:：=]?\s*(.+)$/u);
+    const match = bracket || trimmed.replace(/^[^\p{L}\p{N}_]+/u, "").match(/^([^:：=|｜]{1,64}?)\s*[:：=]\s*(.+)$/u);
     if (!match) continue;
     const k = match[1].trim(), v = match[2].trim();
     if (!validPart(k) || !v) continue;
@@ -68462,7 +68767,7 @@ function storyCatalogue(pane, rows, saved, classes, current) {
   const ordered = all.filter((x) => x.rank).sort((a, b) => a.rank - b.rank);
   const kinds2 = ["all", "main", "side", "past", "fiction", "rule", "unknown"];
   let scope2 = ordered.length ? ordered : all, selected = "all", index = 0;
-  pane.innerHTML = `<aside><b>\u5206\u7C7B\u4E0E\u8349\u7A3F\uFF08\u672A\u5199\u5165\uFF09 \xB7 \u542B\u5267\u900F</b>
+  pane.innerHTML = `<aside><b>\u5168\u90E8\u5206\u7C7B\u603B\u89C8\uFF08\u53EA\u8BFB\uFF09 \xB7 \u542B\u5267\u900F</b>
     <p>\u672C\u673A\u53EA\u8BFB\u67E5\u770B\uFF0C\u4E0D\u8C03\u7528\u6A21\u578B\uFF0C\u4E5F\u4E0D\u4F1A\u5199\u5165\u5F53\u524D\u751F\u6548\u63A8\u8FDB\u961F\u5217\u3002\u4FDD\u7559\u987A\u4F4D\u3001\u8FDB\u5EA6\u548C\u672A\u4FDD\u5B58\u7684\u8349\u7A3F\u3002</p>
     <div class="oo-kinds" role="group" aria-label="\u6309\u5267\u60C5\u5206\u7C7B\u7B5B\u9009">${kinds2.map((k) => `<button type="button" data-kind="${k}">${k === "all" ? "\u5168\u90E8\u5206\u7C7B" : storyLabels[k]}<b></b></button>`).join("")}</div>
     </aside><section class="oo-gallery"><div class="oo-tools">
@@ -68558,12 +68863,11 @@ function sideLinesView(pane, rows, campaign, engine2, baseline, current) {
     <div class="oo-kinds" role="group" aria-label="\u6309\u652F\u7EBF\u72B6\u6001\u7B5B\u9009">${statuses.map((s) => `<button type="button" data-status="${s}">${s === "all" ? "\u5168\u90E8\u72B6\u6001" : sideStatusLabels[s]}<b></b></button>`).join("")}</div>
     </aside><section class="oo-gallery"><div class="oo-tools">
       <input type="search" aria-label="\u641C\u7D22\u72EC\u7ACB\u652F\u7EBF" placeholder="\u641C\u7D22\u652F\u7EBF\u6807\u9898\u3001\u6458\u8981\u6216\u6765\u6E90">
-      <select aria-label="\u6309\u72B6\u6001\u7B5B\u9009\u652F\u7EBF">${statuses.map((s) => `<option value="${s}">${s === "all" ? "\u5168\u90E8\u72B6\u6001" : sideStatusLabels[s]}</option>`).join("")}</select>
       <small>\u6BCF\u9875\u663E\u793A ${sidePageSize} \u6761\uFF0C\u4EC5\u53EA\u8BFB\u5C55\u793A\u5F53\u524D\u8FDB\u5EA6\u3002</small>
     </div><div class="oo-list"></div><nav aria-label="\u652F\u7EBF\u7FFB\u9875"><button type="button">\u4E0A\u4E00\u9875</button>
       <small aria-live="polite"></small><button type="button">\u4E0B\u4E00\u9875</button></nav></section>`;
   const buttons = Array.from(pane.querySelectorAll(".oo-kinds button"));
-  const search2 = pane.querySelector("input"), select = pane.querySelector("select");
+  const search2 = pane.querySelector("input");
   const list2 = pane.querySelector(".oo-list"), nav = pane.querySelector("nav");
   const [prev, next] = Array.from(nav.querySelectorAll("button"));
   function render() {
@@ -68588,7 +68892,7 @@ function sideLinesView(pane, rows, campaign, engine2, baseline, current) {
       ${c.line.summary ? `<p>${esc11(c.line.summary)}</p>` : ""}
       ${c.reason ? `<small>${esc11(c.reason)}</small>` : ""}
       ${c.line.source ? `<small>\u6765\u6E90\u3000${esc11(c.line.source)}</small>` : ""}
-    </article>`).join("") || "<p>\u6682\u65E0\u7B26\u5408\u6761\u4EF6\u7684\u72EC\u7ACB\u652F\u7EBF\u3002</p>";
+    </article>`).join("") || (cards.length ? "<p>\u5F53\u524D\u7B5B\u9009\u4E0B\u6CA1\u6709\u5339\u914D\u7684\u72EC\u7ACB\u652F\u7EBF\u3002</p>" : "<p>\u672C\u5C40\u539F\u4F5C\u7EBF\u6682\u672A\u62C6\u5206\u51FA\u72EC\u7ACB\u652F\u7EBF\u3002\u82E5\u4E16\u754C\u4E66\u5305\u542B\u540C\u4F34\u4EFB\u52A1\u3001\u6D3B\u52A8\u6216\u652F\u7EBF\u5267\u60C5\uFF0C\u53EF\u5728\u300C\u4E16\u754C\u4E66\u89E3\u6790 \u2192 AI \u7F16\u6392\u539F\u4F5C\u7EBF\u300D\u5F52\u7C7B\u4E3A\u652F\u7EBF\u540E\u81EA\u52A8\u6C47\u603B\u5230\u8FD9\u91CC\u3002</p>");
     list2.scrollTop = 0;
   }
   let timer = null;
@@ -68600,16 +68904,10 @@ function sideLinesView(pane, rows, campaign, engine2, baseline, current) {
   };
   buttons.forEach((button3, i) => button3.onclick = () => {
     clear();
-    filter = select.value = statuses[i];
+    filter = statuses[i];
     page = 0;
     render();
   });
-  select.onchange = () => {
-    clear();
-    filter = select.value;
-    page = 0;
-    render();
-  };
   search2.oninput = () => {
     clear();
     page = 0;
@@ -68631,7 +68929,7 @@ function sideLinesView(pane, rows, campaign, engine2, baseline, current) {
   render();
   return clear;
 }
-function openOriginalOrder(engine2) {
+function openOriginalOrder(engine2, openWorldline) {
   if (document.getElementById("ce-original-order")) return;
   const dialog = document.createElement("dialog");
   dialog.id = "ce-original-order";
@@ -68741,11 +69039,12 @@ function openOriginalOrder(engine2) {
       const pane = document.createElement("main");
       pane.className = mode === "inspect" ? "oo-catalogue" : "oo-catalogue oo-sides";
       const heading2 = dialog.querySelector("#oo-heading");
-      heading2.textContent = mode === "inspect" ? "\u5206\u7C7B\u4E0E\u8349\u7A3F\uFF08\u672A\u5199\u5165\uFF09" : "\u72EC\u7ACB\u652F\u7EBF";
-      inspect.textContent = mode === "inspect" ? "\u8FD4\u56DE\u751F\u6548\u961F\u5217" : "\u5206\u7C7B\u4E0E\u8349\u7A3F\uFF08\u672A\u5199\u5165\uFF09";
+      heading2.textContent = mode === "inspect" ? "\u5168\u90E8\u5206\u7C7B\u603B\u89C8\uFF08\u53EA\u8BFB\uFF09" : "\u72EC\u7ACB\u652F\u7EBF";
+      inspect.textContent = mode === "inspect" ? "\u8FD4\u56DE\u751F\u6548\u961F\u5217" : "\u5168\u90E8\u5206\u7C7B\u603B\u89C8\uFF08\u53EA\u8BFB\uFF09";
       inspect.setAttribute("aria-pressed", String(mode === "inspect"));
       sideBtn.textContent = mode === "sides" ? "\u8FD4\u56DE\u751F\u6548\u961F\u5217" : "\u72EC\u7ACB\u652F\u7EBF";
       sideBtn.setAttribute("aria-pressed", String(mode === "sides"));
+      footer.hidden = true;
       dialog.classList.add("oo-inspecting");
       const offsets = [main, ...main.querySelectorAll("aside,.oo-list")].map((el) => [el, el.scrollTop]);
       main.replaceWith(pane);
@@ -68769,10 +69068,11 @@ function openOriginalOrder(engine2) {
         activeOverlay = null;
         pane.replaceWith(main);
         heading2.textContent = "\u751F\u6548\u63A8\u8FDB\u961F\u5217\uFF08\u5DF2\u4FDD\u5B58\uFF09";
-        inspect.textContent = "\u5206\u7C7B\u4E0E\u8349\u7A3F\uFF08\u672A\u5199\u5165\uFF09";
+        inspect.textContent = "\u5168\u90E8\u5206\u7C7B\u603B\u89C8\uFF08\u53EA\u8BFB\uFF09";
         inspect.setAttribute("aria-pressed", "false");
         sideBtn.textContent = "\u72EC\u7ACB\u652F\u7EBF";
         sideBtn.setAttribute("aria-pressed", "false");
+        footer.hidden = false;
         dialog.classList.remove("oo-inspecting");
         offsets.forEach(([el, y]) => {
           el.scrollTop = y;
@@ -68843,8 +69143,9 @@ function openOriginalOrder(engine2) {
     }
     function edit() {
       clearEditTimer();
+      footer.hidden = false;
       inspect.hidden = sideBtn.hidden = false;
-      inspect.textContent = "\u5206\u7C7B\u4E0E\u8349\u7A3F\uFF08\u672A\u5199\u5165\uFF09";
+      inspect.textContent = "\u5168\u90E8\u5206\u7C7B\u603B\u89C8\uFF08\u53EA\u8BFB\uFF09";
       inspect.setAttribute("aria-pressed", "false");
       sideBtn.textContent = "\u72EC\u7ACB\u652F\u7EBF";
       sideBtn.setAttribute("aria-pressed", "false");
@@ -68859,7 +69160,7 @@ function openOriginalOrder(engine2) {
       const phaseOf = (row2) => preview3.phases.get(row2.id) ?? (referenceOnly(row2) ? "reference" : fixedDate(row2) ? "fixed" : "extra");
       const all = ids.map((id2) => byId.get(id2)).filter((r) => !!r);
       main.innerHTML = `<aside>
-        <b>${baseline && !changed2() ? "\u751F\u6548\u63A8\u8FDB\u961F\u5217\uFF08\u5DF2\u4FDD\u5B58\uFF09" : "\u5206\u7C7B\u4E0E\u8349\u7A3F\uFF08\u672A\u5199\u5165\uFF09"}</b>
+        <b>${baseline && !changed2() ? "\u751F\u6548\u63A8\u8FDB\u961F\u5217\uFF08\u5DF2\u4FDD\u5B58\uFF09" : "\u8349\u7A3F\u9884\u89C8\uFF08\u672A\u5199\u5165\uFF09"}</b>
         <p>\u6309\u987A\u4F4D\u65F6\uFF0C\u5267\u60C5\u8DDF\u7740\u4F60\u7684\u884C\u52A8\u8D70\u3002\u53EA\u6709\u6B63\u6587\u91CC\u5B9E\u9645\u53D1\u751F\u5E76\u7ECF\u5BA1\u6838\u786E\u8BA4\uFF0C\u624D\u4F1A\u8FDB\u5165\u4E0B\u4E00\u5E55\u3002</p>
         <div class="oo-count">\u5DF2\u63A8\u8FDB ${preview3.completed} \u5E55\u3000\xB7\u3000\u6682\u653E ${preview3.paused} \u5E55\u3000\xB7\u3000\u5171 ${preview3.phases.size} \u5E55</div>
         ${first ? '<p class="oo-first">\u8D77\u70B9\u3000' + esc11(first.title) + "</p>" : ""}
@@ -68901,12 +69202,21 @@ function openOriginalOrder(engine2) {
             <p>${esc11(row2.summary)}</p><div>
               ${referenceOnly(row2) ? "<small>\u8FD9\u6761\u8D44\u6599\u4E0D\u53C2\u4E0E\u4E3B\u7EBF\u63A8\u8FDB\u3002</small>" : phase === "fixed" ? "<small>\u56FA\u5B9A\u65E5\u671F\u4E0D\u4F1A\u968F\u987A\u4F4D\u8C03\u6574\u3002</small>" : origin && phase !== "done" ? "" : `<button type="button" data-start="${i}">${phase === "extra" ? "\u52A0\u5165\u5E76\u8BBE\u4E3A\u8D77\u70B9" : phase === "done" ? "\u4ECE\u6B64\u91CD\u65B0\u63A8\u8FDB" : "\u8BBE\u4E3A\u8D77\u70B9"}</button>`}
               ${phase === "extra" && draft ? `<button type="button" data-insert="${i}">${next ? "\u63D2\u5230\u4E0B\u4E00\u5E55\u524D" : "\u52A0\u5165\u987A\u4F4D\u672B\u5C3E"}</button>` : ""}
+              ${openWorldline ? `<button type="button" data-wl="${i}">\u5728\u4E16\u754C\u7EBF\u67E5\u770B</button>` : ""}
             </div></article>`;
         }).join("") || "<p>\u6CA1\u6709\u5339\u914D\u7684\u5267\u60C5\u3002\u8BF7\u6362\u4E2A\u5173\u952E\u8BCD\u6216\u67E5\u770B\u5168\u90E8\u5267\u60C5\u3002</p>";
         list2.scrollTop = 0;
         list2.onclick = (event) => {
           const button3 = event.target.closest("button");
           if (!button3) return;
+          if (button3.dataset.wl !== void 0) {
+            const target = visible[Number(button3.dataset.wl)];
+            if (target && openWorldline) {
+              dialog.close();
+              openWorldline(target.title);
+            }
+            return;
+          }
           const row2 = visible[Number(button3.dataset.start ?? button3.dataset.insert)];
           if (!row2) return;
           const start2 = button3.dataset.start !== void 0;
@@ -69454,7 +69764,7 @@ function createGuide(host2, engine2, a) {
         body2 = `<p>\u5982\u679C\u539F\u5361\u4F1A\u81EA\u5DF1\u6263\u94B1\u3001\u66F4\u65B0\u80CC\u5305\uFF0C\u4FDD\u7559\u5B83\u7684\u811A\u672C\u548C\u4E16\u754C\u4E66\u3002\u539F\u5361\u4FDD\u5B58\u5728\u6BCF\u6761\u56DE\u590D\u91CC\u7684\u6570\u503C\uFF0C\u5E38\u53EB MVU \u53D8\u91CF\u3002</p>` + steps("\u6253\u5F00\u300C\u53D8\u91CF\u6865\u63A5\u4E2D\u5FC3\u300D\uFF0C\u5728\u300C\u53EF\u7528\u5B57\u6BB5\u300D\u627E\u4F59\u989D\u3001\u7269\u54C1\u6216\u4F53\u529B\uFF0C\u548C\u539F\u5361\u72B6\u6001\u680F\u5BF9\u7167\u3002", "\u9009\u4E2D\u9700\u8981\u7684\u5B57\u6BB5\uFF0C\u5728\u300C\u6620\u5C04\u4E0E\u5206\u5DE5\u300D\u91CC\u628A\u539F\u5361\u5DF2\u7ECF\u4F1A\u66F4\u65B0\u7684\u7C7B\u522B\u9009\u4E3A <b>\u539F\u5361\u7EF4\u62A4</b>\u3002\u53EA\u60F3\u770B\u770B\u5C31\u4E0D\u8981\u4FDD\u5B58\u3002", "\u786E\u8BA4\u540E\u624D\u52FE\u300C\u542F\u7528\u672C\u5361\u6865\u63A5\u300D\uFF0C\u70B9\u300C\u68C0\u67E5\u5E76\u4FDD\u5B58\u300D\u3002\u9ED8\u8BA4\u4E0D\u989D\u5916\u5206\u4EAB\u7ED9\u6A21\u578B\u3002") + note("\u65B9\u6848\u4F1A\u7528\u4E8E\u672C\u8D26\u6237\u4E0B\u540C\u4E00\u5F20\u5361\u7684\u6240\u6709\u804A\u5929\u3002\u6CA1\u627E\u5230\u6570\u503C\uFF0C\u6216\u539F\u5361\u6CA1\u6709\u8FD9\u4E9B\u529F\u80FD\uFF0C\u5C31\u8DF3\u8FC7\u8FD9\u4E00\u6B65\u3002") + `<div class="cg-actions">${button("bridge", "\u6253\u5F00\u53D8\u91CF\u6865\u63A5\u4E2D\u5FC3")}</div>`;
       } else {
         heading2 = camp?.enabled ? "\u8BD5\u4E00\u8F6E\uFF0C\u770B\u770B\u6709\u6CA1\u6709\u8BB0\u4F4F" : "\u5F00\u542F\u540E\u600E\u6837\u68C0\u67E5\uFF1F";
-        body2 = note(camp?.enabled ? "\u5F15\u64CE\u5DF2\u5F00\u542F\uFF0C\u4ECD\u9700\u68C0\u67E5\u4E0B\u65B9\u72B6\u6001\u548C\u5B9E\u9645\u56DE\u590D\u3002" : paused ? "\u672C\u5C40\u5DF2\u6682\u505C\u3002\u7B2C 4 \u6B65\u6709\u6062\u590D\u65B9\u6CD5\u3002" : "\u672C\u5C40\u8FD8\u6CA1\u542F\u7528\u3002\u770B\u5B8C\u6559\u7A0B\u4E0D\u4F1A\u81EA\u52A8\u5F00\u542F\uFF0C\u8BF7\u5728\u7B2C 4 \u6B65\u5B8C\u6210\u7ED1\u5B9A\u3002") + steps("\u8F93\u5165\u6846\u9644\u8FD1\u51FA\u73B0 <b>\u4E16\u754C\u7EC7\u673A</b> \u72B6\u6001\u680F\u540E\uFF0C\u7B49\u5230\u300C\u5C31\u7EEA\u300D\u3002\u82E5\u63D0\u793A\u51B2\u7A81\u3001\u7F3A\u5C11\u8D44\u6599\u6216\u4FDD\u5B58\u5931\u8D25\uFF0C\u5148\u7167\u63D0\u793A\u5904\u7406\u3002", "\u5728\u526F\u672C\u53D1\u4E00\u53E5\u7B80\u5355\u7684\u8BDD\uFF0C\u4F8B\u5982\u300C\u6211\u628A\u4FE1\u653E\u5728\u684C\u4E0A\uFF0C\u7B49\u5979\u56DE\u6765\u3002\u300D\u7B49\u751F\u6210\u7ED3\u675F\uFF0C\u5728\u300C\u4E16\u754C\u7EBF\u300D\u91CC\u627E\u8FD9\u4EF6\u4E8B\u3002", "\u518D\u68C0\u67E5\u539F\u5361\u72B6\u6001\u680F\u548C\u80CC\u5305\uFF0C\u786E\u8BA4\u6CA1\u6709\u6263\u4E24\u6B21\u94B1\u3002\u51FA\u9519\u65F6\u6253\u5F00\u300C\u8BE6\u60C5\u300D\u6216\u300C\u8FD0\u884C\u76D1\u63A7\u300D\uFF0C\u590D\u5236\u8BCA\u65AD\u62A5\u544A\uFF0C\u5206\u4EAB\u524D\u68C0\u67E5\u662F\u5426\u6709\u79C1\u5BC6\u5267\u60C5\u3002") + note(matches(host2) ? "\u672C\u5C40\u53EF\u4EE5\u6838\u5BF9\u6570\u636E\u5E93\u3002\u5728\u300C\u66F4\u591A \u2192 \u8BB0\u5FC6\u534F\u4F5C\u300D\u9009\u62E9\u8FDE\u63A5\u5E76\u8BD5\u67E5\uFF0C\u518D\u6309\u9700\u5F00\u542F\u81EA\u52A8\u68C0\u7D22\u3002\u4E13\u9879\u8BF7\u6C42\u4F1A\u8BA1\u8D39\u3002" : "\u5F00\u542F\u4E16\u754C\u7EC7\u673A\u4E0D\u7B49\u4E8E\u63A5\u901A\u72EC\u7ACB\u6570\u636E\u5E93\u3002\u666E\u901A\u804A\u5929\u4E5F\u80FD\u4F7F\u7528\u5386\u53F2\u5305\u548C\u4E16\u754C\u7EBF\u3002\u8BF7\u68C0\u67E5\u670D\u52A1\u7AEF\u4E0E\u5F53\u524D\u8D26\u6237\u6388\u6743\u3002");
+        body2 = note(camp?.enabled ? "\u5F15\u64CE\u5DF2\u5F00\u542F\uFF0C\u4ECD\u9700\u68C0\u67E5\u4E0B\u65B9\u72B6\u6001\u548C\u5B9E\u9645\u56DE\u590D\u3002" : paused ? "\u672C\u5C40\u5DF2\u6682\u505C\u3002\u7B2C 4 \u6B65\u6709\u6062\u590D\u65B9\u6CD5\u3002" : "\u672C\u5C40\u8FD8\u6CA1\u542F\u7528\u3002\u770B\u5B8C\u6559\u7A0B\u4E0D\u4F1A\u81EA\u52A8\u5F00\u542F\uFF0C\u8BF7\u5728\u7B2C 4 \u6B65\u5B8C\u6210\u7ED1\u5B9A\u3002") + steps("\u8F93\u5165\u6846\u9644\u8FD1\u51FA\u73B0 <b>\u4E16\u754C\u7EC7\u673A</b> \u72B6\u6001\u680F\u540E\uFF0C\u7B49\u5230\u300C\u5C31\u7EEA\u300D\u3002\u82E5\u63D0\u793A\u51B2\u7A81\u3001\u7F3A\u5C11\u8D44\u6599\u6216\u4FDD\u5B58\u5931\u8D25\uFF0C\u5148\u7167\u63D0\u793A\u5904\u7406\u3002", "\u5728\u526F\u672C\u53D1\u4E00\u53E5\u7B80\u5355\u7684\u8BDD\uFF0C\u4F8B\u5982\u300C\u6211\u628A\u4FE1\u653E\u5728\u684C\u4E0A\uFF0C\u7B49\u5979\u56DE\u6765\u3002\u300D\u7B49\u751F\u6210\u7ED3\u675F\uFF0C\u5728\u300C\u4E16\u754C\u7EBF\u300D\u91CC\u627E\u8FD9\u4EF6\u4E8B\u3002", "\u518D\u68C0\u67E5\u539F\u5361\u72B6\u6001\u680F\u548C\u80CC\u5305\uFF0C\u786E\u8BA4\u6CA1\u6709\u6263\u4E24\u6B21\u94B1\u3002\u51FA\u9519\u65F6\u6253\u5F00\u300C\u8BE6\u60C5\u300D\u6216\u300C\u8FD0\u884C\u76D1\u63A7\u300D\uFF0C\u590D\u5236\u8BCA\u65AD\u62A5\u544A\uFF0C\u5206\u4EAB\u524D\u68C0\u67E5\u662F\u5426\u6709\u79C1\u5BC6\u5267\u60C5\u3002") + note(matches(host2) ? "\u672C\u5C40\u53EF\u4EE5\u6838\u5BF9\u6570\u636E\u5E93\u3002\u5728\u300C\u4E16\u754C\u7EC7\u673A \u2192 \u8BB0\u5FC6\u534F\u4F5C\u300D\u9009\u62E9\u8FDE\u63A5\u5E76\u8BD5\u67E5\uFF0C\u518D\u6309\u9700\u5F00\u542F\u81EA\u52A8\u68C0\u7D22\u3002\u4E13\u9879\u8BF7\u6C42\u4F1A\u8BA1\u8D39\u3002" : "\u5F00\u542F\u4E16\u754C\u7EC7\u673A\u4E0D\u7B49\u4E8E\u63A5\u901A\u72EC\u7ACB\u6570\u636E\u5E93\u3002\u666E\u901A\u804A\u5929\u4E5F\u80FD\u4F7F\u7528\u5386\u53F2\u5305\u548C\u4E16\u754C\u7EBF\u3002\u8BF7\u68C0\u67E5\u670D\u52A1\u7AEF\u4E0E\u5F53\u524D\u8D26\u6237\u6388\u6743\u3002");
       }
       el("section").innerHTML = `<h2 tabindex="-1" id="cg-title">${heading2}</h2>${body2}`;
       el(".cg-bar").innerHTML = button("close", "\u7A0D\u540E\u518D\u8BF4") + (step2 ? button("back", "\u4E0A\u4E00\u6B65") : "") + button("next", step2 === 5 ? "\u7ED3\u675F\u6559\u7A0B" : step2 === 0 ? "\u5F00\u59CB\u5F15\u5BFC" : "\u4E0B\u4E00\u6B65", true);
@@ -70731,7 +71041,7 @@ function leaveWorkshop() {
   exit?.();
   exit = void 0;
 }
-function openWorkshop(host2, engine2, global, startAssets = false, target) {
+function openWorkshop(host2, engine2, global, startAssets = false, target, openGraph2) {
   if (!matches(host2) || exit) return;
   const d = document.createElement("dialog");
   d.id = "ce-workshop";
@@ -70739,7 +71049,7 @@ function openWorkshop(host2, engine2, global, startAssets = false, target) {
   d.innerHTML = `<style>${workshopStyle}${assetStyle}</style>
   <div class="top row spread">
     <div class="brand">${symbol("workshop")}<span>AI \u5DE5\u4F5C\u53F0</span><small class="quiet" data-version>\u5F53\u524D\u68C0\u67E5\u70B9</small></div>
-    <div class="row">${button2("assets", "\u8D44\u4EA7")}${button2("monitor", "\u76D1\u63A7")}<button data-act="refresh" aria-label="\u5237\u65B0\u8D44\u6599" title="\u5237\u65B0\u8D44\u6599">${symbol("refresh")}</button><button data-act="close" aria-label="\u5173\u95ED" title="\u5173\u95ED">${symbol("close")}</button></div>
+    <div class="row">${openGraph2 ? button2("graph", "\u4E16\u754C\u7EBF") : ""}${button2("assets", "\u8D44\u4EA7")}${button2("monitor", "\u76D1\u63A7")}<button data-act="refresh" aria-label="\u5237\u65B0\u8D44\u6599" title="\u5237\u65B0\u8D44\u6599">${symbol("refresh")}</button><button data-act="close" aria-label="\u5173\u95ED" title="\u5173\u95ED">${symbol("close")}</button></div>
   </div>
   <div class="hint" role="status"></div>
   <div class="sync-warning" role="alert" hidden><span></span>${button2("retrySync", "\u4EC5\u91CD\u8BD5\u540C\u6B65")}</div>
@@ -70879,9 +71189,15 @@ function openWorkshop(host2, engine2, global, startAssets = false, target) {
     if (!session2) return;
     const { total, rows } = search(browsing, q.value, group.value, 0, limit2);
     el("[data-count]").textContent = total + " \u9879";
+    const aliases = host2.settings()?.affinityTags || "", policy = host2.promptPolicy?.();
+    const snippet = (s) => {
+      const raw2 = s.values["\u539F\u6587"];
+      if (raw2 && s.group === "\u804A\u5929") return storyForRetainedReview(raw2, aliases, policy).replace(/\s+/g, " ").slice(0, 90);
+      return (raw2 || s.values["\u7ECF\u8FC7"] || s.values["\u6458\u8981"] || s.values["\u672C\u5C40\u5185\u5BB9"] || Object.keys(s.values).join(" \xB7 ")).slice(0, 90);
+    };
     list2.innerHTML = rows.map((s) => `<button data-act="open" data-id="${esc14(s.id)}" data-active="${selected === s.id ? "yes" : "no"}" class="item">
       <b>${esc14(s.group)}\u3000${esc14(s.id)}</b><span>${esc14(s.title)}</span>
-      <span class="quiet">${esc14((s.values["\u539F\u6587"] || s.values["\u7ECF\u8FC7"] || s.values["\u6458\u8981"] || s.values["\u672C\u5C40\u5185\u5BB9"] || Object.keys(s.values).join(" \xB7 ")).slice(0, 90))}</span></button>`).join("") + (rows.length < total ? button2("more", "\u67E5\u770B\u66F4\u591A", "choice") : total ? "" : '<div class="tile">\u6CA1\u6709\u5339\u914D\u7684\u8D44\u6599\uFF0C\u8BF7\u6362\u4E2A\u5173\u952E\u8BCD\u3002</div>');
+      <span class="quiet">${esc14(snippet(s))}</span></button>`).join("") + (rows.length < total ? button2("more", "\u67E5\u770B\u66F4\u591A", "choice") : total ? "" : '<div class="tile">\u6CA1\u6709\u5339\u914D\u7684\u8D44\u6599\uFF0C\u8BF7\u6362\u4E2A\u5173\u952E\u8BCD\u3002</div>');
   }
   function drawThread() {
     const lines2 = active3().lines;
@@ -71037,7 +71353,9 @@ function openWorkshop(host2, engine2, global, startAssets = false, target) {
     if (!d.open || chat !== host2.chatId() || host2.getCampaign() !== id2) throw Error("\u672C\u5C40\u5DF2\u7ECF\u53D8\u5316\uFF0C\u672A\u8BFB\u53D6\u65E7\u8D44\u6599");
     const next = session2 = new Session(engine2, host2, lore);
     const options2 = modelChoices();
-    next.choice = preferences2(next.scope);
+    const taskId = String(global()?.taskProfileId || "");
+    const preferred = taskId && taskId !== "__chat__" && options2.some((o) => o.id === "profile:" + taskId) ? "profile:" + taskId : void 0;
+    next.choice = preferences2(next.scope, void 0, preferred);
     if (!options2.some((o) => o.id === next.choice.model)) options2.push({ id: next.choice.model, label: "\u539F\u8FDE\u63A5\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u9009" });
     model.replaceChildren(...options2.map((o) => new Option(o.label, o.id)));
     model.value = next.choice.model;
@@ -71323,6 +71641,13 @@ function openWorkshop(host2, engine2, global, startAssets = false, target) {
     }
     if (act === "monitor") {
       monitorCenter(host2)?.show();
+      return;
+    }
+    if (act === "graph") {
+      if (!writing) {
+        shutdown();
+        openGraph2?.();
+      }
       return;
     }
     if (act === "close") {
@@ -73058,6 +73383,9 @@ function included(d) {
   return (u) => u.refs.some((r) => ids.has(id("src", r, u.hash)));
 }
 var briefId = (s) => s.kind === "editorial" ? s.id.match(/^brief_([a-f0-9]{24})_\d+$/)?.[1] : void 0;
+function blockingProblems(r, u) {
+  return problems(r, u).filter((p) => !(r.kind === "history" && r.text.trim() && p === "\u5386\u53F2\u7F3A\u5C11\u5B9E\u9645\u7ED3\u679C"));
+}
 function atlasDraft(title3, units, cache, brief = [], origin, base2) {
   const d = base2 ? structuredClone(base2) : emptyWorld(), w = d.world;
   if (base2) {
@@ -73111,7 +73439,7 @@ function atlasDraft(title3, units, cache, brief = [], origin, base2) {
       return key2;
     }));
     for (const r of rows) {
-      const issues = problems(r, u);
+      const issues = blockingProblems(r, u);
       if (issues.length) throw Error(r.name + " \xB7 " + issues.join("\u3001"));
       const kind = r.kind;
       const ref = u.refs[0], route = /^原作进程(?:$|·)/.test(r.condition) && linearBeat(r, u);
@@ -73236,7 +73564,7 @@ function atlasDraft(title3, units, cache, brief = [], origin, base2) {
         const e = blankScene(refs[0]);
         e.id = key2;
         e.title = r.name;
-        e.summary = { course: r.text, result: r.result };
+        e.summary = { course: r.text, result: r.result || r.text };
         e.source_refs = refs;
         e.entity_ids = r.people.map((n) => entity("person", n, refs));
         e.location_ids = r.place ? [entity("place", r.place, refs)] : [];
@@ -73491,9 +73819,10 @@ var fields = (r, i) => {
   ${control("result", "\u5B9E\u9645\u7ED3\u679C")}${control("place", "\u5730\u70B9")}<div class="ws-pair">${control("day", "\u76F8\u5BF9\u65E5")}${control("time", "\u65F6\u95F4 HH:MM")}</div>
   <small>\u7F3A\u5931\u7684\u65F6\u95F4\u5728\u751F\u6210\u8349\u7A3F\u65F6\u8865\u5168\uFF0C\u53EA\u5728\u5DE5\u4F5C\u53F0\u5185\u6807\u8BB0\u6765\u6E90\u3002</small></details></div>`;
 };
-async function openAtlas(host2, engine2, receive, supplement) {
+async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onSavedToDb) {
   if (document.getElementById("ce-atlas")) return;
   const owner = account(), chat = host2.chatId(), set = await booksForCard();
+  if (preserveBooks) for (const b of set.books) b.selected = preserveBooks.has(b.name);
   const sync = await openSync(owner, set.card, memoryBinding());
   const key2 = "atlas-v1:" + owner + ":" + set.card;
   const cache = await localRecord(owner, key2, "read") || {};
@@ -73619,7 +73948,7 @@ async function openAtlas(host2, engine2, receive, supplement) {
     <button data-do="read">\u8F7D\u5165\u8D44\u6599\u5E93</button>
   </section></section>
   <section class="ws-timeline">
-  <div class="ws-row"><h3 id="at-heading">\u89E3\u6790\u7ED3\u679C</h3><button data-do="bulk">\u786E\u8BA4\u65E0\u7591\u70B9\u7247\u6BB5</button></div>
+  <div class="ws-row"><h3 id="at-heading">\u89E3\u6790\u7ED3\u679C</h3><button data-do="bulk">\u786E\u8BA4\u65E0\u7591\u70B9\u7247\u6BB5</button><button data-do="bulkAuto" class="ws-primary" data-hint="\u4E00\u6B21\u901A\u8FC7\u5168\u90E8\u5DF2\u7EC8\u5BA1\u4E14\u6709\u6709\u6548\u8D44\u6599\u7684\u7247\u6BB5\uFF1A\u4FDD\u7559\u5E26\u6DA6\u8272\u63D0\u793A\u6216\u540C\u540D\u63D0\u9192\u7684\u7247\u6BB5\uFF0C\u81EA\u52A8\u6392\u9664\u7EAF\u6307\u4EE4\u7A7A\u6BB5\u548C\u5C11\u6570\u7F3A\u5F15\u6587/\u7F3A\u5FC5\u586B\u9879\u7684\u5355\u9879\uFF08\u53EF\u968F\u65F6\u6062\u590D\uFF09\uFF0C\u8DF3\u8FC7\u9501\u5B9A\u6761\u4EF6\u548C\u5931\u8D25\u7247\u6BB5\u3002">\u4E00\u952E\u901A\u8FC7\u5DF2\u7EC8\u5BA1</button></div>
   <div class="ws-row"><input id="at-find" aria-label="\u641C\u7D22\u8D44\u6599" placeholder="\u641C\u7D22\u4EBA\u7269\u3001\u6761\u76EE\u6216\u539F\u6587"><select id="at-filter" aria-label="\u7B5B\u9009\u8D44\u6599">
   <option value="">\u7CBE\u8BFB\u7247\u6BB5</option><option value="outside">\u7B80\u7565\u65F6\u95F4\u7EBF</option><option value="unknown">\u65F6\u95F4\u672A\u660E</option>
   <option value="suggest">AI \u5EFA\u8BAE\u7CBE\u8BFB</option><option value="doubt">AI \u5B58\u7591\u6216\u5931\u8D25</option><option value="core">\u672A\u5165\u9009\u7684\u5173\u952E\u8D44\u6599</option>
@@ -73950,11 +74279,11 @@ async function openAtlas(host2, engine2, receive, supplement) {
   const retryable = (u) => refreshable(u) && errors2.has(u.hash) && !proofFailed(u);
   const evidenceIssue = (u) => {
     const b = cache[u.hash];
-    return !!b?.reviewed && !b.omitted && b.items.some((i) => !i.exclude && problems(i, u).length > 0);
+    return !!b?.reviewed && !b.omitted && b.items.some((i) => !i.exclude && blockingProblems(i, u).length > 0);
   };
   const canPass = (u) => {
     const b = cache[u.hash];
-    return !!b?.reviewed && !b.omitted && !b.approved && !errors2.has(u.hash) && !sync?.blocked(u.hash) && b.items.some((i) => !i.exclude) && b.items.every((i) => i.exclude || !problems(i, u).length);
+    return !!b?.reviewed && !b.omitted && !b.approved && !errors2.has(u.hash) && !sync?.blocked(u.hash) && b.items.some((i) => !i.exclude) && b.items.every((i) => i.exclude || !blockingProblems(i, u).length);
   };
   function tally() {
     const chosen = filtered.filter((u) => picked.has(u.hash));
@@ -74072,7 +74401,7 @@ async function openAtlas(host2, engine2, receive, supplement) {
     const scoutFilter = scoutFilters.includes(filter);
     find("#at-result").textContent = scoutFilter ? "\u4EC5\u4F9B\u9009\u6BB5 \xB7 " + suggested.size + " \u6BB5\u5EFA\u8BAE\u7CBE\u8BFB \xB7 " + doubt2.size + " \u6BB5\u5B58\u7591\u6216\u5931\u8D25 \xB7 " + queue.length + " \u6BB5\u5F85\u67E5" : detailStatus;
     find("#at-heading").textContent = scoutFilter ? "AI \u7C97\u8BFB" : filter === "outside" ? "\u7B80\u7565\u65F6\u95F4\u7EBF" : filter === "unknown" ? "\u65F6\u95F4\u672A\u660E" : "\u89E3\u6790\u7ED3\u679C";
-    btn7("bulk").hidden = scoutFilter || filter === "outside" || filter === "unknown";
+    btn7("bulk").hidden = btn7("bulkAuto").hidden = scoutFilter || filter === "outside" || filter === "unknown";
     const all = scan?.units || [];
     const source = filter === "pending" ? queue.map((c) => c.unit) : scoutFilter || filter === "all" || filter === "unknown" ? all : units;
     const shown = filter === "outside" ? brief.filter(({ u, m }) => !q || [m.label, m.line, u.refs[0].title, u.body].join(" ").toLowerCase().includes(q)) : source.filter((u) => {
@@ -74123,7 +74452,7 @@ async function openAtlas(host2, engine2, receive, supplement) {
     <div class="at-source">${esc16(u.body)}</div>
     ${errors2.has(u.hash) ? `<div class="ws-error">${esc16(errors2.get(u.hash))}</div>` : ""}
     ${!inside(u) ? "<small>\u672C\u6BB5\u672A\u8FDB\u5165\u7CBE\u8BFB\uFF0C\u53EF\u5355\u72EC\u52A0\u5165\u540E\u7EE7\u7EED\u3002</small>" : b ? `<small>\u63D0\u53D6 \xB7 ${esc16(b.model)}<br>\u7EC8\u5BA1 \xB7 ${esc16(b.reviewer || "\u672A\u5B8C\u6210")}</small>
-    ${b.omitted ? "<p>\u5DF2\u6392\u9664\u6B64\u6BB5\uFF0C\u4E0D\u4F1A\u5199\u5165\u8D44\u6599\u3002</p>" : b.reviewed ? `<div class="ws-audit">${issues(u).map(esc16).join("<br>") || "\u5F15\u6587\u4E0E\u683C\u5F0F\u901A\u8FC7\u68C0\u67E5\uFF0C\u7EC8\u5BA1\u672A\u62A5\u544A\u7591\u70B9\u3002"}</div>
+    ${b.omitted ? "<p>\u5DF2\u6392\u9664\u6B64\u6BB5\uFF0C\u4E0D\u4F1A\u5199\u5165\u8D44\u6599\u3002</p>" : b.reviewed ? `${b.approved ? `<details class="ws-audit-fold"><summary>\u5C55\u5F00\u67E5\u770B\u7EC8\u5BA1\u610F\u89C1\uFF08\u672C\u6BB5\u5DF2\u786E\u8BA4${issues(u).length ? " \xB7 " + issues(u).length + " \u6761\u8BF4\u660E" : ""}\uFF09</summary><div class="ws-audit">${issues(u).map(esc16).join("<br>") || "\u5F15\u6587\u4E0E\u683C\u5F0F\u901A\u8FC7\u68C0\u67E5\uFF0C\u7EC8\u5BA1\u672A\u62A5\u544A\u7591\u70B9\u3002"}</div></details>` : `<div class="ws-audit">${issues(u).map(esc16).join("<br>") || "\u5F15\u6587\u4E0E\u683C\u5F0F\u901A\u8FC7\u68C0\u67E5\uFF0C\u7EC8\u5BA1\u672A\u62A5\u544A\u7591\u70B9\u3002"}</div>`}
     <div id="at-items">${b.items.map(fields).join("")}</div>
     <button data-do="add">\uFF0B \u624B\u52A8\u8865\u5145\u8D44\u6599</button>
     <button class="ws-primary" data-do="approve">\u4FDD\u5B58\u5E76\u786E\u8BA4\u672C\u6BB5</button>` : "<p>\u8BF7\u7EE7\u7EED\u89E3\u6790\uFF0C\u8865\u505A\u7EC8\u5BA1\u3002</p>"}
@@ -74579,6 +74908,82 @@ async function openAtlas(host2, engine2, receive, supplement) {
       status2("\u5DF2\u5728\u672C\u673A\u786E\u8BA4 " + cleanUnits.length + " \u6BB5\u3002");
     });
   }
+  function bulkAuto() {
+    const readyUnits = units.filter((u) => {
+      const b = cache[u.hash];
+      return !!b?.reviewed && !b.omitted && !b.approved && !errors2.has(u.hash) && !sync?.blocked(u.hash) && !u.gate;
+    });
+    const clean3 = [], soft = [], partial = [], emptySkip = [], allBad = [];
+    let keptItems = 0, droppedItems = 0, softHistoryFilled = 0;
+    for (const u of readyUnits) {
+      const b = cache[u.hash], active3 = b.items.filter((i) => !i.exclude);
+      if (!active3.length) {
+        if (b.skip) emptySkip.push(u);
+        continue;
+      }
+      let bad = 0;
+      for (const i of active3) {
+        if (blockingProblems(i, u).length) bad++;
+        else {
+          keptItems++;
+          if (i.kind === "history" && !i.result && i.text.trim()) softHistoryFilled++;
+        }
+      }
+      if (!bad) {
+        if (flagged(u)) soft.push(u);
+        else clean3.push(u);
+      } else if (bad < active3.length) {
+        partial.push(u);
+        droppedItems += bad;
+      } else allBad.push(u);
+    }
+    const toApprove = [...clean3, ...soft, ...partial];
+    const touched = [...toApprove, ...emptySkip];
+    if (!touched.length) throw Error("\u6CA1\u6709\u53EF\u4E00\u952E\u901A\u8FC7\u7684\u5DF2\u7EC8\u5BA1\u7247\u6BB5" + (allBad.length ? "\uFF08\u53E6\u6709 " + allBad.length + " \u6BB5\u5168\u90E8\u6761\u76EE\u5747\u7F3A\u5F15\u6587\u6216\u5FC5\u586B\u9879\uFF0C\u8BF7\u5355\u72EC\u6838\u5BF9\uFF09\u3002" : "\u3002"));
+    const gatedCount = units.filter((u) => u.gate && cache[u.hash]?.reviewed && !cache[u.hash]?.omitted && !cache[u.hash]?.approved).length;
+    ask("\u4E00\u952E\u901A\u8FC7 " + toApprove.length + " \u6BB5" + (emptySkip.length ? " \xB7 \u6392\u9664 " + emptySkip.length + " \u6BB5\u7A7A\u6BB5" : ""), [
+      "\u5C06\u81EA\u52A8\u901A\u8FC7 " + toApprove.length + " \u6BB5\u5DF2\u7EC8\u5BA1\u7247\u6BB5\uFF0C\u4FDD\u7559 " + keptItems + " \u6761\u6709\u6548\u8D44\u6599\uFF1A",
+      "\xB7 \u65E0\u786C\u4F24\u76F4\u63A5\u901A\u8FC7\uFF1A" + clean3.length + " \u6BB5",
+      ...soft.length ? ["\xB7 \u542B\u8F6F\u63D0\u793A\u901A\u8FC7\uFF08\u6761\u6570\u4E0A\u9650\u3001\u540C\u540D\u63D0\u9192\u6216\u6DA6\u8272\u5EFA\u8BAE\uFF09\uFF1A" + soft.length + " \u6BB5"] : [],
+      ...partial.length ? ["\xB7 \u90E8\u5206\u5254\u9664\u540E\u901A\u8FC7\uFF1A" + partial.length + " \u6BB5\uFF08\u4EC5\u52FE\u9009\u6392\u9664 " + droppedItems + " \u6761\u7F3A\u5F15\u6587/\u7F3A\u5FC5\u586B\u9879\u7684\u5355\u9879\uFF0C\u5176\u4F59\u597D\u8D44\u6599\u5168\u90E8\u4FDD\u7559\uFF09"] : [],
+      ...softHistoryFilled ? ["\xB7 \u5176\u4E2D " + softHistoryFilled + " \u6761\u5386\u53F2\u8D44\u6599\u539F\u6587\u672A\u5355\u5217\u7ED3\u679C\u680F\uFF0C\u5165\u5E93\u65F6\u4F1A\u81EA\u52A8\u590D\u7528\u5176\u7ECF\u8FC7\u63CF\u8FF0\uFF0C\u4E0D\u6539\u52A8\u7F13\u5B58\u3002"] : [],
+      ...emptySkip.length ? ["\xB7 \u81EA\u52A8\u6392\u9664\u7EAF\u6307\u4EE4\u7A7A\u6BB5\uFF1A" + emptySkip.length + " \u6BB5"] : [],
+      ...gatedCount ? ["\xB7 \u8DF3\u8FC7 " + gatedCount + " \u6BB5\u5E26\u89E3\u9501\u6761\u4EF6\u7684\u7247\u6BB5\uFF08\u4FDD\u7559\u5F85\u5355\u72EC\u786E\u8BA4\uFF09\u3002"] : [],
+      ...allBad.length ? ["\xB7 \u8DF3\u8FC7 " + allBad.length + " \u6BB5\u5168\u90E8\u6761\u76EE\u5747\u7F3A\u5F15\u6587/\u7F3A\u5FC5\u586B\u9879\u7684\u7247\u6BB5\u3002"] : [],
+      "\u4EE5\u4E0A\u6539\u52A8\u5747\u53EF\u968F\u65F6\u5728\u300C\u6838\u5BF9\u539F\u6587\u300D\u91CC\u64A4\u9500\u6216\u6062\u590D\uFF0C\u4E0D\u4F1A\u8C03\u7528\u6A21\u578B\u3002"
+    ].join("\n"), "\u786E\u8BA4\u4E00\u952E\u901A\u8FC7", async () => {
+      const ids = touched.map((u) => u.hash);
+      await sync?.beforeEdit(ids);
+      check3();
+      const old = ids.map((id2) => cache[id2]);
+      const partialSet = new Set(partial.map((u) => u.hash));
+      const skipSet = new Set(emptySkip.map((u) => u.hash));
+      for (const u of touched) {
+        const b = cache[u.hash];
+        if (skipSet.has(u.hash)) {
+          cache[u.hash] = { ...b, omitted: true, approved: true };
+        } else if (partialSet.has(u.hash)) {
+          cache[u.hash] = { ...b, approved: true, bulkApproved: true, items: b.items.map((i) => !i.exclude && blockingProblems(i, u).length ? { ...i, exclude: true } : i) };
+        } else {
+          cache[u.hash] = { ...b, approved: true, bulkApproved: true };
+        }
+      }
+      try {
+        await persist(ids);
+      } catch (e) {
+        ids.forEach((id2, i) => {
+          cache[id2] = old[i];
+        });
+        await localRecord(owner, key2, "write", cache);
+        throw e;
+      }
+      picked.clear();
+      pool = void 0;
+      showRange();
+      draw();
+      status2("\u5DF2\u4E00\u952E\u901A\u8FC7 " + toApprove.length + " \u6BB5\uFF08\u4FDD\u7559 " + keptItems + " \u6761" + (droppedItems ? "\uFF0C\u6392\u9664 " + droppedItems + " \u6761\u7F3A\u9677\u5355\u9879" : "") + (emptySkip.length ? "\uFF0C\u6392\u9664 " + emptySkip.length + " \u6BB5\u7A7A\u6BB5" : "") + "\uFF09\u3002");
+    });
+  }
   function close() {
     if (findTimer !== void 0) {
       clearTimeout(findTimer);
@@ -74590,8 +74995,9 @@ async function openAtlas(host2, engine2, receive, supplement) {
     dialog.remove();
   }
   async function reopen() {
+    const selectedNames = new Set(set.books.filter((b) => b.selected).map((b) => b.name));
     close();
-    await openAtlas(host2, engine2, receive, supplement);
+    await openAtlas(host2, engine2, receive, supplement, selectedNames, onSavedToDb);
   }
   async function database(body2) {
     check3();
@@ -74957,7 +75363,17 @@ async function openAtlas(host2, engine2, receive, supplement) {
         status2("\u8D44\u6599\u5DF2\u5165\u5E93\uFF0C\u672C\u673A\u672A\u80FD\u4FDD\u5B58\u65F6\u95F4\u6765\u6E90\u6807\u8BB0\u3002", true);
         return;
       }
-      status2("\u8D44\u6599\u5DF2\u4FDD\u5B58 \xB7 \u53EF\u5728\u672C\u89D2\u8272\u5361\u70B9\u51FB\u300C\u8F7D\u5165\u8D44\u6599\u5E93\u300D\u3002");
+      status2("\u8D44\u6599\u5DF2\u4FDD\u5B58\u5230\u6570\u636E\u5E93 \xB7 \u53EF\u5728\u672C\u89D2\u8272\u5361\u70B9\u51FB\u300C\u8F7D\u5165\u8D44\u6599\u5E93\u300D\uFF0C\u6216\u540C\u6B65\u5230\u5F53\u524D\u804A\u5929\u3002");
+      if (host2.getCampaign()?.enabled && onSavedToDb) {
+        ask("\u5DF2\u4FDD\u5B58\u5230\u6570\u636E\u5E93 \xB7 \u662F\u5426\u540C\u6B65\u5230\u5F53\u524D\u804A\u5929\uFF1F", [
+          "\u672C\u6B21\u5171\u4FDD\u5B58 " + (w.entities.length - 1) + " \u4E2A\u5B9E\u4F53\u3001" + (w.relations?.length || 0) + " \u7EC4\u5173\u7CFB\u3001" + w.events.length + " \u4E2A\u5386\u53F2\u4E8B\u4EF6\u5230 PostgreSQL \u8D44\u6599\u5E93\u3002",
+          "\u5F53\u524D\u804A\u5929\u7ED1\u5B9A\u7684\u4ECD\u662F\u65E7\u5386\u53F2\u5305\uFF0C\u6240\u4EE5\u4E16\u754C\u7EBF\u91CC\u7684\u539F\u4F5C\u4EBA\u7269/\u5173\u7CFB\u548C\u67E5\u5E93\u7ED3\u679C\u8FD8\u770B\u4E0D\u5230\u65B0\u4FDD\u5B58\u7684\u8BBE\u5B9A\u3002",
+          "\u70B9\u51FB\u300C\u540C\u6B65\u8BBE\u5B9A\u4E0E\u4EBA\u7269\u5230\u5F53\u524D\u804A\u5929\u300D\u5C06\u6253\u5F00\u5B89\u5168\u5DEE\u5F02\u9884\u89C8\u5E76\u5148\u5BFC\u51FA\u5907\u4EFD\uFF0C\u4E0D\u4F1A\u8986\u76D6\u5DF2\u6E38\u73A9\u7684\u804A\u5929\u8BB0\u5F55\u6216\u539F\u4F5C\u987A\u4F4D\u3002\u4E0D\u70B9\u5219\u4EC5\u4FDD\u7559\u5728\u6570\u636E\u5E93\u4E2D\u3002"
+        ].join("\n"), "\u540C\u6B65\u8BBE\u5B9A\u4E0E\u4EBA\u7269\u5230\u5F53\u524D\u804A\u5929", () => {
+          close();
+          onSavedToDb(text2);
+        });
+      }
     });
   }
   function resolveConflict(local) {
@@ -75072,6 +75488,7 @@ async function openAtlas(host2, engine2, receive, supplement) {
     auditFailed: () => prepare(void 0, "auditFailed"),
     single: () => prepare(selected),
     bulk,
+    bulkAuto,
     approve,
     partialDraft: () => compile(false),
     partialSave: () => compile(true),
@@ -76457,13 +76874,14 @@ function mountUi(engine2, host2, settings, lock2) {
   overview?.destroy();
   overview = memoryBinding() ? mountOverview2(
     E,
-    (target) => openWorkshop(H, E, getSettings, true, target),
+    (target) => openWorkshop(H, E, getSettings, true, target, () => openGraph()),
     () => host2.cardBridge?.(),
     () => openCardBridge(H, E, getSettings, refreshUi),
     () => {
       const saved = E.campaign();
       return saved ? readAssetReference(ctx(), saved) : void 0;
-    }
+    },
+    { graph: (opts) => graphPanel?.openAt(opts), order: () => openOriginalOrder(E, (q) => graphPanel?.openAt({ mode: "pack", panel: "overview", query: q })) }
   ) : void 0;
   inspector = createInspector({
     engine: () => E,
@@ -76472,7 +76890,14 @@ function mountUi(engine2, host2, settings, lock2) {
     refreshUi,
     toast,
     tip,
-    lastDraftPrompt: () => gen.lastDraftPrompt
+    lastDraftPrompt: () => gen.lastDraftPrompt,
+    openPlayerIdentity: () => {
+      try {
+        openPlayerIdentity(E);
+      } catch (err) {
+        reportError("player-identity", err);
+      }
+    }
   });
   refreshUi();
 }
@@ -76572,6 +76997,19 @@ function mountTopButton() {
   graphPanel.onToggle = (open) => {
     if (!open) renderInspector();
   };
+  graphPanel.onJumpFloor = (floor) => {
+    graphPanel?.toggle(false);
+    const target = document.querySelector(`#chat .mes[mesid="${floor}"]`);
+    if (target) {
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+      target.classList.remove("ce-floor-flash");
+      void target.offsetWidth;
+      target.classList.add("ce-floor-flash");
+      setTimeout(() => target.classList.remove("ce-floor-flash"), 2400);
+    } else {
+      toast("info", `\u7B2C #${floor} \u5C42\u5C1A\u672A\u52A0\u8F7D\u5230\u5F53\u524D\u804A\u5929\u89C6\u56FE\u4E2D\uFF0C\u53EF\u5148\u5411\u4E0A\u6EDA\u52A8\u804A\u5929\u8BB0\u5F55\u540E\u518D\u5B9A\u4F4D\u3002`);
+    }
+  };
 }
 function openGraph() {
   graphPanel?.toggle(true);
@@ -76592,18 +77030,28 @@ function showHub() {
   const dialog = document.querySelector("#ce-hub");
   if (dialog.open) return;
   const camp = E.campaign(), monitor = camp && monitorCenter(H);
-  const act = (key2, label4, action3 = key2, desc2 = "") => `<button type="button" data-act="${action3}">${symbol(key2)}<span>${esc18(label4)}${desc2 ? "<small>" + esc18(desc2) + "</small>" : ""}</span></button>`;
+  if (monitor) monitor.onOpenPrompts = () => openPrompts(H, E, getSettings);
+  const pi = camp?.enabled ? E.playerIdentityView?.() : null;
+  const piMatches = pi && !pi.sourceId ? pi.candidates.filter((c) => c.matched && c.id !== pi.playerId).length : 0;
+  const nextProg = camp?.enabled && camp.originalOrder ? E.originalProgress() : null;
+  const nextRank = camp?.originalOrder && nextProg && nextProg.at < camp.originalOrder.ids.length ? nextProg.at + 1 : 0;
+  const orderDesc = camp?.originalOrder ? nextRank ? "\u4E0B\u4E00\u5E55 \u7B2C " + nextRank + " \u5E55 \xB7 \u542B\u5267\u900F" : "\u987A\u4F4D\u5DF2\u8D70\u5B8C \xB7 \u542B\u5267\u900F" : "\u6309\u65E5\u5386\u53C2\u8003 \xB7 \u542B\u5267\u900F";
+  const monWarn = !!monitor?.needsAttention;
+  const monRun = !!(monitor?.latest && !monitor.latest.ended);
+  const act = (key2, label4, action3 = key2, desc2 = "", extra = "") => `<button type="button" data-act="${action3}" ${extra}>${symbol(key2)}<span>${esc18(label4)}${desc2 ? "<small>" + esc18(desc2) + "</small>" : ""}</span></button>`;
+  const setupButtons = `${act("graph", "\u4E16\u754C\u4E66\u89E3\u6790", "atlas", "\u9009\u62E9\u6A21\u578B \u2192 \u89E3\u6790 \u2192 \u5BA1\u6838 \u2192 \u5165\u5E93")}
+      ${act("graph", "\u4E16\u754C\u7EBF\u5DE5\u4F5C\u53F0", "studio", "\u5BFC\u5165\u6216\u7F16\u8F91\u8D44\u6599\u5305\u8349\u7A3F")}
+      ${act("workshop", camp ? "\u4F7F\u7528\u6559\u7A0B" : "\u542F\u7528\u672C\u5C40", "guide", "\u65B0\u624B\u5F15\u5BFC\u4E0E\u8FDE\u63A5\u8BBE\u7F6E")}`;
+  const playButtons = camp ? `${act("graph", t("wlTitle"), "graph", "\u65F6\u95F4\u8F74\u3001\u56E0\u679C\u56FE\u3001\u4EBA\u7269\u4E0E\u5173\u7CFB")}
+    ${camp.enabled ? act("clock", "\u539F\u4F5C\u987A\u4F4D", "original-order", orderDesc) + act("inspect", "\u73A9\u5BB6\u8EAB\u4EFD", "player-identity", piMatches ? "\u6709 " + piMatches + " \u4F4D\u540C\u540D\u4EBA\u7269\u5F85\u6838\u5BF9" : camp.playerIdentity ? "\u5DF2\u5173\u8054 \xB7 \u67E5\u770B\u6216\u89E3\u9664" : "\u6838\u5BF9\u672C\u5C40\u4E0E\u5386\u53F2\u540C\u540D", piMatches ? 'data-attention="yes"' : "") : ""}
+    ${monitor ? act("monitor", monWarn ? "\u8FD0\u884C\u76D1\u63A7 \xB7 \u6709\u5F02\u5E38" : monRun ? "\u8FD0\u884C\u76D1\u63A7 \xB7 \u8FD0\u884C\u4E2D" : "\u8FD0\u884C\u76D1\u63A7", "monitor", monWarn ? "\u67E5\u770B\u62E6\u622A\u539F\u56E0\u4E0E\u6392\u67E5\u5EFA\u8BAE" : "\u8BF7\u6C42\u8017\u65F6\u3001\u65E5\u5FD7\u4E0E\u8BCA\u65AD", monWarn ? 'data-attention="yes"' : "") + act("assets", "\u8D44\u4EA7", "assets", "\u4F59\u989D\u3001\u968F\u8EAB\u7269\u54C1\u4E0E\u6D41\u6C34") + act("workshop", "AI \u5DE5\u4F5C\u53F0", "workshop", "\u8BA9 AI \u67E5\u5267\u60C5\u5E76\u63D0\u6848\u4FEE\u6539") + act("recall", recallLabel(), "recall", "\u67E5\u5E93\u6D4B\u8BD5\u4E0E\u4E13\u9879\u53EC\u56DE\u8BBE\u7F6E") : ""}
+    ${act("inspect", t("inspect"), "inspect", "\u73A9\u5BB6\u6863\u6848\u3001\u4E8B\u5B9E\u3001\u654C\u5BF9\u4E0E\u8C03\u8BD5")}
+    ${!E.isBusy() && camp.enabled && (getLock()?.isOwner() ?? true) ? (E.pendingLeap() ? act("leap", t("leapNext"), "leap-next", "\u7EE7\u7EED\u5206\u6BB5\u8DF3\u8DC3") : "") + act("leap", t("leap"), "leap", "\u5FEB\u8FDB\u6545\u4E8B\u65F6\u95F4\u5E76\u603B\u7ED3\u7ECF\u8FC7") : ""}` : "";
+  const prefsButtons = `${act("prompts", "\u63D0\u793A\u8BCD\u7BA1\u7406", "prompts", "\u53D9\u4E8B\u65B9\u6848\u4E0E\u9884\u8BBE\u6807\u7B7E\u8BC6\u522B")}
+    ${act("graph", "\u53D8\u91CF\u6865\u63A5", "bridge", "\u8BFB\u53D6\u539F\u5361\u72B6\u6001\u680F\u4E0E MVU")}
+    ${monitor ? act("overview", "\u672C\u5C40\u901F\u89C8", "overview", "\u53F3\u4FA7\u60AC\u6D6E\u65F6\u95F4\u3001\u5728\u573A\u4EBA\u7269\u4E0E\u80CC\u5305") + act("power", overview?.enabled ? "\u5173\u95ED\u60AC\u6D6E\u7A97" : "\u542F\u7528\u60AC\u6D6E\u7A97", "overview-switch", overview?.enabled ? "\u5F53\u524D\u5DF2\u663E\u793A\u5728\u5C4F\u5E55\u4FA7\u8FB9" : "\u6253\u5F00\u5E38\u9A7B\u60AC\u6D6E\u901F\u89C8") : ""}`;
   dialog.innerHTML = `<header><b>\u4E16\u754C\u7EC7\u673A</b><span>${camp?.enabled ? "\u5DF2\u542F\u7528 \xB7 \u672C\u5C40" : "\u672A\u542F\u7528"}</span><button type="button" data-act="close" aria-label="\u5173\u95ED">${symbol("close")}</button></header>
-    <div class="ch-main">${act("graph", "\u4E16\u754C\u4E66\u89E3\u6790", "atlas", "\u9009\u62E9\u6A21\u578B \u2192 \u89E3\u6790 \u2192 \u6279\u91CF\u5BA1\u6838 \u2192 \u5E94\u7528")}
-      ${act("graph", "\u4E16\u754C\u7EBF\u5DE5\u4F5C\u53F0", "studio", "\u5BFC\u5165\u6216\u7F16\u8F91\u8D44\u6599\u5305")}
-      ${act("workshop", camp ? "\u4F7F\u7528\u6559\u7A0B" : "\u542F\u7528\u672C\u5C40", "guide", "\u65B0\u624B\u5F15\u5BFC\u4E0E\u8FDE\u63A5\u8BBE\u7F6E")}
-    </div>
-    ${camp ? `<h4>\u672C\u5C40</h4><div>${act("graph", t("wlTitle"))}
-    ${camp.enabled ? act("clock", "\u539F\u4F5C\u987A\u4F4D", "original-order", (camp.originalOrder ? "\u6309\u5267\u60C5\u63A8\u8FDB" : "\u6309\u65E5\u5386\u53C2\u8003") + " \xB7 \u542B\u5267\u900F") + act("inspect", "\u73A9\u5BB6\u8EAB\u4EFD", "player-identity", camp.playerIdentity ? "\u67E5\u770B\u6216\u89E3\u9664\u5173\u8054" : "\u6838\u5BF9\u540C\u540D\u4EBA\u7269") : ""}${monitor ? act("assets", "\u8D44\u4EA7") + act("workshop", "AI \u5DE5\u4F5C\u53F0") + act("monitor", "\u8FD0\u884C\u76D1\u63A7") + act("recall", recallLabel()) : ""}${act("inspect", t("inspect"))}
-    ${!E.isBusy() && camp.enabled && (getLock()?.isOwner() ?? true) ? (E.pendingLeap() ? act("leap", t("leapNext"), "leap-next") : "") + act("leap", t("leap")) : ""}</div>` : ""}
-    <h4>\u504F\u597D\u4E0E\u5DE5\u5177</h4><div>${act("prompts", "\u63D0\u793A\u8BCD\u7BA1\u7406")}${act("graph", "\u53D8\u91CF\u6865\u63A5", "bridge")}
-    ${monitor ? act("overview", "\u672C\u5C40\u901F\u89C8") + act("power", overview?.enabled ? "\u5173\u95ED\u60AC\u6D6E\u7A97" : "\u542F\u7528\u60AC\u6D6E\u7A97", "overview-switch") : ""}
-    </div>`;
+    ${camp?.enabled ? `<div class="ch-main">${playButtons}</div><h4>\u51C6\u5907\u4E0E\u8D44\u6599</h4><div>${setupButtons}</div><h4>\u504F\u597D\u4E0E\u5DE5\u5177</h4><div>${prefsButtons}</div>` : `<div class="ch-main">${setupButtons}</div>${camp ? `<h4>\u672C\u5C40</h4><div>${playButtons}</div>` : ""}<h4>\u504F\u597D\u4E0E\u5DE5\u5177</h4><div>${prefsButtons}</div>`}`;
   const toggle = dialog.querySelector("[data-act=overview-switch]");
   if (toggle) {
     toggle.setAttribute("role", "switch");
@@ -76635,7 +77083,7 @@ function mountStatus() {
       return;
     }
     if (hub.open) hub.close();
-    if (act === "atlas") void openAtlas(H, E, studio).catch((e) => reportError("atlas", e));
+    if (act === "atlas") void openAtlas(H, E, studio, void 0, void 0, (text2) => void updateOrRelink(text2)).catch((e) => reportError("atlas", e));
     if (act === "prompts") openPrompts(H, E, getSettings);
     if (act === "studio") studio();
     if (act === "guide") guide?.open();
@@ -76648,7 +77096,7 @@ function mountStatus() {
     }
     if (act === "original-order") {
       try {
-        openOriginalOrder(E);
+        openOriginalOrder(E, (q) => graphPanel?.openAt({ mode: "pack", panel: "overview", query: q }));
       } catch (err) {
         reportError("original-order", err);
       }
@@ -76656,11 +77104,17 @@ function mountStatus() {
     if (act === "bridge") openCardBridge(H, E, getSettings, refreshUi);
     if (act === "graph") openGraph();
     if (act === "recall") showRecall(H, E);
-    if (act === "workshop") openWorkshop(H, E, getSettings);
+    if (act === "workshop") openWorkshop(H, E, getSettings, false, void 0, () => openGraph());
     if (act === "overview") overview?.open();
     if (act === "overview-switch") overview?.toggle();
-    if (act === "assets") openWorkshop(H, E, getSettings, true);
-    if (act === "monitor") monitorCenter(H)?.show();
+    if (act === "assets") openWorkshop(H, E, getSettings, true, void 0, () => openGraph());
+    if (act === "monitor") {
+      const m = monitorCenter(H);
+      if (m) {
+        m.onOpenPrompts = () => openPrompts(H, E, getSettings);
+        m.show();
+      }
+    }
     if (act === "monitor-copy") void monitorCenter(H)?.quickCopy();
     if (act === "inspect") toggleInspector(true);
     if (act === "cancel") E.cancel();
@@ -76789,11 +77243,27 @@ function renderStatus() {
   const tk = tm?.tokens;
   const tokenPart = tk && tk.calls && tk.input + tk.output > 0 ? ` \xB7 <span class="canon-tokens" title="${esc18([`${t("tokIn")} ${tk.input.toLocaleString()} \xB7 ${t("tokOut")} ${tk.output.toLocaleString()} \xB7 ${tk.calls} ${t("tokCalls")}`, ...tk.storyInput !== void 0 ? [`${t("tokStory")} ${((tk.storyInput || 0) + (tk.storyOutput || 0)).toLocaleString()} \xB7 ${t("tokAnalysis")} ${(tk.input + tk.output - (tk.storyInput || 0) - (tk.storyOutput || 0)).toLocaleString()}`] : [], ...tk.unreported ? [t("tokUnreported").replace("{n}", String(tk.unreported))] : [], ...costLines(tk), ...tk.backup?.length ? [t("backupUsed").replace("{n}", String(tk.backup.length)), ...tk.backup] : [], t("tokNote")].join("\n"))}">${t("tokUsed")} ${(tk.input + tk.output).toLocaleString()} Token${tk.unreported ? "+" : ""}${costPart(tk)}${tk.backup?.length ? ` \xB7 ${t("backupShort").replace("{n}", String(tk.backup.length))}` : ""}</span>` : "";
   const memoPart = (tm?.memo ? ` \xB7 <span class="canon-memo" title="${esc18(t("memoNote"))}">${t("memoUsed").replace("{n}", String(tm.memo))}</span>` : "") + (tm?.memoStale?.length ? ` \xB7 <span class="canon-memo" title="${esc18(t("memoStaleNote"))}">${t("memoStale").replace("{steps}", tm.memoStale.map((s) => t("step_" + s)).join("\u3001"))}</span>` : "");
-  const timing2 = !busy && !conflict && tm && tm.steps.length ? `<span class="canon-timing" title="${esc18([...tm.steps.map((s) => `${t("step_" + s.step)}: ${dur(s.ms)}${s.count > 1 ? ` \xD7${s.count}` : ""}${s.retries ? ` (${t("resent")} ${s.retries})` : ""}`), ...E.settings.debug && tm.repairs?.length ? tm.repairs.flatMap((v, i) => ["", `${t("repairWhy").replace("{n}", String(i + 1))}:`, ...v.map((x) => `- ${x}`)]) : [], ...tm.rejects?.length ? ["", `${t("resentWhy")}:`, ...tm.rejects] : [], ...tm.fixes?.length ? ["", `${t("fixedWhy")}:`, ...tm.fixes] : []].join("\n"))}"><span class="canon-timing-title">${getLang() === "en" ? "By first start \xB7 repeated steps combined" : "\u6309\u9996\u6B21\u5F00\u59CB\u6392\u5E8F \xB7 \u540C\u4E00\u6B65\u9AA4\u5408\u5E76\u663E\u793A"}</span>${tm.steps.map((s, i) => `<span class="canon-time-row"><small>${String(i + 1).padStart(2, "0")}</small><span>${esc18(t("step_" + s.step))}${s.count > 1 ? " \xD7" + s.count : ""}${s.retries ? " \xB7 " + esc18(t("resent")) + " " + s.retries : ""}</span><b>${dur(s.ms)}</b></span>`).join("")}${replyPart}${tokenPart}${memoPart}</span>` : "";
-  el.dataset.phase = conflict ? "conflict" : phase;
   const monitor = monitorCenter(H);
+  if (monitor) monitor.onOpenPrompts = () => openPrompts(H, E, getSettings);
+  const timing2 = !busy && !conflict && tm && tm.steps.length ? `<span class="canon-timing" title="${esc18([...tm.steps.map((s) => `${t("step_" + s.step)}: ${dur(s.ms)}${s.count > 1 ? ` \xD7${s.count}` : ""}${s.retries ? ` (${t("resent")} ${s.retries})` : ""}`), ...E.settings.debug && tm.repairs?.length ? tm.repairs.flatMap((v, i) => ["", `${t("repairWhy").replace("{n}", String(i + 1))}:`, ...v.map((x) => `- ${x}`)]) : [], ...tm.rejects?.length ? ["", `${t("resentWhy")}:`, ...tm.rejects] : [], ...tm.fixes?.length ? ["", `${t("fixedWhy")}:`, ...tm.fixes] : []].join("\n"))}"><span class="canon-timing-title">${getLang() === "en" ? "By first start \xB7 repeated steps combined" : "\u6309\u9996\u6B21\u5F00\u59CB\u6392\u5E8F \xB7 \u540C\u4E00\u6B65\u9AA4\u5408\u5E76\u663E\u793A"}</span>${tm.steps.map((s, i) => `<span class="canon-time-row"><small>${String(i + 1).padStart(2, "0")}</small><span>${esc18(t("step_" + s.step))}${s.count > 1 ? " \xD7" + s.count : ""}${s.retries ? " \xB7 " + esc18(t("resent")) + " " + s.retries : ""}</span><b>${dur(s.ms)}</b></span>`).join("")}${replyPart}${tokenPart}${memoPart}${monitor ? `<div class="canon-timing-foot"><button type="button" class="canon-btn" data-act="monitor">${symbol("monitor")}<span>${monitor.needsAttention ? "\u67E5\u770B\u8FD0\u884C\u76D1\u63A7\uFF08\u6709\u5F02\u5E38\uFF09" : "\u67E5\u770B\u8FD0\u884C\u76D1\u63A7\u8BE6\u60C5"}</span></button></div>` : ""}</span>` : "";
+  el.dataset.phase = conflict ? "conflict" : phase;
   overview?.update(monitor);
   const act = (key2, label4, extra = "", action3 = key2) => `<button type="button" class="canon-btn" data-act="${action3}" ${extra}>${symbol(key2)}<span>${esc18(label4)}</span></button>`;
+  let quickPills = "";
+  if (camp.enabled && !busy && !conflict && !err && E.current) {
+    const now = E.storyNow() ?? E.current.replay.state.clock.lo;
+    const clockText = formatTick(now, camp.binding.originDate).split(" ").slice(0, 2).join(" ");
+    quickPills += `<button type="button" class="canon-btn canon-quick-pill" data-act="graph" title="\u6253\u5F00\u4E16\u754C\u7EBF">${symbol("clock")}<span>${esc18(clockText)}</span></button>`;
+    if (camp.originalOrder) {
+      const prog = E.originalProgress();
+      const nextIdx = prog && prog.at < camp.originalOrder.ids.length ? prog.at : -1;
+      const nextRow = nextIdx >= 0 ? camp.originalLine?.find((r) => r.id === camp.originalOrder.ids[nextIdx]) : void 0;
+      if (nextRow) {
+        const shortTitle = [...nextRow.title].length > 11 ? [...nextRow.title].slice(0, 10).join("") + "\u2026" : nextRow.title;
+        quickPills += `<button type="button" class="canon-btn canon-quick-pill canon-next-pill" data-act="original-order" title="${esc18("\u4E0B\u4E00\u5E55\uFF1A\u7B2C " + (nextIdx + 1) + " \u5E55 " + nextRow.title)}"><span>${esc18("\u7B2C " + (nextIdx + 1) + " \u5E55 \xB7 " + shortTitle)}</span></button>`;
+      }
+    }
+  }
   const actions = `${busy && st.canCancel !== false ? act("close", t("cancel"), "", "cancel") : ""}
     ${!busy && (err || conflict) ? `<button class="canon-btn" data-act="retry">${t("retry")}</button>
       <button class="canon-btn" data-act="diagnostic" title="${esc18(t("diagnostic"))}">${t("reportOpen")}</button>` : ""}
@@ -76801,6 +77271,7 @@ function renderStatus() {
   const focus2 = el.contains(document.activeElement) ? document.activeElement.dataset.act : void 0;
   el.innerHTML = `${launch}<div class="canon-line">
     <span class="canon-flag"><span class="canon-dot"></span><span class="canon-phase">${esc18(t("phase_" + (conflict ? "conflict" : phase)))}</span></span>
+    ${quickPills}
     <span class="canon-msg" role="status" title="${esc18(msg)}"><span data-stage>${esc18(monitor?.liveLabel() || "")}</span><span>${esc18(msg)}</span></span>
     ${!camp.enabled ? '<small class="ce-welcome"></small>' : ""}
     ${timing2 && tm ? `<details class="canon-stats" ${el.querySelector(".canon-stats[open]") ? "open" : ""}><summary title="${t("wlDuration")}">${t("lastTurn")} ${dur(tm.totalMs)}${rp?.finish === "length" ? " \xB7 " + t("cutOff") : ""}</summary>${timing2}</details>` : ""}
@@ -77396,7 +77867,7 @@ function detectCompetingLore() {
   const books = /* @__PURE__ */ new Set();
   try {
     const c = ctx();
-    const re = /(历史|時間線|时间线|年表|history|timeline|chronolog)/i;
+    const re = /(历史|時間線|时间线|年表|主线|剧情|章节|history|timeline|chronolog|story|plot|chapter)/i;
     const rawChat = c.chatMetadata?.world_info;
     const sel = Array.isArray(rawChat) ? rawChat.map(String).filter(Boolean) : rawChat ? [String(rawChat)] : [];
     const global = c.worldInfo?.globalSelect || [];

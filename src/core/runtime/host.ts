@@ -71,7 +71,7 @@ export interface HostPort {
   readTranscript(): SourceEntry[];
   /** Narrative for analysis of a GM reply. Publication, continuation and message identity use the full text. */
   cardDate?(floor?:number):string|undefined;
-  reviewText?(text: string): string;
+  reviewText?(text: string, mode?: 'draft' | 'retained'): string;
   /** Read a complete relationship panel independently of narrative review. */
   panelRelations?(text: string, forRecord?:boolean): PanelRelation[];
   /** Read only the selected GM variant if it still matches the replay. Never assigns new identities. */

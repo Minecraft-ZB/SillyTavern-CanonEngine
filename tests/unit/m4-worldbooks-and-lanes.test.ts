@@ -6,6 +6,9 @@ import {
   type BookSet,
 } from '../../src/hosts/sillytavern/atlas-source';
 import { buildCoverageLedger, summarizeLedger } from '../../src/hosts/sillytavern/atlas-ledger';
+import { atlasDraft, blockingProblems } from '../../src/hosts/sillytavern/atlas-pack';
+import { item, problems } from '../../src/hosts/sillytavern/atlas-pipeline';
+import { storyForRetainedReview, storyForReview } from '../../src/hosts/sillytavern/story';
 
 describe('1.89.1 worldbook discovery, lane routing, and coverage pending split', () => {
   it('collects extra character worldbooks from getCharaAuxWorlds and charLore by avatar, stem, or name', () => {
@@ -81,5 +84,53 @@ describe('1.89.1 worldbook discovery, lane routing, and coverage pending split',
     expect(sum.pending).toBe(1);
     expect(sum.held - sum.pending).toBe(scan.held.length);
     expect(sum.held).toBe(1 + scan.held.length);
+  });
+
+  it('tolerates empty history.result in blockingProblems and atlasDraft without altering raw problems()', async () => {
+    const set: BookSet = {
+      card: 'c1',
+      title: '测试卡',
+      books: [{ name: '书', role: '角色主书', selected: true }],
+      load: async () => ({
+        entries: { 1: { uid: 1, comment: '历史 · 建城', content: '1090年众人在此建城并定居。', key: [] } },
+      }),
+    };
+    const scan = await scanBooks(set, new AbortController().signal);
+    const u = scan.units[0];
+    const hist = item({
+      kind: 'history',
+      name: '建城',
+      text: '1090年众人在此建城并定居。',
+      result: '',
+      quote: '1090年众人在此建城并定居。',
+    });
+    expect(problems(hist, u)).toContain('历史缺少实际结果');
+    expect(blockingProblems(hist, u)).toEqual([]);
+    const badQuote = item({ kind: 'person', name: '某人', text: '介绍', quote: '原文里不存在的句子' });
+    expect(blockingProblems(badQuote, u)).toContain('请补充本片段的连续原文引文');
+    const draft = atlasDraft('测试卡', [u], {
+      [u.hash]: { items: [hist], skip: '', reviewed: true, approved: true, issues: [], model: 'm', reviewer: 'r' },
+    });
+    expect(draft.world.events[0]?.summary).toEqual({
+      course: '1090年众人在此建城并定居。',
+      result: '1090年众人在此建城并定居。',
+    });
+  });
+
+  it('strips prefilled think blocks, planning comments, and stray closing tags in retained review while keeping timestamps', () => {
+    const legacy = '<!-- begin_of_Subtext_think -->内部规划<cot>草稿<!-- end_of_Subtext_think --></thinking><time_format>1096-12-23 08:00</time_format><content><!-- 累计:0/500 -->大门打开了。<!-- Prism:备注 --></content><branches><details><summary>选项</summary>A</details></branches>';
+    const cleaned = storyForRetainedReview(legacy);
+    expect(cleaned).toContain('1096-12-23 08:00');
+    expect(cleaned).toContain('大门打开了。');
+    expect(cleaned).not.toMatch(/Subtext|内部规划|草稿|累计|Prism|选项|<!--|thinking/);
+
+    const modern = '<think>思考</think><acg_think>心理</acg_think><story_scene><locator>20:26</locator>车队冲过桥底。</story_scene><memory_log>记</memory_log></wlog><status>x</status></status>';
+    const cleanedModern = storyForRetainedReview(modern);
+    expect(cleanedModern).toContain('20:26');
+    expect(cleanedModern).toContain('车队冲过桥底。');
+    expect(cleanedModern).not.toMatch(/思考|心理|wlog|memory_log|status/);
+
+    const balancedDraft = '<think>t</think><acg_think>a</acg_think><story_scene>正文。</story_scene>';
+    expect(storyForReview(balancedDraft)).toBe('正文。');
   });
 });

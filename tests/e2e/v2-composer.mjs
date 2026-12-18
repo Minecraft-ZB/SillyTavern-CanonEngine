@@ -79,7 +79,8 @@ try{
     };
     const launcher=await action('hub').boundingBox(),form=await page.locator('#send_form').boundingBox();
     assert.ok(launcher&&launcher.x>=0&&launcher.x+launcher.width<=width&&launcher.y+launcher.height<=form.y+1);
-    assert.equal(await page.locator('#canon-engine-status button:visible').count(),1);
+    assert.equal(await page.locator('#canon-engine-status button:not(.canon-quick-pill):visible').count(),1);
+    assert.equal(await page.locator('#canon-engine-status .canon-quick-pill:visible').count(),width<700?0:1);
     assert.equal(await page.locator('#ce-overview').isVisible(),false);
     await openHub();await shot('hub');
     for(const k of ['graph','workshop','monitor','assets','atlas','studio','prompts','bridge','guide','overview-switch']){

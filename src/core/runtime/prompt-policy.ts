@@ -9,20 +9,21 @@ export const promptStages = {
 export type PromptStage=keyof typeof promptStages;
 export type PromptMode='legacy'|'guided'|'character';
 export type PromptRule={mode?:PromptMode;note?:string};
-export type PromptLayer={writing?:string;mode?:PromptMode;rules?:Partial<Record<PromptStage,PromptRule>>;scene?:string;status?:string};
+export type PromptLayer={writing?:string;mode?:PromptMode;rules?:Partial<Record<PromptStage,PromptRule>>;scene?:string;status?:string;exclude?:string};
 export interface PromptPolicy {
   writing?:string;
   mode:PromptMode;
   rules:Partial<Record<PromptStage,PromptRule>>;
   scene:string;
   status:string;
+  exclude:string;
   local?:Partial<Record<PromptStage,string>>;
 }
 export function validNote(text:string){
   return typeof text==='string' && text.length<=2000 && !/[\x00-\x08\x0b\x0c\x0e-\x1f]|\{\{|\[CANON[ _]ENGINE/i.test(text);
 }
 export function resolvePolicy(trial:boolean,layers:(PromptLayer|undefined)[],local?:PromptPolicy['local']):PromptPolicy{
-  const p:PromptPolicy={mode:trial?'guided':'legacy',rules:{},scene:'',status:'',local};
+  const p:PromptPolicy={mode:trial?'guided':'legacy',rules:{},scene:'',status:'',exclude:'',local};
   const mode=(s?:PromptMode)=>s==='legacy'||s==='guided'||s==='character';
   for(const layer of layers){
     if(!layer)continue;
@@ -31,7 +32,7 @@ export function resolvePolicy(trial:boolean,layers:(PromptLayer|undefined)[],loc
       p.mode=layer.mode!;
       for(const r of Object.values(p.rules))delete r.mode;
     }
-    for(const key of ['scene','status'] as const)if(typeof layer[key]==='string')p[key]=layer[key]!;
+    for(const key of ['scene','status','exclude'] as const)if(typeof layer[key]==='string')p[key]=layer[key]!;
     for(const k of Object.keys(promptStages) as PromptStage[]){
       const rule=layer.rules?.[k];
       if(!rule)continue;

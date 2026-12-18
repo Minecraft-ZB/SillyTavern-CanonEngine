@@ -9,7 +9,7 @@ import { hasPromptEvidence } from './prompt-evidence';
 //   neutralized by restoring the exact task messages at CHAT_COMPLETION_PROMPT_READY.
 import { TASK_TAG, isTransient, newId, sha256, deepClone, EngineError, type HostPort, type Persona, type PublishRequest, type LoreEntry, type CampaignData, type Interpretation, type OpType, type SourceEntry, type ChatMsg, type DraftRequest, type ModelPort, type TaskName } from '../../core';
 import { HoraeAdapter } from './horae';
-import { narrativeIdentity, storyForReview } from './story';
+import { narrativeIdentity, storyForRetainedReview, storyForReview } from './story';
 import { parseAffinity } from './affinity';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -142,7 +142,10 @@ export class StHost implements HostPort {
   monitor?: HostPort['monitor'];
   observeSave?: (attempt:number)=>ReturnType<import('../../core').MonitorSink['begin']>|undefined;
   verifyToken?: (character: string, file: string, token: string) => Promise<{ ok: boolean; detail: string } | undefined>;
-  reviewText(text: string): string { return storyForReview(text,this.settings?.()?.affinityTags,this.promptPolicy?.()); }
+  reviewText(text: string, mode?: 'draft' | 'retained'): string {
+    const aliases = this.settings?.()?.affinityTags, policy = this.promptPolicy?.();
+    return mode === 'retained' ? storyForRetainedReview(text, aliases, policy) : storyForReview(text, aliases, policy);
+  }
   panelRelations(text:string, forRecord=false) {
     const settings=this.settings?.();
     return forRecord && settings?.recordPanelTies===false ? [] : parseAffinity(text,settings?.affinityTags);

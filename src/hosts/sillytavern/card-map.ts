@@ -138,7 +138,9 @@ export function parsePanel(text:string,tag:string){
   }
   const out=Object.create(null),seen=new Set<string>();
   for(const s of raw.split(/\r?\n/)){
-    const match=s.trim().replace(/^[^\p{L}\p{N}_]+/u,'').match(/^([^:：=|｜]{1,64}?)\s*[:：=]\s*(.+)$/u);
+    const trimmed=s.trim();
+    const bracket=trimmed.match(/^[【\[]([^【】\[\]\r\n]{1,64}?)[】\]]\s*[:：=]?\s*(.+)$/u);
+    const match=bracket||trimmed.replace(/^[^\p{L}\p{N}_]+/u,'').match(/^([^:：=|｜]{1,64}?)\s*[:：=]\s*(.+)$/u);
     if(!match)continue;
     const k=match[1].trim(),v=match[2].trim();
     if(!validPart(k)||!v)continue;

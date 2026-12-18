@@ -5,7 +5,7 @@ import {symbol} from './symbol';
 import {type StSettings} from './settings';
 import {checkpointScope,liveBuild} from './checkpoint';
 import {scopeKeys,policyFor,savePage,modeNames,stages,checkFormat,estimate,conflicts} from './prompt-book';
-import {storyForReview} from './story';
+import {storyForReview,detectExtraWrapperTags,parseExcludeTags} from './story';
 import {requestFor, laneName, type Lane} from './live-recall';
 import {instructions,initInstructions} from './workshop-ai';
 import {lastPrompt} from './prompt-samples';
@@ -75,9 +75,11 @@ export function openPrompts(host:StHost,engine:CanonEngine,settings:()=>StSettin
       <details class="cp-format"><summary>正文与状态栏标签</summary>
         <div class="cp-pair"><label>正文别名<input maxlength="40" id="cp-scene" placeholder="例如 content"></label>
         <label>状态栏别名<input maxlength="40" id="cp-status" placeholder="例如 player_status"></label></div>
-        <small>每项填一个标签名。保留 story_scene 和 status。仅分离完整的已知区块，存档原文不变。</small>
+        <div class="cp-pair"><label>额外忽略标签<input maxlength="200" id="cp-exclude" placeholder="例如 silu, weizhi（逗号或空格分隔）"></label></div>
+        <small>别名各填一个短标签名；额外忽略标签用于排除世界书或预设附带的非正文区块（如思路、位置面板），不带尖括号。存档原文不变。</small>
         <div class="cp-sample"></div></details>
       <div class="cp-alert" role="status"></div>
+      <div class="cp-quick" hidden></div>
       <div class="cp-tabs" role="group" aria-label="预览内容">
         <button data-tab="next">生效预览</button><button data-tab="old">原版</button>
         <button data-tab="last">最近请求</button><button data-tab="archive">其他模板</button>
@@ -92,7 +94,8 @@ export function openPrompts(host:StHost,engine:CanonEngine,settings:()=>StSettin
   const cmd=(id:string)=>find<HTMLButtonElement>('[data-cmd="'+id+'"]');
   const note=find<HTMLTextAreaElement>('#cp-note'),scope=select('scope'),mode=select('mode'),single=select('rule'),sub=select('sub'),mobile=select('mobile');
   const writing=find<HTMLTextAreaElement>('#cp-writing');
-  const scene=find<HTMLInputElement>('#cp-scene'),status=find<HTMLInputElement>('#cp-status');
+  const scene=find<HTMLInputElement>('#cp-scene'),status=find<HTMLInputElement>('#cp-status'),exclude=find<HTMLInputElement>('#cp-exclude');
+  const formatDetails=find<HTMLDetailsElement>('.cp-format'),quick=find('.cp-quick');
   const main=find('.cp-main'),pre=find('pre'),feedback=find('footer span'),overlay=find('.cp-confirm'),body=find('.cp-confirm section>div');
   let k:PromptStage='story',tab='next',key=keys.at(-1)!,draft:PromptLayer={},start='',version='';
   let decision:(()=>void)|undefined;
@@ -119,15 +122,50 @@ export function openPrompts(host:StHost,engine:CanonEngine,settings:()=>StSettin
   function render(){
     const p=policy(),enabled=promptMode(p,k);
     const warn=conflicts(p,sample,cardText);
-    const bad=checkFormat(p,host.settings()?.affinityTags);
+    const affinity=host.settings()?.affinityTags||'';
+    const bad=checkFormat(p,affinity);
     if(bad)warn.unshift(bad);
+    let extraDetected:string[]=[];
+    let needGuided=false;
+    if(sample){
+      const structured=/<(?:story_scene|status|selection|affinity|story_driver|player_status|UpdateVariable)\b/i.test(sample);
+      const storyMode=p.rules.story?.mode??p.mode,repairMode=p.rules.repair?.mode??p.mode;
+      needGuided=structured&&(storyMode==='legacy'||repairMode==='legacy');
+      extraDetected=detectExtraWrapperTags(sample,affinity,p);
+    }
     if(k==='story'&&sample){
-      const prose=storyForReview(sample,host.settings()?.affinityTags,p);
+      const prose=storyForReview(sample,affinity,p);
       const split=prose!==sample;
       find('.cp-sample').textContent='最近一条回复 · '+(split?'审核副本 '+count(sample.length)+' → '+count(prose.length)+' 字符':'保留全文审核');
       if(!split&&/<(?:status|story_driver|player_status|affinity|selection)[\s>]/i.test(sample))warn.push('最近回复中仍有面板进入审核，请展开上方标签设置，核对正文边界。');
+      if(extraDetected.length)warn.push('最近回复中检测到可能属于预设或世界书的区块标签：'+extraDetected.map(t=>'<'+t+'>').join('、')+'。如非正文，可一键加入「额外忽略标签」避免误拦。');
     }
     find('.cp-alert').textContent=warn.slice(0,4).join('\n');
+    quick.replaceChildren();
+    if(needGuided){
+      const b=document.createElement('button');
+      b.type='button';b.className='cp-quick-btn';b.textContent='一键切到协作叙事（保面板）';
+      b.onclick=()=>{
+        draft.mode='guided';
+        if(draft.rules?.story?.mode==='legacy'){delete draft.rules.story.mode;if(!draft.rules.story.note)delete draft.rules.story;}
+        if(draft.rules?.repair?.mode==='legacy'){delete draft.rules.repair.mode;if(!draft.rules.repair.note)delete draft.rules.repair;}
+        if(draft.rules&&!Object.keys(draft.rules).length)delete draft.rules;
+        refresh();
+      };
+      quick.append(b);
+    }
+    if(extraDetected.length){
+      const b=document.createElement('button');
+      b.type='button';b.className='cp-quick-btn';b.textContent='忽略检测到的标签（'+extraDetected.join(', ')+'）';
+      b.onclick=()=>{
+        const cur=parseExcludeTags(draft.exclude||'',affinity,draft.scene||'',draft.status||'').tags;
+        draft.exclude=[...new Set([...cur,...extraDetected])].join(', ');
+        formatDetails.open=true;
+        refresh();
+      };
+      quick.append(b);
+    }
+    quick.hidden=!quick.childElementCount;
     find('.cp-applied').textContent=(camp?.enabled?'本局':'默认')+' · '+modeNames[p.mode]+(changed()?' · 草稿':'');
     find('.cp-caption').textContent=titles[k];
     find('.cp-heading strong').textContent=promptStages[k];
@@ -167,7 +205,7 @@ export function openPrompts(host:StHost,engine:CanonEngine,settings:()=>StSettin
     scope.value=key;mode.value=draft.mode??'';mobile.value=k;
     const r=draft.rules?.[k];
     single.value=r?.mode??'';note.value=r?.note||'';
-    scene.value=draft.scene||'';status.value=draft.status||'';
+    scene.value=draft.scene||'';status.value=draft.status||'';exclude.value=draft.exclude||'';
     find('.cp-format').hidden=find('.cp-writing').hidden=k!=='story';
     writing.value=draft.writing||'';writing.placeholder=defaultWriting;
     sub.replaceChildren();
@@ -224,7 +262,7 @@ export function openPrompts(host:StHost,engine:CanonEngine,settings:()=>StSettin
   const changeWriting=()=>{if(writing.value.trim())draft.writing=writing.value;else delete draft.writing;render();};
   writing.oninput=changeWriting;
   cmd('fill').onclick=()=>{writing.value=defaultWriting;changeWriting();writing.focus();};
-  for(const [el,name] of [[scene,'scene'],[status,'status']] as const)el.oninput=()=>{
+  for(const [el,name] of [[scene,'scene'],[status,'status'],[exclude,'exclude']] as const)el.oninput=()=>{
     if(el.value.trim())draft[name]=el.value.trim();else delete draft[name];
     render();
   };
@@ -240,7 +278,7 @@ export function openPrompts(host:StHost,engine:CanonEngine,settings:()=>StSettin
     const changedSteps=stages.filter(id=>JSON.stringify(before.rules?.[id])!==JSON.stringify(draft.rules?.[id])).map(id=>promptStages[id]);
     const scopeText=key==='global'?'所有未覆盖的角色卡和聊天':key.startsWith('card-')?'当前角色卡下未单独覆盖的聊天':'仅当前聊天';
     const summary=[scopeText,before.mode!==draft.mode?'默认方案改为'+(draft.mode?modeNames[draft.mode]:'继承'):'',
-      changedSteps.length?'调整步骤 · '+changedSteps.join('、'):'',before.scene!==draft.scene||before.status!==draft.status?'更新标签识别规则':'',before.writing!==draft.writing?'更新正文写作规则':'',
+      changedSteps.length?'调整步骤 · '+changedSteps.join('、'):'',before.scene!==draft.scene||before.status!==draft.status||before.exclude!==draft.exclude?'更新标签识别规则':'',before.writing!==draft.writing?'更新正文写作规则':'',
       '设置随酒馆账户保存。从下一次请求生效，不会改写旧消息或重新请求模型。'];
     confirm('确认保存 · '+scopeName(key),summary.filter(Boolean).join('\n'),'确认保存',save);
   };
