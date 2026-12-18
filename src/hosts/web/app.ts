@@ -101,7 +101,7 @@ engine.onChange(() => {
   }
   renderStatus();
   inspector.render();
-  graph.refreshIfChanged(`${engine.campaign()?.revision}|${host.game?.chat.length}|${engine.status.phase}`);
+  graph.refreshIfChanged(`${engine.campaign()?.revision}|${host.game?.chat.length}|${engine.status.phase}|${engine.livingWorldRevision()}`);
 });
 
 // ------------------------------------------------------------------------------------------------ the engine's own panels
@@ -121,6 +121,47 @@ const graph = new GraphPanel(() => timelineData(engine), (v) => { const camp = e
 }, (id) => { try { return engine.linkCandidates(id); } catch { return []; } },
 (sp) => { try { return engine.membershipView(sp); } catch { return null; } },
 (sp) => { try { return engine.natureView(sp); } catch { return null; } }, (spoilers,scope,includeCanonBase) => engine.relationshipMap(scope,spoilers,includeCanonBase));
+
+graph.livingWorld = {
+  read: (sp) => {
+    try { return engine.livingWorldView(sp); } catch { return null; }
+  },
+  setMode: async (mode) => {
+    try { await engine.setLivingWorldMode(mode); } catch (e) { toast('error', (e as Error).message); }
+  },
+  evolveNow: async () => {
+    try { return await engine.evolveLivingWorld(); }
+    catch (e) { return { ok: false, reason: (e as Error).message }; }
+  },
+  toggleWatch: async (pulseId) => {
+    try { await engine.toggleWatchPulse(pulseId); } catch (e) { toast('error', (e as Error).message); }
+  },
+  markRead: async (pulseId) => {
+    try { await engine.markPulseRead(pulseId); } catch (e) { toast('error', (e as Error).message); }
+  },
+  dismiss: async (pulseId) => {
+    try { await engine.dismissPulse(pulseId); } catch (e) { toast('error', (e as Error).message); }
+  },
+  onJumpToTick: (tick, description, title) => {
+    const origin = engine.campaign()?.binding.originDate || null;
+    const label = formatTick(tick, origin).replace(/ \(D-?\d+\)$/, '');
+    const desc = description.trim();
+    const text = `{{time_leap:${label}}}${desc ? '\n' + desc : ''}`;
+    graph.toggle(false);
+    const box = document.querySelector<HTMLTextAreaElement>('#input');
+    if (box) {
+      const old = box.value.replace(/\{\{\s*time_leap\s*[:：][^}]*\}\}\s*/i, '').trim();
+      box.value = old ? `${text}\n${old}` : text;
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+      box.focus();
+    }
+    toast('info', `${title || coreT('leapPulseTitle')} · ${label}`);
+  },
+  modelHint: () => {
+    const m = (settings.tasks?.model || settings.story.model || '').trim();
+    return m ? `${m} · ${coreT('lwModelHint')}` : coreT('lwModelHint');
+  },
+};
 
 const inspector = createInspector({
   engine: () => engine,

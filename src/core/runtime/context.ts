@@ -175,6 +175,31 @@ export interface HistoryPlan {
   report: (sample:{review:boolean; before:number; after:number; folded:number; total:number; linked:number; dedup:number})=>void;
 }
 
+export interface WorldRumorNote {
+  pulseId: string;
+  medium: string;
+  headline: string;
+  summary: string;
+  stage: string;
+  followed?: boolean;
+  accessLabel?: string; // present when unlocked via circle_scoped
+  scheduledLabel?: string;
+}
+
+export interface AcquaintanceAgendaNote {
+  entityId: string;
+  name: string;
+  progress: string;
+  publicSummary?: string | null;
+  privatePlan?: string;
+  caughtUp?: boolean;
+}
+
+export interface LivingWorldReviewBg {
+  rumors?: readonly { medium: string; headline: string; summary: string }[];
+  agendas?: readonly { name: string; progress: string; publicSummary?: string | null }[];
+}
+
 export interface PacketInput {
   sharedMvu?:import('./unlock').SharedValues;
   historyPlan?: HistoryPlan;
@@ -234,6 +259,12 @@ export interface PacketInput {
   worldLore?: string;
   /** Time leap (this reply): what the GM writes for the time in between and where it lands (GM only). */
   leap?: string;
+  /** Living World Track 1: top visible world/circle rumors for optional GM atmosphere (GM only). */
+  worldRumors?: readonly WorldRumorNote[];
+  /** Living World Track 2: offscreen continuity for scene-present/entering/mentioned acquaintances (GM only). */
+  acquaintanceAgendas?: readonly AcquaintanceAgendaNote[];
+  /** Living World reviewer background: read-only summary of ONLY the visible rumors & scene agendas injected this turn (review only; never secret_truth). */
+  livingWorldBackground?: LivingWorldReviewBg | null;
   /** The reviewer's copy: it gets the player's input, due HARD events and canon events now as separate inputs,
    *  so those sections and the GM-only background (canon routes, where others stand) are left out. */
   review?: boolean;
@@ -687,6 +718,54 @@ export function sandboxHints(inp:Pick<PacketInput,'pack'|'index'|'present'|'play
   return lines;
 }
 
+export const WORLD_RUMORS_MAX = 2;
+export const ACQUAINTANCE_AGENDAS_MAX = 3;
+
+const cleanInline = (s: string) => String(s ?? '').replace(/\s+/g, ' ').trim();
+
+const WORLD_RUMORS_HEAD = 'WORLD RUMORS — OPTIONAL ATMOSPHERE (optional atmosphere only: at most 0–1 organic passing mention if the scene naturally fits; NEVER output formatted news boxes, newspaper banners or bulletin panels that clash with card UI; NEVER force the player into quests; skip silently in tense, urgent or private scenes; for [FOLLOWED] items, let clues surface naturally if the player asks or investigates):';
+const ACQUAINTANCE_AGENDAS_HEAD = 'ACQUAINTANCE OFFSCREEN CONTINUITY (recent offscreen continuity for acquaintances present, entering or mentioned in this turn; reflect private direction naturally through dialogue/behavior only — NEVER narrate as omniscient exposition):';
+const LIVING_WORLD_REVIEW_HEAD = 'BACKGROUND ALREADY INJECTED INTO THIS TURN (DO NOT FLAG AS UNSUPPORTED — read-only summary of visible world rumors and scene-NPC offscreen continuity already provided to the GM; organic mentions of these items are grounded, not unsupported):';
+
+function worldRumorsSection(rumors: readonly WorldRumorNote[] | undefined): string {
+  if (!rumors?.length) return '';
+  const lines = rumors.slice(0, WORLD_RUMORS_MAX).map((r) => {
+    const tag = r.followed ? '[FOLLOWED] ' : '';
+    const meta = [cleanInline(r.stage), r.scheduledLabel ? cleanInline(r.scheduledLabel) : ''].filter(Boolean).join('; ');
+    const access = r.accessLabel?.trim() ? ` — via ${cleanInline(r.accessLabel)}` : '';
+    return `- ${tag}[${cleanInline(r.medium)}] ${cleanInline(r.headline)}${meta ? ` (${meta})` : ''}${access}: ${cleanInline(r.summary)}`;
+  }).filter((l) => l.length > 4);
+  return lines.length ? `${WORLD_RUMORS_HEAD}\n${lines.join('\n')}` : '';
+}
+
+function acquaintanceAgendasSection(agendas: readonly AcquaintanceAgendaNote[] | undefined): string {
+  if (!agendas?.length) return '';
+  const lines = agendas.slice(0, ACQUAINTANCE_AGENDAS_MAX).map((a) => {
+    const parts = [`progress: ${cleanInline(a.progress)}`];
+    if (a.publicSummary?.trim()) parts.push(`publicly known: ${cleanInline(a.publicSummary)}`);
+    if (a.privatePlan?.trim()) parts.push(`private direction (reflect naturally through dialogue/behavior only — NEVER narrate as omniscient exposition): ${cleanInline(a.privatePlan)}`);
+    return `- ${cleanInline(a.name)} [${a.entityId}]${a.caughtUp ? ' [caught up offscreen]' : ''}: ${parts.join(' | ')}`;
+  });
+  return lines.length ? `${ACQUAINTANCE_AGENDAS_HEAD}\n${lines.join('\n')}` : '';
+}
+
+function livingWorldReviewSection(bg: LivingWorldReviewBg | null | undefined): string {
+  if (!bg) return '';
+  const lines: string[] = [];
+  for (const r of (bg.rumors || []).slice(0, WORLD_RUMORS_MAX)) {
+    const h = cleanInline(r.headline), s = cleanInline(r.summary);
+    if (!h && !s) continue;
+    lines.push(`- [rumor / ${cleanInline(r.medium)}] ${h}: ${s}`);
+  }
+  for (const a of (bg.agendas || []).slice(0, ACQUAINTANCE_AGENDAS_MAX)) {
+    const name = cleanInline(a.name), prog = cleanInline(a.progress);
+    if (!name && !prog) continue;
+    const pub = a.publicSummary?.trim() ? ` | known: ${cleanInline(a.publicSummary)}` : '';
+    lines.push(`- [acquaintance continuity] ${name}: ${prog}${pub}`);
+  }
+  return lines.length ? `${LIVING_WORLD_REVIEW_HEAD}\n${lines.join('\n')}` : '';
+}
+
 export function buildPacket(inp: PacketInput, compact = false): Packet {
   const { pack, index, retrieval, checkpointTick } = inp;
   const cpLabel = formatTick(checkpointTick, inp.origin);
@@ -799,6 +878,12 @@ export function buildPacket(inp: PacketInput, compact = false): Packet {
   // Optional
   if (inp.focus?.length) optional.push('PLAYER WANTS TO EXPERIENCE (关注; for these events only this overrides "do not steer"): give the player character natural in-world chances to be present or involved when each one starts — an invitation, a rumor or news that reaches them, an errand or a chance meeting that brings them there, characters who would plausibly involve them. Lead up to it plausibly; do not force its course or result, do not act or decide for the player, and accept a decline:\n' + inp.focus.join('\n'));
   if (inp.opportunities.length) optional.push('PARTICIPATION OPPORTUNITIES (offer in-world only if plausible; never force; a decline is respected):\n' + inp.opportunities.map((s) => '- ' + s).join('\n'));
+  if (!inp.review && !inp.privateScene) {
+    const rumorsBlock = worldRumorsSection(inp.worldRumors);
+    if (rumorsBlock) optional.push(rumorsBlock);
+    const agendasBlock = acquaintanceAgendasSection(inp.acquaintanceAgendas);
+    if (agendasBlock) optional.push(agendasBlock);
+  }
   const canonRef = dueSoon.slice(0, 3).map((h) => `- ${h.event.title}: original route — ${h.event.summary}`);
   if (canonRef.length) optional.push('CANON REFERENCE (original routes; reference only, NOT facts):\n' + canonRef.join('\n'));
   const openEvents = pack.timeIndex
@@ -837,6 +922,10 @@ export function buildPacket(inp: PacketInput, compact = false): Packet {
   const clockIdx = required.indexOf(clockSection);
   if (frames && clockIdx >= 0) required.splice(clockIdx + 1, 0, frames);
   if (inp.review && inp.verifiedAssets) required.push(inp.verifiedAssets);
+  if (inp.review && inp.livingWorldBackground) {
+    const lwBg = livingWorldReviewSection(inp.livingWorldBackground);
+    if (lwBg) required.push(lwBg);
+  }
   optional.unshift(...sandboxHints(inp));
   if (inp.review) optional.length = 0;
   const reqText = required.join('\n\n');

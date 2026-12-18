@@ -448,6 +448,9 @@ function quickHash(str3) {
   h2 = Math.imul(h2 ^ h2 >>> 16, 2246822507) ^ Math.imul(h1 ^ h1 >>> 13, 3266489909);
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
 }
+function shortHash(value) {
+  return value.slice(0, 12);
+}
 function newId(prefix3) {
   const bytes = new Uint8Array(12);
   globalThis.crypto.getRandomValues(bytes);
@@ -26116,13 +26119,1679 @@ function validate98(data, { instancePath = "", parentData, parentDataProperty, r
   return errors2 === 0;
 }
 validate98.evaluated = { "props": true, "dynamicProps": false, "dynamicItems": false };
-var mind = validate99;
-var schema143 = { "type": "object", "properties": { "minds": { "type": "array", "maxItems": 6, "items": { "type": "object", "properties": { "id": { "type": "string", "maxLength": 120 }, "reads": { "type": "array", "maxItems": 6, "items": { "type": "object", "properties": { "what": { "type": "string", "maxLength": 400 }, "basis": { "type": "string", "maxLength": 400 }, "sure": { "enum": ["low", "mid", "high"] }, "surface": { "enum": ["say", "show", "keep"] }, "purpose": { "type": "string", "maxLength": 300 } }, "required": ["what", "surface"], "additionalProperties": false } }, "wants": { "type": "string", "maxLength": 400 }, "move": { "type": "string", "maxLength": 800 }, "next": { "type": "string", "maxLength": 600 } }, "required": ["id", "reads", "wants", "move"], "additionalProperties": false } } }, "required": ["minds"], "additionalProperties": false, "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "urn:canon-engine:task:mind", "title": "Canon Engine task output: mind" };
+var living_world = validate99;
+var schema143 = { "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "urn:canon-engine:task:living_world", "title": "Canon Engine task output: living_world", "type": "object", "properties": { "pulses": { "type": "array", "maxItems": 7, "items": { "type": "object", "properties": { "op": { "enum": ["advance", "spawn", "resolve", "expire"] }, "id": { "type": "string", "minLength": 1, "maxLength": 64 }, "stage": { "enum": ["brewing", "foreshadowed", "escalating", "resolved", "archived"] }, "topic_label": { "type": "string", "minLength": 1, "maxLength": 80 }, "entity_ids": { "type": "array", "maxItems": 8, "items": { "type": "string" } }, "place_ids": { "type": "array", "maxItems": 4, "items": { "type": "string" } }, "org_ids": { "type": "array", "maxItems": 4, "items": { "type": "string" } }, "secret_truth": { "type": "string", "minLength": 1, "maxLength": 280 }, "circle_scoped": { "oneOf": [{ "type": "null" }, { "type": "object", "properties": { "medium": { "type": "string", "minLength": 1, "maxLength": 32 }, "headline": { "type": "string", "minLength": 1, "maxLength": 80 }, "summary": { "type": "string", "minLength": 1, "maxLength": 220 }, "access": { "type": "object", "properties": { "org_ids": { "type": "array", "maxItems": 4, "items": { "type": "string" } }, "place_ids": { "type": "array", "maxItems": 4, "items": { "type": "string" } }, "contact_ids": { "type": "array", "maxItems": 4, "items": { "type": "string" } }, "role_keywords": { "type": "array", "maxItems": 4, "items": { "type": "string" } } }, "additionalProperties": false }, "anonymous": { "type": "boolean" }, "unverified": { "type": "boolean" } }, "required": ["medium", "headline", "summary", "access"], "additionalProperties": false }] }, "public_open": { "oneOf": [{ "type": "null" }, { "type": "object", "properties": { "medium": { "type": "string", "minLength": 1, "maxLength": 32 }, "public_basis": { "type": "string", "minLength": 1, "maxLength": 80 }, "headline": { "type": "string", "minLength": 1, "maxLength": 80 }, "summary": { "type": "string", "minLength": 1, "maxLength": 220 }, "scheduled_time": { "oneOf": [{ "type": "null" }, { "type": "object", "properties": { "day": { "type": "integer", "minimum": 1 }, "minute": { "type": "integer", "minimum": 0, "maximum": 1439 } }, "required": ["day", "minute"], "additionalProperties": false }] }, "anonymous": { "type": "boolean" }, "unverified": { "type": "boolean" } }, "required": ["medium", "public_basis", "headline", "summary", "scheduled_time"], "additionalProperties": false }] }, "expires_time": { "oneOf": [{ "type": "null" }, { "type": "object", "properties": { "day": { "type": "integer", "minimum": 1 }, "minute": { "type": "integer", "minimum": 0, "maximum": 1439 } }, "required": ["day", "minute"], "additionalProperties": false }] } }, "required": ["op", "id", "stage", "topic_label", "entity_ids", "place_ids", "secret_truth", "circle_scoped", "public_open", "expires_time"], "additionalProperties": false } }, "agendas": { "type": "array", "maxItems": 5, "items": { "type": "object", "properties": { "entity_id": { "type": "string", "minLength": 1 }, "goal": { "type": "string", "minLength": 1, "maxLength": 140 }, "progress": { "type": "string", "minLength": 1, "maxLength": 160 }, "next_move": { "type": "string", "minLength": 1, "maxLength": 140 }, "expected_beat": { "type": "string", "minLength": 1, "maxLength": 140 }, "public_summary": { "type": ["string", "null"], "maxLength": 140 }, "private_plan": { "type": "string", "maxLength": 160 }, "location_id": { "type": ["string", "null"] } }, "required": ["entity_id", "goal", "progress", "next_move", "expected_beat", "public_summary", "private_plan", "location_id"], "additionalProperties": false } } }, "required": ["pulses", "agendas"], "additionalProperties": false };
 function validate99(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
   ;
   let vErrors = null;
   let errors2 = 0;
   const evaluated0 = validate99.evaluated;
+  if (evaluated0.dynamicProps) {
+    evaluated0.props = void 0;
+  }
+  if (evaluated0.dynamicItems) {
+    evaluated0.items = void 0;
+  }
+  if (data && typeof data == "object" && !Array.isArray(data)) {
+    if (data.pulses === void 0) {
+      const err0 = { instancePath, schemaPath: "#/required", keyword: "required", params: { missingProperty: "pulses" }, message: "must have required property 'pulses'" };
+      if (vErrors === null) {
+        vErrors = [err0];
+      } else {
+        vErrors.push(err0);
+      }
+      errors2++;
+    }
+    if (data.agendas === void 0) {
+      const err1 = { instancePath, schemaPath: "#/required", keyword: "required", params: { missingProperty: "agendas" }, message: "must have required property 'agendas'" };
+      if (vErrors === null) {
+        vErrors = [err1];
+      } else {
+        vErrors.push(err1);
+      }
+      errors2++;
+    }
+    for (const key0 in data) {
+      if (!(key0 === "pulses" || key0 === "agendas")) {
+        const err2 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
+        if (vErrors === null) {
+          vErrors = [err2];
+        } else {
+          vErrors.push(err2);
+        }
+        errors2++;
+      }
+    }
+    if (data.pulses !== void 0) {
+      let data0 = data.pulses;
+      if (Array.isArray(data0)) {
+        if (data0.length > 7) {
+          const err3 = { instancePath: instancePath + "/pulses", schemaPath: "#/properties/pulses/maxItems", keyword: "maxItems", params: { limit: 7 }, message: "must NOT have more than 7 items" };
+          if (vErrors === null) {
+            vErrors = [err3];
+          } else {
+            vErrors.push(err3);
+          }
+          errors2++;
+        }
+        const len0 = data0.length;
+        for (let i0 = 0; i0 < len0; i0++) {
+          let data1 = data0[i0];
+          if (data1 && typeof data1 == "object" && !Array.isArray(data1)) {
+            if (data1.op === void 0) {
+              const err4 = { instancePath: instancePath + "/pulses/" + i0, schemaPath: "#/properties/pulses/items/required", keyword: "required", params: { missingProperty: "op" }, message: "must have required property 'op'" };
+              if (vErrors === null) {
+                vErrors = [err4];
+              } else {
+                vErrors.push(err4);
+              }
+              errors2++;
+            }
+            if (data1.id === void 0) {
+              const err5 = { instancePath: instancePath + "/pulses/" + i0, schemaPath: "#/properties/pulses/items/required", keyword: "required", params: { missingProperty: "id" }, message: "must have required property 'id'" };
+              if (vErrors === null) {
+                vErrors = [err5];
+              } else {
+                vErrors.push(err5);
+              }
+              errors2++;
+            }
+            if (data1.stage === void 0) {
+              const err6 = { instancePath: instancePath + "/pulses/" + i0, schemaPath: "#/properties/pulses/items/required", keyword: "required", params: { missingProperty: "stage" }, message: "must have required property 'stage'" };
+              if (vErrors === null) {
+                vErrors = [err6];
+              } else {
+                vErrors.push(err6);
+              }
+              errors2++;
+            }
+            if (data1.topic_label === void 0) {
+              const err7 = { instancePath: instancePath + "/pulses/" + i0, schemaPath: "#/properties/pulses/items/required", keyword: "required", params: { missingProperty: "topic_label" }, message: "must have required property 'topic_label'" };
+              if (vErrors === null) {
+                vErrors = [err7];
+              } else {
+                vErrors.push(err7);
+              }
+              errors2++;
+            }
+            if (data1.entity_ids === void 0) {
+              const err8 = { instancePath: instancePath + "/pulses/" + i0, schemaPath: "#/properties/pulses/items/required", keyword: "required", params: { missingProperty: "entity_ids" }, message: "must have required property 'entity_ids'" };
+              if (vErrors === null) {
+                vErrors = [err8];
+              } else {
+                vErrors.push(err8);
+              }
+              errors2++;
+            }
+            if (data1.place_ids === void 0) {
+              const err9 = { instancePath: instancePath + "/pulses/" + i0, schemaPath: "#/properties/pulses/items/required", keyword: "required", params: { missingProperty: "place_ids" }, message: "must have required property 'place_ids'" };
+              if (vErrors === null) {
+                vErrors = [err9];
+              } else {
+                vErrors.push(err9);
+              }
+              errors2++;
+            }
+            if (data1.secret_truth === void 0) {
+              const err10 = { instancePath: instancePath + "/pulses/" + i0, schemaPath: "#/properties/pulses/items/required", keyword: "required", params: { missingProperty: "secret_truth" }, message: "must have required property 'secret_truth'" };
+              if (vErrors === null) {
+                vErrors = [err10];
+              } else {
+                vErrors.push(err10);
+              }
+              errors2++;
+            }
+            if (data1.circle_scoped === void 0) {
+              const err11 = { instancePath: instancePath + "/pulses/" + i0, schemaPath: "#/properties/pulses/items/required", keyword: "required", params: { missingProperty: "circle_scoped" }, message: "must have required property 'circle_scoped'" };
+              if (vErrors === null) {
+                vErrors = [err11];
+              } else {
+                vErrors.push(err11);
+              }
+              errors2++;
+            }
+            if (data1.public_open === void 0) {
+              const err12 = { instancePath: instancePath + "/pulses/" + i0, schemaPath: "#/properties/pulses/items/required", keyword: "required", params: { missingProperty: "public_open" }, message: "must have required property 'public_open'" };
+              if (vErrors === null) {
+                vErrors = [err12];
+              } else {
+                vErrors.push(err12);
+              }
+              errors2++;
+            }
+            if (data1.expires_time === void 0) {
+              const err13 = { instancePath: instancePath + "/pulses/" + i0, schemaPath: "#/properties/pulses/items/required", keyword: "required", params: { missingProperty: "expires_time" }, message: "must have required property 'expires_time'" };
+              if (vErrors === null) {
+                vErrors = [err13];
+              } else {
+                vErrors.push(err13);
+              }
+              errors2++;
+            }
+            for (const key1 in data1) {
+              if (!func1.call(schema143.properties.pulses.items.properties, key1)) {
+                const err14 = { instancePath: instancePath + "/pulses/" + i0, schemaPath: "#/properties/pulses/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
+                if (vErrors === null) {
+                  vErrors = [err14];
+                } else {
+                  vErrors.push(err14);
+                }
+                errors2++;
+              }
+            }
+            if (data1.op !== void 0) {
+              let data2 = data1.op;
+              if (!(data2 === "advance" || data2 === "spawn" || data2 === "resolve" || data2 === "expire")) {
+                const err15 = { instancePath: instancePath + "/pulses/" + i0 + "/op", schemaPath: "#/properties/pulses/items/properties/op/enum", keyword: "enum", params: { allowedValues: schema143.properties.pulses.items.properties.op.enum }, message: "must be equal to one of the allowed values" };
+                if (vErrors === null) {
+                  vErrors = [err15];
+                } else {
+                  vErrors.push(err15);
+                }
+                errors2++;
+              }
+            }
+            if (data1.id !== void 0) {
+              let data3 = data1.id;
+              if (typeof data3 === "string") {
+                if (func2(data3) > 64) {
+                  const err16 = { instancePath: instancePath + "/pulses/" + i0 + "/id", schemaPath: "#/properties/pulses/items/properties/id/maxLength", keyword: "maxLength", params: { limit: 64 }, message: "must NOT have more than 64 characters" };
+                  if (vErrors === null) {
+                    vErrors = [err16];
+                  } else {
+                    vErrors.push(err16);
+                  }
+                  errors2++;
+                }
+                if (func2(data3) < 1) {
+                  const err17 = { instancePath: instancePath + "/pulses/" + i0 + "/id", schemaPath: "#/properties/pulses/items/properties/id/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+                  if (vErrors === null) {
+                    vErrors = [err17];
+                  } else {
+                    vErrors.push(err17);
+                  }
+                  errors2++;
+                }
+              } else {
+                const err18 = { instancePath: instancePath + "/pulses/" + i0 + "/id", schemaPath: "#/properties/pulses/items/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err18];
+                } else {
+                  vErrors.push(err18);
+                }
+                errors2++;
+              }
+            }
+            if (data1.stage !== void 0) {
+              let data4 = data1.stage;
+              if (!(data4 === "brewing" || data4 === "foreshadowed" || data4 === "escalating" || data4 === "resolved" || data4 === "archived")) {
+                const err19 = { instancePath: instancePath + "/pulses/" + i0 + "/stage", schemaPath: "#/properties/pulses/items/properties/stage/enum", keyword: "enum", params: { allowedValues: schema143.properties.pulses.items.properties.stage.enum }, message: "must be equal to one of the allowed values" };
+                if (vErrors === null) {
+                  vErrors = [err19];
+                } else {
+                  vErrors.push(err19);
+                }
+                errors2++;
+              }
+            }
+            if (data1.topic_label !== void 0) {
+              let data5 = data1.topic_label;
+              if (typeof data5 === "string") {
+                if (func2(data5) > 80) {
+                  const err20 = { instancePath: instancePath + "/pulses/" + i0 + "/topic_label", schemaPath: "#/properties/pulses/items/properties/topic_label/maxLength", keyword: "maxLength", params: { limit: 80 }, message: "must NOT have more than 80 characters" };
+                  if (vErrors === null) {
+                    vErrors = [err20];
+                  } else {
+                    vErrors.push(err20);
+                  }
+                  errors2++;
+                }
+                if (func2(data5) < 1) {
+                  const err21 = { instancePath: instancePath + "/pulses/" + i0 + "/topic_label", schemaPath: "#/properties/pulses/items/properties/topic_label/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+                  if (vErrors === null) {
+                    vErrors = [err21];
+                  } else {
+                    vErrors.push(err21);
+                  }
+                  errors2++;
+                }
+              } else {
+                const err22 = { instancePath: instancePath + "/pulses/" + i0 + "/topic_label", schemaPath: "#/properties/pulses/items/properties/topic_label/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err22];
+                } else {
+                  vErrors.push(err22);
+                }
+                errors2++;
+              }
+            }
+            if (data1.entity_ids !== void 0) {
+              let data6 = data1.entity_ids;
+              if (Array.isArray(data6)) {
+                if (data6.length > 8) {
+                  const err23 = { instancePath: instancePath + "/pulses/" + i0 + "/entity_ids", schemaPath: "#/properties/pulses/items/properties/entity_ids/maxItems", keyword: "maxItems", params: { limit: 8 }, message: "must NOT have more than 8 items" };
+                  if (vErrors === null) {
+                    vErrors = [err23];
+                  } else {
+                    vErrors.push(err23);
+                  }
+                  errors2++;
+                }
+                const len1 = data6.length;
+                for (let i1 = 0; i1 < len1; i1++) {
+                  if (typeof data6[i1] !== "string") {
+                    const err24 = { instancePath: instancePath + "/pulses/" + i0 + "/entity_ids/" + i1, schemaPath: "#/properties/pulses/items/properties/entity_ids/items/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err24];
+                    } else {
+                      vErrors.push(err24);
+                    }
+                    errors2++;
+                  }
+                }
+              } else {
+                const err25 = { instancePath: instancePath + "/pulses/" + i0 + "/entity_ids", schemaPath: "#/properties/pulses/items/properties/entity_ids/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+                if (vErrors === null) {
+                  vErrors = [err25];
+                } else {
+                  vErrors.push(err25);
+                }
+                errors2++;
+              }
+            }
+            if (data1.place_ids !== void 0) {
+              let data8 = data1.place_ids;
+              if (Array.isArray(data8)) {
+                if (data8.length > 4) {
+                  const err26 = { instancePath: instancePath + "/pulses/" + i0 + "/place_ids", schemaPath: "#/properties/pulses/items/properties/place_ids/maxItems", keyword: "maxItems", params: { limit: 4 }, message: "must NOT have more than 4 items" };
+                  if (vErrors === null) {
+                    vErrors = [err26];
+                  } else {
+                    vErrors.push(err26);
+                  }
+                  errors2++;
+                }
+                const len2 = data8.length;
+                for (let i2 = 0; i2 < len2; i2++) {
+                  if (typeof data8[i2] !== "string") {
+                    const err27 = { instancePath: instancePath + "/pulses/" + i0 + "/place_ids/" + i2, schemaPath: "#/properties/pulses/items/properties/place_ids/items/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err27];
+                    } else {
+                      vErrors.push(err27);
+                    }
+                    errors2++;
+                  }
+                }
+              } else {
+                const err28 = { instancePath: instancePath + "/pulses/" + i0 + "/place_ids", schemaPath: "#/properties/pulses/items/properties/place_ids/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+                if (vErrors === null) {
+                  vErrors = [err28];
+                } else {
+                  vErrors.push(err28);
+                }
+                errors2++;
+              }
+            }
+            if (data1.org_ids !== void 0) {
+              let data10 = data1.org_ids;
+              if (Array.isArray(data10)) {
+                if (data10.length > 4) {
+                  const err29 = { instancePath: instancePath + "/pulses/" + i0 + "/org_ids", schemaPath: "#/properties/pulses/items/properties/org_ids/maxItems", keyword: "maxItems", params: { limit: 4 }, message: "must NOT have more than 4 items" };
+                  if (vErrors === null) {
+                    vErrors = [err29];
+                  } else {
+                    vErrors.push(err29);
+                  }
+                  errors2++;
+                }
+                const len3 = data10.length;
+                for (let i3 = 0; i3 < len3; i3++) {
+                  if (typeof data10[i3] !== "string") {
+                    const err30 = { instancePath: instancePath + "/pulses/" + i0 + "/org_ids/" + i3, schemaPath: "#/properties/pulses/items/properties/org_ids/items/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err30];
+                    } else {
+                      vErrors.push(err30);
+                    }
+                    errors2++;
+                  }
+                }
+              } else {
+                const err31 = { instancePath: instancePath + "/pulses/" + i0 + "/org_ids", schemaPath: "#/properties/pulses/items/properties/org_ids/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+                if (vErrors === null) {
+                  vErrors = [err31];
+                } else {
+                  vErrors.push(err31);
+                }
+                errors2++;
+              }
+            }
+            if (data1.secret_truth !== void 0) {
+              let data12 = data1.secret_truth;
+              if (typeof data12 === "string") {
+                if (func2(data12) > 280) {
+                  const err32 = { instancePath: instancePath + "/pulses/" + i0 + "/secret_truth", schemaPath: "#/properties/pulses/items/properties/secret_truth/maxLength", keyword: "maxLength", params: { limit: 280 }, message: "must NOT have more than 280 characters" };
+                  if (vErrors === null) {
+                    vErrors = [err32];
+                  } else {
+                    vErrors.push(err32);
+                  }
+                  errors2++;
+                }
+                if (func2(data12) < 1) {
+                  const err33 = { instancePath: instancePath + "/pulses/" + i0 + "/secret_truth", schemaPath: "#/properties/pulses/items/properties/secret_truth/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+                  if (vErrors === null) {
+                    vErrors = [err33];
+                  } else {
+                    vErrors.push(err33);
+                  }
+                  errors2++;
+                }
+              } else {
+                const err34 = { instancePath: instancePath + "/pulses/" + i0 + "/secret_truth", schemaPath: "#/properties/pulses/items/properties/secret_truth/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err34];
+                } else {
+                  vErrors.push(err34);
+                }
+                errors2++;
+              }
+            }
+            if (data1.circle_scoped !== void 0) {
+              let data13 = data1.circle_scoped;
+              const _errs28 = errors2;
+              let valid10 = false;
+              let passing0 = null;
+              const _errs29 = errors2;
+              if (data13 !== null) {
+                const err35 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped", schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/0/type", keyword: "type", params: { type: "null" }, message: "must be null" };
+                if (vErrors === null) {
+                  vErrors = [err35];
+                } else {
+                  vErrors.push(err35);
+                }
+                errors2++;
+              }
+              var _valid0 = _errs29 === errors2;
+              if (_valid0) {
+                valid10 = true;
+                passing0 = 0;
+              }
+              const _errs31 = errors2;
+              if (data13 && typeof data13 == "object" && !Array.isArray(data13)) {
+                if (data13.medium === void 0) {
+                  const err36 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped", schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/required", keyword: "required", params: { missingProperty: "medium" }, message: "must have required property 'medium'" };
+                  if (vErrors === null) {
+                    vErrors = [err36];
+                  } else {
+                    vErrors.push(err36);
+                  }
+                  errors2++;
+                }
+                if (data13.headline === void 0) {
+                  const err37 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped", schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/required", keyword: "required", params: { missingProperty: "headline" }, message: "must have required property 'headline'" };
+                  if (vErrors === null) {
+                    vErrors = [err37];
+                  } else {
+                    vErrors.push(err37);
+                  }
+                  errors2++;
+                }
+                if (data13.summary === void 0) {
+                  const err38 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped", schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/required", keyword: "required", params: { missingProperty: "summary" }, message: "must have required property 'summary'" };
+                  if (vErrors === null) {
+                    vErrors = [err38];
+                  } else {
+                    vErrors.push(err38);
+                  }
+                  errors2++;
+                }
+                if (data13.access === void 0) {
+                  const err39 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped", schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/required", keyword: "required", params: { missingProperty: "access" }, message: "must have required property 'access'" };
+                  if (vErrors === null) {
+                    vErrors = [err39];
+                  } else {
+                    vErrors.push(err39);
+                  }
+                  errors2++;
+                }
+                for (const key2 in data13) {
+                  if (!(key2 === "medium" || key2 === "headline" || key2 === "summary" || key2 === "access" || key2 === "anonymous" || key2 === "unverified")) {
+                    const err40 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped", schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key2 }, message: "must NOT have additional properties" };
+                    if (vErrors === null) {
+                      vErrors = [err40];
+                    } else {
+                      vErrors.push(err40);
+                    }
+                    errors2++;
+                  }
+                }
+                if (data13.medium !== void 0) {
+                  let data14 = data13.medium;
+                  if (typeof data14 === "string") {
+                    if (func2(data14) > 32) {
+                      const err41 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped/medium", schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/properties/medium/maxLength", keyword: "maxLength", params: { limit: 32 }, message: "must NOT have more than 32 characters" };
+                      if (vErrors === null) {
+                        vErrors = [err41];
+                      } else {
+                        vErrors.push(err41);
+                      }
+                      errors2++;
+                    }
+                    if (func2(data14) < 1) {
+                      const err42 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped/medium", schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/properties/medium/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+                      if (vErrors === null) {
+                        vErrors = [err42];
+                      } else {
+                        vErrors.push(err42);
+                      }
+                      errors2++;
+                    }
+                  } else {
+                    const err43 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped/medium", schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/properties/medium/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err43];
+                    } else {
+                      vErrors.push(err43);
+                    }
+                    errors2++;
+                  }
+                }
+                if (data13.headline !== void 0) {
+                  let data15 = data13.headline;
+                  if (typeof data15 === "string") {
+                    if (func2(data15) > 80) {
+                      const err44 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped/headline", schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/properties/headline/maxLength", keyword: "maxLength", params: { limit: 80 }, message: "must NOT have more than 80 characters" };
+                      if (vErrors === null) {
+                        vErrors = [err44];
+                      } else {
+                        vErrors.push(err44);
+                      }
+                      errors2++;
+                    }
+                    if (func2(data15) < 1) {
+                      const err45 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped/headline", schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/properties/headline/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+                      if (vErrors === null) {
+                        vErrors = [err45];
+                      } else {
+                        vErrors.push(err45);
+                      }
+                      errors2++;
+                    }
+                  } else {
+                    const err46 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped/headline", schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/properties/headline/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err46];
+                    } else {
+                      vErrors.push(err46);
+                    }
+                    errors2++;
+                  }
+                }
+                if (data13.summary !== void 0) {
+                  let data16 = data13.summary;
+                  if (typeof data16 === "string") {
+                    if (func2(data16) > 220) {
+                      const err47 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped/summary", schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/properties/summary/maxLength", keyword: "maxLength", params: { limit: 220 }, message: "must NOT have more than 220 characters" };
+                      if (vErrors === null) {
+                        vErrors = [err47];
+                      } else {
+                        vErrors.push(err47);
+                      }
+                      errors2++;
+                    }
+                    if (func2(data16) < 1) {
+                      const err48 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped/summary", schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/properties/summary/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+                      if (vErrors === null) {
+                        vErrors = [err48];
+                      } else {
+                        vErrors.push(err48);
+                      }
+                      errors2++;
+                    }
+                  } else {
+                    const err49 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped/summary", schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/properties/summary/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err49];
+                    } else {
+                      vErrors.push(err49);
+                    }
+                    errors2++;
+                  }
+                }
+                if (data13.access !== void 0) {
+                  let data17 = data13.access;
+                  if (data17 && typeof data17 == "object" && !Array.isArray(data17)) {
+                    for (const key3 in data17) {
+                      if (!(key3 === "org_ids" || key3 === "place_ids" || key3 === "contact_ids" || key3 === "role_keywords")) {
+                        const err50 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped/access", schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/properties/access/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key3 }, message: "must NOT have additional properties" };
+                        if (vErrors === null) {
+                          vErrors = [err50];
+                        } else {
+                          vErrors.push(err50);
+                        }
+                        errors2++;
+                      }
+                    }
+                    if (data17.org_ids !== void 0) {
+                      let data18 = data17.org_ids;
+                      if (Array.isArray(data18)) {
+                        if (data18.length > 4) {
+                          const err51 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped/access/org_ids", schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/properties/access/properties/org_ids/maxItems", keyword: "maxItems", params: { limit: 4 }, message: "must NOT have more than 4 items" };
+                          if (vErrors === null) {
+                            vErrors = [err51];
+                          } else {
+                            vErrors.push(err51);
+                          }
+                          errors2++;
+                        }
+                        const len4 = data18.length;
+                        for (let i4 = 0; i4 < len4; i4++) {
+                          if (typeof data18[i4] !== "string") {
+                            const err52 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped/access/org_ids/" + i4, schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/properties/access/properties/org_ids/items/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                            if (vErrors === null) {
+                              vErrors = [err52];
+                            } else {
+                              vErrors.push(err52);
+                            }
+                            errors2++;
+                          }
+                        }
+                      } else {
+                        const err53 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped/access/org_ids", schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/properties/access/properties/org_ids/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+                        if (vErrors === null) {
+                          vErrors = [err53];
+                        } else {
+                          vErrors.push(err53);
+                        }
+                        errors2++;
+                      }
+                    }
+                    if (data17.place_ids !== void 0) {
+                      let data20 = data17.place_ids;
+                      if (Array.isArray(data20)) {
+                        if (data20.length > 4) {
+                          const err54 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped/access/place_ids", schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/properties/access/properties/place_ids/maxItems", keyword: "maxItems", params: { limit: 4 }, message: "must NOT have more than 4 items" };
+                          if (vErrors === null) {
+                            vErrors = [err54];
+                          } else {
+                            vErrors.push(err54);
+                          }
+                          errors2++;
+                        }
+                        const len5 = data20.length;
+                        for (let i5 = 0; i5 < len5; i5++) {
+                          if (typeof data20[i5] !== "string") {
+                            const err55 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped/access/place_ids/" + i5, schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/properties/access/properties/place_ids/items/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                            if (vErrors === null) {
+                              vErrors = [err55];
+                            } else {
+                              vErrors.push(err55);
+                            }
+                            errors2++;
+                          }
+                        }
+                      } else {
+                        const err56 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped/access/place_ids", schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/properties/access/properties/place_ids/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+                        if (vErrors === null) {
+                          vErrors = [err56];
+                        } else {
+                          vErrors.push(err56);
+                        }
+                        errors2++;
+                      }
+                    }
+                    if (data17.contact_ids !== void 0) {
+                      let data22 = data17.contact_ids;
+                      if (Array.isArray(data22)) {
+                        if (data22.length > 4) {
+                          const err57 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped/access/contact_ids", schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/properties/access/properties/contact_ids/maxItems", keyword: "maxItems", params: { limit: 4 }, message: "must NOT have more than 4 items" };
+                          if (vErrors === null) {
+                            vErrors = [err57];
+                          } else {
+                            vErrors.push(err57);
+                          }
+                          errors2++;
+                        }
+                        const len6 = data22.length;
+                        for (let i6 = 0; i6 < len6; i6++) {
+                          if (typeof data22[i6] !== "string") {
+                            const err58 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped/access/contact_ids/" + i6, schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/properties/access/properties/contact_ids/items/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                            if (vErrors === null) {
+                              vErrors = [err58];
+                            } else {
+                              vErrors.push(err58);
+                            }
+                            errors2++;
+                          }
+                        }
+                      } else {
+                        const err59 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped/access/contact_ids", schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/properties/access/properties/contact_ids/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+                        if (vErrors === null) {
+                          vErrors = [err59];
+                        } else {
+                          vErrors.push(err59);
+                        }
+                        errors2++;
+                      }
+                    }
+                    if (data17.role_keywords !== void 0) {
+                      let data24 = data17.role_keywords;
+                      if (Array.isArray(data24)) {
+                        if (data24.length > 4) {
+                          const err60 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped/access/role_keywords", schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/properties/access/properties/role_keywords/maxItems", keyword: "maxItems", params: { limit: 4 }, message: "must NOT have more than 4 items" };
+                          if (vErrors === null) {
+                            vErrors = [err60];
+                          } else {
+                            vErrors.push(err60);
+                          }
+                          errors2++;
+                        }
+                        const len7 = data24.length;
+                        for (let i7 = 0; i7 < len7; i7++) {
+                          if (typeof data24[i7] !== "string") {
+                            const err61 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped/access/role_keywords/" + i7, schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/properties/access/properties/role_keywords/items/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                            if (vErrors === null) {
+                              vErrors = [err61];
+                            } else {
+                              vErrors.push(err61);
+                            }
+                            errors2++;
+                          }
+                        }
+                      } else {
+                        const err62 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped/access/role_keywords", schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/properties/access/properties/role_keywords/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+                        if (vErrors === null) {
+                          vErrors = [err62];
+                        } else {
+                          vErrors.push(err62);
+                        }
+                        errors2++;
+                      }
+                    }
+                  } else {
+                    const err63 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped/access", schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/properties/access/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                    if (vErrors === null) {
+                      vErrors = [err63];
+                    } else {
+                      vErrors.push(err63);
+                    }
+                    errors2++;
+                  }
+                }
+                if (data13.anonymous !== void 0) {
+                  if (typeof data13.anonymous !== "boolean") {
+                    const err64 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped/anonymous", schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/properties/anonymous/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+                    if (vErrors === null) {
+                      vErrors = [err64];
+                    } else {
+                      vErrors.push(err64);
+                    }
+                    errors2++;
+                  }
+                }
+                if (data13.unverified !== void 0) {
+                  if (typeof data13.unverified !== "boolean") {
+                    const err65 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped/unverified", schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/properties/unverified/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+                    if (vErrors === null) {
+                      vErrors = [err65];
+                    } else {
+                      vErrors.push(err65);
+                    }
+                    errors2++;
+                  }
+                }
+              } else {
+                const err66 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped", schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                if (vErrors === null) {
+                  vErrors = [err66];
+                } else {
+                  vErrors.push(err66);
+                }
+                errors2++;
+              }
+              var _valid0 = _errs31 === errors2;
+              if (_valid0 && valid10) {
+                valid10 = false;
+                passing0 = [passing0, 1];
+              } else {
+                if (_valid0) {
+                  valid10 = true;
+                  passing0 = 1;
+                }
+              }
+              if (!valid10) {
+                const err67 = { instancePath: instancePath + "/pulses/" + i0 + "/circle_scoped", schemaPath: "#/properties/pulses/items/properties/circle_scoped/oneOf", keyword: "oneOf", params: { passingSchemas: passing0 }, message: "must match exactly one schema in oneOf" };
+                if (vErrors === null) {
+                  vErrors = [err67];
+                } else {
+                  vErrors.push(err67);
+                }
+                errors2++;
+              } else {
+                errors2 = _errs28;
+                if (vErrors !== null) {
+                  if (_errs28) {
+                    vErrors.length = _errs28;
+                  } else {
+                    vErrors = null;
+                  }
+                }
+              }
+            }
+            if (data1.public_open !== void 0) {
+              let data28 = data1.public_open;
+              const _errs64 = errors2;
+              let valid21 = false;
+              let passing1 = null;
+              const _errs65 = errors2;
+              if (data28 !== null) {
+                const err68 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/0/type", keyword: "type", params: { type: "null" }, message: "must be null" };
+                if (vErrors === null) {
+                  vErrors = [err68];
+                } else {
+                  vErrors.push(err68);
+                }
+                errors2++;
+              }
+              var _valid1 = _errs65 === errors2;
+              if (_valid1) {
+                valid21 = true;
+                passing1 = 0;
+              }
+              const _errs67 = errors2;
+              if (data28 && typeof data28 == "object" && !Array.isArray(data28)) {
+                if (data28.medium === void 0) {
+                  const err69 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/required", keyword: "required", params: { missingProperty: "medium" }, message: "must have required property 'medium'" };
+                  if (vErrors === null) {
+                    vErrors = [err69];
+                  } else {
+                    vErrors.push(err69);
+                  }
+                  errors2++;
+                }
+                if (data28.public_basis === void 0) {
+                  const err70 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/required", keyword: "required", params: { missingProperty: "public_basis" }, message: "must have required property 'public_basis'" };
+                  if (vErrors === null) {
+                    vErrors = [err70];
+                  } else {
+                    vErrors.push(err70);
+                  }
+                  errors2++;
+                }
+                if (data28.headline === void 0) {
+                  const err71 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/required", keyword: "required", params: { missingProperty: "headline" }, message: "must have required property 'headline'" };
+                  if (vErrors === null) {
+                    vErrors = [err71];
+                  } else {
+                    vErrors.push(err71);
+                  }
+                  errors2++;
+                }
+                if (data28.summary === void 0) {
+                  const err72 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/required", keyword: "required", params: { missingProperty: "summary" }, message: "must have required property 'summary'" };
+                  if (vErrors === null) {
+                    vErrors = [err72];
+                  } else {
+                    vErrors.push(err72);
+                  }
+                  errors2++;
+                }
+                if (data28.scheduled_time === void 0) {
+                  const err73 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/required", keyword: "required", params: { missingProperty: "scheduled_time" }, message: "must have required property 'scheduled_time'" };
+                  if (vErrors === null) {
+                    vErrors = [err73];
+                  } else {
+                    vErrors.push(err73);
+                  }
+                  errors2++;
+                }
+                for (const key4 in data28) {
+                  if (!(key4 === "medium" || key4 === "public_basis" || key4 === "headline" || key4 === "summary" || key4 === "scheduled_time" || key4 === "anonymous" || key4 === "unverified")) {
+                    const err74 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key4 }, message: "must NOT have additional properties" };
+                    if (vErrors === null) {
+                      vErrors = [err74];
+                    } else {
+                      vErrors.push(err74);
+                    }
+                    errors2++;
+                  }
+                }
+                if (data28.medium !== void 0) {
+                  let data29 = data28.medium;
+                  if (typeof data29 === "string") {
+                    if (func2(data29) > 32) {
+                      const err75 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open/medium", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/properties/medium/maxLength", keyword: "maxLength", params: { limit: 32 }, message: "must NOT have more than 32 characters" };
+                      if (vErrors === null) {
+                        vErrors = [err75];
+                      } else {
+                        vErrors.push(err75);
+                      }
+                      errors2++;
+                    }
+                    if (func2(data29) < 1) {
+                      const err76 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open/medium", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/properties/medium/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+                      if (vErrors === null) {
+                        vErrors = [err76];
+                      } else {
+                        vErrors.push(err76);
+                      }
+                      errors2++;
+                    }
+                  } else {
+                    const err77 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open/medium", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/properties/medium/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err77];
+                    } else {
+                      vErrors.push(err77);
+                    }
+                    errors2++;
+                  }
+                }
+                if (data28.public_basis !== void 0) {
+                  let data30 = data28.public_basis;
+                  if (typeof data30 === "string") {
+                    if (func2(data30) > 80) {
+                      const err78 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open/public_basis", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/properties/public_basis/maxLength", keyword: "maxLength", params: { limit: 80 }, message: "must NOT have more than 80 characters" };
+                      if (vErrors === null) {
+                        vErrors = [err78];
+                      } else {
+                        vErrors.push(err78);
+                      }
+                      errors2++;
+                    }
+                    if (func2(data30) < 1) {
+                      const err79 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open/public_basis", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/properties/public_basis/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+                      if (vErrors === null) {
+                        vErrors = [err79];
+                      } else {
+                        vErrors.push(err79);
+                      }
+                      errors2++;
+                    }
+                  } else {
+                    const err80 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open/public_basis", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/properties/public_basis/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err80];
+                    } else {
+                      vErrors.push(err80);
+                    }
+                    errors2++;
+                  }
+                }
+                if (data28.headline !== void 0) {
+                  let data31 = data28.headline;
+                  if (typeof data31 === "string") {
+                    if (func2(data31) > 80) {
+                      const err81 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open/headline", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/properties/headline/maxLength", keyword: "maxLength", params: { limit: 80 }, message: "must NOT have more than 80 characters" };
+                      if (vErrors === null) {
+                        vErrors = [err81];
+                      } else {
+                        vErrors.push(err81);
+                      }
+                      errors2++;
+                    }
+                    if (func2(data31) < 1) {
+                      const err82 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open/headline", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/properties/headline/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+                      if (vErrors === null) {
+                        vErrors = [err82];
+                      } else {
+                        vErrors.push(err82);
+                      }
+                      errors2++;
+                    }
+                  } else {
+                    const err83 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open/headline", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/properties/headline/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err83];
+                    } else {
+                      vErrors.push(err83);
+                    }
+                    errors2++;
+                  }
+                }
+                if (data28.summary !== void 0) {
+                  let data32 = data28.summary;
+                  if (typeof data32 === "string") {
+                    if (func2(data32) > 220) {
+                      const err84 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open/summary", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/properties/summary/maxLength", keyword: "maxLength", params: { limit: 220 }, message: "must NOT have more than 220 characters" };
+                      if (vErrors === null) {
+                        vErrors = [err84];
+                      } else {
+                        vErrors.push(err84);
+                      }
+                      errors2++;
+                    }
+                    if (func2(data32) < 1) {
+                      const err85 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open/summary", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/properties/summary/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+                      if (vErrors === null) {
+                        vErrors = [err85];
+                      } else {
+                        vErrors.push(err85);
+                      }
+                      errors2++;
+                    }
+                  } else {
+                    const err86 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open/summary", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/properties/summary/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err86];
+                    } else {
+                      vErrors.push(err86);
+                    }
+                    errors2++;
+                  }
+                }
+                if (data28.scheduled_time !== void 0) {
+                  let data33 = data28.scheduled_time;
+                  const _errs79 = errors2;
+                  let valid23 = false;
+                  let passing2 = null;
+                  const _errs80 = errors2;
+                  if (data33 !== null) {
+                    const err87 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open/scheduled_time", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/properties/scheduled_time/oneOf/0/type", keyword: "type", params: { type: "null" }, message: "must be null" };
+                    if (vErrors === null) {
+                      vErrors = [err87];
+                    } else {
+                      vErrors.push(err87);
+                    }
+                    errors2++;
+                  }
+                  var _valid2 = _errs80 === errors2;
+                  if (_valid2) {
+                    valid23 = true;
+                    passing2 = 0;
+                  }
+                  const _errs82 = errors2;
+                  if (data33 && typeof data33 == "object" && !Array.isArray(data33)) {
+                    if (data33.day === void 0) {
+                      const err88 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open/scheduled_time", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/properties/scheduled_time/oneOf/1/required", keyword: "required", params: { missingProperty: "day" }, message: "must have required property 'day'" };
+                      if (vErrors === null) {
+                        vErrors = [err88];
+                      } else {
+                        vErrors.push(err88);
+                      }
+                      errors2++;
+                    }
+                    if (data33.minute === void 0) {
+                      const err89 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open/scheduled_time", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/properties/scheduled_time/oneOf/1/required", keyword: "required", params: { missingProperty: "minute" }, message: "must have required property 'minute'" };
+                      if (vErrors === null) {
+                        vErrors = [err89];
+                      } else {
+                        vErrors.push(err89);
+                      }
+                      errors2++;
+                    }
+                    for (const key5 in data33) {
+                      if (!(key5 === "day" || key5 === "minute")) {
+                        const err90 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open/scheduled_time", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/properties/scheduled_time/oneOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key5 }, message: "must NOT have additional properties" };
+                        if (vErrors === null) {
+                          vErrors = [err90];
+                        } else {
+                          vErrors.push(err90);
+                        }
+                        errors2++;
+                      }
+                    }
+                    if (data33.day !== void 0) {
+                      let data34 = data33.day;
+                      if (!(typeof data34 == "number" && (!(data34 % 1) && !isNaN(data34)))) {
+                        const err91 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open/scheduled_time/day", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/properties/scheduled_time/oneOf/1/properties/day/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+                        if (vErrors === null) {
+                          vErrors = [err91];
+                        } else {
+                          vErrors.push(err91);
+                        }
+                        errors2++;
+                      }
+                      if (typeof data34 == "number") {
+                        if (data34 < 1 || isNaN(data34)) {
+                          const err92 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open/scheduled_time/day", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/properties/scheduled_time/oneOf/1/properties/day/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" };
+                          if (vErrors === null) {
+                            vErrors = [err92];
+                          } else {
+                            vErrors.push(err92);
+                          }
+                          errors2++;
+                        }
+                      }
+                    }
+                    if (data33.minute !== void 0) {
+                      let data35 = data33.minute;
+                      if (!(typeof data35 == "number" && (!(data35 % 1) && !isNaN(data35)))) {
+                        const err93 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open/scheduled_time/minute", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/properties/scheduled_time/oneOf/1/properties/minute/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+                        if (vErrors === null) {
+                          vErrors = [err93];
+                        } else {
+                          vErrors.push(err93);
+                        }
+                        errors2++;
+                      }
+                      if (typeof data35 == "number") {
+                        if (data35 > 1439 || isNaN(data35)) {
+                          const err94 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open/scheduled_time/minute", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/properties/scheduled_time/oneOf/1/properties/minute/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1439 }, message: "must be <= 1439" };
+                          if (vErrors === null) {
+                            vErrors = [err94];
+                          } else {
+                            vErrors.push(err94);
+                          }
+                          errors2++;
+                        }
+                        if (data35 < 0 || isNaN(data35)) {
+                          const err95 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open/scheduled_time/minute", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/properties/scheduled_time/oneOf/1/properties/minute/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" };
+                          if (vErrors === null) {
+                            vErrors = [err95];
+                          } else {
+                            vErrors.push(err95);
+                          }
+                          errors2++;
+                        }
+                      }
+                    }
+                  } else {
+                    const err96 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open/scheduled_time", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/properties/scheduled_time/oneOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                    if (vErrors === null) {
+                      vErrors = [err96];
+                    } else {
+                      vErrors.push(err96);
+                    }
+                    errors2++;
+                  }
+                  var _valid2 = _errs82 === errors2;
+                  if (_valid2 && valid23) {
+                    valid23 = false;
+                    passing2 = [passing2, 1];
+                  } else {
+                    if (_valid2) {
+                      valid23 = true;
+                      passing2 = 1;
+                    }
+                  }
+                  if (!valid23) {
+                    const err97 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open/scheduled_time", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/properties/scheduled_time/oneOf", keyword: "oneOf", params: { passingSchemas: passing2 }, message: "must match exactly one schema in oneOf" };
+                    if (vErrors === null) {
+                      vErrors = [err97];
+                    } else {
+                      vErrors.push(err97);
+                    }
+                    errors2++;
+                  } else {
+                    errors2 = _errs79;
+                    if (vErrors !== null) {
+                      if (_errs79) {
+                        vErrors.length = _errs79;
+                      } else {
+                        vErrors = null;
+                      }
+                    }
+                  }
+                }
+                if (data28.anonymous !== void 0) {
+                  if (typeof data28.anonymous !== "boolean") {
+                    const err98 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open/anonymous", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/properties/anonymous/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+                    if (vErrors === null) {
+                      vErrors = [err98];
+                    } else {
+                      vErrors.push(err98);
+                    }
+                    errors2++;
+                  }
+                }
+                if (data28.unverified !== void 0) {
+                  if (typeof data28.unverified !== "boolean") {
+                    const err99 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open/unverified", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/properties/unverified/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+                    if (vErrors === null) {
+                      vErrors = [err99];
+                    } else {
+                      vErrors.push(err99);
+                    }
+                    errors2++;
+                  }
+                }
+              } else {
+                const err100 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                if (vErrors === null) {
+                  vErrors = [err100];
+                } else {
+                  vErrors.push(err100);
+                }
+                errors2++;
+              }
+              var _valid1 = _errs67 === errors2;
+              if (_valid1 && valid21) {
+                valid21 = false;
+                passing1 = [passing1, 1];
+              } else {
+                if (_valid1) {
+                  valid21 = true;
+                  passing1 = 1;
+                }
+              }
+              if (!valid21) {
+                const err101 = { instancePath: instancePath + "/pulses/" + i0 + "/public_open", schemaPath: "#/properties/pulses/items/properties/public_open/oneOf", keyword: "oneOf", params: { passingSchemas: passing1 }, message: "must match exactly one schema in oneOf" };
+                if (vErrors === null) {
+                  vErrors = [err101];
+                } else {
+                  vErrors.push(err101);
+                }
+                errors2++;
+              } else {
+                errors2 = _errs64;
+                if (vErrors !== null) {
+                  if (_errs64) {
+                    vErrors.length = _errs64;
+                  } else {
+                    vErrors = null;
+                  }
+                }
+              }
+            }
+            if (data1.expires_time !== void 0) {
+              let data38 = data1.expires_time;
+              const _errs94 = errors2;
+              let valid25 = false;
+              let passing3 = null;
+              const _errs95 = errors2;
+              if (data38 !== null) {
+                const err102 = { instancePath: instancePath + "/pulses/" + i0 + "/expires_time", schemaPath: "#/properties/pulses/items/properties/expires_time/oneOf/0/type", keyword: "type", params: { type: "null" }, message: "must be null" };
+                if (vErrors === null) {
+                  vErrors = [err102];
+                } else {
+                  vErrors.push(err102);
+                }
+                errors2++;
+              }
+              var _valid3 = _errs95 === errors2;
+              if (_valid3) {
+                valid25 = true;
+                passing3 = 0;
+              }
+              const _errs97 = errors2;
+              if (data38 && typeof data38 == "object" && !Array.isArray(data38)) {
+                if (data38.day === void 0) {
+                  const err103 = { instancePath: instancePath + "/pulses/" + i0 + "/expires_time", schemaPath: "#/properties/pulses/items/properties/expires_time/oneOf/1/required", keyword: "required", params: { missingProperty: "day" }, message: "must have required property 'day'" };
+                  if (vErrors === null) {
+                    vErrors = [err103];
+                  } else {
+                    vErrors.push(err103);
+                  }
+                  errors2++;
+                }
+                if (data38.minute === void 0) {
+                  const err104 = { instancePath: instancePath + "/pulses/" + i0 + "/expires_time", schemaPath: "#/properties/pulses/items/properties/expires_time/oneOf/1/required", keyword: "required", params: { missingProperty: "minute" }, message: "must have required property 'minute'" };
+                  if (vErrors === null) {
+                    vErrors = [err104];
+                  } else {
+                    vErrors.push(err104);
+                  }
+                  errors2++;
+                }
+                for (const key6 in data38) {
+                  if (!(key6 === "day" || key6 === "minute")) {
+                    const err105 = { instancePath: instancePath + "/pulses/" + i0 + "/expires_time", schemaPath: "#/properties/pulses/items/properties/expires_time/oneOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key6 }, message: "must NOT have additional properties" };
+                    if (vErrors === null) {
+                      vErrors = [err105];
+                    } else {
+                      vErrors.push(err105);
+                    }
+                    errors2++;
+                  }
+                }
+                if (data38.day !== void 0) {
+                  let data39 = data38.day;
+                  if (!(typeof data39 == "number" && (!(data39 % 1) && !isNaN(data39)))) {
+                    const err106 = { instancePath: instancePath + "/pulses/" + i0 + "/expires_time/day", schemaPath: "#/properties/pulses/items/properties/expires_time/oneOf/1/properties/day/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+                    if (vErrors === null) {
+                      vErrors = [err106];
+                    } else {
+                      vErrors.push(err106);
+                    }
+                    errors2++;
+                  }
+                  if (typeof data39 == "number") {
+                    if (data39 < 1 || isNaN(data39)) {
+                      const err107 = { instancePath: instancePath + "/pulses/" + i0 + "/expires_time/day", schemaPath: "#/properties/pulses/items/properties/expires_time/oneOf/1/properties/day/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" };
+                      if (vErrors === null) {
+                        vErrors = [err107];
+                      } else {
+                        vErrors.push(err107);
+                      }
+                      errors2++;
+                    }
+                  }
+                }
+                if (data38.minute !== void 0) {
+                  let data40 = data38.minute;
+                  if (!(typeof data40 == "number" && (!(data40 % 1) && !isNaN(data40)))) {
+                    const err108 = { instancePath: instancePath + "/pulses/" + i0 + "/expires_time/minute", schemaPath: "#/properties/pulses/items/properties/expires_time/oneOf/1/properties/minute/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+                    if (vErrors === null) {
+                      vErrors = [err108];
+                    } else {
+                      vErrors.push(err108);
+                    }
+                    errors2++;
+                  }
+                  if (typeof data40 == "number") {
+                    if (data40 > 1439 || isNaN(data40)) {
+                      const err109 = { instancePath: instancePath + "/pulses/" + i0 + "/expires_time/minute", schemaPath: "#/properties/pulses/items/properties/expires_time/oneOf/1/properties/minute/maximum", keyword: "maximum", params: { comparison: "<=", limit: 1439 }, message: "must be <= 1439" };
+                      if (vErrors === null) {
+                        vErrors = [err109];
+                      } else {
+                        vErrors.push(err109);
+                      }
+                      errors2++;
+                    }
+                    if (data40 < 0 || isNaN(data40)) {
+                      const err110 = { instancePath: instancePath + "/pulses/" + i0 + "/expires_time/minute", schemaPath: "#/properties/pulses/items/properties/expires_time/oneOf/1/properties/minute/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" };
+                      if (vErrors === null) {
+                        vErrors = [err110];
+                      } else {
+                        vErrors.push(err110);
+                      }
+                      errors2++;
+                    }
+                  }
+                }
+              } else {
+                const err111 = { instancePath: instancePath + "/pulses/" + i0 + "/expires_time", schemaPath: "#/properties/pulses/items/properties/expires_time/oneOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                if (vErrors === null) {
+                  vErrors = [err111];
+                } else {
+                  vErrors.push(err111);
+                }
+                errors2++;
+              }
+              var _valid3 = _errs97 === errors2;
+              if (_valid3 && valid25) {
+                valid25 = false;
+                passing3 = [passing3, 1];
+              } else {
+                if (_valid3) {
+                  valid25 = true;
+                  passing3 = 1;
+                }
+              }
+              if (!valid25) {
+                const err112 = { instancePath: instancePath + "/pulses/" + i0 + "/expires_time", schemaPath: "#/properties/pulses/items/properties/expires_time/oneOf", keyword: "oneOf", params: { passingSchemas: passing3 }, message: "must match exactly one schema in oneOf" };
+                if (vErrors === null) {
+                  vErrors = [err112];
+                } else {
+                  vErrors.push(err112);
+                }
+                errors2++;
+              } else {
+                errors2 = _errs94;
+                if (vErrors !== null) {
+                  if (_errs94) {
+                    vErrors.length = _errs94;
+                  } else {
+                    vErrors = null;
+                  }
+                }
+              }
+            }
+          } else {
+            const err113 = { instancePath: instancePath + "/pulses/" + i0, schemaPath: "#/properties/pulses/items/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+            if (vErrors === null) {
+              vErrors = [err113];
+            } else {
+              vErrors.push(err113);
+            }
+            errors2++;
+          }
+        }
+      } else {
+        const err114 = { instancePath: instancePath + "/pulses", schemaPath: "#/properties/pulses/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+        if (vErrors === null) {
+          vErrors = [err114];
+        } else {
+          vErrors.push(err114);
+        }
+        errors2++;
+      }
+    }
+    if (data.agendas !== void 0) {
+      let data41 = data.agendas;
+      if (Array.isArray(data41)) {
+        if (data41.length > 5) {
+          const err115 = { instancePath: instancePath + "/agendas", schemaPath: "#/properties/agendas/maxItems", keyword: "maxItems", params: { limit: 5 }, message: "must NOT have more than 5 items" };
+          if (vErrors === null) {
+            vErrors = [err115];
+          } else {
+            vErrors.push(err115);
+          }
+          errors2++;
+        }
+        const len8 = data41.length;
+        for (let i8 = 0; i8 < len8; i8++) {
+          let data42 = data41[i8];
+          if (data42 && typeof data42 == "object" && !Array.isArray(data42)) {
+            if (data42.entity_id === void 0) {
+              const err116 = { instancePath: instancePath + "/agendas/" + i8, schemaPath: "#/properties/agendas/items/required", keyword: "required", params: { missingProperty: "entity_id" }, message: "must have required property 'entity_id'" };
+              if (vErrors === null) {
+                vErrors = [err116];
+              } else {
+                vErrors.push(err116);
+              }
+              errors2++;
+            }
+            if (data42.goal === void 0) {
+              const err117 = { instancePath: instancePath + "/agendas/" + i8, schemaPath: "#/properties/agendas/items/required", keyword: "required", params: { missingProperty: "goal" }, message: "must have required property 'goal'" };
+              if (vErrors === null) {
+                vErrors = [err117];
+              } else {
+                vErrors.push(err117);
+              }
+              errors2++;
+            }
+            if (data42.progress === void 0) {
+              const err118 = { instancePath: instancePath + "/agendas/" + i8, schemaPath: "#/properties/agendas/items/required", keyword: "required", params: { missingProperty: "progress" }, message: "must have required property 'progress'" };
+              if (vErrors === null) {
+                vErrors = [err118];
+              } else {
+                vErrors.push(err118);
+              }
+              errors2++;
+            }
+            if (data42.next_move === void 0) {
+              const err119 = { instancePath: instancePath + "/agendas/" + i8, schemaPath: "#/properties/agendas/items/required", keyword: "required", params: { missingProperty: "next_move" }, message: "must have required property 'next_move'" };
+              if (vErrors === null) {
+                vErrors = [err119];
+              } else {
+                vErrors.push(err119);
+              }
+              errors2++;
+            }
+            if (data42.expected_beat === void 0) {
+              const err120 = { instancePath: instancePath + "/agendas/" + i8, schemaPath: "#/properties/agendas/items/required", keyword: "required", params: { missingProperty: "expected_beat" }, message: "must have required property 'expected_beat'" };
+              if (vErrors === null) {
+                vErrors = [err120];
+              } else {
+                vErrors.push(err120);
+              }
+              errors2++;
+            }
+            if (data42.public_summary === void 0) {
+              const err121 = { instancePath: instancePath + "/agendas/" + i8, schemaPath: "#/properties/agendas/items/required", keyword: "required", params: { missingProperty: "public_summary" }, message: "must have required property 'public_summary'" };
+              if (vErrors === null) {
+                vErrors = [err121];
+              } else {
+                vErrors.push(err121);
+              }
+              errors2++;
+            }
+            if (data42.private_plan === void 0) {
+              const err122 = { instancePath: instancePath + "/agendas/" + i8, schemaPath: "#/properties/agendas/items/required", keyword: "required", params: { missingProperty: "private_plan" }, message: "must have required property 'private_plan'" };
+              if (vErrors === null) {
+                vErrors = [err122];
+              } else {
+                vErrors.push(err122);
+              }
+              errors2++;
+            }
+            if (data42.location_id === void 0) {
+              const err123 = { instancePath: instancePath + "/agendas/" + i8, schemaPath: "#/properties/agendas/items/required", keyword: "required", params: { missingProperty: "location_id" }, message: "must have required property 'location_id'" };
+              if (vErrors === null) {
+                vErrors = [err123];
+              } else {
+                vErrors.push(err123);
+              }
+              errors2++;
+            }
+            for (const key7 in data42) {
+              if (!(key7 === "entity_id" || key7 === "goal" || key7 === "progress" || key7 === "next_move" || key7 === "expected_beat" || key7 === "public_summary" || key7 === "private_plan" || key7 === "location_id")) {
+                const err124 = { instancePath: instancePath + "/agendas/" + i8, schemaPath: "#/properties/agendas/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key7 }, message: "must NOT have additional properties" };
+                if (vErrors === null) {
+                  vErrors = [err124];
+                } else {
+                  vErrors.push(err124);
+                }
+                errors2++;
+              }
+            }
+            if (data42.entity_id !== void 0) {
+              let data43 = data42.entity_id;
+              if (typeof data43 === "string") {
+                if (func2(data43) < 1) {
+                  const err125 = { instancePath: instancePath + "/agendas/" + i8 + "/entity_id", schemaPath: "#/properties/agendas/items/properties/entity_id/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+                  if (vErrors === null) {
+                    vErrors = [err125];
+                  } else {
+                    vErrors.push(err125);
+                  }
+                  errors2++;
+                }
+              } else {
+                const err126 = { instancePath: instancePath + "/agendas/" + i8 + "/entity_id", schemaPath: "#/properties/agendas/items/properties/entity_id/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err126];
+                } else {
+                  vErrors.push(err126);
+                }
+                errors2++;
+              }
+            }
+            if (data42.goal !== void 0) {
+              let data44 = data42.goal;
+              if (typeof data44 === "string") {
+                if (func2(data44) > 140) {
+                  const err127 = { instancePath: instancePath + "/agendas/" + i8 + "/goal", schemaPath: "#/properties/agendas/items/properties/goal/maxLength", keyword: "maxLength", params: { limit: 140 }, message: "must NOT have more than 140 characters" };
+                  if (vErrors === null) {
+                    vErrors = [err127];
+                  } else {
+                    vErrors.push(err127);
+                  }
+                  errors2++;
+                }
+                if (func2(data44) < 1) {
+                  const err128 = { instancePath: instancePath + "/agendas/" + i8 + "/goal", schemaPath: "#/properties/agendas/items/properties/goal/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+                  if (vErrors === null) {
+                    vErrors = [err128];
+                  } else {
+                    vErrors.push(err128);
+                  }
+                  errors2++;
+                }
+              } else {
+                const err129 = { instancePath: instancePath + "/agendas/" + i8 + "/goal", schemaPath: "#/properties/agendas/items/properties/goal/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err129];
+                } else {
+                  vErrors.push(err129);
+                }
+                errors2++;
+              }
+            }
+            if (data42.progress !== void 0) {
+              let data45 = data42.progress;
+              if (typeof data45 === "string") {
+                if (func2(data45) > 160) {
+                  const err130 = { instancePath: instancePath + "/agendas/" + i8 + "/progress", schemaPath: "#/properties/agendas/items/properties/progress/maxLength", keyword: "maxLength", params: { limit: 160 }, message: "must NOT have more than 160 characters" };
+                  if (vErrors === null) {
+                    vErrors = [err130];
+                  } else {
+                    vErrors.push(err130);
+                  }
+                  errors2++;
+                }
+                if (func2(data45) < 1) {
+                  const err131 = { instancePath: instancePath + "/agendas/" + i8 + "/progress", schemaPath: "#/properties/agendas/items/properties/progress/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+                  if (vErrors === null) {
+                    vErrors = [err131];
+                  } else {
+                    vErrors.push(err131);
+                  }
+                  errors2++;
+                }
+              } else {
+                const err132 = { instancePath: instancePath + "/agendas/" + i8 + "/progress", schemaPath: "#/properties/agendas/items/properties/progress/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err132];
+                } else {
+                  vErrors.push(err132);
+                }
+                errors2++;
+              }
+            }
+            if (data42.next_move !== void 0) {
+              let data46 = data42.next_move;
+              if (typeof data46 === "string") {
+                if (func2(data46) > 140) {
+                  const err133 = { instancePath: instancePath + "/agendas/" + i8 + "/next_move", schemaPath: "#/properties/agendas/items/properties/next_move/maxLength", keyword: "maxLength", params: { limit: 140 }, message: "must NOT have more than 140 characters" };
+                  if (vErrors === null) {
+                    vErrors = [err133];
+                  } else {
+                    vErrors.push(err133);
+                  }
+                  errors2++;
+                }
+                if (func2(data46) < 1) {
+                  const err134 = { instancePath: instancePath + "/agendas/" + i8 + "/next_move", schemaPath: "#/properties/agendas/items/properties/next_move/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+                  if (vErrors === null) {
+                    vErrors = [err134];
+                  } else {
+                    vErrors.push(err134);
+                  }
+                  errors2++;
+                }
+              } else {
+                const err135 = { instancePath: instancePath + "/agendas/" + i8 + "/next_move", schemaPath: "#/properties/agendas/items/properties/next_move/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err135];
+                } else {
+                  vErrors.push(err135);
+                }
+                errors2++;
+              }
+            }
+            if (data42.expected_beat !== void 0) {
+              let data47 = data42.expected_beat;
+              if (typeof data47 === "string") {
+                if (func2(data47) > 140) {
+                  const err136 = { instancePath: instancePath + "/agendas/" + i8 + "/expected_beat", schemaPath: "#/properties/agendas/items/properties/expected_beat/maxLength", keyword: "maxLength", params: { limit: 140 }, message: "must NOT have more than 140 characters" };
+                  if (vErrors === null) {
+                    vErrors = [err136];
+                  } else {
+                    vErrors.push(err136);
+                  }
+                  errors2++;
+                }
+                if (func2(data47) < 1) {
+                  const err137 = { instancePath: instancePath + "/agendas/" + i8 + "/expected_beat", schemaPath: "#/properties/agendas/items/properties/expected_beat/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+                  if (vErrors === null) {
+                    vErrors = [err137];
+                  } else {
+                    vErrors.push(err137);
+                  }
+                  errors2++;
+                }
+              } else {
+                const err138 = { instancePath: instancePath + "/agendas/" + i8 + "/expected_beat", schemaPath: "#/properties/agendas/items/properties/expected_beat/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err138];
+                } else {
+                  vErrors.push(err138);
+                }
+                errors2++;
+              }
+            }
+            if (data42.public_summary !== void 0) {
+              let data48 = data42.public_summary;
+              if (typeof data48 !== "string" && data48 !== null) {
+                const err139 = { instancePath: instancePath + "/agendas/" + i8 + "/public_summary", schemaPath: "#/properties/agendas/items/properties/public_summary/type", keyword: "type", params: { type: schema143.properties.agendas.items.properties.public_summary.type }, message: "must be string,null" };
+                if (vErrors === null) {
+                  vErrors = [err139];
+                } else {
+                  vErrors.push(err139);
+                }
+                errors2++;
+              }
+              if (typeof data48 === "string") {
+                if (func2(data48) > 140) {
+                  const err140 = { instancePath: instancePath + "/agendas/" + i8 + "/public_summary", schemaPath: "#/properties/agendas/items/properties/public_summary/maxLength", keyword: "maxLength", params: { limit: 140 }, message: "must NOT have more than 140 characters" };
+                  if (vErrors === null) {
+                    vErrors = [err140];
+                  } else {
+                    vErrors.push(err140);
+                  }
+                  errors2++;
+                }
+              }
+            }
+            if (data42.private_plan !== void 0) {
+              let data49 = data42.private_plan;
+              if (typeof data49 === "string") {
+                if (func2(data49) > 160) {
+                  const err141 = { instancePath: instancePath + "/agendas/" + i8 + "/private_plan", schemaPath: "#/properties/agendas/items/properties/private_plan/maxLength", keyword: "maxLength", params: { limit: 160 }, message: "must NOT have more than 160 characters" };
+                  if (vErrors === null) {
+                    vErrors = [err141];
+                  } else {
+                    vErrors.push(err141);
+                  }
+                  errors2++;
+                }
+              } else {
+                const err142 = { instancePath: instancePath + "/agendas/" + i8 + "/private_plan", schemaPath: "#/properties/agendas/items/properties/private_plan/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err142];
+                } else {
+                  vErrors.push(err142);
+                }
+                errors2++;
+              }
+            }
+            if (data42.location_id !== void 0) {
+              let data50 = data42.location_id;
+              if (typeof data50 !== "string" && data50 !== null) {
+                const err143 = { instancePath: instancePath + "/agendas/" + i8 + "/location_id", schemaPath: "#/properties/agendas/items/properties/location_id/type", keyword: "type", params: { type: schema143.properties.agendas.items.properties.location_id.type }, message: "must be string,null" };
+                if (vErrors === null) {
+                  vErrors = [err143];
+                } else {
+                  vErrors.push(err143);
+                }
+                errors2++;
+              }
+            }
+          } else {
+            const err144 = { instancePath: instancePath + "/agendas/" + i8, schemaPath: "#/properties/agendas/items/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+            if (vErrors === null) {
+              vErrors = [err144];
+            } else {
+              vErrors.push(err144);
+            }
+            errors2++;
+          }
+        }
+      } else {
+        const err145 = { instancePath: instancePath + "/agendas", schemaPath: "#/properties/agendas/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+        if (vErrors === null) {
+          vErrors = [err145];
+        } else {
+          vErrors.push(err145);
+        }
+        errors2++;
+      }
+    }
+  } else {
+    const err146 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+    if (vErrors === null) {
+      vErrors = [err146];
+    } else {
+      vErrors.push(err146);
+    }
+    errors2++;
+  }
+  validate99.errors = vErrors;
+  return errors2 === 0;
+}
+validate99.evaluated = { "props": true, "dynamicProps": false, "dynamicItems": false };
+var mind = validate100;
+var schema144 = { "type": "object", "properties": { "minds": { "type": "array", "maxItems": 6, "items": { "type": "object", "properties": { "id": { "type": "string", "maxLength": 120 }, "reads": { "type": "array", "maxItems": 6, "items": { "type": "object", "properties": { "what": { "type": "string", "maxLength": 400 }, "basis": { "type": "string", "maxLength": 400 }, "sure": { "enum": ["low", "mid", "high"] }, "surface": { "enum": ["say", "show", "keep"] }, "purpose": { "type": "string", "maxLength": 300 } }, "required": ["what", "surface"], "additionalProperties": false } }, "wants": { "type": "string", "maxLength": 400 }, "move": { "type": "string", "maxLength": 800 }, "next": { "type": "string", "maxLength": 600 } }, "required": ["id", "reads", "wants", "move"], "additionalProperties": false } } }, "required": ["minds"], "additionalProperties": false, "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "urn:canon-engine:task:mind", "title": "Canon Engine task output: mind" };
+function validate100(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+  ;
+  let vErrors = null;
+  let errors2 = 0;
+  const evaluated0 = validate100.evaluated;
   if (evaluated0.dynamicProps) {
     evaluated0.props = void 0;
   }
@@ -26327,7 +27996,7 @@ function validate99(data, { instancePath = "", parentData, parentDataProperty, r
                     if (data4.sure !== void 0) {
                       let data7 = data4.sure;
                       if (!(data7 === "low" || data7 === "mid" || data7 === "high")) {
-                        const err18 = { instancePath: instancePath + "/minds/" + i0 + "/reads/" + i1 + "/sure", schemaPath: "#/properties/minds/items/properties/reads/items/properties/sure/enum", keyword: "enum", params: { allowedValues: schema143.properties.minds.items.properties.reads.items.properties.sure.enum }, message: "must be equal to one of the allowed values" };
+                        const err18 = { instancePath: instancePath + "/minds/" + i0 + "/reads/" + i1 + "/sure", schemaPath: "#/properties/minds/items/properties/reads/items/properties/sure/enum", keyword: "enum", params: { allowedValues: schema144.properties.minds.items.properties.reads.items.properties.sure.enum }, message: "must be equal to one of the allowed values" };
                         if (vErrors === null) {
                           vErrors = [err18];
                         } else {
@@ -26339,7 +28008,7 @@ function validate99(data, { instancePath = "", parentData, parentDataProperty, r
                     if (data4.surface !== void 0) {
                       let data8 = data4.surface;
                       if (!(data8 === "say" || data8 === "show" || data8 === "keep")) {
-                        const err19 = { instancePath: instancePath + "/minds/" + i0 + "/reads/" + i1 + "/surface", schemaPath: "#/properties/minds/items/properties/reads/items/properties/surface/enum", keyword: "enum", params: { allowedValues: schema143.properties.minds.items.properties.reads.items.properties.surface.enum }, message: "must be equal to one of the allowed values" };
+                        const err19 = { instancePath: instancePath + "/minds/" + i0 + "/reads/" + i1 + "/surface", schemaPath: "#/properties/minds/items/properties/reads/items/properties/surface/enum", keyword: "enum", params: { allowedValues: schema144.properties.minds.items.properties.reads.items.properties.surface.enum }, message: "must be equal to one of the allowed values" };
                         if (vErrors === null) {
                           vErrors = [err19];
                         } else {
@@ -26485,17 +28154,17 @@ function validate99(data, { instancePath = "", parentData, parentDataProperty, r
     }
     errors2++;
   }
-  validate99.errors = vErrors;
+  validate100.errors = vErrors;
   return errors2 === 0;
 }
-validate99.evaluated = { "props": true, "dynamicProps": false, "dynamicItems": false };
-var persona_abilities = validate100;
-var schema144 = { "type": "object", "properties": { "abilities": { "type": "array", "maxItems": 16, "items": { "type": "object", "properties": { "name": { "type": "string", "maxLength": 80 }, "gist": { "type": "string", "maxLength": 300 }, "text": { "type": "string", "maxLength": 1200 }, "parts": { "type": "array", "maxItems": 6, "items": { "type": "object", "properties": { "part": { "enum": ["principle", "effect", "conditions", "cost", "limits", "counters"] }, "text": { "type": "string", "maxLength": 500 }, "secret": { "type": "boolean" } }, "required": ["part", "text"], "additionalProperties": false } }, "secret": { "type": "boolean" }, "links": { "type": "array", "maxItems": 4, "items": { "type": "object", "properties": { "to": { "type": "string", "maxLength": 120 }, "label": { "type": "string", "maxLength": 40 } }, "required": ["to", "label"], "additionalProperties": false } }, "of": { "type": ["string", "null"], "maxLength": 80 } }, "required": ["name", "gist", "parts"], "additionalProperties": false } }, "setting": { "type": "array", "maxItems": 6, "items": { "type": "object", "properties": { "node": { "type": "string", "maxLength": 120 }, "label": { "type": "string", "maxLength": 40 } }, "required": ["node", "label"], "additionalProperties": false } } }, "required": ["abilities"], "additionalProperties": false, "$id": "urn:canon-engine:persona_abilities" };
-function validate100(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+validate100.evaluated = { "props": true, "dynamicProps": false, "dynamicItems": false };
+var persona_abilities = validate101;
+var schema145 = { "type": "object", "properties": { "abilities": { "type": "array", "maxItems": 16, "items": { "type": "object", "properties": { "name": { "type": "string", "maxLength": 80 }, "gist": { "type": "string", "maxLength": 300 }, "text": { "type": "string", "maxLength": 1200 }, "parts": { "type": "array", "maxItems": 6, "items": { "type": "object", "properties": { "part": { "enum": ["principle", "effect", "conditions", "cost", "limits", "counters"] }, "text": { "type": "string", "maxLength": 500 }, "secret": { "type": "boolean" } }, "required": ["part", "text"], "additionalProperties": false } }, "secret": { "type": "boolean" }, "links": { "type": "array", "maxItems": 4, "items": { "type": "object", "properties": { "to": { "type": "string", "maxLength": 120 }, "label": { "type": "string", "maxLength": 40 } }, "required": ["to", "label"], "additionalProperties": false } }, "of": { "type": ["string", "null"], "maxLength": 80 } }, "required": ["name", "gist", "parts"], "additionalProperties": false } }, "setting": { "type": "array", "maxItems": 6, "items": { "type": "object", "properties": { "node": { "type": "string", "maxLength": 120 }, "label": { "type": "string", "maxLength": 40 } }, "required": ["node", "label"], "additionalProperties": false } } }, "required": ["abilities"], "additionalProperties": false, "$id": "urn:canon-engine:persona_abilities" };
+function validate101(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
   ;
   let vErrors = null;
   let errors2 = 0;
-  const evaluated0 = validate100.evaluated;
+  const evaluated0 = validate101.evaluated;
   if (evaluated0.dynamicProps) {
     evaluated0.props = void 0;
   }
@@ -26691,7 +28360,7 @@ function validate100(data, { instancePath = "", parentData, parentDataProperty, 
                     if (data6.part !== void 0) {
                       let data7 = data6.part;
                       if (!(data7 === "principle" || data7 === "effect" || data7 === "conditions" || data7 === "cost" || data7 === "limits" || data7 === "counters")) {
-                        const err17 = { instancePath: instancePath + "/abilities/" + i0 + "/parts/" + i1 + "/part", schemaPath: "#/properties/abilities/items/properties/parts/items/properties/part/enum", keyword: "enum", params: { allowedValues: schema144.properties.abilities.items.properties.parts.items.properties.part.enum }, message: "must be equal to one of the allowed values" };
+                        const err17 = { instancePath: instancePath + "/abilities/" + i0 + "/parts/" + i1 + "/part", schemaPath: "#/properties/abilities/items/properties/parts/items/properties/part/enum", keyword: "enum", params: { allowedValues: schema145.properties.abilities.items.properties.parts.items.properties.part.enum }, message: "must be equal to one of the allowed values" };
                         if (vErrors === null) {
                           vErrors = [err17];
                         } else {
@@ -26876,7 +28545,7 @@ function validate100(data, { instancePath = "", parentData, parentDataProperty, 
             if (data1.of !== void 0) {
               let data15 = data1.of;
               if (typeof data15 !== "string" && data15 !== null) {
-                const err34 = { instancePath: instancePath + "/abilities/" + i0 + "/of", schemaPath: "#/properties/abilities/items/properties/of/type", keyword: "type", params: { type: schema144.properties.abilities.items.properties.of.type }, message: "must be string,null" };
+                const err34 = { instancePath: instancePath + "/abilities/" + i0 + "/of", schemaPath: "#/properties/abilities/items/properties/of/type", keyword: "type", params: { type: schema145.properties.abilities.items.properties.of.type }, message: "must be string,null" };
                 if (vErrors === null) {
                   vErrors = [err34];
                 } else {
@@ -27034,17 +28703,17 @@ function validate100(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors2++;
   }
-  validate100.errors = vErrors;
+  validate101.errors = vErrors;
   return errors2 === 0;
 }
-validate100.evaluated = { "props": true, "dynamicProps": false, "dynamicItems": false };
-var plan = validate101;
-var schema145 = { "type": "object", "properties": { "rationale": { "type": "string" }, "protected_anchor_ids": { "type": "array", "items": { "type": "string" }, "maxItems": 200 }, "assumptions": { "type": "array", "items": { "type": "object", "properties": { "text": { "type": "string" }, "fact": { "oneOf": [{ "type": "null" }, { "type": "object", "properties": { "entity_id": { "type": "string", "minLength": 1, "maxLength": 200 }, "predicate": { "type": "string", "minLength": 1, "maxLength": 200 }, "value": { "oneOf": [{ "type": "boolean" }, { "type": "number" }, { "type": "string" }, { "type": "array", "items": { "type": "string" } }] } }, "required": ["entity_id", "predicate", "value"], "additionalProperties": false }] } }, "required": ["text", "fact"], "additionalProperties": false }, "maxItems": 200 }, "risks": { "type": "array", "items": { "type": "string" }, "maxItems": 200 }, "mode": { "enum": ["NORMAL", "FORCED_CONVERGENCE"] }, "steps": { "type": "array", "items": { "type": "object", "properties": { "step_id": { "type": "string", "minLength": 1, "maxLength": 200 }, "actors": { "type": "array", "items": { "type": "string" }, "maxItems": 200 }, "targets": { "type": "array", "items": { "type": "string" }, "maxItems": 200 }, "earliest": { "type": "object", "properties": { "day": { "type": "integer" }, "minute": { "type": "integer", "minimum": 0, "maximum": 1439 } }, "required": ["day", "minute"], "additionalProperties": false }, "latest": { "type": "object", "properties": { "day": { "type": "integer" }, "minute": { "type": "integer", "minimum": 0, "maximum": 1439 } }, "required": ["day", "minute"], "additionalProperties": false }, "prerequisites": { "type": "array", "items": { "type": "string" }, "maxItems": 200 }, "action": { "type": "string" }, "intended_effects": { "type": "array", "items": { "type": "object", "properties": { "entity_id": { "type": "string", "minLength": 1, "maxLength": 200 }, "predicate": { "type": "string", "minLength": 1, "maxLength": 200 }, "value": { "oneOf": [{ "type": "boolean" }, { "type": "number" }, { "type": "string" }, { "type": "array", "items": { "type": "string" } }] } }, "required": ["entity_id", "predicate", "value"], "additionalProperties": false }, "maxItems": 200 }, "visibility": { "enum": ["public", "restricted", "secret"] }, "knowers": { "type": "array", "items": { "type": "string" }, "maxItems": 200 }, "depends_on": { "type": "array", "items": { "type": "string" }, "maxItems": 200 }, "means": { "enum": ["ordinary", "extraordinary"] }, "serves_anchor": { "type": ["string", "null"] }, "requires_player_consent": { "type": "boolean" } }, "required": ["step_id", "actors", "earliest", "latest", "action", "intended_effects", "means", "serves_anchor", "requires_player_consent"], "additionalProperties": false }, "maxItems": 40 }, "inadequacy_note": { "type": "string" } }, "required": ["rationale", "protected_anchor_ids", "assumptions", "risks", "mode", "steps"], "additionalProperties": false, "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "urn:canon-engine:task:plan", "title": "Canon Engine task output: plan" };
-function validate101(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+validate101.evaluated = { "props": true, "dynamicProps": false, "dynamicItems": false };
+var plan = validate102;
+var schema146 = { "type": "object", "properties": { "rationale": { "type": "string" }, "protected_anchor_ids": { "type": "array", "items": { "type": "string" }, "maxItems": 200 }, "assumptions": { "type": "array", "items": { "type": "object", "properties": { "text": { "type": "string" }, "fact": { "oneOf": [{ "type": "null" }, { "type": "object", "properties": { "entity_id": { "type": "string", "minLength": 1, "maxLength": 200 }, "predicate": { "type": "string", "minLength": 1, "maxLength": 200 }, "value": { "oneOf": [{ "type": "boolean" }, { "type": "number" }, { "type": "string" }, { "type": "array", "items": { "type": "string" } }] } }, "required": ["entity_id", "predicate", "value"], "additionalProperties": false }] } }, "required": ["text", "fact"], "additionalProperties": false }, "maxItems": 200 }, "risks": { "type": "array", "items": { "type": "string" }, "maxItems": 200 }, "mode": { "enum": ["NORMAL", "FORCED_CONVERGENCE"] }, "steps": { "type": "array", "items": { "type": "object", "properties": { "step_id": { "type": "string", "minLength": 1, "maxLength": 200 }, "actors": { "type": "array", "items": { "type": "string" }, "maxItems": 200 }, "targets": { "type": "array", "items": { "type": "string" }, "maxItems": 200 }, "earliest": { "type": "object", "properties": { "day": { "type": "integer" }, "minute": { "type": "integer", "minimum": 0, "maximum": 1439 } }, "required": ["day", "minute"], "additionalProperties": false }, "latest": { "type": "object", "properties": { "day": { "type": "integer" }, "minute": { "type": "integer", "minimum": 0, "maximum": 1439 } }, "required": ["day", "minute"], "additionalProperties": false }, "prerequisites": { "type": "array", "items": { "type": "string" }, "maxItems": 200 }, "action": { "type": "string" }, "intended_effects": { "type": "array", "items": { "type": "object", "properties": { "entity_id": { "type": "string", "minLength": 1, "maxLength": 200 }, "predicate": { "type": "string", "minLength": 1, "maxLength": 200 }, "value": { "oneOf": [{ "type": "boolean" }, { "type": "number" }, { "type": "string" }, { "type": "array", "items": { "type": "string" } }] } }, "required": ["entity_id", "predicate", "value"], "additionalProperties": false }, "maxItems": 200 }, "visibility": { "enum": ["public", "restricted", "secret"] }, "knowers": { "type": "array", "items": { "type": "string" }, "maxItems": 200 }, "depends_on": { "type": "array", "items": { "type": "string" }, "maxItems": 200 }, "means": { "enum": ["ordinary", "extraordinary"] }, "serves_anchor": { "type": ["string", "null"] }, "requires_player_consent": { "type": "boolean" } }, "required": ["step_id", "actors", "earliest", "latest", "action", "intended_effects", "means", "serves_anchor", "requires_player_consent"], "additionalProperties": false }, "maxItems": 40 }, "inadequacy_note": { "type": "string" } }, "required": ["rationale", "protected_anchor_ids", "assumptions", "risks", "mode", "steps"], "additionalProperties": false, "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "urn:canon-engine:task:plan", "title": "Canon Engine task output: plan" };
+function validate102(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
   ;
   let vErrors = null;
   let errors2 = 0;
-  const evaluated0 = validate101.evaluated;
+  const evaluated0 = validate102.evaluated;
   if (evaluated0.dynamicProps) {
     evaluated0.props = void 0;
   }
@@ -27547,7 +29216,7 @@ function validate101(data, { instancePath = "", parentData, parentDataProperty, 
     if (data.mode !== void 0) {
       let data13 = data.mode;
       if (!(data13 === "NORMAL" || data13 === "FORCED_CONVERGENCE")) {
-        const err40 = { instancePath: instancePath + "/mode", schemaPath: "#/properties/mode/enum", keyword: "enum", params: { allowedValues: schema145.properties.mode.enum }, message: "must be equal to one of the allowed values" };
+        const err40 = { instancePath: instancePath + "/mode", schemaPath: "#/properties/mode/enum", keyword: "enum", params: { allowedValues: schema146.properties.mode.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err40];
         } else {
@@ -27654,7 +29323,7 @@ function validate101(data, { instancePath = "", parentData, parentDataProperty, 
               errors2++;
             }
             for (const key3 in data15) {
-              if (!func1.call(schema145.properties.steps.items.properties, key3)) {
+              if (!func1.call(schema146.properties.steps.items.properties, key3)) {
                 const err51 = { instancePath: instancePath + "/steps/" + i4, schemaPath: "#/properties/steps/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key3 }, message: "must NOT have additional properties" };
                 if (vErrors === null) {
                   vErrors = [err51];
@@ -28231,7 +29900,7 @@ function validate101(data, { instancePath = "", parentData, parentDataProperty, 
             if (data15.visibility !== void 0) {
               let data36 = data15.visibility;
               if (!(data36 === "public" || data36 === "restricted" || data36 === "secret")) {
-                const err100 = { instancePath: instancePath + "/steps/" + i4 + "/visibility", schemaPath: "#/properties/steps/items/properties/visibility/enum", keyword: "enum", params: { allowedValues: schema145.properties.steps.items.properties.visibility.enum }, message: "must be equal to one of the allowed values" };
+                const err100 = { instancePath: instancePath + "/steps/" + i4 + "/visibility", schemaPath: "#/properties/steps/items/properties/visibility/enum", keyword: "enum", params: { allowedValues: schema146.properties.steps.items.properties.visibility.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err100];
                 } else {
@@ -28311,7 +29980,7 @@ function validate101(data, { instancePath = "", parentData, parentDataProperty, 
             if (data15.means !== void 0) {
               let data41 = data15.means;
               if (!(data41 === "ordinary" || data41 === "extraordinary")) {
-                const err107 = { instancePath: instancePath + "/steps/" + i4 + "/means", schemaPath: "#/properties/steps/items/properties/means/enum", keyword: "enum", params: { allowedValues: schema145.properties.steps.items.properties.means.enum }, message: "must be equal to one of the allowed values" };
+                const err107 = { instancePath: instancePath + "/steps/" + i4 + "/means", schemaPath: "#/properties/steps/items/properties/means/enum", keyword: "enum", params: { allowedValues: schema146.properties.steps.items.properties.means.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err107];
                 } else {
@@ -28323,7 +29992,7 @@ function validate101(data, { instancePath = "", parentData, parentDataProperty, 
             if (data15.serves_anchor !== void 0) {
               let data42 = data15.serves_anchor;
               if (typeof data42 !== "string" && data42 !== null) {
-                const err108 = { instancePath: instancePath + "/steps/" + i4 + "/serves_anchor", schemaPath: "#/properties/steps/items/properties/serves_anchor/type", keyword: "type", params: { type: schema145.properties.steps.items.properties.serves_anchor.type }, message: "must be string,null" };
+                const err108 = { instancePath: instancePath + "/steps/" + i4 + "/serves_anchor", schemaPath: "#/properties/steps/items/properties/serves_anchor/type", keyword: "type", params: { type: schema146.properties.steps.items.properties.serves_anchor.type }, message: "must be string,null" };
                 if (vErrors === null) {
                   vErrors = [err108];
                 } else {
@@ -28383,17 +30052,17 @@ function validate101(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors2++;
   }
-  validate101.errors = vErrors;
+  validate102.errors = vErrors;
   return errors2 === 0;
 }
-validate101.evaluated = { "props": true, "dynamicProps": false, "dynamicItems": false };
-var profile2 = validate102;
-var schema146 = { "type": "object", "properties": { "player": { "type": "object", "properties": { "name": { "type": "string", "maxLength": 200 }, "aliases": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 10 }, "summary": { "type": "string", "maxLength": 1500 }, "public_identity": { "type": "string", "maxLength": 800 } }, "required": ["name", "summary"], "additionalProperties": false }, "affiliations": { "type": "array", "maxItems": 12, "items": { "type": "object", "properties": { "name": { "type": "string", "maxLength": 200 }, "existing_id": { "type": ["string", "null"], "maxLength": 200 }, "kind": { "enum": ["organization", "other"] }, "role": { "type": "string", "maxLength": 400 }, "status": { "enum": ["member", "joining", "former"] }, "leads": { "type": "boolean" }, "members": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 200 } }, "secrecy": { "enum": ["public", "restricted", "secret"] }, "description": { "type": "string", "maxLength": 800 } }, "required": ["name", "status"], "additionalProperties": false } }, "places": { "type": "array", "maxItems": 12, "items": { "type": "object", "properties": { "name": { "type": "string", "maxLength": 200 }, "existing_id": { "type": ["string", "null"], "maxLength": 200 }, "use": { "type": "string", "maxLength": 400 }, "description": { "type": "string", "maxLength": 800 } }, "required": ["name"], "additionalProperties": false } }, "resources": { "type": "array", "items": { "type": "string", "maxLength": 400 }, "maxItems": 20 }, "goals": { "type": "array", "items": { "type": "string", "maxLength": 400 }, "maxItems": 12 }, "relationships": { "type": "array", "maxItems": 30, "items": { "type": "object", "properties": { "name": { "type": "string", "maxLength": 200 }, "existing_id": { "type": ["string", "null"], "maxLength": 200 }, "relation": { "type": "string", "maxLength": 400 }, "basis": { "enum": ["persona_stated", "implied"] }, "they": { "anyOf": [{ "type": "object", "properties": { "address": { "type": ["array", "null"], "items": { "type": "object", "properties": { "term": { "type": "string", "maxLength": 60 }, "use": { "enum": ["always", "usually", "sometimes"] }, "when": { "type": "string", "maxLength": 200 } }, "required": ["term", "use"], "additionalProperties": false } }, "sees": { "type": ["string", "null"], "maxLength": 400 } }, "additionalProperties": false }, { "type": "null" }] }, "player": { "anyOf": [{ "type": "object", "properties": { "address": { "type": ["array", "null"], "items": { "type": "object", "properties": { "term": { "type": "string", "maxLength": 60 }, "use": { "enum": ["always", "usually", "sometimes"] }, "when": { "type": "string", "maxLength": 200 } }, "required": ["term", "use"], "additionalProperties": false } }, "sees": { "type": ["string", "null"], "maxLength": 400 } }, "additionalProperties": false }, { "type": "null" }] } }, "required": ["name"], "additionalProperties": false } }, "knowers": { "type": "array", "maxItems": 30, "items": { "type": "object", "properties": { "who": { "type": "string", "maxLength": 300 }, "existing_id": { "type": ["string", "null"], "maxLength": 200 }, "level": { "enum": ["exists", "identity", "secrets"] }, "about": { "type": "string", "maxLength": 400 }, "basis": { "enum": ["persona_stated", "implied"] }, "places": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 12 } }, "required": ["who", "level", "about", "basis"], "additionalProperties": false } }, "uncertain": { "type": "array", "items": { "type": "string", "maxLength": 400 }, "maxItems": 20 }, "roles": { "type": "array", "maxItems": 8, "items": { "type": "object", "required": ["role"], "additionalProperties": false, "properties": { "role": { "type": "string", "maxLength": 200 }, "brings": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 10 }, "from": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 8 }, "style": { "type": "string", "maxLength": 300 } } } }, "not_suited": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 10 }, "voice": { "type": "string", "maxLength": 600 }, "recognized_by": { "type": "array", "maxItems": 10, "items": { "type": "object", "properties": { "who": { "type": "string", "maxLength": 300 }, "existing_id": { "type": ["string", "null"], "maxLength": 200 }, "places": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 12 }, "everywhere": { "type": "boolean" }, "as": { "type": "string", "maxLength": 400 } }, "required": ["who", "as"], "additionalProperties": false } }, "nature": { "type": "object", "properties": { "habits": { "type": "string", "maxLength": 500 }, "uses": { "type": "string", "maxLength": 500 }, "others": { "type": "string", "maxLength": 500 }, "limits": { "type": "string", "maxLength": 500 }, "perceives": { "type": ["object", "null"], "properties": { "kinds": { "type": "array", "uniqueItems": true, "items": { "enum": ["thoughts", "memories", "emotions", "hidden", "whereabouts", "lies", "past"] } }, "how": { "type": "string", "maxLength": 300 } }, "additionalProperties": false } }, "additionalProperties": false }, "defenses": { "type": "string", "maxLength": 500 } }, "required": ["player", "affiliations", "relationships", "knowers"], "additionalProperties": false, "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "urn:canon-engine:task:profile", "title": "Canon Engine task output: profile" };
-function validate102(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+validate102.evaluated = { "props": true, "dynamicProps": false, "dynamicItems": false };
+var profile2 = validate103;
+var schema147 = { "type": "object", "properties": { "player": { "type": "object", "properties": { "name": { "type": "string", "maxLength": 200 }, "aliases": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 10 }, "summary": { "type": "string", "maxLength": 1500 }, "public_identity": { "type": "string", "maxLength": 800 } }, "required": ["name", "summary"], "additionalProperties": false }, "affiliations": { "type": "array", "maxItems": 12, "items": { "type": "object", "properties": { "name": { "type": "string", "maxLength": 200 }, "existing_id": { "type": ["string", "null"], "maxLength": 200 }, "kind": { "enum": ["organization", "other"] }, "role": { "type": "string", "maxLength": 400 }, "status": { "enum": ["member", "joining", "former"] }, "leads": { "type": "boolean" }, "members": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 200 } }, "secrecy": { "enum": ["public", "restricted", "secret"] }, "description": { "type": "string", "maxLength": 800 } }, "required": ["name", "status"], "additionalProperties": false } }, "places": { "type": "array", "maxItems": 12, "items": { "type": "object", "properties": { "name": { "type": "string", "maxLength": 200 }, "existing_id": { "type": ["string", "null"], "maxLength": 200 }, "use": { "type": "string", "maxLength": 400 }, "description": { "type": "string", "maxLength": 800 } }, "required": ["name"], "additionalProperties": false } }, "resources": { "type": "array", "items": { "type": "string", "maxLength": 400 }, "maxItems": 20 }, "goals": { "type": "array", "items": { "type": "string", "maxLength": 400 }, "maxItems": 12 }, "relationships": { "type": "array", "maxItems": 30, "items": { "type": "object", "properties": { "name": { "type": "string", "maxLength": 200 }, "existing_id": { "type": ["string", "null"], "maxLength": 200 }, "relation": { "type": "string", "maxLength": 400 }, "basis": { "enum": ["persona_stated", "implied"] }, "they": { "anyOf": [{ "type": "object", "properties": { "address": { "type": ["array", "null"], "items": { "type": "object", "properties": { "term": { "type": "string", "maxLength": 60 }, "use": { "enum": ["always", "usually", "sometimes"] }, "when": { "type": "string", "maxLength": 200 } }, "required": ["term", "use"], "additionalProperties": false } }, "sees": { "type": ["string", "null"], "maxLength": 400 } }, "additionalProperties": false }, { "type": "null" }] }, "player": { "anyOf": [{ "type": "object", "properties": { "address": { "type": ["array", "null"], "items": { "type": "object", "properties": { "term": { "type": "string", "maxLength": 60 }, "use": { "enum": ["always", "usually", "sometimes"] }, "when": { "type": "string", "maxLength": 200 } }, "required": ["term", "use"], "additionalProperties": false } }, "sees": { "type": ["string", "null"], "maxLength": 400 } }, "additionalProperties": false }, { "type": "null" }] } }, "required": ["name"], "additionalProperties": false } }, "knowers": { "type": "array", "maxItems": 30, "items": { "type": "object", "properties": { "who": { "type": "string", "maxLength": 300 }, "existing_id": { "type": ["string", "null"], "maxLength": 200 }, "level": { "enum": ["exists", "identity", "secrets"] }, "about": { "type": "string", "maxLength": 400 }, "basis": { "enum": ["persona_stated", "implied"] }, "places": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 12 } }, "required": ["who", "level", "about", "basis"], "additionalProperties": false } }, "uncertain": { "type": "array", "items": { "type": "string", "maxLength": 400 }, "maxItems": 20 }, "roles": { "type": "array", "maxItems": 8, "items": { "type": "object", "required": ["role"], "additionalProperties": false, "properties": { "role": { "type": "string", "maxLength": 200 }, "brings": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 10 }, "from": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 8 }, "style": { "type": "string", "maxLength": 300 } } } }, "not_suited": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 10 }, "voice": { "type": "string", "maxLength": 600 }, "recognized_by": { "type": "array", "maxItems": 10, "items": { "type": "object", "properties": { "who": { "type": "string", "maxLength": 300 }, "existing_id": { "type": ["string", "null"], "maxLength": 200 }, "places": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 12 }, "everywhere": { "type": "boolean" }, "as": { "type": "string", "maxLength": 400 } }, "required": ["who", "as"], "additionalProperties": false } }, "nature": { "type": "object", "properties": { "habits": { "type": "string", "maxLength": 500 }, "uses": { "type": "string", "maxLength": 500 }, "others": { "type": "string", "maxLength": 500 }, "limits": { "type": "string", "maxLength": 500 }, "perceives": { "type": ["object", "null"], "properties": { "kinds": { "type": "array", "uniqueItems": true, "items": { "enum": ["thoughts", "memories", "emotions", "hidden", "whereabouts", "lies", "past"] } }, "how": { "type": "string", "maxLength": 300 } }, "additionalProperties": false } }, "additionalProperties": false }, "defenses": { "type": "string", "maxLength": 500 } }, "required": ["player", "affiliations", "relationships", "knowers"], "additionalProperties": false, "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "urn:canon-engine:task:profile", "title": "Canon Engine task output: profile" };
+function validate103(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
   ;
   let vErrors = null;
   let errors2 = 0;
-  const evaluated0 = validate102.evaluated;
+  const evaluated0 = validate103.evaluated;
   if (evaluated0.dynamicProps) {
     evaluated0.props = void 0;
   }
@@ -28438,7 +30107,7 @@ function validate102(data, { instancePath = "", parentData, parentDataProperty, 
       errors2++;
     }
     for (const key0 in data) {
-      if (!func1.call(schema146.properties, key0)) {
+      if (!func1.call(schema147.properties, key0)) {
         const err4 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
         if (vErrors === null) {
           vErrors = [err4];
@@ -28636,7 +30305,7 @@ function validate102(data, { instancePath = "", parentData, parentDataProperty, 
               errors2++;
             }
             for (const key2 in data7) {
-              if (!func1.call(schema146.properties.affiliations.items.properties, key2)) {
+              if (!func1.call(schema147.properties.affiliations.items.properties, key2)) {
                 const err22 = { instancePath: instancePath + "/affiliations/" + i1, schemaPath: "#/properties/affiliations/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key2 }, message: "must NOT have additional properties" };
                 if (vErrors === null) {
                   vErrors = [err22];
@@ -28671,7 +30340,7 @@ function validate102(data, { instancePath = "", parentData, parentDataProperty, 
             if (data7.existing_id !== void 0) {
               let data9 = data7.existing_id;
               if (typeof data9 !== "string" && data9 !== null) {
-                const err25 = { instancePath: instancePath + "/affiliations/" + i1 + "/existing_id", schemaPath: "#/properties/affiliations/items/properties/existing_id/type", keyword: "type", params: { type: schema146.properties.affiliations.items.properties.existing_id.type }, message: "must be string,null" };
+                const err25 = { instancePath: instancePath + "/affiliations/" + i1 + "/existing_id", schemaPath: "#/properties/affiliations/items/properties/existing_id/type", keyword: "type", params: { type: schema147.properties.affiliations.items.properties.existing_id.type }, message: "must be string,null" };
                 if (vErrors === null) {
                   vErrors = [err25];
                 } else {
@@ -28694,7 +30363,7 @@ function validate102(data, { instancePath = "", parentData, parentDataProperty, 
             if (data7.kind !== void 0) {
               let data10 = data7.kind;
               if (!(data10 === "organization" || data10 === "other")) {
-                const err27 = { instancePath: instancePath + "/affiliations/" + i1 + "/kind", schemaPath: "#/properties/affiliations/items/properties/kind/enum", keyword: "enum", params: { allowedValues: schema146.properties.affiliations.items.properties.kind.enum }, message: "must be equal to one of the allowed values" };
+                const err27 = { instancePath: instancePath + "/affiliations/" + i1 + "/kind", schemaPath: "#/properties/affiliations/items/properties/kind/enum", keyword: "enum", params: { allowedValues: schema147.properties.affiliations.items.properties.kind.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err27];
                 } else {
@@ -28728,7 +30397,7 @@ function validate102(data, { instancePath = "", parentData, parentDataProperty, 
             if (data7.status !== void 0) {
               let data12 = data7.status;
               if (!(data12 === "member" || data12 === "joining" || data12 === "former")) {
-                const err30 = { instancePath: instancePath + "/affiliations/" + i1 + "/status", schemaPath: "#/properties/affiliations/items/properties/status/enum", keyword: "enum", params: { allowedValues: schema146.properties.affiliations.items.properties.status.enum }, message: "must be equal to one of the allowed values" };
+                const err30 = { instancePath: instancePath + "/affiliations/" + i1 + "/status", schemaPath: "#/properties/affiliations/items/properties/status/enum", keyword: "enum", params: { allowedValues: schema147.properties.affiliations.items.properties.status.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err30];
                 } else {
@@ -28796,7 +30465,7 @@ function validate102(data, { instancePath = "", parentData, parentDataProperty, 
             if (data7.secrecy !== void 0) {
               let data16 = data7.secrecy;
               if (!(data16 === "public" || data16 === "restricted" || data16 === "secret")) {
-                const err36 = { instancePath: instancePath + "/affiliations/" + i1 + "/secrecy", schemaPath: "#/properties/affiliations/items/properties/secrecy/enum", keyword: "enum", params: { allowedValues: schema146.properties.affiliations.items.properties.secrecy.enum }, message: "must be equal to one of the allowed values" };
+                const err36 = { instancePath: instancePath + "/affiliations/" + i1 + "/secrecy", schemaPath: "#/properties/affiliations/items/properties/secrecy/enum", keyword: "enum", params: { allowedValues: schema147.properties.affiliations.items.properties.secrecy.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err36];
                 } else {
@@ -28908,7 +30577,7 @@ function validate102(data, { instancePath = "", parentData, parentDataProperty, 
             if (data19.existing_id !== void 0) {
               let data21 = data19.existing_id;
               if (typeof data21 !== "string" && data21 !== null) {
-                const err46 = { instancePath: instancePath + "/places/" + i3 + "/existing_id", schemaPath: "#/properties/places/items/properties/existing_id/type", keyword: "type", params: { type: schema146.properties.places.items.properties.existing_id.type }, message: "must be string,null" };
+                const err46 = { instancePath: instancePath + "/places/" + i3 + "/existing_id", schemaPath: "#/properties/places/items/properties/existing_id/type", keyword: "type", params: { type: schema147.properties.places.items.properties.existing_id.type }, message: "must be string,null" };
                 if (vErrors === null) {
                   vErrors = [err46];
                 } else {
@@ -29143,7 +30812,7 @@ function validate102(data, { instancePath = "", parentData, parentDataProperty, 
             if (data29.existing_id !== void 0) {
               let data31 = data29.existing_id;
               if (typeof data31 !== "string" && data31 !== null) {
-                const err67 = { instancePath: instancePath + "/relationships/" + i6 + "/existing_id", schemaPath: "#/properties/relationships/items/properties/existing_id/type", keyword: "type", params: { type: schema146.properties.relationships.items.properties.existing_id.type }, message: "must be string,null" };
+                const err67 = { instancePath: instancePath + "/relationships/" + i6 + "/existing_id", schemaPath: "#/properties/relationships/items/properties/existing_id/type", keyword: "type", params: { type: schema147.properties.relationships.items.properties.existing_id.type }, message: "must be string,null" };
                 if (vErrors === null) {
                   vErrors = [err67];
                 } else {
@@ -29188,7 +30857,7 @@ function validate102(data, { instancePath = "", parentData, parentDataProperty, 
             if (data29.basis !== void 0) {
               let data33 = data29.basis;
               if (!(data33 === "persona_stated" || data33 === "implied")) {
-                const err71 = { instancePath: instancePath + "/relationships/" + i6 + "/basis", schemaPath: "#/properties/relationships/items/properties/basis/enum", keyword: "enum", params: { allowedValues: schema146.properties.relationships.items.properties.basis.enum }, message: "must be equal to one of the allowed values" };
+                const err71 = { instancePath: instancePath + "/relationships/" + i6 + "/basis", schemaPath: "#/properties/relationships/items/properties/basis/enum", keyword: "enum", params: { allowedValues: schema147.properties.relationships.items.properties.basis.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err71];
                 } else {
@@ -29217,7 +30886,7 @@ function validate102(data, { instancePath = "", parentData, parentDataProperty, 
                 if (data34.address !== void 0) {
                   let data35 = data34.address;
                   if (!Array.isArray(data35) && data35 !== null) {
-                    const err73 = { instancePath: instancePath + "/relationships/" + i6 + "/they/address", schemaPath: "#/properties/relationships/items/properties/they/anyOf/0/properties/address/type", keyword: "type", params: { type: schema146.properties.relationships.items.properties.they.anyOf[0].properties.address.type }, message: "must be array,null" };
+                    const err73 = { instancePath: instancePath + "/relationships/" + i6 + "/they/address", schemaPath: "#/properties/relationships/items/properties/they/anyOf/0/properties/address/type", keyword: "type", params: { type: schema147.properties.relationships.items.properties.they.anyOf[0].properties.address.type }, message: "must be array,null" };
                     if (vErrors === null) {
                       vErrors = [err73];
                     } else {
@@ -29284,7 +30953,7 @@ function validate102(data, { instancePath = "", parentData, parentDataProperty, 
                         if (data36.use !== void 0) {
                           let data38 = data36.use;
                           if (!(data38 === "always" || data38 === "usually" || data38 === "sometimes")) {
-                            const err79 = { instancePath: instancePath + "/relationships/" + i6 + "/they/address/" + i7 + "/use", schemaPath: "#/properties/relationships/items/properties/they/anyOf/0/properties/address/items/properties/use/enum", keyword: "enum", params: { allowedValues: schema146.properties.relationships.items.properties.they.anyOf[0].properties.address.items.properties.use.enum }, message: "must be equal to one of the allowed values" };
+                            const err79 = { instancePath: instancePath + "/relationships/" + i6 + "/they/address/" + i7 + "/use", schemaPath: "#/properties/relationships/items/properties/they/anyOf/0/properties/address/items/properties/use/enum", keyword: "enum", params: { allowedValues: schema147.properties.relationships.items.properties.they.anyOf[0].properties.address.items.properties.use.enum }, message: "must be equal to one of the allowed values" };
                             if (vErrors === null) {
                               vErrors = [err79];
                             } else {
@@ -29330,7 +30999,7 @@ function validate102(data, { instancePath = "", parentData, parentDataProperty, 
                 if (data34.sees !== void 0) {
                   let data40 = data34.sees;
                   if (typeof data40 !== "string" && data40 !== null) {
-                    const err83 = { instancePath: instancePath + "/relationships/" + i6 + "/they/sees", schemaPath: "#/properties/relationships/items/properties/they/anyOf/0/properties/sees/type", keyword: "type", params: { type: schema146.properties.relationships.items.properties.they.anyOf[0].properties.sees.type }, message: "must be string,null" };
+                    const err83 = { instancePath: instancePath + "/relationships/" + i6 + "/they/sees", schemaPath: "#/properties/relationships/items/properties/they/anyOf/0/properties/sees/type", keyword: "type", params: { type: schema147.properties.relationships.items.properties.they.anyOf[0].properties.sees.type }, message: "must be string,null" };
                     if (vErrors === null) {
                       vErrors = [err83];
                     } else {
@@ -29412,7 +31081,7 @@ function validate102(data, { instancePath = "", parentData, parentDataProperty, 
                 if (data41.address !== void 0) {
                   let data42 = data41.address;
                   if (!Array.isArray(data42) && data42 !== null) {
-                    const err89 = { instancePath: instancePath + "/relationships/" + i6 + "/player/address", schemaPath: "#/properties/relationships/items/properties/player/anyOf/0/properties/address/type", keyword: "type", params: { type: schema146.properties.relationships.items.properties.player.anyOf[0].properties.address.type }, message: "must be array,null" };
+                    const err89 = { instancePath: instancePath + "/relationships/" + i6 + "/player/address", schemaPath: "#/properties/relationships/items/properties/player/anyOf/0/properties/address/type", keyword: "type", params: { type: schema147.properties.relationships.items.properties.player.anyOf[0].properties.address.type }, message: "must be array,null" };
                     if (vErrors === null) {
                       vErrors = [err89];
                     } else {
@@ -29479,7 +31148,7 @@ function validate102(data, { instancePath = "", parentData, parentDataProperty, 
                         if (data43.use !== void 0) {
                           let data45 = data43.use;
                           if (!(data45 === "always" || data45 === "usually" || data45 === "sometimes")) {
-                            const err95 = { instancePath: instancePath + "/relationships/" + i6 + "/player/address/" + i8 + "/use", schemaPath: "#/properties/relationships/items/properties/player/anyOf/0/properties/address/items/properties/use/enum", keyword: "enum", params: { allowedValues: schema146.properties.relationships.items.properties.player.anyOf[0].properties.address.items.properties.use.enum }, message: "must be equal to one of the allowed values" };
+                            const err95 = { instancePath: instancePath + "/relationships/" + i6 + "/player/address/" + i8 + "/use", schemaPath: "#/properties/relationships/items/properties/player/anyOf/0/properties/address/items/properties/use/enum", keyword: "enum", params: { allowedValues: schema147.properties.relationships.items.properties.player.anyOf[0].properties.address.items.properties.use.enum }, message: "must be equal to one of the allowed values" };
                             if (vErrors === null) {
                               vErrors = [err95];
                             } else {
@@ -29525,7 +31194,7 @@ function validate102(data, { instancePath = "", parentData, parentDataProperty, 
                 if (data41.sees !== void 0) {
                   let data47 = data41.sees;
                   if (typeof data47 !== "string" && data47 !== null) {
-                    const err99 = { instancePath: instancePath + "/relationships/" + i6 + "/player/sees", schemaPath: "#/properties/relationships/items/properties/player/anyOf/0/properties/sees/type", keyword: "type", params: { type: schema146.properties.relationships.items.properties.player.anyOf[0].properties.sees.type }, message: "must be string,null" };
+                    const err99 = { instancePath: instancePath + "/relationships/" + i6 + "/player/sees", schemaPath: "#/properties/relationships/items/properties/player/anyOf/0/properties/sees/type", keyword: "type", params: { type: schema147.properties.relationships.items.properties.player.anyOf[0].properties.sees.type }, message: "must be string,null" };
                     if (vErrors === null) {
                       vErrors = [err99];
                     } else {
@@ -29695,7 +31364,7 @@ function validate102(data, { instancePath = "", parentData, parentDataProperty, 
             if (data49.existing_id !== void 0) {
               let data51 = data49.existing_id;
               if (typeof data51 !== "string" && data51 !== null) {
-                const err114 = { instancePath: instancePath + "/knowers/" + i9 + "/existing_id", schemaPath: "#/properties/knowers/items/properties/existing_id/type", keyword: "type", params: { type: schema146.properties.knowers.items.properties.existing_id.type }, message: "must be string,null" };
+                const err114 = { instancePath: instancePath + "/knowers/" + i9 + "/existing_id", schemaPath: "#/properties/knowers/items/properties/existing_id/type", keyword: "type", params: { type: schema147.properties.knowers.items.properties.existing_id.type }, message: "must be string,null" };
                 if (vErrors === null) {
                   vErrors = [err114];
                 } else {
@@ -29718,7 +31387,7 @@ function validate102(data, { instancePath = "", parentData, parentDataProperty, 
             if (data49.level !== void 0) {
               let data52 = data49.level;
               if (!(data52 === "exists" || data52 === "identity" || data52 === "secrets")) {
-                const err116 = { instancePath: instancePath + "/knowers/" + i9 + "/level", schemaPath: "#/properties/knowers/items/properties/level/enum", keyword: "enum", params: { allowedValues: schema146.properties.knowers.items.properties.level.enum }, message: "must be equal to one of the allowed values" };
+                const err116 = { instancePath: instancePath + "/knowers/" + i9 + "/level", schemaPath: "#/properties/knowers/items/properties/level/enum", keyword: "enum", params: { allowedValues: schema147.properties.knowers.items.properties.level.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err116];
                 } else {
@@ -29752,7 +31421,7 @@ function validate102(data, { instancePath = "", parentData, parentDataProperty, 
             if (data49.basis !== void 0) {
               let data54 = data49.basis;
               if (!(data54 === "persona_stated" || data54 === "implied")) {
-                const err119 = { instancePath: instancePath + "/knowers/" + i9 + "/basis", schemaPath: "#/properties/knowers/items/properties/basis/enum", keyword: "enum", params: { allowedValues: schema146.properties.knowers.items.properties.basis.enum }, message: "must be equal to one of the allowed values" };
+                const err119 = { instancePath: instancePath + "/knowers/" + i9 + "/basis", schemaPath: "#/properties/knowers/items/properties/basis/enum", keyword: "enum", params: { allowedValues: schema147.properties.knowers.items.properties.basis.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err119];
                 } else {
@@ -30198,7 +31867,7 @@ function validate102(data, { instancePath = "", parentData, parentDataProperty, 
             if (data71.existing_id !== void 0) {
               let data73 = data71.existing_id;
               if (typeof data73 !== "string" && data73 !== null) {
-                const err159 = { instancePath: instancePath + "/recognized_by/" + i16 + "/existing_id", schemaPath: "#/properties/recognized_by/items/properties/existing_id/type", keyword: "type", params: { type: schema146.properties.recognized_by.items.properties.existing_id.type }, message: "must be string,null" };
+                const err159 = { instancePath: instancePath + "/recognized_by/" + i16 + "/existing_id", schemaPath: "#/properties/recognized_by/items/properties/existing_id/type", keyword: "type", params: { type: schema147.properties.recognized_by.items.properties.existing_id.type }, message: "must be string,null" };
                 if (vErrors === null) {
                   vErrors = [err159];
                 } else {
@@ -30421,7 +32090,7 @@ function validate102(data, { instancePath = "", parentData, parentDataProperty, 
         if (data78.perceives !== void 0) {
           let data83 = data78.perceives;
           if (!(data83 && typeof data83 == "object" && !Array.isArray(data83)) && data83 !== null) {
-            const err179 = { instancePath: instancePath + "/nature/perceives", schemaPath: "#/properties/nature/properties/perceives/type", keyword: "type", params: { type: schema146.properties.nature.properties.perceives.type }, message: "must be object,null" };
+            const err179 = { instancePath: instancePath + "/nature/perceives", schemaPath: "#/properties/nature/properties/perceives/type", keyword: "type", params: { type: schema147.properties.nature.properties.perceives.type }, message: "must be object,null" };
             if (vErrors === null) {
               vErrors = [err179];
             } else {
@@ -30448,7 +32117,7 @@ function validate102(data, { instancePath = "", parentData, parentDataProperty, 
                 for (let i18 = 0; i18 < len18; i18++) {
                   let data85 = data84[i18];
                   if (!(data85 === "thoughts" || data85 === "memories" || data85 === "emotions" || data85 === "hidden" || data85 === "whereabouts" || data85 === "lies" || data85 === "past")) {
-                    const err181 = { instancePath: instancePath + "/nature/perceives/kinds/" + i18, schemaPath: "#/properties/nature/properties/perceives/properties/kinds/items/enum", keyword: "enum", params: { allowedValues: schema146.properties.nature.properties.perceives.properties.kinds.items.enum }, message: "must be equal to one of the allowed values" };
+                    const err181 = { instancePath: instancePath + "/nature/perceives/kinds/" + i18, schemaPath: "#/properties/nature/properties/perceives/properties/kinds/items/enum", keyword: "enum", params: { allowedValues: schema147.properties.nature.properties.perceives.properties.kinds.items.enum }, message: "must be equal to one of the allowed values" };
                     if (vErrors === null) {
                       vErrors = [err181];
                     } else {
@@ -30550,17 +32219,17 @@ function validate102(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors2++;
   }
-  validate102.errors = vErrors;
+  validate103.errors = vErrors;
   return errors2 === 0;
 }
-validate102.evaluated = { "props": true, "dynamicProps": false, "dynamicItems": false };
-var relate = validate103;
-var schema147 = { "type": "object", "properties": { "pairs": { "type": "array", "maxItems": 60, "items": { "type": "object", "properties": { "n": { "type": "integer" }, "changed": { "type": "boolean" }, "bond": { "type": "string", "maxLength": 400 }, "views": { "type": "array", "maxItems": 2, "items": { "type": "object", "properties": { "who": { "type": "string", "maxLength": 120 }, "address": { "type": "array", "items": { "type": "object", "properties": { "term": { "type": "string", "maxLength": 60 }, "use": { "enum": ["always", "usually", "sometimes", "dropped"] }, "when": { "type": "string", "maxLength": 200 } }, "required": ["term", "use"], "additionalProperties": false } }, "sees": { "type": "string", "maxLength": 600 } }, "required": ["who"], "additionalProperties": false } }, "together": { "type": "string", "maxLength": 600 }, "ended": { "type": "boolean" } }, "required": ["n", "changed"], "additionalProperties": false } } }, "required": ["pairs"], "additionalProperties": false, "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "urn:canon-engine:task:relate", "title": "Canon Engine task output: relate" };
-function validate103(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+validate103.evaluated = { "props": true, "dynamicProps": false, "dynamicItems": false };
+var relate = validate104;
+var schema148 = { "type": "object", "properties": { "pairs": { "type": "array", "maxItems": 60, "items": { "type": "object", "properties": { "n": { "type": "integer" }, "changed": { "type": "boolean" }, "bond": { "type": "string", "maxLength": 400 }, "views": { "type": "array", "maxItems": 2, "items": { "type": "object", "properties": { "who": { "type": "string", "maxLength": 120 }, "address": { "type": "array", "items": { "type": "object", "properties": { "term": { "type": "string", "maxLength": 60 }, "use": { "enum": ["always", "usually", "sometimes", "dropped"] }, "when": { "type": "string", "maxLength": 200 } }, "required": ["term", "use"], "additionalProperties": false } }, "sees": { "type": "string", "maxLength": 600 } }, "required": ["who"], "additionalProperties": false } }, "together": { "type": "string", "maxLength": 600 }, "ended": { "type": "boolean" } }, "required": ["n", "changed"], "additionalProperties": false } } }, "required": ["pairs"], "additionalProperties": false, "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "urn:canon-engine:task:relate", "title": "Canon Engine task output: relate" };
+function validate104(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
   ;
   let vErrors = null;
   let errors2 = 0;
-  const evaluated0 = validate103.evaluated;
+  const evaluated0 = validate104.evaluated;
   if (evaluated0.dynamicProps) {
     evaluated0.props = void 0;
   }
@@ -30797,7 +32466,7 @@ function validate103(data, { instancePath = "", parentData, parentDataProperty, 
                             if (data9.use !== void 0) {
                               let data11 = data9.use;
                               if (!(data11 === "always" || data11 === "usually" || data11 === "sometimes" || data11 === "dropped")) {
-                                const err20 = { instancePath: instancePath + "/pairs/" + i0 + "/views/" + i1 + "/address/" + i2 + "/use", schemaPath: "#/properties/pairs/items/properties/views/items/properties/address/items/properties/use/enum", keyword: "enum", params: { allowedValues: schema147.properties.pairs.items.properties.views.items.properties.address.items.properties.use.enum }, message: "must be equal to one of the allowed values" };
+                                const err20 = { instancePath: instancePath + "/pairs/" + i0 + "/views/" + i1 + "/address/" + i2 + "/use", schemaPath: "#/properties/pairs/items/properties/views/items/properties/address/items/properties/use/enum", keyword: "enum", params: { allowedValues: schema148.properties.pairs.items.properties.views.items.properties.address.items.properties.use.enum }, message: "must be equal to one of the allowed values" };
                                 if (vErrors === null) {
                                   vErrors = [err20];
                                 } else {
@@ -30952,16 +32621,16 @@ function validate103(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors2++;
   }
-  validate103.errors = vErrors;
+  validate104.errors = vErrors;
   return errors2 === 0;
 }
-validate103.evaluated = { "props": true, "dynamicProps": false, "dynamicItems": false };
-var world_changes = validate104;
-function validate104(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+validate104.evaluated = { "props": true, "dynamicProps": false, "dynamicItems": false };
+var world_changes = validate105;
+function validate105(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
   ;
   let vErrors = null;
   let errors2 = 0;
-  const evaluated0 = validate104.evaluated;
+  const evaluated0 = validate105.evaluated;
   if (evaluated0.dynamicProps) {
     evaluated0.props = void 0;
   }
@@ -31166,17 +32835,17 @@ function validate104(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors2++;
   }
-  validate104.errors = vErrors;
+  validate105.errors = vErrors;
   return errors2 === 0;
 }
-validate104.evaluated = { "props": true, "dynamicProps": false, "dynamicItems": false };
-var world_check = validate105;
-var schema149 = { "type": "object", "properties": { "items": { "type": "array", "maxItems": 80, "items": { "type": "object", "properties": { "ref": { "type": "string", "maxLength": 40 }, "action": { "type": "string", "enum": ["keep", "replace", "disable"] }, "content": { "type": "string", "maxLength": 2e4 }, "name": { "type": "string", "maxLength": 200 }, "untrue": { "type": "array", "maxItems": 12, "items": { "type": "string", "maxLength": 200 } }, "reason": { "type": "string", "maxLength": 600 } }, "required": ["ref", "action"], "additionalProperties": false } }, "additions": { "type": "array", "maxItems": 8, "items": { "type": "object", "properties": { "title": { "type": "string", "maxLength": 200 }, "keys": { "type": "array", "maxItems": 12, "items": { "type": "string", "maxLength": 100 } }, "content": { "type": "string", "maxLength": 4e3 }, "reason": { "type": "string", "maxLength": 600 } }, "required": ["title", "keys", "content"], "additionalProperties": false } } }, "required": ["items"], "additionalProperties": false, "$id": "urn:canon-engine:world_check" };
-function validate105(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+validate105.evaluated = { "props": true, "dynamicProps": false, "dynamicItems": false };
+var world_check = validate106;
+var schema150 = { "type": "object", "properties": { "items": { "type": "array", "maxItems": 80, "items": { "type": "object", "properties": { "ref": { "type": "string", "maxLength": 40 }, "action": { "type": "string", "enum": ["keep", "replace", "disable"] }, "content": { "type": "string", "maxLength": 2e4 }, "name": { "type": "string", "maxLength": 200 }, "untrue": { "type": "array", "maxItems": 12, "items": { "type": "string", "maxLength": 200 } }, "reason": { "type": "string", "maxLength": 600 } }, "required": ["ref", "action"], "additionalProperties": false } }, "additions": { "type": "array", "maxItems": 8, "items": { "type": "object", "properties": { "title": { "type": "string", "maxLength": 200 }, "keys": { "type": "array", "maxItems": 12, "items": { "type": "string", "maxLength": 100 } }, "content": { "type": "string", "maxLength": 4e3 }, "reason": { "type": "string", "maxLength": 600 } }, "required": ["title", "keys", "content"], "additionalProperties": false } } }, "required": ["items"], "additionalProperties": false, "$id": "urn:canon-engine:world_check" };
+function validate106(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
   ;
   let vErrors = null;
   let errors2 = 0;
-  const evaluated0 = validate105.evaluated;
+  const evaluated0 = validate106.evaluated;
   if (evaluated0.dynamicProps) {
     evaluated0.props = void 0;
   }
@@ -31283,7 +32952,7 @@ function validate105(data, { instancePath = "", parentData, parentDataProperty, 
                 errors2++;
               }
               if (!(data3 === "keep" || data3 === "replace" || data3 === "disable")) {
-                const err9 = { instancePath: instancePath + "/items/" + i0 + "/action", schemaPath: "#/properties/items/items/properties/action/enum", keyword: "enum", params: { allowedValues: schema149.properties.items.items.properties.action.enum }, message: "must be equal to one of the allowed values" };
+                const err9 = { instancePath: instancePath + "/items/" + i0 + "/action", schemaPath: "#/properties/items/items/properties/action/enum", keyword: "enum", params: { allowedValues: schema150.properties.items.items.properties.action.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err9];
                 } else {
@@ -31617,16 +33286,16 @@ function validate105(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors2++;
   }
-  validate105.errors = vErrors;
+  validate106.errors = vErrors;
   return errors2 === 0;
 }
-validate105.evaluated = { "props": true, "dynamicProps": false, "dynamicItems": false };
-var world_confirm = validate106;
-function validate106(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
+validate106.evaluated = { "props": true, "dynamicProps": false, "dynamicItems": false };
+var world_confirm = validate107;
+function validate107(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
   ;
   let vErrors = null;
   let errors2 = 0;
-  const evaluated0 = validate106.evaluated;
+  const evaluated0 = validate107.evaluated;
   if (evaluated0.dynamicProps) {
     evaluated0.props = void 0;
   }
@@ -31740,10 +33409,10 @@ function validate106(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors2++;
   }
-  validate106.errors = vErrors;
+  validate107.errors = vErrors;
   return errors2 === 0;
 }
-validate106.evaluated = { "props": true, "dynamicProps": false, "dynamicItems": false };
+validate107.evaluated = { "props": true, "dynamicProps": false, "dynamicItems": false };
 
 // src/core/domain/types.ts
 var EXACT_PRECISIONS = ["minute", "range"];
@@ -34680,6 +36349,7 @@ var D = {
   wlOverview: { zh: "\u603B\u89C8", en: "Overview" },
   wlList: { zh: "\u65F6\u95F4\u8F74", en: "Events" },
   wlMap: { zh: "\u56E0\u679C\u56FE", en: "Graph" },
+  wlPulses: { zh: "\u98CE\u95FB", en: "Pulse" },
   wlPeople: { zh: "\u5173\u7CFB", en: "Links" },
   wlNature: { zh: "\u89D2\u8272", en: "People" },
   wlOrgs: { zh: "\u7EC4\u7EC7", en: "Groups" },
@@ -35111,6 +36781,7 @@ var D = {
   step_impact: { zh: "\u5F71\u54CD\u8BC4\u4F30", en: "impact" },
   step_horae: { zh: "\u7B49\u5F85 Horae", en: "wait for Horae" },
   step_reconcile: { zh: "\u6574\u7406\u5DF2\u6709\u6D88\u606F", en: "reconcile" },
+  step_living_world: { zh: "\u6D3B\u4E16\u754C\u6F14\u5316", en: "Living World" },
   spoilers: { zh: "\u663E\u793A\u5267\u900F\uFF08\u672A\u6765\u951A\u70B9\u4E0E\u8BA1\u5212\uFF09", en: "Show spoilers (future anchors and plans)" },
   tabOverview: { zh: "\u6982\u89C8", en: "Overview" },
   tabFacts: { zh: "\u5F53\u524D\u4E8B\u5B9E", en: "Facts" },
@@ -35656,7 +37327,66 @@ Also [OOC \u2026], \u3010OOC\uFF1A\u2026\u3011, or a line starting with "OOC:".
   dockKind_commitment: { zh: "\u7EA6\u5B9A\u5230\u671F", en: "Commitment" },
   dockKind_sideline: { zh: "\u652F\u7EBF\u622A\u6B62", en: "Side line" },
   dockKind_world_beat: { zh: "\u5267\u60C5\u8282\u70B9", en: "Story beat" },
-  dockKind_segment: { zh: "\u81EA\u7136\u65F6\u6BB5", en: "Day segment" }
+  dockKind_segment: { zh: "\u81EA\u7136\u65F6\u6BB5", en: "Day segment" },
+  // M18: Dual-track Living World ("风闻" / "Pulse")
+  lwModeLabel: { zh: "\u6D3B\u4E16\u754C", en: "Living World" },
+  lwModeGroup: { zh: "\u6D3B\u4E16\u754C\u6F14\u5316\u6A21\u5F0F", en: "Living World mode" },
+  lwMode_auto: { zh: "\u81EA\u52A8", en: "Auto" },
+  lwMode_manual: { zh: "\u624B\u52A8", en: "Manual" },
+  lwMode_off: { zh: "\u5173\u95ED", en: "Off" },
+  lwModeAutoRec: { zh: "\u81EA\u52A8\uFF08\u63A8\u8350\uFF09", en: "Auto (recommended)" },
+  lwDefaultTitle: { zh: "\u65B0\u5C40\u9ED8\u8BA4\u6D3B\u4E16\u754C\u6A21\u5F0F", en: "Default Living World mode (new chats)" },
+  lwCurrentTitle: { zh: "\u672C\u5C40\u6D3B\u4E16\u754C\u6A21\u5F0F", en: "This chat Living World mode" },
+  lwEvolve: { zh: "\u7ACB\u5373\u6F14\u5316\u4E00\u62CD", en: "Evolve 1 beat" },
+  lwEvolving: { zh: "\u6F14\u5316\u4E2D\u2026", en: "Evolving\u2026" },
+  lwModelHint: { zh: "\u5206\u6790\u6A21\u578B \xB7 1 \u6B21\u8C03\u7528", en: "Analysis model \xB7 1 call" },
+  lwEvolveFailed: { zh: "\u6F14\u5316\u672A\u5B8C\u6210\uFF1A{r}", en: "Evolution did not complete: {r}" },
+  lwNsfwSilence: { zh: "NSFW \u6A21\u5F0F\u5DF2\u9759\u9ED8\uFF1A\u6D3B\u4E16\u754C\u6F14\u5316\u4E0E\u672A\u8BFB\u63D0\u9192\u5DF2\u6682\u505C\uFF0C\u9000\u51FA NSFW \u6A21\u5F0F\u540E\u81EA\u52A8\u6062\u590D\u3002", en: "NSFW mode silenced: Living World evolution and unread badges are paused until NSFW mode is turned off." },
+  lwOffNotice: { zh: "\u6D3B\u4E16\u754C\u6F14\u5316\u5DF2\u5173\u95ED\uFF080 \u989D\u5916\u8C03\u7528\uFF09\u3002\u5207\u6362\u56DE\u300C\u81EA\u52A8\u300D\u6216\u300C\u624B\u52A8\u300D\u540E\u53EF\u968F\u65F6\u6062\u590D\u3002", en: "Living World is off (0 extra calls). Switch back to Auto or Manual to resume." },
+  lwMarkAllRead: { zh: "\u5168\u90E8\u6807\u4E3A\u5DF2\u8BFB", en: "Mark all read" },
+  lwFilterGroup: { zh: "\u98CE\u95FB\u7B5B\u9009", en: "Filter rumors" },
+  lwFilter_all: { zh: "\u5168\u90E8\u53EF\u89C1", en: "All visible" },
+  lwFilter_public: { zh: "\u516C\u5F00\u98CE\u95FB", en: "Public" },
+  lwFilter_circle: { zh: "\u5708\u5C42\u95E8\u8DEF", en: "Circle access" },
+  lwFilter_watched: { zh: "\u5DF2\u5173\u6CE8", en: "Following" },
+  lwFilter_acquaintances: { zh: "\u719F\u4EBA\u8FD1\u51B5", en: "Acquaintances" },
+  lwFilter_underground: { zh: "\u5E55\u540E\u771F\u76F8\u4E0E\u6697\u7EBF", en: "Behind the scenes" },
+  lwFilter_agendas: { zh: "\u719F\u4EBA\u5B8C\u6574\u8BAE\u7A0B", en: "Full agendas" },
+  lwStage_brewing: { zh: "\u915D\u917F", en: "Brewing" },
+  lwStage_foreshadowed: { zh: "\u9884\u544A", en: "Foreshadowed" },
+  lwStage_escalating: { zh: "\u53D1\u9175", en: "Escalating" },
+  lwStage_resolved: { zh: "\u5DF2\u843D\u5E55", en: "Resolved" },
+  lwStage_archived: { zh: "\u5DF2\u5F52\u6863", en: "Archived" },
+  lwWatch: { zh: "\u2606 \u5173\u6CE8\u6B64\u7EBF", en: "\u2606 Follow" },
+  lwWatched: { zh: "\u2605 \u5DF2\u5173\u6CE8", en: "\u2605 Following" },
+  lwJump: { zh: "\u23E9 \u8DF3\u5230\u9884\u544A\u65F6\u523B\u56F4\u89C2", en: "\u23E9 Jump to beat" },
+  lwJumpDesc: { zh: "\u524D\u5F80\u56F4\u89C2\u300C{title}\u300D", en: 'Head over to witness "{title}"' },
+  lwMarkRead: { zh: "\u6807\u4E3A\u5DF2\u8BFB", en: "Mark read" },
+  lwRead: { zh: "\u5DF2\u8BFB", en: "Read" },
+  lwAccessPrefix: { zh: "\u95E8\u8DEF\u6765\u6E90\uFF1A", en: "Access: " },
+  lwBadgeSilent: { zh: "\u9759\u9ED8\u6697\u7EBF \xB7 \u76F2\u73A9\u4E0D\u53EF\u89C1", en: "Silent thread \xB7 hidden in blind play" },
+  lwBadgeLocked: { zh: "\u672A\u6EE1\u8DB3\u95E8\u8DEF", en: "Unmet access" },
+  lwBadgeLockedDetail: { zh: "\u672A\u6EE1\u8DB3\u95E8\u8DEF\uFF1A{need}", en: "Unmet access: {need}" },
+  lwSecretLabel: { zh: "\u5E55\u540E\u771F\u76F8", en: "Behind the scenes" },
+  lwDiscoveredLabel: { zh: "\u5DF2\u67E5\u660E\u771F\u76F8", en: "Uncovered truth" },
+  lwBadgeCatchup: { zh: "\u4F11\u7720\u8FFD\u5E73", en: "Dormant catch-up" },
+  lwScheduledAt: { zh: "\u9884\u544A\u65F6\u523B\uFF1A{t}", en: "Scheduled: {t}" },
+  lwAnonymous: { zh: "\u533F\u540D", en: "Anonymous" },
+  lwUnverified: { zh: "\u672A\u6838\u5B9E", en: "Unverified" },
+  lwArchivedHeading: { zh: "\u5DF2\u5F52\u6863\u98CE\u95FB", en: "Archived rumors" },
+  lwAcquaintancesHead: { zh: "\u719F\u4EBA\u8FD1\u51B5", en: "Acquaintance updates" },
+  lwAgendasHead: { zh: "\u719F\u4EBA\u5B8C\u6574\u8BAE\u7A0B", en: "Acquaintance agendas" },
+  lwAgendaGoal: { zh: "\u76EE\u6807", en: "Goal" },
+  lwAgendaProgress: { zh: "\u8FDB\u5C55", en: "Progress" },
+  lwAgendaNextMove: { zh: "\u4E0B\u4E00\u6B65", en: "Next move" },
+  lwAgendaExpectedBeat: { zh: "\u9884\u8BA1\u843D\u70B9", en: "Expected beat" },
+  lwAgendaPrivatePlan: { zh: "\u79C1\u5BC6\u6253\u7B97", en: "Private plan" },
+  pulseSearch: { zh: "\u641C\u7D22\u98CE\u95FB\u3001\u5A92\u4ECB\u6216\u719F\u4EBA\u2026", en: "Search rumors, media or acquaintances\u2026" },
+  leapPulseTitle: { zh: "\u65F6\u95F4\u8DF3\u8DC3 \xB7 \u8DF3\u5230\u9884\u544A\u65F6\u523B", en: "Time leap \xB7 scheduled beat" },
+  lwEmpty: { zh: "\u5F53\u524D\u5C1A\u65E0\u53EF\u89C1\u98CE\u95FB\u3002\u5267\u60C5\u8DE8\u8FC7\u534A\u65E5\u6216\u8DE8\u5929\u65F6\u4F1A\u81EA\u52A8\u6F14\u5316\uFF0C\u4E5F\u53EF\u70B9\u51FB\u4E0A\u65B9\u300C\u7ACB\u5373\u6F14\u5316\u4E00\u62CD\u300D\u3002", en: 'No visible rumors yet. The world evolves across half-day or day boundaries, or click "Evolve 1 beat" above.' },
+  lwEmptyManual: { zh: "\u5F53\u524D\u4E3A\u624B\u52A8\u6A21\u5F0F\uFF0C\u5C1A\u65E0\u53EF\u89C1\u98CE\u95FB\u3002\u9700\u8981\u65F6\u70B9\u51FB\u4E0A\u65B9\u300C\u7ACB\u5373\u6F14\u5316\u4E00\u62CD\u300D\u3002", en: 'Manual mode is active with no visible rumors yet. Click "Evolve 1 beat" above whenever you want.' },
+  lwEmptyFilter: { zh: "\u5F53\u524D\u7B5B\u9009\u6761\u4EF6\u4E0B\u6CA1\u6709\u5339\u914D\u7684\u98CE\u95FB\u6216\u719F\u4EBA\u8FD1\u51B5\u3002", en: "No rumors or acquaintance updates match the current filter." },
+  lwEmptyAgendas: { zh: "\u5F53\u524D\u6CA1\u6709\u6D3B\u8DC3\u7684\u719F\u4EBA\u8BAE\u7A0B\u3002", en: "No active acquaintance agendas right now." }
 };
 function t(key2) {
   const e = D[key2];
@@ -37773,7 +39503,7 @@ function projectPlayerIdentity(index, c) {
 
 // src/core/runtime/types.ts
 var STORAGE_VERSION = 1;
-var ENGINE_RELEASE = "1.97.0";
+var ENGINE_RELEASE = "1.98.0";
 
 // src/core/runtime/lore.ts
 var norm = (s) => s.normalize("NFKC").trim().toLowerCase();
@@ -44431,6 +46161,7 @@ var GraphPanel = class {
   onJumpFloor;
   onOpenAtlas;
   onOpenCheckup;
+  livingWorld;
   openAt(opts = {}) {
     if (!this.isOpen()) this.toggle(true);
     if (opts.comparing !== void 0) this.comparing = opts.comparing && !!this.data.pack && !!this.data.current;
@@ -44441,6 +46172,10 @@ var GraphPanel = class {
     if (opts.panel) {
       this.panel = opts.panel;
       if (opts.panel === "overview" || opts.panel === "list" || opts.panel === "map") this.lastEvents = opts.panel;
+      if (opts.panel === "pulses") {
+        this.comparing = false;
+        if (this.data.current) this.mode = "current";
+      }
     }
     if (opts.query !== void 0) {
       this.filter = defaultFilter();
@@ -44466,6 +46201,9 @@ var GraphPanel = class {
   resize;
   loaded;
   panel = "overview";
+  pulseFilter = "all";
+  pulseBusy = false;
+  pulseError = "";
   overviewEditor;
   alignmentEditor;
   aligned = true;
@@ -44504,6 +46242,9 @@ var GraphPanel = class {
       this.aligned = true;
       this.mode = "current";
       this.panel = this.lastEvents = "overview";
+      this.pulseFilter = "all";
+      this.pulseBusy = false;
+      this.pulseError = "";
       this.overview?.dispose();
       this.overview = void 0;
       this.filter = defaultFilter();
@@ -44730,6 +46471,8 @@ var GraphPanel = class {
       this.comparing = false;
       this.mode = d.preview ? "pack" : "current";
       this.panel = this.lastEvents = "overview";
+      this.pulseFilter = "all";
+      this.pulseError = "";
       this.filter = defaultFilter();
       this.resetView();
     }
@@ -44758,8 +46501,25 @@ var GraphPanel = class {
     const overview2 = this.panel === "overview";
     const hideStoryStrip = this.comparing && this.panel === "map" && this.resolvedCompareView === "order-flow" || this.isPackOrderFlow(d.pack);
     const showStoryStrip = !overview2 && !!d.pack?.order && (!current || this.comparing) && this.events && !hideStoryStrip;
-    const tabs2 = [["overview", "wlOverview"], ["list", "wlList"], ["map", "wlMap"], ...!d.preview ? [["relations", "wlPeople"], ["nature", "wlNature"], ["members", "wlOrgs"]] : []];
-    const qLabel = t(this.panel === "map" ? "netSearch" : this.events ? "graphSearch" : this.panel === "relations" ? "relSearch" : "wlSearch");
+    const showPulsesTab = !d.preview && !!d.current && !!this.livingWorld;
+    const lwView = showPulsesTab ? (() => {
+      try {
+        return this.livingWorld.read(this.panel === "pulses" ? d.spoilers : false);
+      } catch {
+        return null;
+      }
+    })() : null;
+    const tabDotHidden = !(lwView && lwView.unreadCount > 0 && !lwView.nsfwMode && lwView.mode !== "off");
+    const tabs2 = [
+      ["overview", "wlOverview"],
+      ["list", "wlList"],
+      ["map", "wlMap"],
+      ...showPulsesTab ? [["pulses", "wlPulses"]] : [],
+      ...!d.preview ? [["relations", "wlPeople"], ["nature", "wlNature"], ["members", "wlOrgs"]] : []
+    ];
+    const qLabel = t(
+      this.panel === "map" ? "netSearch" : this.panel === "pulses" ? "pulseSearch" : this.events ? "graphSearch" : this.panel === "relations" ? "relSearch" : "wlSearch"
+    );
     const tool2 = (act, label4, extra = "") => `<button type="button" data-act="${act}" ${extra}>${label4}</button>`;
     const time = g && g.nowTick !== null ? formatTick(g.nowTick, g.origin).split(" ").slice(0, 2).join(" ") : "";
     const choices3 = ["wlAll", "wlStory", "wlDiverged", "wlPending", "wlFollowing"];
@@ -44767,7 +46527,7 @@ var GraphPanel = class {
         ${d.current.frames?.now ? this.frameSelect(d.current) : ""}
         ${tool2("digest", t("digest"), 'class="cg-digest"')}<small>${esc4(t("digestTip"))}</small>
         ${d.digested ? tool2("undigest", t("undigest")) : ""}</div></details>` : "";
-    const previous = this.keepView ? this.el.querySelector(".cg-stream")?.scrollTop : void 0;
+    const previous = this.keepView ? this.panel === "pulses" ? this.el.querySelector(".cg-pulses-wrap")?.scrollTop : this.el.querySelector(".cg-stream")?.scrollTop : void 0;
     this.el.innerHTML = `
       <div class="cg-head">
         <div class="cg-brand"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 6v12m0-5c0-5 12 0 12-7"/><circle cx="6" cy="4" r="2"/><circle cx="6" cy="20" r="2"/><circle cx="18" cy="4" r="2"/></svg>
@@ -44782,7 +46542,11 @@ var GraphPanel = class {
         </div>
         ${!this.comparing && d.current && (this.panel === "relations" ? !current : current || !this.events) ? `<label class="cg-lanechk" title="${esc4(t("spoilers"))}"><input type="checkbox" class="cg-spoil" ${d.spoilers ? "checked" : ""}>${t("ciSpoilers")}</label>` : ""}`}
       </div>
-      <nav class="cg-pages">${tabs2.map(([id2, key2]) => tool2(id2, this.comparing && id2 === "list" ? "\u6309\u65E5\u5217\u8868" : t(key2), `class="cg-${id2}-btn" aria-pressed="${this.panel === id2}"`)).join("")}</nav>
+      <nav class="cg-pages">${tabs2.map(([id2, key2]) => {
+      const label4 = this.comparing && id2 === "list" ? "\u6309\u65E5\u5217\u8868" : t(key2);
+      const dot = id2 === "pulses" ? `<span class="cg-tab-dot"${tabDotHidden ? " hidden" : ""} aria-hidden="true"></span>` : "";
+      return tool2(id2, `${label4}${dot}`, `class="cg-${id2}-btn" aria-pressed="${this.panel === id2}"`);
+    }).join("")}</nav>
       <div class="cg-bar">
         ${this.panel === "relations" && current ? `<select class="cn-scope" aria-label="${t("relScope")}">
           <option value="story" ${!this.sharedOnly ? "selected" : ""}>${t("relStory")}</option>
@@ -44804,9 +46568,9 @@ var GraphPanel = class {
       </div>
       ${this.networkBar()}
       <div class="cg-body">${showStoryStrip ? '<div class="cg-story-stack"><section class="cg-story-strip" aria-label="\u539F\u4F5C\u5267\u60C5\u987A\u4F4D"></section><div class="cg-canvas"></div></div>' : '<div class="cg-canvas"></div>'}<div class="cg-detail" hidden></div></div>`;
-    this.draw(previous);
+    this.draw(previous, lwView);
   }
-  draw(previous) {
+  draw(previous, preloadedLw) {
     this.overview?.dispose();
     this.overview = void 0;
     installWorldlineSplits(this.el);
@@ -44842,7 +46606,7 @@ var GraphPanel = class {
       };
       render(this.filter.q ? 0 : void 0);
     }
-    const oldTop = this.keepView ? previous : void 0;
+    const oldTop = this.keepView ? previous ?? (this.panel === "pulses" ? this.el.querySelector(".cg-pulses-wrap")?.scrollTop : void 0) : void 0;
     this.el.dataset.panel = this.panel;
     this.el.classList.toggle("cg-diagram", this.diagram);
     if (!this.diagram) this.el.classList.remove("cg-focus-mode");
@@ -44979,7 +46743,13 @@ var GraphPanel = class {
       else if (this.mode === "pack") canvas.innerHTML = this.packRelationsEmptyHtml();
       else canvas.innerHTML = `<div class="cg-empty">${t(this.mode === "current" && !this.sharedOnly ? "relNoStory" : "relationsNone")}</div>`;
     } else if (this.panel === "relations") canvas.innerHTML = this.relationsHtml(d.spoilers);
-    else if (this.panel === "nature") canvas.innerHTML = this.natureHtml(d.spoilers);
+    else if (this.panel === "pulses") {
+      canvas.innerHTML = this.pulsesHtml(d.spoilers, preloadedLw);
+      if (oldTop !== void 0) {
+        const wrap = canvas.querySelector(".cg-pulses-wrap");
+        if (wrap) wrap.scrollTop = oldTop;
+      }
+    } else if (this.panel === "nature") canvas.innerHTML = this.natureHtml(d.spoilers);
     else if (this.panel === "members") canvas.innerHTML = this.membersHtml(d.spoilers);
     else if (this.isPackOrderFlow(d.pack) && d.pack) {
       const rawBundle = orderFlowTracks(d.pack, { nodes: [], edges: [], nowTick: null, arcs: [] }, void 0, false);
@@ -45197,6 +46967,215 @@ var GraphPanel = class {
       return `<tr class="cg-mstate-${r.state}${r.overlay ? " cg-row-overlay" : ""}"><td>${esc4(r.a)}${r.player ? ` <span class="cg-hint">${t("naturePlayer")}</span>` : ""}</td><td>${esc4(r.b)}</td><td>${when2(r)}</td><td>${esc4(r.bond)}${relationEvidence(r)}${this.relationHistoryFold(r)}</td><td>${side2(r.ab)}</td><td>${side2(r.ba)}</td><td>${esc4(r.together || "")}</td></tr>`;
     }).join("");
     return `${nav}<div class="cg-memberswrap"><table class="canon-table cg-members cg-relations"><tr><th>${t("relationsA")}</th><th>${t("relationsB")}</th><th>${t("relationsWhen")}</th><th>${t("relationsBond")}</th><th>${t("relationsAB")}</th><th>${t("relationsBA")}</th><th>${t("relationsTogether")}</th></tr>${body2}</table>${v.hidden ? `<div class="cg-hint">${t("relationsHidden").replace("{n}", String(v.hidden))}</div>` : ""}</div>`;
+  }
+  formatEvolveError(reason) {
+    if (!reason) return tf("lwEvolveFailed", { r: "unknown" });
+    if (reason === "unbound") return t("graphNoData");
+    if (reason === "group_unsupported") return t("groupUnsupported");
+    if (reason === "read_only") return t("notWriter");
+    if (reason === "busy") return t("busy");
+    if (reason === "off") return t("lwOffNotice");
+    if (reason === "nsfw_silenced") return t("lwNsfwSilence");
+    return tf("lwEvolveFailed", { r: reason });
+  }
+  unmetAccessLabel(circle) {
+    const a = circle.access;
+    const parts2 = [];
+    if (a.orgIds?.length) parts2.push(a.orgIds.join(" / "));
+    if (a.contactIds?.length) parts2.push(a.contactIds.join(" / "));
+    if (a.placeIds?.length) parts2.push(a.placeIds.join(" / "));
+    if (a.roleKeywords?.length) parts2.push(a.roleKeywords.join(" / "));
+    return parts2.length ? tf("lwBadgeLockedDetail", { need: parts2.join(" \xB7 ") }) : t("lwBadgeLocked");
+  }
+  /** 风闻 / Pulse: dual-track Living World feed with strict blind-mode anti-spoiler & zero hidden counts. */
+  pulsesHtml(spoilers, preloaded) {
+    if (!this.livingWorld) return `<div class="cg-empty">${t("graphNoData")}</div>`;
+    let view = preloaded !== void 0 ? preloaded : null;
+    if (preloaded === void 0) {
+      try {
+        view = this.livingWorld.read(spoilers);
+      } catch {
+        view = null;
+      }
+    }
+    if (!view) return `<div class="cg-empty">${t("graphNoData")}</div>`;
+    if (!spoilers && (this.pulseFilter === "underground" || this.pulseFilter === "agendas")) {
+      this.pulseFilter = "all";
+    }
+    const busy = this.pulseBusy || view.busy;
+    const evolveDisabled = view.mode === "off" || view.nsfwMode || busy;
+    const hint = this.livingWorld.modelHint?.() || t("lwModelHint");
+    const showReadAll = !view.nsfwMode && view.mode !== "off" && view.unreadCount > 1;
+    const ctrlHtml = `<div class="cg-pulses-ctrl">
+      <div class="cg-pulses-mode" role="group" aria-label="${esc4(t("lwModeGroup"))}">
+        ${["auto", "manual", "off"].map(
+      (m) => `<button type="button" class="cg-pulses-mode-btn${view.mode === m ? " is-on" : ""}" data-lw-mode="${m}" aria-pressed="${view.mode === m}">${esc4(t("lwMode_" + m))}</button>`
+    ).join("")}
+      </div>
+      <button type="button" class="cg-pulses-evolve" data-act="pulse-evolve"${evolveDisabled ? " disabled" : ""}>${esc4(busy ? t("lwEvolving") : t("lwEvolve"))}</button>
+      <span class="cg-pulses-evolve-hint">${esc4(hint)}</span>
+      ${showReadAll ? `<button type="button" class="cg-pulses-readall" data-act="pulse-read-all">${esc4(t("lwMarkAllRead"))}</button>` : ""}
+    </div>`;
+    const banners = [];
+    if (view.nsfwMode) banners.push(`<div class="cg-pulses-banner" data-banner="nsfw" role="status">${esc4(t("lwNsfwSilence"))}</div>`);
+    if (view.mode === "off") banners.push(`<div class="cg-pulses-banner" data-banner="off" role="status">${esc4(t("lwOffNotice"))}</div>`);
+    if (this.pulseError) banners.push(`<div class="cg-pulses-banner" data-banner="error" role="alert">${esc4(this.pulseError)}</div>`);
+    if (view.mode === "off") {
+      return `<div class="cg-pulses-wrap">${ctrlHtml}${banners.join("")}</div>`;
+    }
+    const visiblePulse = (p) => {
+      if (spoilers) return true;
+      if (p.dismissed) return false;
+      if (p.visibilityTier === "silent" && !p.discoveredByPlayer) return false;
+      return true;
+    };
+    const baseActive = (view.pulses || []).filter(visiblePulse);
+    const baseArchived = (view.archivedPulses || []).filter(visiblePulse);
+    const baseAgendas = spoilers ? view.agendas || [] : (view.agendas || []).filter((a) => typeof a.publicSummary === "string" && a.publicSummary.trim().length > 0);
+    const hasPublicAcquaintances = baseAgendas.some((a) => typeof a.publicSummary === "string" && a.publicSummary.trim().length > 0);
+    if (!spoilers && this.pulseFilter === "acquaintances" && !hasPublicAcquaintances) {
+      this.pulseFilter = "all";
+    }
+    const filterItems = [
+      ["all", "lwFilter_all"],
+      ["public", "lwFilter_public"],
+      ["circle", "lwFilter_circle"],
+      ["watched", "lwFilter_watched"],
+      ...spoilers || hasPublicAcquaintances ? [["acquaintances", "lwFilter_acquaintances"]] : [],
+      ...spoilers ? [["underground", "lwFilter_underground"], ["agendas", "lwFilter_agendas"]] : []
+    ];
+    const filtersHtml = `<div class="cg-pulses-filters" role="group" aria-label="${esc4(t("lwFilterGroup"))}">
+      ${filterItems.map(
+      ([key2, lbl]) => `<button type="button" class="cg-pulses-filter${this.pulseFilter === key2 ? " is-on" : ""}" data-pulse-filter="${key2}" aria-pressed="${this.pulseFilter === key2}">${esc4(t(lbl))}</button>`
+    ).join("")}
+    </div>`;
+    const q = this.filter.q.trim().toLowerCase();
+    const matchPulseQuery = (p) => {
+      if (!q) return true;
+      const fields2 = [
+        p.headline,
+        p.summary,
+        p.medium,
+        p.visibilityTier === "circle" ? p.accessLabel : null,
+        p.visibilityTier === "public" ? p.publicBasis : null
+      ];
+      if (spoilers || p.discoveredByPlayer) fields2.push(p.secretTruth);
+      if (spoilers) fields2.push(p.topicLabel);
+      return fields2.some((s) => typeof s === "string" && s.toLowerCase().includes(q));
+    };
+    const matchPulseFilter = (p) => {
+      if (this.pulseFilter === "public") return p.visibilityTier === "public";
+      if (this.pulseFilter === "circle") return p.visibilityTier === "circle";
+      if (this.pulseFilter === "watched") return !!p.followed;
+      if (this.pulseFilter === "underground") return p.visibilityTier === "silent" || !!p.circleScoped && p.visibilityTier !== "circle";
+      return true;
+    };
+    const matchAgendaQuery = (a) => {
+      if (!q) return true;
+      const fields2 = [a.entityName, a.publicSummary];
+      if (spoilers) fields2.push(a.goal, a.progress, a.nextMove, a.expectedBeat, a.privatePlan, a.locationName);
+      return fields2.some((s) => typeof s === "string" && s.toLowerCase().includes(q));
+    };
+    const renderPulseCard = (p) => {
+      const unread = !p.read && !view.nsfwMode;
+      const isSilentSpoiler = spoilers && p.visibilityTier === "silent";
+      const hasUnmetCircle = spoilers && !!p.circleScoped && p.visibilityTier !== "circle";
+      const cardCls = `cg-pulse-card${unread ? " is-unread" : ""}${p.followed ? " is-followed" : ""}${isSilentSpoiler ? " is-silent" : ""}`;
+      const timeText2 = formatTick(p.updatedTick, view.originDate).replace(/ \(D-?\d+\)$/, "");
+      const stageLabel = t("lwStage_" + p.stage);
+      const tags = [];
+      if (p.scheduledTick != null && p.scheduledTick > view.nowTick) {
+        const schedText = formatTick(p.scheduledTick, view.originDate).replace(/ \(D-?\d+\)$/, "");
+        tags.push(tf("lwScheduledAt", { t: schedText }));
+      }
+      if (p.anonymous) tags.push(t("lwAnonymous"));
+      if (p.unverified) tags.push(t("lwUnverified"));
+      if (p.visibilityTier === "public" && p.publicBasis) tags.push(p.publicBasis);
+      if (spoilers && p.topicLabel && p.topicLabel !== p.headline) tags.push(p.topicLabel);
+      const showSecret = (spoilers || !!p.discoveredByPlayer) && !!(p.secretTruth && p.secretTruth.trim());
+      const canJump = p.scheduledTick != null && p.scheduledTick > view.nowTick && !!this.livingWorld?.onJumpToTick;
+      return `<article class="${cardCls}" data-pulse-id="${esc4(p.id)}" data-visibility-tier="${esc4(p.visibilityTier)}" data-stage="${esc4(p.stage)}">
+        <div class="cg-pulse-head">
+          ${p.medium ? `<span class="cg-pulse-medium">${esc4(p.medium)}</span>` : ""}
+          <span class="cg-pulse-stage" data-stage="${esc4(p.stage)}">${esc4(stageLabel)}</span>
+          <time class="cg-pulse-time">${esc4(timeText2)}</time>
+          ${unread ? '<span class="cg-pulse-unread-dot" aria-hidden="true"></span>' : ""}
+          ${isSilentSpoiler ? `<span class="cg-pulse-badge-silent">${esc4(t("lwBadgeSilent"))}</span>` : ""}
+          ${hasUnmetCircle ? `<span class="cg-pulse-badge-locked">${esc4(this.unmetAccessLabel(p.circleScoped))}</span>` : ""}
+        </div>
+        ${p.visibilityTier === "circle" ? `<div class="cg-pulse-access">${esc4(t("lwAccessPrefix"))}${esc4(p.accessLabel || t("lwFilter_circle"))}</div>` : ""}
+        <h4 class="cg-pulse-title">${esc4(p.headline || (spoilers ? p.topicLabel : ""))}</h4>
+        <p class="cg-pulse-body">${esc4(p.summary)}</p>
+        ${tags.length ? `<div class="cg-pulse-tags">${tags.map((tag3) => `<span class="cg-pulse-tag">${esc4(tag3)}</span>`).join("")}</div>` : ""}
+        ${showSecret ? `<div class="cg-pulse-secret"><span class="cg-pulse-secret-label">${esc4(t(p.discoveredByPlayer && !spoilers ? "lwDiscoveredLabel" : "lwSecretLabel"))}</span><span>${esc4(p.secretTruth.trim())}</span></div>` : ""}
+        <div class="cg-pulse-actions">
+          <button type="button" class="cg-pulse-btn${p.followed ? " is-on" : ""}" data-act="pulse-watch" data-pulse-id="${esc4(p.id)}" aria-pressed="${p.followed}">${esc4(t(p.followed ? "lwWatched" : "lwWatch"))}</button>
+          ${canJump ? `<button type="button" class="cg-pulse-btn" data-act="pulse-jump" data-pulse-id="${esc4(p.id)}" data-tick="${p.scheduledTick}" data-title="${esc4(p.headline || p.topicLabel)}">${esc4(t("lwJump"))}</button>` : ""}
+          ${!p.read ? `<button type="button" class="cg-pulse-btn" data-act="pulse-read" data-pulse-id="${esc4(p.id)}">${esc4(t("lwMarkRead"))}</button>` : ""}
+        </div>
+      </article>`;
+    };
+    const renderAgendaCard = (a) => {
+      const pub = (a.publicSummary || "").trim();
+      if (!spoilers) {
+        return `<article class="cg-agenda-card" data-cluster-key="${esc4(a.clusterKey)}" data-entity-id="${esc4(a.entityId)}">
+          <div class="cg-agenda-head">
+            <strong class="cg-agenda-name">${esc4(a.entityName)}</strong>
+          </div>
+          <p class="cg-agenda-public">${esc4(pub)}</p>
+        </article>`;
+      }
+      const rows = [
+        ["lwAgendaGoal", a.goal],
+        ["lwAgendaProgress", a.progress],
+        ["lwAgendaNextMove", a.nextMove],
+        ["lwAgendaExpectedBeat", a.expectedBeat]
+      ];
+      const gridRows = rows.filter(([, val]) => !!(val && val.trim())).map(([lblKey, val]) => `<div class="cg-agenda-row"><span class="cg-agenda-label">${esc4(t(lblKey))}</span><span>${esc4(val.trim())}</span></div>`).join("");
+      const priv = (a.privatePlan || "").trim();
+      return `<article class="cg-agenda-card" data-cluster-key="${esc4(a.clusterKey)}" data-entity-id="${esc4(a.entityId)}" data-agenda-source="${esc4(a.source)}">
+        <div class="cg-agenda-head">
+          <strong class="cg-agenda-name">${esc4(a.entityName)}</strong>
+          ${a.source === "catchup" ? `<span class="cg-agenda-badge-catchup">${esc4(t("lwBadgeCatchup"))}</span>` : ""}
+        </div>
+        ${pub ? `<p class="cg-agenda-public">${esc4(pub)}</p>` : ""}
+        ${gridRows ? `<div class="cg-agenda-grid">${gridRows}</div>` : ""}
+        ${priv ? `<div class="cg-agenda-private"><span class="cg-agenda-label">${esc4(t("lwAgendaPrivatePlan"))}</span><span>${esc4(priv)}</span></div>` : ""}
+      </article>`;
+    };
+    const renderAgendasSection = (list2, headKey) => {
+      if (!list2.length) return "";
+      return `<section class="cg-agendas-sec">
+        <h4 class="cg-agendas-head">${esc4(t(headKey))}</h4>
+        <div class="cg-agendas-list">${list2.map(renderAgendaCard).join("")}</div>
+      </section>`;
+    };
+    let bodyHtml = "";
+    if (this.pulseFilter === "acquaintances" || this.pulseFilter === "agendas") {
+      const scopedAgendas = (this.pulseFilter === "acquaintances" ? baseAgendas.filter((a) => typeof a.publicSummary === "string" && a.publicSummary.trim().length > 0) : baseAgendas).filter(matchAgendaQuery);
+      const headKey = spoilers && this.pulseFilter === "agendas" ? "lwAgendasHead" : "lwAcquaintancesHead";
+      bodyHtml = scopedAgendas.length ? renderAgendasSection(scopedAgendas, headKey) : `<div class="cg-pulses-empty">${esc4(q ? t("lwEmptyFilter") : t("lwEmptyAgendas"))}</div>`;
+    } else {
+      const activeList = baseActive.filter((p) => matchPulseFilter(p) && matchPulseQuery(p));
+      const archivedList = baseArchived.filter((p) => matchPulseFilter(p) && matchPulseQuery(p));
+      const agendaList = this.pulseFilter === "all" ? baseAgendas.filter(matchAgendaQuery) : [];
+      const parts2 = [];
+      if (activeList.length) {
+        parts2.push(`<div class="cg-pulses-list">${activeList.map(renderPulseCard).join("")}</div>`);
+      }
+      if (agendaList.length) {
+        parts2.push(renderAgendasSection(agendaList, spoilers ? "lwAgendasHead" : "lwAcquaintancesHead"));
+      }
+      if (archivedList.length) {
+        parts2.push(`<details class="cg-pulses-archived"><summary>${esc4(t("lwArchivedHeading"))}</summary><div class="cg-pulses-list">${archivedList.map(renderPulseCard).join("")}</div></details>`);
+      }
+      if (!parts2.length) {
+        const emptyKey = q || this.pulseFilter !== "all" ? "lwEmptyFilter" : view.mode === "manual" ? "lwEmptyManual" : "lwEmpty";
+        parts2.push(`<div class="cg-pulses-empty">${esc4(t(emptyKey))}</div>`);
+      }
+      bodyHtml = parts2.join("");
+    }
+    return `<div class="cg-pulses-wrap">${ctrlHtml}${banners.join("")}${filtersHtml}${bodyHtml}</div>`;
   }
   /** 当前时空: the scene's time frame, changeable by hand when the reviewer missed a move between frames. */
   frameSelect(g) {
@@ -45513,6 +47492,9 @@ var GraphPanel = class {
       return;
     }
     if (tg.classList.contains("cg-spoil")) {
+      if (!tg.checked && (this.pulseFilter === "underground" || this.pulseFilter === "agendas")) {
+        this.pulseFilter = "all";
+      }
       this.setSpoilers(tg.checked);
       this.keepView = true;
       this.refresh();
@@ -45621,6 +47603,29 @@ var GraphPanel = class {
       }
       return;
     }
+    const lwModeBtn = tg.closest("[data-lw-mode]");
+    if (lwModeBtn) {
+      const mode = lwModeBtn.dataset.lwMode;
+      if ((mode === "auto" || mode === "manual" || mode === "off") && this.livingWorld) {
+        this.pulseError = "";
+        void this.livingWorld.setMode(mode).catch((e) => {
+          this.pulseError = e?.message || String(e);
+        }).finally(() => {
+          this.keepView = true;
+          this.refresh();
+        });
+      }
+      return;
+    }
+    const pfBtn = tg.closest("[data-pulse-filter]");
+    if (pfBtn) {
+      const pf = pfBtn.dataset.pulseFilter;
+      if (pf && (this.loaded?.spoilers || pf !== "underground" && pf !== "agendas")) {
+        this.pulseFilter = pf;
+        this.draw();
+      }
+      return;
+    }
     for (const pop of this.el.querySelectorAll(".cg-popup[open]")) if (!pop.contains(tg)) pop.open = false;
     const b = tg.closest("[data-mode],[data-act],[data-scope],[data-index],[data-related]");
     const act = b?.dataset.act;
@@ -45639,6 +47644,74 @@ var GraphPanel = class {
     }
     if (act === "open-checkup") {
       this.onOpenCheckup?.();
+      return;
+    }
+    if (act === "pulse-evolve") {
+      if (!this.livingWorld || this.pulseBusy || b?.disabled) return;
+      const cur = (() => {
+        try {
+          return this.livingWorld.read(!!this.loaded?.spoilers);
+        } catch {
+          return null;
+        }
+      })();
+      if (!cur || cur.mode === "off" || cur.nsfwMode || cur.busy) return;
+      this.pulseBusy = true;
+      this.pulseError = "";
+      this.keepView = true;
+      this.renderPanel();
+      void this.livingWorld.evolveNow().then((res) => {
+        this.pulseError = res && res.ok ? "" : this.formatEvolveError(res?.reason);
+      }).catch((e) => {
+        this.pulseError = tf("lwEvolveFailed", { r: e?.message || String(e) });
+      }).finally(() => {
+        this.pulseBusy = false;
+        this.keepView = true;
+        this.refresh();
+      });
+      return;
+    }
+    if (act === "pulse-read-all") {
+      if (!this.livingWorld) return;
+      if (b) b.disabled = true;
+      void this.livingWorld.markRead("all").catch((e) => {
+        this.pulseError = e?.message || String(e);
+      }).finally(() => {
+        this.keepView = true;
+        this.refresh();
+      });
+      return;
+    }
+    if (act === "pulse-watch") {
+      const id2 = b?.dataset.pulseId || b?.closest("[data-pulse-id]")?.dataset.pulseId || "";
+      if (!id2 || !this.livingWorld) return;
+      if (b) b.disabled = true;
+      void this.livingWorld.toggleWatch(id2).catch((e) => {
+        this.pulseError = e?.message || String(e);
+      }).finally(() => {
+        this.keepView = true;
+        this.refresh();
+      });
+      return;
+    }
+    if (act === "pulse-read") {
+      const id2 = b?.dataset.pulseId || b?.closest("[data-pulse-id]")?.dataset.pulseId || "";
+      if (!id2 || !this.livingWorld) return;
+      if (b) b.disabled = true;
+      void this.livingWorld.markRead(id2).catch((e) => {
+        this.pulseError = e?.message || String(e);
+      }).finally(() => {
+        this.keepView = true;
+        this.refresh();
+      });
+      return;
+    }
+    if (act === "pulse-jump") {
+      const tick2 = Number(b?.dataset.tick);
+      const title3 = b?.dataset.title || "";
+      if (Number.isFinite(tick2) && this.livingWorld?.onJumpToTick) {
+        this.livingWorld.onJumpToTick(tick2, tf("lwJumpDesc", { title: title3 }), t("leapPulseTitle"));
+      }
       return;
     }
     if (act === "net-paged" || act === "net-show-all") {
@@ -45744,13 +47817,14 @@ var GraphPanel = class {
       this.renderPanel();
       return;
     }
-    if (this.comparing && (b?.dataset.mode || ["members", "nature", "relations"].includes(act || ""))) {
+    if (this.comparing && (b?.dataset.mode || ["members", "nature", "relations", "pulses"].includes(act || ""))) {
       this.comparing = false;
+      if (act === "pulses" && this.data.current) this.mode = "current";
       this.resetView();
     }
     if (b?.dataset.mode) {
       this.mode = b.dataset.mode;
-      if (!["relations", "nature", "members"].includes(this.panel)) this.panel = this.lastEvents;
+      if (!["relations", "nature", "members"].includes(this.panel) && !(this.panel === "pulses" && this.mode === "current")) this.panel = this.lastEvents;
       this.netSettings.showAll = false;
       this.resetView();
       this.filter = defaultFilter();
@@ -45770,9 +47844,10 @@ var GraphPanel = class {
       this.refresh();
       return;
     }
-    if (act === "overview" || act === "list" || act === "map" || act === "members" || act === "nature" || act === "relations") {
+    if (act === "overview" || act === "list" || act === "map" || act === "pulses" || act === "members" || act === "nature" || act === "relations") {
       const wasEvents = this.events;
-      if ((this.events || act === "relations") && this.panel === act) return;
+      if ((this.events || act === "relations" || act === "pulses") && this.panel === act) return;
+      if (act === "pulses" && this.data.current) this.mode = "current";
       this.panel = act === this.panel ? this.lastEvents : act;
       if (this.panel === "overview" || this.panel === "list" || this.panel === "map") this.lastEvents = this.panel;
       if (!wasEvents || !this.events) {
@@ -51774,6 +53849,329 @@ var world_confirm_schema_default = {
   additionalProperties: false
 };
 
+// schemas/runtime/living-world.schema.json
+var living_world_schema_default = {
+  $schema: "https://json-schema.org/draft/2020-12/schema",
+  $id: "urn:canon-engine:task:living_world",
+  title: "Canon Engine task output: living_world",
+  type: "object",
+  properties: {
+    pulses: {
+      type: "array",
+      maxItems: 7,
+      items: {
+        type: "object",
+        properties: {
+          op: {
+            enum: [
+              "advance",
+              "spawn",
+              "resolve",
+              "expire"
+            ]
+          },
+          id: {
+            type: "string",
+            minLength: 1,
+            maxLength: 64
+          },
+          stage: {
+            enum: [
+              "brewing",
+              "foreshadowed",
+              "escalating",
+              "resolved",
+              "archived"
+            ]
+          },
+          topic_label: {
+            type: "string",
+            minLength: 1,
+            maxLength: 80
+          },
+          entity_ids: {
+            type: "array",
+            maxItems: 8,
+            items: {
+              type: "string"
+            }
+          },
+          place_ids: {
+            type: "array",
+            maxItems: 4,
+            items: {
+              type: "string"
+            }
+          },
+          org_ids: {
+            type: "array",
+            maxItems: 4,
+            items: {
+              type: "string"
+            }
+          },
+          secret_truth: {
+            type: "string",
+            minLength: 1,
+            maxLength: 280
+          },
+          circle_scoped: {
+            oneOf: [
+              {
+                type: "null"
+              },
+              {
+                type: "object",
+                properties: {
+                  medium: {
+                    type: "string",
+                    minLength: 1,
+                    maxLength: 32
+                  },
+                  headline: {
+                    type: "string",
+                    minLength: 1,
+                    maxLength: 80
+                  },
+                  summary: {
+                    type: "string",
+                    minLength: 1,
+                    maxLength: 220
+                  },
+                  access: {
+                    type: "object",
+                    properties: {
+                      org_ids: {
+                        type: "array",
+                        maxItems: 4,
+                        items: {
+                          type: "string"
+                        }
+                      },
+                      place_ids: {
+                        type: "array",
+                        maxItems: 4,
+                        items: {
+                          type: "string"
+                        }
+                      },
+                      contact_ids: {
+                        type: "array",
+                        maxItems: 4,
+                        items: {
+                          type: "string"
+                        }
+                      },
+                      role_keywords: {
+                        type: "array",
+                        maxItems: 4,
+                        items: {
+                          type: "string"
+                        }
+                      }
+                    },
+                    additionalProperties: false
+                  },
+                  anonymous: {
+                    type: "boolean"
+                  },
+                  unverified: {
+                    type: "boolean"
+                  }
+                },
+                required: [
+                  "medium",
+                  "headline",
+                  "summary",
+                  "access"
+                ],
+                additionalProperties: false
+              }
+            ]
+          },
+          public_open: {
+            oneOf: [
+              {
+                type: "null"
+              },
+              {
+                type: "object",
+                properties: {
+                  medium: {
+                    type: "string",
+                    minLength: 1,
+                    maxLength: 32
+                  },
+                  public_basis: {
+                    type: "string",
+                    minLength: 1,
+                    maxLength: 80
+                  },
+                  headline: {
+                    type: "string",
+                    minLength: 1,
+                    maxLength: 80
+                  },
+                  summary: {
+                    type: "string",
+                    minLength: 1,
+                    maxLength: 220
+                  },
+                  scheduled_time: {
+                    oneOf: [
+                      {
+                        type: "null"
+                      },
+                      {
+                        type: "object",
+                        properties: {
+                          day: {
+                            type: "integer",
+                            minimum: 1
+                          },
+                          minute: {
+                            type: "integer",
+                            minimum: 0,
+                            maximum: 1439
+                          }
+                        },
+                        required: [
+                          "day",
+                          "minute"
+                        ],
+                        additionalProperties: false
+                      }
+                    ]
+                  },
+                  anonymous: {
+                    type: "boolean"
+                  },
+                  unverified: {
+                    type: "boolean"
+                  }
+                },
+                required: [
+                  "medium",
+                  "public_basis",
+                  "headline",
+                  "summary",
+                  "scheduled_time"
+                ],
+                additionalProperties: false
+              }
+            ]
+          },
+          expires_time: {
+            oneOf: [
+              {
+                type: "null"
+              },
+              {
+                type: "object",
+                properties: {
+                  day: {
+                    type: "integer",
+                    minimum: 1
+                  },
+                  minute: {
+                    type: "integer",
+                    minimum: 0,
+                    maximum: 1439
+                  }
+                },
+                required: [
+                  "day",
+                  "minute"
+                ],
+                additionalProperties: false
+              }
+            ]
+          }
+        },
+        required: [
+          "op",
+          "id",
+          "stage",
+          "topic_label",
+          "entity_ids",
+          "place_ids",
+          "secret_truth",
+          "circle_scoped",
+          "public_open",
+          "expires_time"
+        ],
+        additionalProperties: false
+      }
+    },
+    agendas: {
+      type: "array",
+      maxItems: 5,
+      items: {
+        type: "object",
+        properties: {
+          entity_id: {
+            type: "string",
+            minLength: 1
+          },
+          goal: {
+            type: "string",
+            minLength: 1,
+            maxLength: 140
+          },
+          progress: {
+            type: "string",
+            minLength: 1,
+            maxLength: 160
+          },
+          next_move: {
+            type: "string",
+            minLength: 1,
+            maxLength: 140
+          },
+          expected_beat: {
+            type: "string",
+            minLength: 1,
+            maxLength: 140
+          },
+          public_summary: {
+            type: [
+              "string",
+              "null"
+            ],
+            maxLength: 140
+          },
+          private_plan: {
+            type: "string",
+            maxLength: 160
+          },
+          location_id: {
+            type: [
+              "string",
+              "null"
+            ]
+          }
+        },
+        required: [
+          "entity_id",
+          "goal",
+          "progress",
+          "next_move",
+          "expected_beat",
+          "public_summary",
+          "private_plan",
+          "location_id"
+        ],
+        additionalProperties: false
+      }
+    }
+  },
+  required: [
+    "pulses",
+    "agendas"
+  ],
+  additionalProperties: false
+};
+
 // src/core/runtime/prompts.ts
 var UNTIL_RULE = `"until" says how long the new value holds \u2014 "lasting": until a later change of it, however long (a death, a new home or post, joining or leaving, a lasting injury or disability, imprisonment, a new identity, something learned, a place destroyed); {"minutes": n}: over by itself after about n minutes, whatever happens (knocked out ~30, a short stay at a place or a scene's situation ~60\u2013180, exhaustion a few hours, a hospital stay or a healing injury some days: hours and days in minutes); {"event": "<id>"}: over when that canon event is over (only an id from the input). A state of the moment is never "lasting". Who holds an object ("holder") is always "lasting": it changes only when the object changes hands. Where someone is: "lasting" only for where they live, work or are based; a place they went to (an outing, a shop, a park, someone else's home, a trip, a hospital stay) holds the minutes until they would leave it.`;
 var GM_INTEGRATION_RULES = `[Canon Engine \u2014 scoped timeline integration. Active only while Canon Engine is enabled for this chat.]
@@ -51976,7 +54374,26 @@ TASK: The player leaps story time from "from" to "to" in one reply; player_messa
 - landing: where the player character is and what they are doing at the "to" time, one or two sentences, from the message (or the natural continuation of their life when it says nothing).
 - chapter, when given: this reply covers the leap only up to "to" (one chapter of a leap to chapter.final): use only what the message says about the time up to "to"; the rest belongs to later chapters.
 - part, when given ("k of n"): crossed_events are only part k of this reply's events (in time order); decide and mention only these; give life and landing only in the last part (else [] and "").
-SHAPE: {"events":[{"event_id":"","decision":"occurred","player_part":"","account":""}],"mention":[],"impossible":[{"event_id":"","why":""}],"life":[],"landing":""}`
+SHAPE: {"events":[{"event_id":"","decision":"occurred","player_part":"","account":""}],"mention":[],"impossible":[{"event_id":"","why":""}],"life":[],"landing":""}`,
+  living_world: `${COMMON}
+TASK: Evolve the offscreen living world in ONE compact JSON object across two tracks: Track 1 world pulses ("pulses") and Track 2 active acquaintances ("agendas"). Write all human-readable text in world.language; keep every text concise and within schema limits; never emit template macros ("{{...}}") or internal "[CANON_ENGINE...]" tags.
+MODES:
+- mode="tick": evolve BOTH "pulses" (advance, resolve or expire existing active_pulses; spawn new setting-consistent threads only while staying within pulse_slot_budget.min..max and when spawn_allowed permits; echo recent_player_ripples naturally when fitting) AND "agendas" (update offscreen life for active_acquaintances, max 5).
+- mode="catchup": dormant acquaintance lazy catch-up ONLY \u2014 return "pulses": [] (empty array) and update ONLY the listed active_acquaintances in "agendas" based on their absent_hours and world state since last seen.
+GENRE-AGNOSTIC MEDIA RULE:
+- Infer every "medium" label strictly from world.flavor_cues and the story's established era, technology and culture (for example, local broadsheet, guild notice, tavern talk, local BBS, encrypted channel, or courier dispatch \u2014 always matching this setting). NEVER hardcode or borrow franchises, media names or genre clich\xE9s foreign to world.
+STRICT 3-LAYER SEPARATION & public_basis DOUBLE-LOCK:
+- secret_truth: the hidden real motive, underground conspiracy, covert scheme or offscreen truth behind the pulse. Never treat unexposed secret_truth as public news.
+- circle_scoped: null when no bounded in-world circle would hear of it. When non-null, provide concrete non-empty "access" gates (org_ids, place_ids, contact_ids, role_keywords) defining WHO could plausibly hear it through that medium, and write headline/summary strictly from what that circle could know \u2014 never omniscient truth. Set anonymous/unverified accurately when anonymous or hearsay.
+- public_open: MUST be null whenever an underground plot, covert deal, backroom scheme or quiet buildup has NOT yet produced a street-visible public sign or open announcement! Never fabricate public news just to fill slots \u2014 silent threads (public_open: null) are expected and healthy. Whenever public_open is non-null, "public_basis" is REQUIRED: a short, concrete public medium or observable street phenomenon explaining how an ordinary passerby could legitimately know it (e.g., posted bulletin, roadblock and morning paper, public calling card, street fire and crowd commotion, open proclamation \u2014 never "only insiders know"). headline and summary MUST describe ONLY the publicly observable surface \u2014 NEVER raw unexposed secret plotting, hidden motives or backroom deals, and NEVER linking or hinting at non-public identity_secrecy_guard pairs. Set scheduled_time to {"day":int,"minute":0..1439} ONLY when the public notice fixes a concrete upcoming time within 30 days after time, else null; expires_time is {"day":int,"minute":0..1439} or null.
+HARD PROHIBITIONS:
+- HARD anchors: NEVER settle, cancel, alter, contradict or prematurely reveal/spoil any unsettled anchor in hard_register.
+- Unavailable actors: NEVER use any entity in unavailable_entities (dead or unavailable) as an active actor in pulses or agendas; use only valid registry ids from input.
+- Blocked topics & avoided scopes: NEVER spawn, advance or push any pulse or agenda touching blocked_topics or avoidedScopes; if an existing active_pulses entry collides with one, set op="expire" and stage="archived".
+- Identity continuity & secrecy: respect identity_secrecy_guard and other_identities \u2014 enforce mindClusterOf single-brain continuity (at most ONE agenda per mind cluster using rep_id, unified across all its identities) and same_body single-location consistency (never place two same_body guises concurrently as separate actors in a pulse, and never set an agenda location_id conflicting with a currently scene-present same_body peer). Never co-mention both sides of a non-public identity_secrecy_guard link or blow cover in public_open (or in circle_scoped unless knowers hold the link).
+- Track 2 agendas: update only listed active_acquaintances (never the player character). Keep public_summary strictly to what an acquaintance or ordinary observer could reasonably know or hear (set public_summary to null when their activity is covert or unknown), and keep hidden aims/covert steps strictly inside private_plan. location_id is a valid registry place id or null.
+Note: circle_scoped and public_open are each null or the object shown; scheduled_time, expires_time, public_summary and location_id may be null.
+SHAPE: {"pulses":[{"op":"advance","id":"","stage":"brewing","topic_label":"","entity_ids":[],"place_ids":[],"org_ids":[],"secret_truth":"","circle_scoped":{"medium":"","headline":"","summary":"","access":{"org_ids":[],"place_ids":[],"contact_ids":[],"role_keywords":[]},"anonymous":false,"unverified":false},"public_open":{"medium":"","public_basis":"","headline":"","summary":"","scheduled_time":null,"anonymous":false,"unverified":false},"expires_time":null}],"agendas":[{"entity_id":"","goal":"","progress":"","next_move":"","expected_beat":"","public_summary":null,"private_plan":"","location_id":null}]}`
 };
 function enumsOf(schema) {
   const found = /* @__PURE__ */ new Map();
@@ -52029,7 +54446,8 @@ var SCHEMAS = {
   combat_who: combat_who_schema_default,
   persona_abilities: persona_abilities_schema_default,
   world_changes: world_changes_schema_default,
-  world_confirm: world_confirm_schema_default
+  world_confirm: world_confirm_schema_default,
+  living_world: living_world_schema_default
 };
 var EVAL_ORDER_NOTE = `ORDERED STORY. Entries in plan_steps with a step_id starting "order:" are optional reference outcomes. Never require them, alter the clock for them, flag their absence, or treat them as pack_event_ids. Return a step_enactments item only if this candidate actually resolves or completes that outcome in the present scene (including a diverged or player-driven completion shown by the narrator). Use its exact step_id, the unique occurrence_ref of that completed occurrence, and a contiguous verbatim evidence quote from the candidate text. Exclude plans, wishes, speech about events, mere mentions, attempts, interrupted actions, flashbacks, backstory, and predictions. Omit uncertain matches.`;
 var EVAL_SIDE_NOTE = `OPTIONAL SIDE LINES. Entries in plan_steps with a step_id starting "side:" are optional side-line objectives (independent of the main order). Never require them, alter the clock for them, flag their absence, or treat them as pack_event_ids. Return a step_enactments item only if this candidate actually resolves that objective in the present scene (including a diverged or player-driven completion shown by the narrator). Use its exact step_id, the unique occurrence_ref of that completed occurrence, and a contiguous verbatim evidence quote from the candidate text. Exclude plans, wishes, speech about events, attempts, interrupted actions, flashbacks, backstory, and predictions.`;
@@ -53163,7 +55581,7 @@ function correctionRecord(a) {
 }
 
 // src/core/runtime/normalize.ts
-var RECORD_LISTS = /* @__PURE__ */ new Set(["transitions", "occurrences", "new_entities", "step_enactments", "references", "claims", "statements", "scene_entities", "steps", "assumptions", "risks", "adjudications", "changed"]);
+var RECORD_LISTS = /* @__PURE__ */ new Set(["transitions", "occurrences", "new_entities", "step_enactments", "references", "claims", "statements", "scene_entities", "steps", "assumptions", "risks", "adjudications", "changed", "pulses", "agendas"]);
 var IDENTITY = {
   occurrences: ["title"],
   new_entities: ["name"],
@@ -53173,7 +55591,9 @@ var IDENTITY = {
   claims: ["quote"],
   statements: ["summary"],
   steps: ["step_id", "action"],
-  adjudications: ["event_id"]
+  adjudications: ["event_id"],
+  pulses: ["id", "topic_label", "secret_truth"],
+  agendas: ["entity_id"]
 };
 var PROTECTED = {
   "": /* @__PURE__ */ new Set(["decision", "violations", "hard_checks", "player_actions", "claim_checks", "state_claims", "adjudications", "steps", "severity", "replan", "scope"]),
@@ -53455,7 +55875,8 @@ var TASK_SCHEMAS = {
   persona_abilities: persona_abilities_schema_default,
   world_changes: world_changes_schema_default,
   world_confirm: world_confirm_schema_default,
-  copilot: copilot_schema_default
+  copilot: copilot_schema_default,
+  living_world: living_world_schema_default
 };
 var TASK_TAG = (t2) => `[CANON_ENGINE_TASK:${t2}]`;
 var validators = {
@@ -53481,7 +55902,8 @@ var validators = {
   persona_abilities,
   world_changes,
   world_confirm,
-  copilot
+  copilot,
+  living_world
 };
 function extractJson(text2) {
   const s = String(text2 ?? "").replace(/^﻿/, "");
@@ -53652,7 +56074,7 @@ function repairItems(root, errors2) {
   return changed2;
 }
 var repairNotes = [];
-var DROPPABLE_ITEMS = /* @__PURE__ */ new Set(["step_enactments", "new_entities", "transitions", "occurrences", "references", "claims", "statements"]);
+var DROPPABLE_ITEMS = /* @__PURE__ */ new Set(["step_enactments", "new_entities", "transitions", "occurrences", "references", "claims", "statements", "pulses", "agendas"]);
 function dropBadItems(root, errors2, schema) {
   let changed2 = false;
   const dropping = /* @__PURE__ */ new Map();
@@ -53836,7 +56258,10 @@ var STABLE_FIRST = [
   "context",
   "actual_world",
   "entities",
-  "player"
+  "player",
+  "unavailable_entities",
+  "blocked_topics",
+  "identity_secrecy_guard"
 ];
 var CHANGING_LAST = [
   "registry",
@@ -53877,12 +56302,17 @@ var CHANGING_LAST = [
   "message",
   "text",
   "candidate",
+  "active_pulses",
+  "active_acquaintances",
+  "pulse_slot_budget",
+  "recent_player_ripples",
   "mode",
   "allowed_mode",
   "forced_reason",
   "now",
   "current_time",
-  "horae_time"
+  "horae_time",
+  "time"
 ];
 var FIELD_RANK = new Map([...STABLE_FIRST.map((k, i) => [k, i - STABLE_FIRST.length]), ...CHANGING_LAST.map((k, i) => [k, 1e3 + i])]);
 function cacheOrdered(input2) {
@@ -55682,7 +58112,8 @@ function suggestNextDock(input2) {
       kind: "world_beat",
       label: spoilers ? `${ev.title} [${ev.classification}]` : BLIND_BEAT_LABEL,
       reason: spoilers ? `\u539F\u4F5C\u4E8B\u4EF6\u300C${ev.title}\u300D\uFF08${ev.classification}\uFF09` : BLIND_BEAT_REASON,
-      deltaMin: target - now
+      deltaMin: target - now,
+      _subRank: spoilers ? 2 : 3
     });
   }
   if (input2.originalLine?.length) {
@@ -55700,7 +58131,8 @@ function suggestNextDock(input2) {
         kind: "world_beat",
         label: spoilers ? row2.title : BLIND_BEAT_LABEL,
         reason: spoilers ? `\u539F\u4F5C\u56FA\u5B9A\u65E5\u671F\u8282\u70B9\u300C${row2.title}\u300D` : BLIND_BEAT_REASON,
-        deltaMin: target - now
+        deltaMin: target - now,
+        _subRank: spoilers ? 2 : 3
       });
     }
   }
@@ -55719,13 +58151,32 @@ function suggestNextDock(input2) {
       kind: "world_beat",
       label: spoilers ? `\u4E3B\u52A8\u654C\u5BF9\u7A97\u53E3\uFF1A${holderName}` : BLIND_BEAT_LABEL,
       reason: spoilers ? `${holderName} \u7684\u654C\u5BF9\u7A97\u53E3\uFF08${g.why}\uFF09` : BLIND_BEAT_REASON,
-      deltaMin: g.comes - now
+      deltaMin: g.comes - now,
+      _subRank: spoilers ? 2 : 3
     });
   }
-  candidates3.sort((a, b) => a.tick - b.tick || DOCK_KIND_RANK[a.kind] - DOCK_KIND_RANK[b.kind]);
+  if (input2.livingWorldBeats?.length) {
+    for (const beat of input2.livingWorldBeats) {
+      if (beat.scheduledTick <= minTick || beat.scheduledTick > horizonEnd) continue;
+      const headline = String(beat.headline || "").trim();
+      if (!headline) continue;
+      const medium = String(beat.medium || "").trim();
+      candidates3.push({
+        tick: beat.scheduledTick,
+        kind: "world_beat",
+        label: beat.followed ? `\u2605 ${headline}` : `\u516C\u5F00\u9884\u544A\uFF1A${headline}`,
+        reason: medium ? `\u6765\u81EA\u300C${medium}\u300D\u7684\u516C\u5F00\u9884\u544A` : "\u6765\u81EA\u516C\u5F00\u6E20\u9053\u7684\u9884\u544A",
+        deltaMin: beat.scheduledTick - now,
+        _subRank: beat.followed ? 0 : 1
+      });
+    }
+  }
+  candidates3.sort(
+    (a, b) => a.tick - b.tick || DOCK_KIND_RANK[a.kind] - DOCK_KIND_RANK[b.kind] || (a._subRank ?? 9) - (b._subRank ?? 9)
+  );
   const deduped = [];
   const seenCandidateTicks = /* @__PURE__ */ new Set();
-  for (const c of candidates3) {
+  for (const { _subRank: _ignored, ...c } of candidates3) {
     if (seenCandidateTicks.has(c.tick)) continue;
     seenCandidateTicks.add(c.tick);
     deduped.push(c);
@@ -56223,6 +58674,51 @@ function sandboxHints(inp) {
   }
   return lines2;
 }
+var WORLD_RUMORS_MAX = 2;
+var ACQUAINTANCE_AGENDAS_MAX = 3;
+var cleanInline = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
+var WORLD_RUMORS_HEAD = "WORLD RUMORS \u2014 OPTIONAL ATMOSPHERE (optional atmosphere only: at most 0\u20131 organic passing mention if the scene naturally fits; NEVER output formatted news boxes, newspaper banners or bulletin panels that clash with card UI; NEVER force the player into quests; skip silently in tense, urgent or private scenes; for [FOLLOWED] items, let clues surface naturally if the player asks or investigates):";
+var ACQUAINTANCE_AGENDAS_HEAD = "ACQUAINTANCE OFFSCREEN CONTINUITY (recent offscreen continuity for acquaintances present, entering or mentioned in this turn; reflect private direction naturally through dialogue/behavior only \u2014 NEVER narrate as omniscient exposition):";
+var LIVING_WORLD_REVIEW_HEAD = "BACKGROUND ALREADY INJECTED INTO THIS TURN (DO NOT FLAG AS UNSUPPORTED \u2014 read-only summary of visible world rumors and scene-NPC offscreen continuity already provided to the GM; organic mentions of these items are grounded, not unsupported):";
+function worldRumorsSection(rumors) {
+  if (!rumors?.length) return "";
+  const lines2 = rumors.slice(0, WORLD_RUMORS_MAX).map((r) => {
+    const tag3 = r.followed ? "[FOLLOWED] " : "";
+    const meta = [cleanInline(r.stage), r.scheduledLabel ? cleanInline(r.scheduledLabel) : ""].filter(Boolean).join("; ");
+    const access = r.accessLabel?.trim() ? ` \u2014 via ${cleanInline(r.accessLabel)}` : "";
+    return `- ${tag3}[${cleanInline(r.medium)}] ${cleanInline(r.headline)}${meta ? ` (${meta})` : ""}${access}: ${cleanInline(r.summary)}`;
+  }).filter((l) => l.length > 4);
+  return lines2.length ? `${WORLD_RUMORS_HEAD}
+${lines2.join("\n")}` : "";
+}
+function acquaintanceAgendasSection(agendas) {
+  if (!agendas?.length) return "";
+  const lines2 = agendas.slice(0, ACQUAINTANCE_AGENDAS_MAX).map((a) => {
+    const parts2 = [`progress: ${cleanInline(a.progress)}`];
+    if (a.publicSummary?.trim()) parts2.push(`publicly known: ${cleanInline(a.publicSummary)}`);
+    if (a.privatePlan?.trim()) parts2.push(`private direction (reflect naturally through dialogue/behavior only \u2014 NEVER narrate as omniscient exposition): ${cleanInline(a.privatePlan)}`);
+    return `- ${cleanInline(a.name)} [${a.entityId}]${a.caughtUp ? " [caught up offscreen]" : ""}: ${parts2.join(" | ")}`;
+  });
+  return lines2.length ? `${ACQUAINTANCE_AGENDAS_HEAD}
+${lines2.join("\n")}` : "";
+}
+function livingWorldReviewSection(bg) {
+  if (!bg) return "";
+  const lines2 = [];
+  for (const r of (bg.rumors || []).slice(0, WORLD_RUMORS_MAX)) {
+    const h = cleanInline(r.headline), s = cleanInline(r.summary);
+    if (!h && !s) continue;
+    lines2.push(`- [rumor / ${cleanInline(r.medium)}] ${h}: ${s}`);
+  }
+  for (const a of (bg.agendas || []).slice(0, ACQUAINTANCE_AGENDAS_MAX)) {
+    const name4 = cleanInline(a.name), prog = cleanInline(a.progress);
+    if (!name4 && !prog) continue;
+    const pub = a.publicSummary?.trim() ? ` | known: ${cleanInline(a.publicSummary)}` : "";
+    lines2.push(`- [acquaintance continuity] ${name4}: ${prog}${pub}`);
+  }
+  return lines2.length ? `${LIVING_WORLD_REVIEW_HEAD}
+${lines2.join("\n")}` : "";
+}
 function buildPacket(inp, compact = false) {
   const { pack: pack2, index, retrieval, checkpointTick } = inp;
   const cpLabel = formatTick(checkpointTick, inp.origin);
@@ -56315,6 +58811,12 @@ function buildPacket(inp, compact = false) {
   if (!inp.review) required.push("PLAYER SCOPE (exact current player input; do not add actions/consent/dialogue beyond it):\n" + (inp.playerScope.length ? inp.playerScope.map((s) => "- " + s).join("\n") : "- (no new player input in this operation)"));
   if (inp.focus?.length) optional.push('PLAYER WANTS TO EXPERIENCE (\u5173\u6CE8; for these events only this overrides "do not steer"): give the player character natural in-world chances to be present or involved when each one starts \u2014 an invitation, a rumor or news that reaches them, an errand or a chance meeting that brings them there, characters who would plausibly involve them. Lead up to it plausibly; do not force its course or result, do not act or decide for the player, and accept a decline:\n' + inp.focus.join("\n"));
   if (inp.opportunities.length) optional.push("PARTICIPATION OPPORTUNITIES (offer in-world only if plausible; never force; a decline is respected):\n" + inp.opportunities.map((s) => "- " + s).join("\n"));
+  if (!inp.review && !inp.privateScene) {
+    const rumorsBlock = worldRumorsSection(inp.worldRumors);
+    if (rumorsBlock) optional.push(rumorsBlock);
+    const agendasBlock = acquaintanceAgendasSection(inp.acquaintanceAgendas);
+    if (agendasBlock) optional.push(agendasBlock);
+  }
   const canonRef = dueSoon.slice(0, 3).map((h) => `- ${h.event.title}: original route \u2014 ${h.event.summary}`);
   if (canonRef.length) optional.push("CANON REFERENCE (original routes; reference only, NOT facts):\n" + canonRef.join("\n"));
   const openEvents = pack2.timeIndex.filter((t2) => t2.lo <= checkpointTick && t2.hi > checkpointTick && !index.state.dispositions.has(t2.id) && pack2.events.get(t2.id)?.classification !== "HARD" && !underWay.some((u) => u.id === t2.id) && triLabel(evalCondition(pack2.events.get(t2.id).canonical_preconditions, index.state, pack2, { tick: checkpointTick })) !== "FALSE").slice(0, 4);
@@ -56346,6 +58848,10 @@ function buildPacket(inp, compact = false) {
   const clockIdx = required.indexOf(clockSection);
   if (frames && clockIdx >= 0) required.splice(clockIdx + 1, 0, frames);
   if (inp.review && inp.verifiedAssets) required.push(inp.verifiedAssets);
+  if (inp.review && inp.livingWorldBackground) {
+    const lwBg = livingWorldReviewSection(inp.livingWorldBackground);
+    if (lwBg) required.push(lwBg);
+  }
   optional.unshift(...sandboxHints(inp));
   if (inp.review) optional.length = 0;
   const reqText = required.join("\n\n");
@@ -58814,6 +61320,1473 @@ async function assessImpact(port, input2, signal, operationId, log) {
   return callStructured(port, "impact", PROMPTS.impact, input2, { signal, operationId, log });
 }
 
+// src/core/runtime/living-world.ts
+var LIVING_WORLD_MODES = ["auto", "manual", "off"];
+var DEFAULT_LIVING_WORLD_MODE = "auto";
+function normalizeLivingWorldMode(v) {
+  return v === "auto" || v === "manual" || v === "off" ? v : DEFAULT_LIVING_WORLD_MODE;
+}
+var LIVING_WORLD_AUTO_DELTA_MIN = 720;
+var DORMANT_ABSENCE_MIN = 1440;
+var DORMANT_CATCHUP_MAX = 2;
+var PULSE_ACTIVE_MIN = 3;
+var PULSE_ACTIVE_MAX = 5;
+var AGENDA_ACTIVE_MAX = 5;
+var PULSE_SCHEDULE_HORIZON_DAYS = 30;
+var READ_SETTING = aspectReader(["setting"]);
+var ROLE_FACT_PRED_RE = /(?:role|occupation|job|title|rank|class|faction|group|circle|identity|position|career|profession|affiliation|身份|职业|职务|头衔|等级|阶层|派系|阵营|圈层)/i;
+var ROLE_SPLIT_RE = /[\/|｜、,，;；·・()（）【】\[\]\s]+/;
+var IDENTITY_REVEAL_RE = /真实身份|马甲|分身|同一人|同体|化身|真身|实为|\balter\s*ego\b|\breal\s+identity\b|\bsame\s+body\b|\bsame\s+person\b/i;
+var SECRET_BASIS_RE = /只有当事人才知道|仅有当事人知情|无人知晓|绝对保密|秘而不宣|外人无从得知|仅内部绝密|\bnobody\s+knows\b|\btop\s*secret\s+only\b|\bonly\s+the\s+parties\s+know\b|\bstrictly\s+confidential\s+only\b/i;
+var COVERT_TONE_RE = /秘密交易|暗中勾结|地下交易内幕|绝密计划|私下密谋|秘密协议|暗中密谋|地下密会|秘密密谈|黑箱密谋|\bsecretly\s+plotting\b|\bcovert\s+deal\b|\bsecret\s+deal\b|\bclandestine\s+meeting\b|\bbackroom\s+plot\b|\btop-secret\s+plan\b|\bsecret\s+conspiracy\b/i;
+var PUBLIC_EXPOSURE_RE = /曝光|公开|告示|公告|通告|报纸|热帖|新闻|报案|封路|封锁|戒严|失火|火灾|爆炸|骚乱|围观|通缉|悬赏|传闻|风声|传言|流传|目击|喧哗|告发|举报|搜查|查封|\b(?:noticed|exposed|leaked|public\s+notice|bulletin|newspaper|headline|rumor|rumour|witnessed|lockdown|curfew|fire|explosion|riot|proclamation|wanted|bounty|raid)\b/i;
+var TOPIC_FILLER_ZH_RE2 = /(?:关于|有关|这个|那个|这件事|那件事|此事|话题|事情|问题|计划|委托|请求|提议|邀请|任务|事件|剧情|主线|支线|方面|相关|一下|一点|这里|那里)/g;
+var TOPIC_STOP_22 = /* @__PURE__ */ new Set(["\u8FD9\u4E2A", "\u90A3\u4E2A", "\u4E8B\u60C5", "\u95EE\u9898", "\u76F8\u5173", "\u65B9\u9762", "\u4E00\u4E0B", "\u5DF2\u7ECF", "\u6B63\u5728", "\u76EE\u524D", "\u53EF\u80FD", "\u4F3C\u4E4E", "\u5927\u5BB6", "\u4EBA\u4EEC", "\u6700\u8FD1", "\u4ECA\u5929", "\u660E\u5929", "\u6628\u5929"]);
+var TOPIC_STOP_EN2 = /* @__PURE__ */ new Set(["the", "and", "for", "with", "about", "from", "that", "this", "have", "been", "will", "into", "over", "after", "before", "their", "there", "they", "them", "some", "more", "other", "event", "story", "plan", "topic", "issue", "rumor"]);
+var ACTIVE_STAGES = /* @__PURE__ */ new Set(["brewing", "foreshadowed", "escalating"]);
+var STAGE_PRIORITY = {
+  escalating: 3,
+  foreshadowed: 2,
+  brewing: 1,
+  resolved: 0,
+  archived: 0
+};
+function emptyLivingWorldPrefs() {
+  return { followedIds: [], readIds: [], dismissedIds: [] };
+}
+function emptyLivingWorldState() {
+  return { batches: [], prefs: emptyLivingWorldPrefs() };
+}
+function mapEntityId(index, id2) {
+  return playerIdentityId(index, canonicalEntityId(index, id2));
+}
+function mindClusterKey(index, id2) {
+  return uniq(index.mindClusterOf(id2).map((x) => mapEntityId(index, x))).sort().join("|");
+}
+function bodyClusterKey(index, id2) {
+  return uniq(index.bodyClusterOf(id2).map((x) => mapEntityId(index, x))).sort().join("|");
+}
+function sanitizeText(raw2, maxLen) {
+  if (typeof raw2 !== "string") return "";
+  return raw2.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, " ").replace(/\{\{/g, "(").replace(/\}\}/g, ")").replace(/\[CANON[ _]ENGINE[^\]]*\]?/gi, "").replace(/\s+/g, " ").trim().slice(0, maxLen);
+}
+function topicTokensLocal(raw2) {
+  const out = /* @__PURE__ */ new Set();
+  const cleaned = String(raw2 || "").normalize("NFKC").toLowerCase().replace(/[\p{P}\p{S}]+/gu, " ").replace(TOPIC_FILLER_ZH_RE2, " ").replace(/\s+/g, " ").trim();
+  const hanRuns = cleaned.match(/[\p{Script=Han}]{2,}/gu) || [];
+  for (const run2 of hanRuns) {
+    for (let i = 0; i + 2 <= run2.length; i++) {
+      const bi = run2.slice(i, i + 2);
+      if (!TOPIC_STOP_22.has(bi)) out.add(bi);
+    }
+  }
+  const kanaRuns = cleaned.match(/[\p{Script=Katakana}\p{Script=Hiragana}]{3,}/gu) || [];
+  for (const k of kanaRuns) out.add(k);
+  const words4 = cleaned.match(/[a-z0-9]{3,}/g) || [];
+  for (const w of words4) if (!TOPIC_STOP_EN2.has(w)) out.add(w);
+  return out;
+}
+function tokenOverlapCount2(a, b) {
+  let n = 0;
+  for (const t2 of a) if (b.has(t2)) n++;
+  return n;
+}
+function topicSlugLocal(raw2) {
+  const base2 = String(raw2 || "").normalize("NFKC").toLowerCase().replace(/[\p{P}\p{S}]+/gu, " ").replace(TOPIC_FILLER_ZH_RE2, " ").replace(/\s+/g, " ").trim();
+  return base2.replace(/[^a-z0-9\u3400-\u9fff\u3040-\u30ff]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "topic";
+}
+function entityUnavailableReason(index, state3, id2, tick2) {
+  for (const bodyId of index.bodyClusterOf(id2)) {
+    const alive = factAt(state3, bodyId, "alive", { tick: tick2 });
+    if (alive.known && alive.value === false) return "dead";
+  }
+  const st = factAt(state3, id2, "status", { tick: tick2 });
+  return st.known ? unavailableStatusReason(st.value) : void 0;
+}
+function isEntityDead(index, state3, id2, tick2) {
+  for (const bodyId of index.bodyClusterOf(id2)) {
+    const alive = factAt(state3, bodyId, "alive", { tick: tick2 });
+    if (alive.known && alive.value === false) return true;
+  }
+  return false;
+}
+function resolveEntityId(index, rawId, kind) {
+  const trimmed = String(rawId || "").trim();
+  if (!trimmed) return null;
+  if (index.entityExists(trimmed)) {
+    const mapped = mapEntityId(index, trimmed);
+    return !kind || index.entityKind(mapped) === kind ? mapped : null;
+  }
+  const one = index.whoOne(trimmed, kind ? { kind } : {});
+  return one ? mapEntityId(index, one) : null;
+}
+function shouldTriggerLivingWorldTick(mode, opts) {
+  if (mode === "off" || opts.nsfwMode || opts.inOtherFrame || opts.continuing) return false;
+  if (mode === "manual") return opts.isLeap;
+  if (opts.isLeap) return true;
+  if (opts.targetTick - opts.lastTick >= LIVING_WORLD_AUTO_DELTA_MIN) return true;
+  return Math.floor(opts.targetTick / DAY) > Math.floor(opts.lastTick / DAY);
+}
+function dormantCatchupCacheKey(clusterKey, repId, anchor, targetTick) {
+  return sha256(JSON.stringify({
+    entityId: repId,
+    mindClusterKey: clusterKey,
+    afterMessageId: anchor.messageId ?? "root",
+    variantId: anchor.variantId,
+    contentHash: anchor.contentHash,
+    dayBucket: Math.floor(targetTick / DAY)
+  }));
+}
+function basisHashForAnchor(manifest, replay2, anchorMessageId) {
+  if (anchorMessageId === null) return replay2.stateHashes[0] ?? "";
+  const idx = manifest.findIndex((m2) => m2.messageId === anchorMessageId);
+  if (idx < 0) return "";
+  const m = manifest[idx];
+  const applied = replay2.applied || [];
+  for (let i = applied.length - 1; i >= 0; i--) {
+    const a = applied[i];
+    if (a.interp.messageId === anchorMessageId && a.interp.variantId === m.variantId && a.interp.contentHash === m.contentHash) {
+      return replay2.stateHashes[a.index] ?? "";
+    }
+  }
+  return replay2.stateHashes[idx] ?? "";
+}
+function reduceLivingWorld(lw, manifest, replay2, nowTick) {
+  const manifestMap = /* @__PURE__ */ new Map();
+  for (let i = 0; i < manifest.length; i++) {
+    manifestMap.set(manifest[i].messageId, { entry: manifest[i], floor: i });
+  }
+  const surviving = [];
+  const rawBatches = lw?.batches || [];
+  for (let i = 0; i < rawBatches.length; i++) {
+    const batch = rawBatches[i];
+    const anchor = batch.anchor;
+    if (!anchor) continue;
+    let floor = -1;
+    if (anchor.messageId === null) {
+      if (batch.basisStateHash) {
+        const expected = basisHashForAnchor(manifest, replay2, null);
+        if (batch.basisStateHash !== expected) continue;
+      }
+    } else {
+      const hit2 = manifestMap.get(anchor.messageId);
+      if (!hit2) continue;
+      if (hit2.entry.variantId !== anchor.variantId || hit2.entry.contentHash !== anchor.contentHash) continue;
+      if (batch.basisStateHash) {
+        const expected = basisHashForAnchor(manifest, replay2, anchor.messageId);
+        if (batch.basisStateHash !== expected) continue;
+      }
+      floor = hit2.floor;
+    }
+    surviving.push({ batch, floor, order: i });
+  }
+  surviving.sort((a, b) => a.floor - b.floor || a.order - b.order);
+  const pulseMap = /* @__PURE__ */ new Map();
+  const agendaMap = /* @__PURE__ */ new Map();
+  const activeBatchIds = /* @__PURE__ */ new Set();
+  let lastTick = null;
+  for (const { batch } of surviving) {
+    activeBatchIds.add(batch.id);
+    if (batch.kind === "evolve") {
+      lastTick = lastTick === null ? batch.tick : Math.max(lastTick, batch.tick);
+    }
+    for (const op of batch.ops || []) {
+      if (op.kind === "upsert_pulse") {
+        const prev = pulseMap.get(op.pulse.id);
+        const next = {
+          ...op.pulse,
+          entityIds: [...op.pulse.entityIds],
+          placeIds: [...op.pulse.placeIds],
+          orgIds: [...op.pulse.orgIds || []],
+          circleScoped: op.pulse.circleScoped ? {
+            ...op.pulse.circleScoped,
+            access: {
+              ...op.pulse.circleScoped.access.orgIds ? { orgIds: [...op.pulse.circleScoped.access.orgIds] } : {},
+              ...op.pulse.circleScoped.access.placeIds ? { placeIds: [...op.pulse.circleScoped.access.placeIds] } : {},
+              ...op.pulse.circleScoped.access.contactIds ? { contactIds: [...op.pulse.circleScoped.access.contactIds] } : {},
+              ...op.pulse.circleScoped.access.roleKeywords ? { roleKeywords: [...op.pulse.circleScoped.access.roleKeywords] } : {}
+            }
+          } : null,
+          publicOpen: op.pulse.publicOpen ? { ...op.pulse.publicOpen } : null,
+          createdTick: prev ? Math.min(prev.createdTick, op.pulse.createdTick) : op.pulse.createdTick
+        };
+        if (prev?.discoveredByPlayer && !next.discoveredByPlayer) {
+          next.discoveredByPlayer = true;
+          next.discoveredAtTick = prev.discoveredAtTick;
+        }
+        pulseMap.set(next.id, next);
+      } else if (op.kind === "archive_pulse") {
+        const prev = pulseMap.get(op.pulseId);
+        if (prev) {
+          pulseMap.set(op.pulseId, {
+            ...prev,
+            stage: "archived",
+            updatedTick: Math.max(prev.updatedTick, batch.tick)
+          });
+        }
+      } else if (op.kind === "discover_pulse") {
+        const prev = pulseMap.get(op.pulseId);
+        if (prev) {
+          pulseMap.set(op.pulseId, {
+            ...prev,
+            discoveredByPlayer: true,
+            discoveredAtTick: prev.discoveredAtTick ?? op.tick
+          });
+        }
+      } else if (op.kind === "upsert_agenda") {
+        agendaMap.set(op.agenda.clusterKey, { ...op.agenda });
+      } else if (op.kind === "retire_agenda") {
+        const prev = agendaMap.get(op.clusterKey);
+        if (prev) {
+          agendaMap.set(op.clusterKey, { ...prev, active: false });
+        }
+      }
+    }
+  }
+  const followedSet = new Set(lw?.prefs?.followedIds || []);
+  const activeCandidates = [];
+  const archivedPulses = [];
+  for (const p of pulseMap.values()) {
+    const expired = p.expiresTick != null && nowTick != null && p.expiresTick <= nowTick;
+    if (!ACTIVE_STAGES.has(p.stage)) {
+      archivedPulses.push(p);
+    } else if (expired) {
+      archivedPulses.push({ ...p, stage: "archived" });
+    } else {
+      activeCandidates.push(p);
+    }
+  }
+  let pulses = activeCandidates;
+  if (activeCandidates.length > PULSE_ACTIVE_MAX) {
+    const evictOrder = [...activeCandidates].sort(
+      (a, b) => Number(followedSet.has(a.id)) - Number(followedSet.has(b.id)) || a.updatedTick - b.updatedTick || a.createdTick - b.createdTick || a.id.localeCompare(b.id)
+    );
+    const overflowCount = activeCandidates.length - PULSE_ACTIVE_MAX;
+    const evictedIds = new Set(evictOrder.slice(0, overflowCount).map((p) => p.id));
+    pulses = [];
+    for (const p of activeCandidates) {
+      if (evictedIds.has(p.id)) archivedPulses.push({ ...p, stage: "archived" });
+      else pulses.push(p);
+    }
+  }
+  pulses.sort((a, b) => b.updatedTick - a.updatedTick || a.id.localeCompare(b.id));
+  archivedPulses.sort((a, b) => b.updatedTick - a.updatedTick || a.id.localeCompare(b.id));
+  const agendas = [...agendaMap.values()].filter((a) => a.active).sort((a, b) => b.lastTick - a.lastTick || a.clusterKey.localeCompare(b.clusterKey)).slice(0, AGENDA_ACTIVE_MAX);
+  const revision = shortHash(hashObject({
+    batches: [...activeBatchIds],
+    pulses: pulses.map((p) => [p.id, p.stage, p.updatedTick, !!p.discoveredByPlayer, p.publicOpen?.scheduledTick ?? null]),
+    archived: archivedPulses.map((p) => [p.id, p.stage, p.updatedTick, !!p.discoveredByPlayer]),
+    agendas: agendas.map((a) => [a.clusterKey, a.entityId, a.lastTick, a.source]),
+    prefs: lw?.prefs ? {
+      f: [...lw.prefs.followedIds || []].sort(),
+      r: [...lw.prefs.readIds || []].sort(),
+      d: [...lw.prefs.dismissedIds || []].sort()
+    } : null
+  }));
+  return { pulses, archivedPulses, agendas, lastTick, activeBatchIds, revision };
+}
+function pruneLivingWorldForBranch(lw, keptMessageIds) {
+  if (!lw) return void 0;
+  return {
+    batches: (lw.batches || []).filter(
+      (b) => b.anchor.messageId === null || keptMessageIds.has(b.anchor.messageId)
+    ),
+    prefs: {
+      followedIds: [...lw.prefs?.followedIds || []],
+      readIds: [...lw.prefs?.readIds || []],
+      dismissedIds: [...lw.prefs?.dismissedIds || []]
+    }
+  };
+}
+function nameTokensForEntity(index, id2) {
+  const parts2 = (n) => [n, ...n.split(/[·・\s]/)].map(normalizeName).filter((k) => k.length >= 2);
+  return uniq(index.allNames(id2).flatMap(parts2));
+}
+function leaksSecretIdentity(text2, index, viewerId) {
+  const raw2 = String(text2 || "");
+  const norm3 = normalizeName(raw2);
+  if (!norm3) return false;
+  const hasRevealCue = IDENTITY_REVEAL_RE.test(raw2);
+  const viewer = viewerId ? mapEntityId(index, viewerId) : null;
+  for (const l of index.identityLinksNow()) {
+    if (l.secrecy === "public") continue;
+    if (viewer && index.knowsIdentityLink(viewer, l.a, l.b)) continue;
+    const namesA = new Set(nameTokensForEntity(index, l.a));
+    const namesB = new Set(nameTokensForEntity(index, l.b));
+    const uniqueA = [...namesA].filter((k) => !namesB.has(k));
+    const uniqueB = [...namesB].filter((k) => !namesA.has(k));
+    if (uniqueA.length && uniqueB.length) {
+      const hitA = uniqueA.some((k) => norm3.includes(k));
+      const hitB = uniqueB.some((k) => norm3.includes(k));
+      if (hitA && hitB) return true;
+    }
+    if (hasRevealCue) {
+      const probeA = uniqueA.length ? uniqueA : [...namesA];
+      const probeB = uniqueB.length ? uniqueB : [...namesB];
+      if (probeA.some((k) => norm3.includes(k)) || probeB.some((k) => norm3.includes(k))) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+function isValidPublicOpen(pub, index) {
+  if (!pub) return false;
+  const medium = String(pub.medium || "").trim();
+  const headline = String(pub.headline || "").trim();
+  const summary = String(pub.summary || "").trim();
+  const basis = String(pub.public_basis ?? pub.publicBasis ?? "").trim();
+  if (!medium || !headline || !summary) return false;
+  if (basis.length < 2) return false;
+  if (SECRET_BASIS_RE.test(basis)) return false;
+  const body2 = `${headline} ${summary}`;
+  if (COVERT_TONE_RE.test(body2) && !PUBLIC_EXPOSURE_RE.test(body2)) return false;
+  if (leaksSecretIdentity(`${medium} ${basis} ${headline} ${summary}`, index, null)) return false;
+  return true;
+}
+function preferGuise(existing, candidate2, isPublic, activeGuiseId) {
+  if (!existing) return candidate2;
+  if (candidate2 === activeGuiseId) return candidate2;
+  if (existing === activeGuiseId) return existing;
+  if ((isPublic.get(candidate2) ?? false) && !(isPublic.get(existing) ?? false)) return candidate2;
+  return existing;
+}
+function computePlayerAccess(index, playerId, profile3, activeGuise, state3 = index.state, opts) {
+  const tick2 = state3.clock.lo;
+  const primaryRaw = playerId ?? profile3?.playerId ?? index.playerId ?? null;
+  const primaryPlayerId = primaryRaw ? mapEntityId(index, primaryRaw) : null;
+  const sourceId = playerIdentitySource(index);
+  const baseIds = uniq([primaryPlayerId, sourceId].filter((x) => !!x));
+  const bodyCluster = uniq(baseIds.flatMap((id2) => index.bodyClusterOf(id2)).map((x) => mapEntityId(index, x)));
+  const mindCluster = uniq(baseIds.flatMap((id2) => index.mindClusterOf(id2)).map((x) => mapEntityId(index, x)));
+  const mindSet = new Set(mindCluster);
+  const bodySet = new Set(bodyCluster);
+  let activeGuiseId = primaryPlayerId;
+  if (activeGuise) {
+    const mappedGuise = mapEntityId(index, activeGuise);
+    if (mindSet.has(mappedGuise) || bodySet.has(mappedGuise)) activeGuiseId = mappedGuise;
+  }
+  const isPublicToActiveGuise = /* @__PURE__ */ new Map();
+  for (const who of mindCluster) {
+    const pub = !activeGuiseId || who === activeGuiseId || index.knowsIdentityLink(null, activeGuiseId, who);
+    isPublicToActiveGuise.set(who, pub);
+  }
+  const orderedMind = [...mindCluster].sort((a, b) => {
+    if (a === activeGuiseId) return -1;
+    if (b === activeGuiseId) return 1;
+    return Number(isPublicToActiveGuise.get(b) ?? false) - Number(isPublicToActiveGuise.get(a) ?? false);
+  });
+  const played = profile3 ? playedProfile(index, profile3) : null;
+  const defaultGuise = primaryPlayerId ?? activeGuiseId ?? orderedMind[0] ?? "";
+  const orgIds = /* @__PURE__ */ new Map();
+  const recordOrg = (rawOrgId, via, role2, leads) => {
+    const oid = mapEntityId(index, rawOrgId);
+    if (!oid) return;
+    const prev = orgIds.get(oid);
+    orgIds.set(oid, {
+      orgId: oid,
+      viaGuiseId: preferGuise(prev?.viaGuiseId, via, isPublicToActiveGuise, activeGuiseId),
+      role: prev?.role || role2 || "",
+      leads: !!(prev?.leads || leads)
+    });
+  };
+  for (const who of orderedMind) {
+    for (const oid of orgsOf(index, who, tick2)) {
+      const leads = factAt(state3, oid, "leader", { tick: tick2 }).value === who;
+      recordOrg(oid, who, "", leads);
+    }
+  }
+  if (played && defaultGuise) {
+    for (const po of playerOrgs(index, played, tick2).filter(isIn)) {
+      recordOrg(po.id, defaultGuise, po.role, po.leads);
+    }
+  }
+  const roleKeywords = /* @__PURE__ */ new Set();
+  const addRoleText = (raw2) => {
+    if (!raw2) return;
+    const whole = normalizeName(raw2);
+    if (whole.length >= 2 && whole.length <= 48) roleKeywords.add(whole);
+    for (const part of String(raw2).split(ROLE_SPLIT_RE)) {
+      const np = normalizeName(part);
+      if (np.length >= 2) roleKeywords.add(np);
+    }
+  };
+  if (played) {
+    addRoleText(played.publicIdentity);
+    for (const r of played.roles || []) {
+      addRoleText(r.role);
+      for (const f of r.from || []) addRoleText(f);
+      for (const b of r.brings || []) addRoleText(b);
+    }
+    for (const rec of played.recognizedBy || []) {
+      addRoleText(rec.who);
+      addRoleText(rec.as);
+    }
+    for (const res of played.resources || []) addRoleText(res);
+  }
+  for (const o of orgIds.values()) {
+    addRoleText(o.role);
+    if (index.entityExists(o.orgId)) addRoleText(index.entityName(o.orgId));
+  }
+  for (const who of orderedMind) {
+    if (index.entityExists(who)) {
+      const es = index.entityState(who, { tick: tick2 });
+      for (const f of es.facts) {
+        if (!ROLE_FACT_PRED_RE.test(f.predicate)) continue;
+        if (typeof f.value === "string") addRoleText(f.value);
+        else if (Array.isArray(f.value)) for (const item3 of f.value) addRoleText(String(item3));
+      }
+      const { setting } = READ_SETTING(index, who);
+      for (const link2 of setting || []) {
+        addRoleText(link2.label);
+        if (index.entityExists(link2.node)) addRoleText(index.entityName(link2.node));
+        else if (link2.node && !/^rt\./.test(link2.node)) addRoleText(link2.node);
+      }
+    }
+  }
+  const placeIds = /* @__PURE__ */ new Map();
+  const addPlace = (rawPlaceId, via) => {
+    const pid = mapEntityId(index, rawPlaceId);
+    if (!pid) return;
+    const prev = placeIds.get(pid);
+    placeIds.set(pid, { viaGuiseId: preferGuise(prev?.viaGuiseId, via, isPublicToActiveGuise, activeGuiseId) });
+    if (index.entityExists(pid)) {
+      const es = index.entityState(pid, { tick: tick2 });
+      for (const parent of es.parents || []) {
+        const parentId = mapEntityId(index, parent.parentId);
+        if (!parentId) continue;
+        const pPrev = placeIds.get(parentId);
+        placeIds.set(parentId, { viaGuiseId: preferGuise(pPrev?.viaGuiseId, via, isPublicToActiveGuise, activeGuiseId) });
+      }
+    }
+  };
+  if (played && defaultGuise) {
+    for (const p of played.places || []) addPlace(p.entityId, defaultGuise);
+    for (const rec of played.recognizedBy || []) {
+      for (const pid of rec.places || []) addPlace(pid, defaultGuise);
+    }
+    for (const k of played.knowers || []) {
+      if (k.level === "exists") continue;
+      for (const pid of k.places || []) addPlace(pid, defaultGuise);
+    }
+  }
+  for (const who of orderedMind) {
+    const loc = factAt(state3, who, "location", { tick: tick2 });
+    if (loc.known && typeof loc.value === "string") addPlace(loc.value, who);
+  }
+  if (opts?.extraPlaces?.length && defaultGuise) {
+    for (const pid of opts.extraPlaces) addPlace(pid, activeGuiseId ?? defaultGuise);
+  }
+  const contactIds = /* @__PURE__ */ new Map();
+  const addContact = (rawContactId, via) => {
+    const cid = mapEntityId(index, rawContactId);
+    if (!cid || mindSet.has(cid)) return;
+    if (index.entityExists(cid) && index.entityKind(cid) !== "person") return;
+    if (isEntityDead(index, state3, cid, tick2)) return;
+    const prev = contactIds.get(cid);
+    contactIds.set(cid, { viaGuiseId: preferGuise(prev?.viaGuiseId, via, isPublicToActiveGuise, activeGuiseId) });
+    if (primaryPlayerId) {
+      for (const peer of index.sameMindPeers(cid)) {
+        const mp = mapEntityId(index, peer);
+        if (!mp || mp === cid || mindSet.has(mp)) continue;
+        if (isEntityDead(index, state3, mp, tick2)) continue;
+        if (index.knowsIdentityLink(primaryPlayerId, cid, mp)) {
+          const pPrev = contactIds.get(mp);
+          contactIds.set(mp, { viaGuiseId: preferGuise(pPrev?.viaGuiseId, via, isPublicToActiveGuise, activeGuiseId) });
+        }
+      }
+    }
+  };
+  for (const who of orderedMind) {
+    for (const { other, rel } of index.relationsOf(who)) {
+      if (!rel.ended) addContact(other, who);
+    }
+  }
+  if (played && defaultGuise) {
+    for (const r of played.relationships || []) {
+      if (!r.ended && r.entityId) addContact(r.entityId, defaultGuise);
+    }
+    for (const k of played.knowers || []) {
+      if (k.entityId && k.level !== "exists") addContact(k.entityId, defaultGuise);
+    }
+  }
+  for (const o of state3.occurrences.values()) {
+    if (o.time.lo > tick2) continue;
+    if (!playerVisible(index, o.visibility, primaryPlayerId)) continue;
+    const parentRec = state3.recordById.get(o.recordId);
+    if (parentRec && !playerVisible(index, parentRec.visibility, primaryPlayerId)) continue;
+    const actorMapped = (o.actors || []).map((a) => mapEntityId(index, a));
+    const affectedMapped = (o.affected || []).map((a) => mapEntityId(index, a));
+    const knowerMapped = (o.visibility.knower_ids || []).map((k) => mapEntityId(index, k));
+    const matchedGuises = o.origin === "bootstrap" ? uniq([...actorMapped, ...knowerMapped]).filter((id2) => mindSet.has(id2)) : uniq([...actorMapped, ...affectedMapped, ...knowerMapped]).filter((id2) => mindSet.has(id2));
+    if (!matchedGuises.length) continue;
+    let via = matchedGuises[0];
+    for (const g of matchedGuises) via = preferGuise(via, g, isPublicToActiveGuise, activeGuiseId);
+    for (const loc of o.locations || []) addPlace(loc, via);
+    if (!o.anonymous) {
+      for (const a of actorMapped) addContact(a, via);
+    }
+    for (const a of affectedMapped) addContact(a, via);
+  }
+  return {
+    playerId: primaryPlayerId,
+    baseIds,
+    mindCluster,
+    bodyCluster,
+    activeGuiseId,
+    isPublicToActiveGuise,
+    orgIds,
+    roleKeywords,
+    placeIds,
+    contactIds
+  };
+}
+function evaluateCircleAccess(circle, access, index, playerId) {
+  if (!circle || !circle.access) return { allowed: false };
+  const reqOrgs = (circle.access.orgIds || []).map((id2) => mapEntityId(index, id2)).filter(Boolean);
+  const reqContacts = (circle.access.contactIds || []).map((id2) => mapEntityId(index, id2)).filter(Boolean);
+  const reqPlaces = (circle.access.placeIds || []).map((id2) => mapEntityId(index, id2)).filter(Boolean);
+  const reqRoles = (circle.access.roleKeywords || []).map((r) => String(r || "").trim()).filter((r) => normalizeName(r).length >= 2);
+  if (!reqOrgs.length && !reqContacts.length && !reqPlaces.length && !reqRoles.length) {
+    return { allowed: false };
+  }
+  const viewer = playerId ?? access.playerId;
+  if (leaksSecretIdentity(`${circle.medium} ${circle.headline} ${circle.summary}`, index, viewer)) {
+    return { allowed: false };
+  }
+  const pickBest = (hits) => {
+    if (!hits.length) return null;
+    hits.sort((a, b) => {
+      const pa = Number(access.isPublicToActiveGuise.get(a.entry.viaGuiseId) ?? true);
+      const pb = Number(access.isPublicToActiveGuise.get(b.entry.viaGuiseId) ?? true);
+      return pb - pa || Number(b.entry.viaGuiseId === access.activeGuiseId) - Number(a.entry.viaGuiseId === access.activeGuiseId);
+    });
+    return hits[0];
+  };
+  const orgHits = reqOrgs.map((id2) => ({ id: id2, entry: access.orgIds.get(id2) })).filter((x) => !!x.entry);
+  const bestOrg = pickBest(orgHits);
+  if (bestOrg) {
+    const name4 = index.entityExists(bestOrg.id) ? index.entityName(bestOrg.id) : bestOrg.id;
+    const covert = !(access.isPublicToActiveGuise.get(bestOrg.entry.viaGuiseId) ?? true);
+    return {
+      allowed: true,
+      reasonKind: "org",
+      reasonLabel: `\u901A\u8FC7\u6240\u5C5E\u7EC4\u7EC7\u300C${name4}\u300D`,
+      viaGuiseId: bestOrg.entry.viaGuiseId,
+      covertToActiveGuise: covert
+    };
+  }
+  const contactHits = reqContacts.map((id2) => ({ id: id2, entry: access.contactIds.get(id2) })).filter((x) => !!x.entry);
+  const bestContact = pickBest(contactHits);
+  if (bestContact) {
+    const name4 = index.entityExists(bestContact.id) ? index.entityName(bestContact.id) : bestContact.id;
+    const covert = !(access.isPublicToActiveGuise.get(bestContact.entry.viaGuiseId) ?? true);
+    return {
+      allowed: true,
+      reasonKind: "contact",
+      reasonLabel: `\u901A\u8FC7\u5DF2\u7ED3\u8BC6\u4EBA\u8109\u300C${name4}\u300D`,
+      viaGuiseId: bestContact.entry.viaGuiseId,
+      covertToActiveGuise: covert
+    };
+  }
+  const placeHits = reqPlaces.map((id2) => ({ id: id2, entry: access.placeIds.get(id2) })).filter((x) => !!x.entry);
+  const bestPlace = pickBest(placeHits);
+  if (bestPlace) {
+    const name4 = index.entityExists(bestPlace.id) ? index.entityName(bestPlace.id) : bestPlace.id;
+    const covert = !(access.isPublicToActiveGuise.get(bestPlace.entry.viaGuiseId) ?? true);
+    return {
+      allowed: true,
+      reasonKind: "place",
+      reasonLabel: `\u5230\u8BBF\u5730\u76D8\u98CE\u58F0\u300C${name4}\u300D`,
+      viaGuiseId: bestPlace.entry.viaGuiseId,
+      covertToActiveGuise: covert
+    };
+  }
+  for (const rawKw of reqRoles) {
+    const kw = normalizeName(rawKw);
+    if (kw.length < 2) continue;
+    for (const rk of access.roleKeywords) {
+      if (rk === kw || rk.includes(kw)) {
+        return {
+          allowed: true,
+          reasonKind: "role",
+          reasonLabel: `\u901A\u8FC7\u8EAB\u4EFD\u5708\u5C42\u300C${rawKw}\u300D`,
+          ...access.activeGuiseId ? { viaGuiseId: access.activeGuiseId } : {},
+          covertToActiveGuise: false
+        };
+      }
+    }
+  }
+  return { allowed: false };
+}
+function buildTopicBlocker(state3, pack2, targetTick, sideLines, avoidedScopes) {
+  const eng = engagementView(state3, pack2, { sideLines });
+  const boundTopics = eng.bindingTopics(targetTick);
+  const avoided = new Set(avoidedScopes || []);
+  const sideById = new Map((sideLines || []).map((s) => [s.id, s]));
+  return (label4, bodyText, actors, orgIds = [], pulseId) => {
+    for (const a of [...actors, ...orgIds]) {
+      if (avoided.has(scopeKey("faction", a))) return `avoided:faction:${a}`;
+    }
+    if (pulseId && avoided.has(scopeKey("storyline", pulseId))) {
+      return `avoided:storyline:${pulseId}`;
+    }
+    const combined = `${label4} ${bodyText}`;
+    const combinedNorm = normalizeName(combined);
+    const combinedTokens = topicTokensLocal(combined);
+    const labelTokens = topicTokensLocal(label4);
+    for (const scope2 of avoided) {
+      if (scope2.startsWith("storyline:")) {
+        const ref = scope2.slice("storyline:".length);
+        const refNorm = normalizeName(ref);
+        if (refNorm.length >= 2 && (combinedNorm.includes(refNorm) || topicSlugLocal(label4) === ref)) {
+          return `avoided:${scope2}`;
+        }
+        const refTokens = topicTokensLocal(ref);
+        if (refTokens.size >= 2 && tokenOverlapCount2(refTokens, combinedTokens) >= 2) {
+          return `avoided:${scope2}`;
+        }
+      } else if (scope2.startsWith("event:")) {
+        const ev = pack2.events.get(scope2.slice("event:".length));
+        if (ev) {
+          const evNorm = normalizeName(ev.title);
+          if (evNorm.length >= 3 && combinedNorm.includes(evNorm)) return `avoided:${scope2}`;
+        }
+      } else if (scope2.startsWith("arc:")) {
+        const arc = pack2.pack.arcs.find((a) => a.id === scope2.slice("arc:".length));
+        if (arc) {
+          const arcNorm = normalizeName(arc.title);
+          if (arcNorm.length >= 3 && combinedNorm.includes(arcNorm)) return `avoided:${scope2}`;
+        }
+      }
+    }
+    const blk = eng.blockedBy(
+      {
+        scopeKind: "storyline",
+        scopeRef: pulseId || topicSlugLocal(label4),
+        scopeLabel: label4,
+        actors: [...actors, ...orgIds]
+      },
+      targetTick
+    );
+    if (blk) return `blockedBy:${blk.scopeLabel || blk.scopeRef}`;
+    for (const bt of boundTopics) {
+      const btNorm = normalizeName(bt.topicLabel);
+      if (btNorm.length >= 3 && combinedNorm.includes(btNorm)) {
+        return `binding_topic:${bt.topicLabel}`;
+      }
+      const btTokens = topicTokensLocal(bt.topicLabel);
+      if (btTokens.size >= 2 && (tokenOverlapCount2(btTokens, labelTokens) >= 2 || tokenOverlapCount2(btTokens, combinedTokens) >= 2)) {
+        return `binding_topic:${bt.topicLabel}`;
+      }
+      for (const evId of bt.linkedEvents) {
+        const ev = pack2.events.get(evId);
+        if (!ev) continue;
+        const evNorm = normalizeName(ev.title);
+        if (evNorm.length >= 3 && combinedNorm.includes(evNorm)) {
+          return `binding_event:${ev.title}`;
+        }
+      }
+      for (const slId of bt.linkedSideLines) {
+        const sl = sideById.get(slId);
+        if (!sl) continue;
+        const slNorm = normalizeName(sl.title);
+        if (slNorm.length >= 3 && combinedNorm.includes(slNorm)) {
+          return `binding_sideline:${sl.title}`;
+        }
+      }
+    }
+    return null;
+  };
+}
+function buildHardGuard(pack2, state3) {
+  const unsettled = pendingHard(pack2, state3);
+  const probes = unsettled.map(({ event }) => {
+    const idNorm = normalizeName(event.id);
+    const titleNorm = normalizeName(event.title);
+    const tail = event.title.split(/[：:]/).slice(-1)[0] || "";
+    const tailNorm = normalizeName(tail);
+    return {
+      id: event.id,
+      title: event.title,
+      idNorm: idNorm.length >= 4 ? idNorm : "",
+      titleNorm: titleNorm.length >= 3 ? titleNorm : "",
+      tailNorm: tailNorm.length >= 4 && tailNorm !== titleNorm ? tailNorm : ""
+    };
+  });
+  return (pulseOrAgendaId, texts) => {
+    if (!probes.length) return null;
+    const norm3 = normalizeName(texts.join(" "));
+    for (const p of probes) {
+      if (pulseOrAgendaId && pulseOrAgendaId === p.id) return `hard_id:${p.id}`;
+      if (p.idNorm && norm3.includes(p.idNorm)) return `hard_id:${p.id}`;
+      if (p.titleNorm && norm3.includes(p.titleNorm)) return `hard_title:${p.title}`;
+      if (p.tailNorm && norm3.includes(p.tailNorm)) return `hard_title:${p.title}`;
+    }
+    return null;
+  };
+}
+function filterLivingWorldOutput(raw2, index, pack2, state3, targetTick, existingReduced, opts) {
+  const ops = [];
+  const dropped = [];
+  const playerId = opts.playerId ? mapEntityId(index, opts.playerId) : index.playerId ? mapEntityId(index, index.playerId) : null;
+  const playerMindSet = new Set(playerId ? index.mindClusterOf(playerId).map((x) => mapEntityId(index, x)) : []);
+  const presentSet = new Set((opts.presentIds || []).map((x) => mapEntityId(index, x)));
+  const isTopicBlocked = buildTopicBlocker(state3, pack2, targetTick, opts.sideLines, opts.avoidedScopes);
+  const hitsHardAnchor = buildHardGuard(pack2, state3);
+  const existingById = /* @__PURE__ */ new Map();
+  for (const p of existingReduced?.pulses || []) existingById.set(p.id, p);
+  const archivedInThisBatch = /* @__PURE__ */ new Set();
+  for (const ep of existingById.values()) {
+    const blocked2 = isTopicBlocked(
+      ep.topicLabel,
+      `${ep.secretTruth} ${ep.publicOpen?.headline || ""} ${ep.circleScoped?.headline || ""}`,
+      ep.entityIds,
+      ep.orgIds,
+      ep.id
+    );
+    if (blocked2) {
+      ops.push({ kind: "archive_pulse", pulseId: ep.id, reason: blocked2 });
+      archivedInThisBatch.add(ep.id);
+    }
+  }
+  if (opts.mode === "catchup") {
+    for (const rp of raw2.pulses || []) {
+      dropped.push(`pulse:${rp.id || "?"}:ignored_in_catchup`);
+    }
+  } else {
+    const seenPulseIds = /* @__PURE__ */ new Set();
+    for (const rp of (raw2.pulses || []).slice(0, 7)) {
+      const id2 = sanitizeText(rp.id, 64);
+      const topicLabel = sanitizeText(rp.topic_label, 80);
+      const secretTruth = sanitizeText(rp.secret_truth, 280);
+      if (!id2 || !topicLabel || !secretTruth) {
+        dropped.push(`pulse:${id2 || "?"}:invalid_fields`);
+        continue;
+      }
+      if (seenPulseIds.has(id2)) {
+        dropped.push(`pulse:${id2}:duplicate`);
+        continue;
+      }
+      seenPulseIds.add(id2);
+      const prev = existingById.get(id2);
+      if (rp.op === "expire" || rp.stage === "archived") {
+        if (prev && !archivedInThisBatch.has(id2)) {
+          ops.push({ kind: "archive_pulse", pulseId: id2, reason: "expired" });
+          archivedInThisBatch.add(id2);
+        }
+        continue;
+      }
+      const liveActors = [];
+      let deadOrUnavailCount = 0;
+      for (const rawEid of (rp.entity_ids || []).slice(0, 8)) {
+        const eid = resolveEntityId(index, rawEid);
+        if (!eid) {
+          dropped.push(`pulse:${id2}:unknown_entity:${rawEid}`);
+          continue;
+        }
+        const why = entityUnavailableReason(index, state3, eid, targetTick);
+        if (why) {
+          deadOrUnavailCount++;
+          dropped.push(`pulse:${id2}:unavailable_actor:${eid}:${why}`);
+          continue;
+        }
+        if (!liveActors.includes(eid)) liveActors.push(eid);
+      }
+      if (rp.op === "spawn" && (rp.entity_ids || []).length > 0 && liveActors.length === 0) {
+        dropped.push(`pulse:${id2}:all_actors_dead_or_unavailable`);
+        continue;
+      }
+      if (rp.op === "spawn" && deadOrUnavailCount > 0 && liveActors.length === 0) {
+        dropped.push(`pulse:${id2}:dead_cast`);
+        continue;
+      }
+      const seenBodies = /* @__PURE__ */ new Set();
+      let bodyConflict = false;
+      for (const eid of liveActors) {
+        const bk = bodyClusterKey(index, eid);
+        if (seenBodies.has(bk)) {
+          bodyConflict = true;
+          break;
+        }
+        seenBodies.add(bk);
+      }
+      if (bodyConflict) {
+        dropped.push(`pulse:${id2}:same_body_colocation`);
+        continue;
+      }
+      const placeIds = [];
+      for (const rawPid of (rp.place_ids || []).slice(0, 4)) {
+        const pid = resolveEntityId(index, rawPid, "place") ?? resolveEntityId(index, rawPid);
+        if (pid && !placeIds.includes(pid)) placeIds.push(pid);
+      }
+      const orgIds = [];
+      for (const rawOid of (rp.org_ids || []).slice(0, 4)) {
+        const oid = resolveEntityId(index, rawOid, "organization");
+        if (oid && !orgIds.includes(oid)) orgIds.push(oid);
+      }
+      const hardHit = hitsHardAnchor(id2, [
+        topicLabel,
+        secretTruth,
+        rp.circle_scoped?.headline || "",
+        rp.circle_scoped?.summary || "",
+        rp.public_open?.headline || "",
+        rp.public_open?.summary || ""
+      ]);
+      if (hardHit) {
+        dropped.push(`pulse:${id2}:${hardHit}`);
+        continue;
+      }
+      const blocked2 = isTopicBlocked(
+        topicLabel,
+        `${secretTruth} ${rp.public_open?.headline || ""} ${rp.public_open?.summary || ""} ${rp.circle_scoped?.headline || ""}`,
+        liveActors,
+        orgIds,
+        id2
+      );
+      if (blocked2) {
+        if (prev && !archivedInThisBatch.has(id2)) {
+          ops.push({ kind: "archive_pulse", pulseId: id2, reason: blocked2 });
+          archivedInThisBatch.add(id2);
+        }
+        dropped.push(`pulse:${id2}:${blocked2}`);
+        continue;
+      }
+      let circleScoped = null;
+      if (rp.circle_scoped) {
+        const cMedium = sanitizeText(rp.circle_scoped.medium, 32);
+        const cHeadline = sanitizeText(rp.circle_scoped.headline, 80);
+        const cSummary = sanitizeText(rp.circle_scoped.summary, 220);
+        const rawAcc = rp.circle_scoped.access || {};
+        const accOrgIds = uniq((rawAcc.org_ids || []).slice(0, 4).map((x) => resolveEntityId(index, x, "organization")).filter((x) => !!x));
+        const accPlaceIds = uniq((rawAcc.place_ids || []).slice(0, 4).map((x) => resolveEntityId(index, x, "place") ?? resolveEntityId(index, x)).filter((x) => !!x));
+        const accContactIds = uniq(
+          (rawAcc.contact_ids || []).slice(0, 4).map((x) => resolveEntityId(index, x, "person")).filter((x) => !!x && !isEntityDead(index, state3, x, targetTick))
+        );
+        const accRoleKeywords = uniq(
+          (rawAcc.role_keywords || []).slice(0, 4).map((x) => sanitizeText(x, 32)).filter((x) => normalizeName(x).length >= 2)
+        );
+        const hasAnyAccess = accOrgIds.length > 0 || accPlaceIds.length > 0 || accContactIds.length > 0 || accRoleKeywords.length > 0;
+        if (!cMedium || !cHeadline || !cSummary || !hasAnyAccess) {
+          dropped.push(`pulse:${id2}:circle_invalid_or_empty_access`);
+        } else if (leaksSecretIdentity(`${cMedium} ${cHeadline} ${cSummary}`, index, playerId)) {
+          dropped.push(`pulse:${id2}:circle_m15_secret_leak`);
+        } else {
+          circleScoped = {
+            medium: cMedium,
+            headline: cHeadline,
+            summary: cSummary,
+            access: {
+              ...accOrgIds.length ? { orgIds: accOrgIds } : {},
+              ...accPlaceIds.length ? { placeIds: accPlaceIds } : {},
+              ...accContactIds.length ? { contactIds: accContactIds } : {},
+              ...accRoleKeywords.length ? { roleKeywords: accRoleKeywords } : {}
+            },
+            ...rp.circle_scoped.anonymous ? { anonymous: true } : {},
+            ...rp.circle_scoped.unverified ? { unverified: true } : {}
+          };
+        }
+      }
+      let publicOpen = null;
+      if (rp.public_open) {
+        const pMedium = sanitizeText(rp.public_open.medium, 32);
+        const pBasis = sanitizeText(rp.public_open.public_basis, 80);
+        const pHeadline = sanitizeText(rp.public_open.headline, 80);
+        const pSummary = sanitizeText(rp.public_open.summary, 220);
+        if (!isValidPublicOpen({ medium: pMedium, public_basis: pBasis, headline: pHeadline, summary: pSummary }, index)) {
+          dropped.push(`pulse:${id2}:public_open_forced_null`);
+        } else {
+          let scheduledTick = null;
+          if (rp.public_open.scheduled_time && Number.isInteger(rp.public_open.scheduled_time.day) && Number.isInteger(rp.public_open.scheduled_time.minute)) {
+            const st = toTick(rp.public_open.scheduled_time);
+            if (st > targetTick && st <= targetTick + PULSE_SCHEDULE_HORIZON_DAYS * DAY) {
+              scheduledTick = st;
+            }
+          }
+          publicOpen = {
+            medium: pMedium,
+            publicBasis: pBasis,
+            headline: pHeadline,
+            summary: pSummary,
+            scheduledTick,
+            ...rp.public_open.anonymous ? { anonymous: true } : {},
+            ...rp.public_open.unverified ? { unverified: true } : {}
+          };
+        }
+      }
+      let expiresTick = null;
+      if (rp.expires_time && Number.isInteger(rp.expires_time.day) && Number.isInteger(rp.expires_time.minute)) {
+        const et = toTick(rp.expires_time);
+        if (et > targetTick) expiresTick = et;
+      }
+      const stage = rp.op === "resolve" ? "resolved" : rp.stage;
+      ops.push({
+        kind: "upsert_pulse",
+        pulse: {
+          id: id2,
+          stage,
+          topicLabel,
+          entityIds: liveActors,
+          placeIds,
+          orgIds,
+          secretTruth,
+          ...prev?.discoveredByPlayer ? { discoveredByPlayer: true, discoveredAtTick: prev.discoveredAtTick } : {},
+          circleScoped,
+          publicOpen,
+          createdTick: prev ? prev.createdTick : targetTick,
+          updatedTick: targetTick,
+          expiresTick
+        }
+      });
+    }
+  }
+  const seenClusters = /* @__PURE__ */ new Set();
+  const agendaCap = opts.mode === "catchup" ? DORMANT_CATCHUP_MAX : AGENDA_ACTIVE_MAX;
+  let emittedAgendas = 0;
+  for (const ra of raw2.agendas || []) {
+    if (emittedAgendas >= agendaCap) {
+      dropped.push(`agenda:${ra.entity_id || "?"}:cap_reached`);
+      continue;
+    }
+    const entityId = resolveEntityId(index, ra.entity_id, "person");
+    if (!entityId) {
+      dropped.push(`agenda:${ra.entity_id || "?"}:unknown_or_non_person`);
+      continue;
+    }
+    if (playerMindSet.has(entityId)) {
+      dropped.push(`agenda:${entityId}:player_cluster`);
+      continue;
+    }
+    const unavail = entityUnavailableReason(index, state3, entityId, targetTick);
+    if (unavail) {
+      dropped.push(`agenda:${entityId}:unavailable:${unavail}`);
+      continue;
+    }
+    const clusterKey = mindClusterKey(index, entityId);
+    if (seenClusters.has(clusterKey)) {
+      dropped.push(`agenda:${entityId}:duplicate_mind_cluster`);
+      continue;
+    }
+    const goal = sanitizeText(ra.goal, 140);
+    const progress = sanitizeText(ra.progress, 160);
+    const nextMove = sanitizeText(ra.next_move, 140);
+    const expectedBeat = sanitizeText(ra.expected_beat, 140);
+    const publicSummaryClean = ra.public_summary == null ? "" : sanitizeText(ra.public_summary, 140);
+    let publicSummary = publicSummaryClean || null;
+    const privatePlan = sanitizeText(ra.private_plan, 160);
+    if (!goal || !progress || !nextMove || !expectedBeat) {
+      dropped.push(`agenda:${entityId}:invalid_fields`);
+      continue;
+    }
+    if (publicSummary && leaksSecretIdentity(publicSummary, index, null)) {
+      publicSummary = null;
+      dropped.push(`agenda:${entityId}:public_summary_m15_scrub`);
+    }
+    const hardHit = hitsHardAnchor(null, [goal, progress, nextMove, expectedBeat, publicSummary || "", privatePlan]);
+    if (hardHit) {
+      dropped.push(`agenda:${entityId}:${hardHit}`);
+      continue;
+    }
+    const blocked2 = isTopicBlocked(
+      goal,
+      `${progress} ${nextMove} ${expectedBeat} ${publicSummary || ""} ${privatePlan}`,
+      [entityId],
+      []
+    );
+    if (blocked2) {
+      dropped.push(`agenda:${entityId}:${blocked2}`);
+      continue;
+    }
+    let locationId = ra.location_id ? resolveEntityId(index, ra.location_id, "place") ?? resolveEntityId(index, ra.location_id) : null;
+    if (locationId) {
+      const sameBodyPeers2 = index.sameBodyPeers(entityId).map((x) => mapEntityId(index, x));
+      const presentPeers = sameBodyPeers2.filter((p) => presentSet.has(p));
+      if (presentPeers.length > 0) {
+        const matchesPresentPeerLoc = presentPeers.some((p) => {
+          const f = factAt(state3, p, "location", { tick: targetTick });
+          return f.known && typeof f.value === "string" && mapEntityId(index, f.value) === locationId;
+        });
+        if (!matchesPresentPeerLoc) {
+          locationId = null;
+          dropped.push(`agenda:${entityId}:same_body_location_cleared`);
+        }
+      }
+    }
+    seenClusters.add(clusterKey);
+    emittedAgendas++;
+    ops.push({
+      kind: "upsert_agenda",
+      agenda: {
+        clusterKey,
+        entityId,
+        goal,
+        progress,
+        nextMove,
+        expectedBeat,
+        publicSummary,
+        privatePlan,
+        locationId,
+        lastTick: targetTick,
+        active: true,
+        source: opts.mode === "catchup" ? "catchup" : "evolve"
+      }
+    });
+  }
+  return { ops, dropped };
+}
+function projectSinglePulse(pulse, access, index, opts, followedSet, readSet, dismissedSet) {
+  const viewerId = opts.playerId ?? access.playerId;
+  const validPublic = pulse.publicOpen && isValidPublicOpen(pulse.publicOpen, index) ? pulse.publicOpen : null;
+  const circleRes = evaluateCircleAccess(pulse.circleScoped, access, index, viewerId);
+  let visibilityTier = "silent";
+  let medium = null;
+  let headline = "";
+  let summary = "";
+  let publicBasis;
+  let accessKind;
+  let accessLabel;
+  let viaGuiseId;
+  let covertToActiveGuise = false;
+  let anonymous;
+  let unverified;
+  if (circleRes.allowed && pulse.circleScoped) {
+    visibilityTier = "circle";
+    medium = pulse.circleScoped.medium;
+    headline = pulse.circleScoped.headline;
+    summary = pulse.circleScoped.summary;
+    accessKind = circleRes.reasonKind;
+    accessLabel = circleRes.reasonLabel;
+    viaGuiseId = circleRes.viaGuiseId;
+    covertToActiveGuise = !!circleRes.covertToActiveGuise;
+    anonymous = pulse.circleScoped.anonymous;
+    unverified = pulse.circleScoped.unverified;
+  } else if (validPublic) {
+    visibilityTier = "public";
+    medium = validPublic.medium;
+    headline = validPublic.headline;
+    summary = validPublic.summary;
+    publicBasis = validPublic.publicBasis;
+    accessKind = "public";
+    accessLabel = "\u516C\u5F00\u6D88\u606F";
+    covertToActiveGuise = false;
+    anonymous = validPublic.anonymous;
+    unverified = validPublic.unverified;
+  }
+  const dismissed = dismissedSet.has(pulse.id);
+  if (!opts.spoilers) {
+    if (dismissed && !opts.includeDismissed) return null;
+    if (visibilityTier === "silent" && !pulse.discoveredByPlayer) return null;
+    if (visibilityTier === "silent" && pulse.discoveredByPlayer) {
+      headline = pulse.topicLabel;
+      summary = pulse.secretTruth;
+      accessLabel = "\u4EB2\u5386\u771F\u76F8";
+    }
+  } else {
+    if (visibilityTier === "silent") {
+      headline = pulse.publicOpen?.headline || pulse.circleScoped?.headline || pulse.topicLabel;
+      summary = pulse.publicOpen?.summary || pulse.circleScoped?.summary || pulse.secretTruth;
+      medium = pulse.publicOpen?.medium || pulse.circleScoped?.medium || null;
+      accessLabel = "\u6697\u7EBF\u672A\u663E\uFF08\u5267\u900F\u89C6\u56FE\uFF09";
+    }
+  }
+  const out = {
+    id: pulse.id,
+    stage: pulse.stage,
+    topicLabel: pulse.topicLabel,
+    entityIds: [...pulse.entityIds],
+    placeIds: [...pulse.placeIds],
+    orgIds: [...pulse.orgIds],
+    visibilityTier,
+    medium,
+    headline,
+    summary,
+    ...publicBasis ? { publicBasis } : {},
+    scheduledTick: validPublic?.scheduledTick ?? null,
+    expiresTick: pulse.expiresTick,
+    createdTick: pulse.createdTick,
+    updatedTick: pulse.updatedTick,
+    ...anonymous ? { anonymous: true } : {},
+    ...unverified ? { unverified: true } : {},
+    ...accessKind ? { accessKind } : {},
+    ...accessLabel ? { accessLabel } : {},
+    ...viaGuiseId ? { viaGuiseId } : {},
+    covertToActiveGuise,
+    followed: followedSet.has(pulse.id),
+    read: readSet.has(pulse.id),
+    dismissed
+  };
+  if (opts.spoilers || pulse.discoveredByPlayer) {
+    out.secretTruth = pulse.secretTruth;
+    if (pulse.discoveredByPlayer) out.discoveredByPlayer = true;
+  }
+  if (opts.spoilers) {
+    out.circleScoped = pulse.circleScoped;
+    out.publicOpen = pulse.publicOpen;
+  }
+  return out;
+}
+function projectLivingWorldView(reduced, access, index, opts) {
+  if (opts.mode === "off") {
+    return {
+      mode: "off",
+      revision: reduced.revision,
+      lastTick: reduced.lastTick,
+      unreadCount: 0,
+      pulses: [],
+      archivedPulses: [],
+      agendas: []
+    };
+  }
+  const followedSet = new Set(opts.prefs?.followedIds || []);
+  const readSet = new Set(opts.prefs?.readIds || []);
+  const dismissedSet = new Set(opts.prefs?.dismissedIds || []);
+  const pulses = [];
+  for (const p of reduced.pulses) {
+    const view = projectSinglePulse(p, access, index, opts, followedSet, readSet, dismissedSet);
+    if (view) pulses.push(view);
+  }
+  const archivedPulses = [];
+  for (const p of reduced.archivedPulses) {
+    const view = projectSinglePulse(p, access, index, opts, followedSet, readSet, dismissedSet);
+    if (view) archivedPulses.push(view);
+  }
+  const unreadCount = pulses.filter((p) => !p.read && !p.dismissed).length;
+  const agendas = [];
+  for (const a of reduced.agendas) {
+    const entityName = index.entityExists(a.entityId) ? index.entityName(a.entityId) : a.entityId;
+    const safePublicSummary = a.publicSummary && !leaksSecretIdentity(a.publicSummary, index, null) ? a.publicSummary : null;
+    if (!opts.spoilers) {
+      if (!safePublicSummary) continue;
+      agendas.push({
+        clusterKey: a.clusterKey,
+        entityId: a.entityId,
+        entityName,
+        publicSummary: safePublicSummary,
+        locationId: null,
+        locationName: null,
+        lastTick: a.lastTick,
+        source: a.source
+      });
+    } else {
+      const locationName = a.locationId && index.entityExists(a.locationId) ? index.entityName(a.locationId) : a.locationId;
+      agendas.push({
+        clusterKey: a.clusterKey,
+        entityId: a.entityId,
+        entityName,
+        publicSummary: a.publicSummary,
+        locationId: a.locationId,
+        locationName,
+        lastTick: a.lastTick,
+        source: a.source,
+        goal: a.goal,
+        progress: a.progress,
+        nextMove: a.nextMove,
+        expectedBeat: a.expectedBeat,
+        privatePlan: a.privatePlan
+      });
+    }
+  }
+  return {
+    mode: opts.mode,
+    revision: reduced.revision,
+    lastTick: reduced.lastTick,
+    unreadCount,
+    pulses,
+    archivedPulses,
+    agendas
+  };
+}
+function selectVisibleRumorsForContext(reduced, access, index, opts = {}) {
+  const limit2 = opts.limit ?? 2;
+  if (limit2 <= 0) return [];
+  const tick2 = opts.tick ?? index.state.clock.lo;
+  const viewerId = opts.playerId ?? access.playerId;
+  const followedSet = new Set(opts.prefs?.followedIds || []);
+  const dismissedSet = new Set(opts.prefs?.dismissedIds || []);
+  const isTopicBlocked = buildTopicBlocker(index.state, index.pack, tick2, opts.sideLines, opts.avoidedScopes);
+  const candidates3 = [];
+  for (const p of reduced.pulses) {
+    if (!ACTIVE_STAGES.has(p.stage)) continue;
+    if (dismissedSet.has(p.id)) continue;
+    if (isTopicBlocked(p.topicLabel, `${p.secretTruth} ${p.publicOpen?.headline || ""} ${p.circleScoped?.headline || ""}`, p.entityIds, p.orgIds, p.id)) {
+      continue;
+    }
+    const validPublic = p.publicOpen && isValidPublicOpen(p.publicOpen, index) ? p.publicOpen : null;
+    const circleRes = evaluateCircleAccess(p.circleScoped, access, index, viewerId);
+    if (circleRes.allowed && !circleRes.covertToActiveGuise && p.circleScoped) {
+      candidates3.push({
+        pulseId: p.id,
+        stage: p.stage,
+        topicLabel: p.topicLabel,
+        medium: p.circleScoped.medium,
+        headline: p.circleScoped.headline,
+        summary: p.circleScoped.summary,
+        followed: followedSet.has(p.id),
+        visibilityTier: "circle",
+        accessLabel: circleRes.reasonLabel || "\u5708\u5C42\u98CE\u58F0",
+        scheduledTick: validPublic?.scheduledTick ?? null,
+        _updatedTick: p.updatedTick
+      });
+    } else if (validPublic) {
+      candidates3.push({
+        pulseId: p.id,
+        stage: p.stage,
+        topicLabel: p.topicLabel,
+        medium: validPublic.medium,
+        headline: validPublic.headline,
+        summary: validPublic.summary,
+        followed: followedSet.has(p.id),
+        visibilityTier: "public",
+        accessLabel: "\u516C\u5F00\u6D88\u606F",
+        scheduledTick: validPublic.scheduledTick,
+        _updatedTick: p.updatedTick
+      });
+    }
+  }
+  candidates3.sort(
+    (a, b) => Number(b.followed) - Number(a.followed) || STAGE_PRIORITY[b.stage] - STAGE_PRIORITY[a.stage] || b._updatedTick - a._updatedTick || a.pulseId.localeCompare(b.pulseId)
+  );
+  return candidates3.slice(0, limit2).map(({ _updatedTick: _ignored, ...item3 }) => item3);
+}
+function selectSceneAgendasForContext(reduced, index, opts) {
+  const limit2 = opts.limit ?? 3;
+  if (limit2 <= 0) return [];
+  const tick2 = opts.tick ?? index.state.clock.lo;
+  const playerId = opts.playerId ? mapEntityId(index, opts.playerId) : index.playerId ? mapEntityId(index, index.playerId) : null;
+  const playerMindSet = new Set(playerId ? index.mindClusterOf(playerId).map((x) => mapEntityId(index, x)) : []);
+  const isTopicBlocked = buildTopicBlocker(index.state, index.pack, tick2, opts.sideLines, opts.avoidedScopes);
+  const sceneClusters = /* @__PURE__ */ new Map();
+  for (const rawId of opts.sceneIds || []) {
+    const id2 = mapEntityId(index, rawId);
+    if (!id2 || playerMindSet.has(id2)) continue;
+    const ck = mindClusterKey(index, id2);
+    if (!sceneClusters.has(ck)) sceneClusters.set(ck, id2);
+  }
+  const mentionedClusters = /* @__PURE__ */ new Map();
+  for (const rawId of opts.mentionedIds || []) {
+    const id2 = mapEntityId(index, rawId);
+    if (!id2 || playerMindSet.has(id2)) continue;
+    const ck = mindClusterKey(index, id2);
+    if (!mentionedClusters.has(ck)) mentionedClusters.set(ck, id2);
+  }
+  const hits = [];
+  for (const a of reduced.agendas) {
+    if (!a.active) continue;
+    const ck = a.clusterKey || mindClusterKey(index, a.entityId);
+    const inSceneId = sceneClusters.get(ck);
+    const mentionedId = mentionedClusters.get(ck);
+    if (!inSceneId && !mentionedId) continue;
+    if (playerMindSet.has(mapEntityId(index, a.entityId))) continue;
+    if (entityUnavailableReason(index, index.state, a.entityId, tick2)) continue;
+    if (isTopicBlocked(a.goal, `${a.progress} ${a.nextMove} ${a.expectedBeat} ${a.publicSummary || ""} ${a.privatePlan}`, [a.entityId], [])) {
+      continue;
+    }
+    const matchedEntityId = inSceneId || mentionedId || a.entityId;
+    hits.push({
+      clusterKey: ck,
+      entityId: a.entityId,
+      entityName: index.entityExists(a.entityId) ? index.entityName(a.entityId) : a.entityId,
+      matchedEntityId,
+      goal: a.goal,
+      progress: a.progress,
+      nextMove: a.nextMove,
+      expectedBeat: a.expectedBeat,
+      publicSummary: a.publicSummary,
+      privatePlan: a.privatePlan,
+      locationId: a.locationId,
+      lastTick: a.lastTick,
+      source: a.source,
+      _inScene: !!inSceneId
+    });
+  }
+  hits.sort(
+    (a, b) => Number(b._inScene) - Number(a._inScene) || b.lastTick - a.lastTick || a.clusterKey.localeCompare(b.clusterKey)
+  );
+  return hits.slice(0, limit2).map(({ _inScene: _ignored, ...item3 }) => item3);
+}
+function selectLivingWorldDockBeats(reduced, access, index, opts = {}) {
+  const tick2 = opts.tick ?? index.state.clock.lo;
+  const followedSet = new Set(opts.prefs?.followedIds || []);
+  const dismissedSet = new Set(opts.prefs?.dismissedIds || []);
+  const isTopicBlocked = buildTopicBlocker(index.state, index.pack, tick2, opts.sideLines, opts.avoidedScopes);
+  const beats = [];
+  for (const p of reduced.pulses) {
+    if (!ACTIVE_STAGES.has(p.stage)) continue;
+    if (dismissedSet.has(p.id)) continue;
+    if (!p.publicOpen || p.publicOpen.scheduledTick == null) continue;
+    if (!isValidPublicOpen(p.publicOpen, index)) continue;
+    if (isTopicBlocked(p.topicLabel, `${p.secretTruth} ${p.publicOpen.headline} ${p.publicOpen.summary}`, p.entityIds, p.orgIds, p.id)) {
+      continue;
+    }
+    void access;
+    beats.push({
+      pulseId: p.id,
+      scheduledTick: p.publicOpen.scheduledTick,
+      headline: p.publicOpen.headline,
+      medium: p.publicOpen.medium,
+      ...followedSet.has(p.id) ? { followed: true } : {}
+    });
+  }
+  beats.sort((a, b) => a.scheduledTick - b.scheduledTick || Number(!!b.followed) - Number(!!a.followed) || a.pulseId.localeCompare(b.pulseId));
+  return beats;
+}
+function collectKnownAcquaintances(index, profile3, existingReduced, opts) {
+  const state3 = index.state;
+  const tick2 = opts.tick ?? state3.clock.lo;
+  const primaryRaw = opts.playerId ?? profile3?.playerId ?? index.playerId ?? null;
+  const primaryPlayerId = primaryRaw ? mapEntityId(index, primaryRaw) : null;
+  const playerMind = primaryPlayerId ? index.mindClusterOf(primaryPlayerId).map((x) => mapEntityId(index, x)) : [];
+  const playerMindSet = new Set(playerMind);
+  const played = profile3 ? playedProfile(index, profile3) : null;
+  const prevAgendaByCluster = /* @__PURE__ */ new Map();
+  for (const a of existingReduced?.agendas || []) {
+    prevAgendaByCluster.set(a.clusterKey, a);
+  }
+  const candidatesByCluster = /* @__PURE__ */ new Map();
+  const touch = (rawId, relation, directRel, weight, playSeq = -1) => {
+    const id2 = mapEntityId(index, rawId);
+    if (!id2 || playerMindSet.has(id2)) return;
+    if (!index.entityExists(id2) || index.entityKind(id2) !== "person") return;
+    if (entityUnavailableReason(index, state3, id2, tick2)) return;
+    const ck = mindClusterKey(index, id2);
+    const members = uniq(index.mindClusterOf(id2).map((x) => mapEntityId(index, x)));
+    if (members.some((m) => playerMindSet.has(m))) return;
+    const entry2 = candidatesByCluster.get(ck) || {
+      members,
+      repScores: /* @__PURE__ */ new Map(),
+      relation: "",
+      hasDirectRel: false,
+      playSeq: -1
+    };
+    entry2.repScores.set(id2, (entry2.repScores.get(id2) ?? 0) + weight);
+    if (relation && !entry2.relation) entry2.relation = relation;
+    if (directRel) entry2.hasDirectRel = true;
+    if (playSeq > entry2.playSeq) entry2.playSeq = playSeq;
+    candidatesByCluster.set(ck, entry2);
+  };
+  for (const who of playerMind) {
+    for (const { other, rel } of index.relationsOf(who)) {
+      if (!rel.ended) touch(other, rel.bond || "", true, 30);
+    }
+  }
+  if (played) {
+    for (const r of played.relationships || []) {
+      if (!r.ended && r.entityId) touch(r.entityId, r.relation || "", true, 25);
+    }
+    for (const k of played.knowers || []) {
+      if (k.entityId && k.level !== "exists") touch(k.entityId, k.about || "", false, 10);
+    }
+    const links = playLinks(index, played, 40);
+    links.forEach((lid, idx) => {
+      if (index.entityKind(lid) === "person") touch(lid, "", false, 15, links.length - idx);
+    });
+  }
+  const lastSeenByCluster = /* @__PURE__ */ new Map();
+  for (const o of state3.occurrences.values()) {
+    if (o.time.lo > tick2) continue;
+    if (o.origin === "bootstrap") continue;
+    if (!playerVisible(index, o.visibility, primaryPlayerId)) continue;
+    const involved = uniq([
+      ...o.anonymous ? [] : o.actors || [],
+      ...o.affected || []
+    ]).map((x) => mapEntityId(index, x));
+    const hasPlayer = involved.some((id2) => playerMindSet.has(id2));
+    for (const id2 of involved) {
+      if (playerMindSet.has(id2)) continue;
+      if (!index.entityExists(id2) || index.entityKind(id2) !== "person") continue;
+      const ck = mindClusterKey(index, id2);
+      const prev = lastSeenByCluster.get(ck);
+      if (prev === void 0 || o.time.hi > prev) lastSeenByCluster.set(ck, o.time.hi);
+      if (hasPlayer) touch(id2, "", false, 12, o.seq);
+    }
+  }
+  const out = [];
+  for (const [ck, info] of candidatesByCluster) {
+    const repId = [...info.repScores.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] || info.members[0];
+    const prevAgenda = prevAgendaByCluster.get(ck) || null;
+    const occSeen = lastSeenByCluster.get(ck);
+    let lastSeenTick = occSeen ?? null;
+    if (prevAgenda && (lastSeenTick === null || prevAgenda.lastTick > lastSeenTick)) {
+      lastSeenTick = prevAgenda.lastTick;
+    }
+    out.push({
+      clusterKey: ck,
+      members: info.members,
+      repId,
+      relation: info.relation,
+      lastSeenTick,
+      playSeq: info.playSeq,
+      hasDirectRel: info.hasDirectRel,
+      prevAgenda
+    });
+  }
+  return out;
+}
+function selectActiveAcquaintances(index, profile3, existingReduced, opts = {}) {
+  const limit2 = opts.limit ?? AGENDA_ACTIVE_MAX;
+  if (limit2 <= 0) return [];
+  const tick2 = opts.tick ?? index.state.clock.lo;
+  const presentClusters = new Set(
+    (opts.presentIds || []).map((id2) => mindClusterKey(index, mapEntityId(index, id2)))
+  );
+  const all = collectKnownAcquaintances(index, profile3, existingReduced, {
+    playerId: opts.playerId,
+    tick: tick2
+  }).filter((c) => !presentClusters.has(c.clusterKey));
+  all.sort(
+    (a, b) => Number(!!b.prevAgenda) - Number(!!a.prevAgenda) || Number(b.hasDirectRel) - Number(a.hasDirectRel) || b.playSeq - a.playSeq || (b.lastSeenTick ?? -Infinity) - (a.lastSeenTick ?? -Infinity) || a.clusterKey.localeCompare(b.clusterKey)
+  );
+  return all.slice(0, limit2).map((c) => ({
+    clusterKey: c.clusterKey,
+    repId: c.repId,
+    name: index.entityName(c.repId),
+    otherIdentities: c.members.filter((m) => m !== c.repId),
+    relation: c.relation,
+    lastSeenTick: c.lastSeenTick,
+    absentMinutes: c.lastSeenTick != null ? Math.max(0, tick2 - c.lastSeenTick) : null,
+    prevAgenda: c.prevAgenda
+  }));
+}
+function selectDormantCatchupTargets(index, profile3, existingReduced, opts) {
+  const limit2 = Math.min(opts.limit ?? DORMANT_CATCHUP_MAX, DORMANT_CATCHUP_MAX);
+  if (limit2 <= 0) return [];
+  const activeSet = opts.activeClusterKeys ? new Set(opts.activeClusterKeys) : new Set((existingReduced?.agendas || []).filter((a) => a.active).map((a) => a.clusterKey));
+  const sceneClusters = new Set(
+    (opts.sceneIds || []).map((id2) => mindClusterKey(index, mapEntityId(index, id2)))
+  );
+  const mentionedClusters = new Set(
+    (opts.mentionedIds || []).map((id2) => mindClusterKey(index, mapEntityId(index, id2)))
+  );
+  const all = collectKnownAcquaintances(index, profile3, existingReduced, {
+    playerId: opts.playerId,
+    tick: opts.targetTick
+  });
+  const eligible2 = [];
+  for (const c of all) {
+    if (activeSet.has(c.clusterKey)) continue;
+    const reentering = sceneClusters.has(c.clusterKey);
+    const mentioned = mentionedClusters.has(c.clusterKey);
+    if (!reentering && !mentioned) continue;
+    const baseline = c.lastSeenTick ?? opts.startTick ?? index.pack.coverage.start;
+    const absentMin = opts.targetTick - baseline;
+    if (absentMin < DORMANT_ABSENCE_MIN) continue;
+    eligible2.push({ ...c, reentering, absentMin });
+  }
+  eligible2.sort(
+    (a, b) => Number(b.reentering) - Number(a.reentering) || b.absentMin - a.absentMin || a.clusterKey.localeCompare(b.clusterKey)
+  );
+  return eligible2.slice(0, limit2).map((c) => ({
+    clusterKey: c.clusterKey,
+    repId: c.repId,
+    name: index.entityName(c.repId),
+    otherIdentities: c.members.filter((m) => m !== c.repId),
+    relation: c.relation,
+    lastSeenTick: c.lastSeenTick,
+    absentMinutes: c.absentMin,
+    prevAgenda: c.prevAgenda
+  }));
+}
+
 // src/core/runtime/ooc.ts
 var OPEN = { "(": ")", "\uFF08": "\uFF09", "[": "]", "\u3010": "\u3011", "{": "}", "<": ">", "\u3008": "\u3009", "\u300A": "\u300B" };
 var CLOSERS = new Set(Object.values(OPEN));
@@ -59018,7 +62991,7 @@ function candidateId(index, x) {
   if (index.entityExists(x) || index.pack.events.has(x) || index.state.occurrences.has(x)) return x;
   return index.whoOne(x.replace(/[-_.]+/g, " ").trim());
 }
-var TASK_LABEL = { extract_user: "reading the player message", discover: "finding references", evaluate: "checking consistency", plan: "planning", adjudicate: "offscreen events", impact: "impact check", profile: "reading the Persona", integrate: "how the world reacts to the player", foreknow: "what the people with you have planned", leap: "planning the time leap", world_check: "checking the lorebook against this game", mind: "what the people here think and plan", relate: "how the relations change", combat: "judging the fight", combat_fill: "what the fighters are", combat_who: "who the fighters are", persona_abilities: "reading what your character can do", world_changes: "reading this game world changes", world_confirm: "a second look at a rewrite of this game world" };
+var TASK_LABEL = { extract_user: "reading the player message", discover: "finding references", evaluate: "checking consistency", plan: "planning", adjudicate: "offscreen events", impact: "impact check", profile: "reading the Persona", integrate: "how the world reacts to the player", foreknow: "what the people with you have planned", leap: "planning the time leap", world_check: "checking the lorebook against this game", mind: "what the people here think and plan", relate: "how the relations change", combat: "judging the fight", combat_fill: "what the fighters are", combat_who: "who the fighters are", persona_abilities: "reading what your character can do", world_changes: "reading this game world changes", world_confirm: "a second look at a rewrite of this game world", living_world: "\u6D3B\u4E16\u754C\u6F14\u5316" };
 var formatUsd = (v) => `$${v < 0.1 ? v.toFixed(4) : v < 10 ? v.toFixed(3) : v.toFixed(2)}`;
 var replyChars = (text2) => String(text2 || "").replace(/\s+/g, "").length;
 var LOCAL_LORE_MUTE_REASON = "\u672C\u5C40\u4E16\u754C\u4E66\u6279\u91CF\u5C4F\u853D";
@@ -59050,7 +63023,8 @@ var DEFAULT_SETTINGS = {
   combatBudgetChars: 9e3,
   orderLookahead: 2,
   alignmentLookahead: 2,
-  narrativePacing: DEFAULT_NARRATIVE_PACING
+  narrativePacing: DEFAULT_NARRATIVE_PACING,
+  livingWorldMode: DEFAULT_LIVING_WORLD_MODE
 };
 var CORE_PREDICATES = [
   { id: "alive", description: "Whether a character is alive.", value_type: "boolean" },
@@ -59268,8 +63242,10 @@ var CanonEngine = class _CanonEngine {
     return !!c && c.enabled && !this.host.isGroup();
   }
   editingWorkshop = false;
+  livingWorldBusy = false;
+  turnLivingWorldRecall = null;
   isBusy() {
-    return !!this.opActive || this.editingWorkshop;
+    return !!this.opActive || this.editingWorkshop || this.livingWorldBusy;
   }
   /** Isolated replay. The shadow host cannot publish, access credentials or save a chat. */
   async previewWorkshop(data, entries, model, signal) {
@@ -59661,8 +63637,10 @@ var CanonEngine = class _CanonEngine {
         delete c.alignmentVersion;
         delete c.alignmentReview;
         delete c.playerIdentity;
+        const kept = new Set(this.host.readTranscript().map((e) => e.messageId));
+        if (c.livingWorld) c.livingWorld = pruneLivingWorldForBranch(c.livingWorld, kept);
+        c.livingWorldCache = void 0;
         if (c.checkpointRoot) {
-          const kept = new Set(this.host.readTranscript().map((e) => e.messageId));
           if (c.assetJournal) c.assetJournal = c.assetJournal.filter((b) => kept.has(b.anchor.messageId));
           if (c.manualRecords) c.manualRecords = c.manualRecords.filter((m) => !m.afterMessageId || kept.has(m.afterMessageId));
           if (c.playerProfiles) c.playerProfiles = c.playerProfiles.filter((p) => !p.afterMessageId || kept.has(p.afterMessageId));
@@ -60418,13 +64396,21 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
       log: (l) => this.debugLog("task", l)
     });
   }
-  async planMinds(index, retrieval, context2, userEntry, prevGm, playerName, involved, signal, operationId) {
+  async planMinds(index, retrieval, context2, userEntry, prevGm, playerName, involved, signal, operationId, offscreenAgendas) {
     const userText = this.ooc(userEntry.text).story;
     const named2 = /* @__PURE__ */ new Set([...index.scanEntities(userText).map((m) => m.id), ...involved]);
     const people = selectMindPlanTargets(index, retrieval, named2);
     if (!people.length) return "";
     const allLinks = index.identityLinksNow();
     const inScene = (id2) => !!retrieval.entities.get(id2)?.has("scene");
+    const agendaByCluster = /* @__PURE__ */ new Map();
+    for (const a of offscreenAgendas || []) {
+      if (!a.active) continue;
+      const ck = a.clusterKey || mindClusterKey(index, a.entityId);
+      if (!agendaByCluster.has(ck)) {
+        agendaByCluster.set(ck, { goal: a.goal, progress: a.progress, nextMove: a.nextMove, privatePlan: a.privatePlan });
+      }
+    }
     try {
       const out = await this.withTimeout(callStructured(this.host.model, "mind", analysisPrompt(this.host.promptPolicy?.(), "mind"), {
         people: people.map(({ id: id2, mind: mind2, cluster }) => {
@@ -60446,13 +64432,15 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
               ...on ? { nature: [on.habits, on.uses, on.limits].filter(Boolean).join(" ") } : {}
             };
           });
+          const agenda = agendaByCluster.get(mindClusterKey(index, id2));
           return {
             id: id2,
             name: index.entityName(id2),
             description: index.pack.entities.get(id2)?.static_description || index.state.runtimeEntities.get(id2)?.description || "",
             mind: { deliberation: DELIBERATION_TEXT[mind2.deliberation], sharpness: mind2.sharpness, ...Object.fromEntries(MIND_FIELDS.filter(([k]) => mind2[k]?.trim()).map(([k, label4]) => [label4, mind2[k].trim()])) },
             ...n ? { nature: [n.habits, n.uses, n.limits].filter(Boolean).join(" ") } : {},
-            ...otherIdentities.length ? { other_identities: otherIdentities } : {}
+            ...otherIdentities.length ? { other_identities: otherIdentities } : {},
+            ...agenda ? { offscreen_agenda: agenda } : {}
           };
         }),
         context: context2(),
@@ -60615,6 +64603,20 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
       evalCondition: (cond) => evalCondition(cond, st, index.pack, { tick: now }) === true,
       isUnavailable: (who) => this.entityUnavailable(index, now, who)
     }) : void 0;
+    let livingWorldBeats;
+    if (this.livingWorldMode() !== "off" && !c.nsfwMode) {
+      const reduced = reduceLivingWorld(c.livingWorld, c.manifest, this.current.replay, now);
+      const extraPlaces = this.visitedPlacesFromReplay(this.current.replay, index);
+      const activeGuise = this.activePlayerGuise(index, playerId, present);
+      const access = computePlayerAccess(index, playerId, prof?.profile ?? null, activeGuise, st, extraPlaces.length ? { extraPlaces } : void 0);
+      livingWorldBeats = selectLivingWorldDockBeats(reduced, access, index, {
+        prefs: c.livingWorld?.prefs,
+        playerId,
+        sideLines: c.sideLines,
+        avoidedScopes: c.avoidedScopes,
+        tick: now
+      });
+    }
     return suggestNextDock({
       index,
       now,
@@ -60628,7 +64630,8 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
       doneOriginalIds,
       skippedOriginalIds,
       sideLines: c.sideLines,
-      sideLineStates: sStates
+      sideLineStates: sStates,
+      livingWorldBeats
     });
   }
   /** The recognition groups the reviewer saw at the end of a reply (stored by name for the next turn). */
@@ -60751,7 +64754,8 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
       presence: prof ? presenceSection(index, prof.profile, tick2) : void 0,
       perception: prof ? { open: this.settings.secretsReadable !== false, defenses: prof.profile.defenses, player: prof.profile.playerId } : void 0,
       decisions: decisionsSection(decisions) || void 0,
-      states: statesSection(index, uniq([...prof ? [prof.profile.playerId] : [], ...a.sceneSeeds, ...retrieval.entities.keys()]), (id2) => this.fighterName(index, prof?.profile ?? null, id2), tick2) || void 0
+      states: statesSection(index, uniq([...prof ? [prof.profile.playerId] : [], ...a.sceneSeeds, ...retrieval.entities.keys()]), (id2) => this.fighterName(index, prof?.profile ?? null, id2), tick2) || void 0,
+      livingWorldBackground: a.livingWorldBackground ?? void 0
     });
     const due = pendingHard(pack2, index.state).filter((h) => h.lo <= tick2 + this.settings.horizonMinutes);
     const groups3 = prof ? recognitionGroups(index, prof.profile) : [];
@@ -61280,6 +65284,323 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
           checkpointTick: cp
         });
         retrieved("ok", "\u5173\u8054\u4E8B\u4EF6 " + retrieval.occurrences.size + " \xB7 \u5B9E\u4F53 " + retrieval.entities.size + " \xB7 \u6B67\u4E49 " + retrieval.ambiguous.length);
+        const lwMode = this.livingWorldMode();
+        const lwAllowed = lwMode !== "off" && !c.nsfwMode;
+        const manifestWithUser = entries.map((e) => ({
+          messageId: e.messageId,
+          variantId: e.variantId,
+          contentHash: e.contentHash,
+          role: e.role
+        }));
+        const lwAnchorSource = userEntry ?? entries.filter((e) => e.role !== "system").at(-1) ?? null;
+        const lwAnchor = lwAnchorSource ? { messageId: lwAnchorSource.messageId, variantId: lwAnchorSource.variantId, contentHash: lwAnchorSource.contentHash } : { messageId: null, variantId: "", contentHash: "" };
+        const lwBasisHash = basisHashForAnchor(manifestWithUser, this.current.replay, lwAnchor.messageId);
+        const lwTargetTick = leapTo ?? jumpTo ?? cp;
+        const stagedLivingBatches = [];
+        let stagedTickCache;
+        const stagedCatchupCaches = [];
+        const baseLwReduced = reduceLivingWorld(c.livingWorld, manifestWithUser, this.current.replay, lwTargetTick);
+        const lwLastTick = baseLwReduced.lastTick ?? c.binding.startTick;
+        const lwPlayerId = prof?.profile.playerId ?? rIndex.playerId ?? null;
+        const lwPresentIds = uniq([
+          ...prevGmInterp?.present || [],
+          ...(userInterp?.sceneEntities || []).filter((id2) => rIndex.entityExists(id2) && rIndex.entityKind(id2) === "person"),
+          ...horaeSceneIds.filter((id2) => rIndex.entityExists(id2) && rIndex.entityKind(id2) === "person")
+        ]);
+        const lwMentionedIds = uniq([
+          ...userEntry ? rIndex.scanEntities(this.ooc(userEntry.text).story).map((m) => m.id) : [],
+          ...userInterp?.sceneEntities || [],
+          ...userRefs.filter((r) => r.candidates?.length === 1).map((r) => r.candidates[0])
+        ]).filter((id2) => rIndex.entityExists(id2) && rIndex.entityKind(id2) === "person");
+        const lwSceneEntityIds = uniq([
+          ...lwPresentIds,
+          ...sceneSeeds.filter((id2) => rIndex.entityExists(id2) && rIndex.entityKind(id2) === "person")
+        ]);
+        const sameAnchor = (a, b) => a.messageId === b.messageId && a.variantId === b.variantId && a.contentHash === b.contentHash;
+        const hasActiveEvolveAtAnchor = (c.livingWorld?.batches || []).some(
+          (b) => baseLwReduced.activeBatchIds.has(b.id) && b.kind === "evolve" && sameAnchor(b.anchor, lwAnchor) && b.basisStateHash === lwBasisHash
+        );
+        const lwTimeoutMs = Math.min(this.settings.taskTimeoutMs, 6e4);
+        if (lwAllowed && shouldTriggerLivingWorldTick(lwMode, {
+          nsfwMode: !!c.nsfwMode,
+          inOtherFrame: this.inOtherFrame(),
+          continuing,
+          isLeap: leapTo !== null,
+          targetTick: lwTargetTick,
+          lastTick: lwLastTick
+        }) && !hasActiveEvolveAtAnchor) {
+          const tickCacheKey = sha256(JSON.stringify({ kind: "tick", anchor: lwAnchor, basisStateHash: lwBasisHash, targetTick: lwTargetTick }));
+          const cachedTick = c.livingWorldCache?.tick?.key === tickCacheKey ? c.livingWorldCache.tick : null;
+          if (cachedTick) {
+            stagedLivingBatches.push({
+              id: newId("lwb"),
+              at: this.host.now(),
+              kind: "evolve",
+              tick: lwTargetTick,
+              anchor: lwAnchor,
+              basisStateHash: lwBasisHash,
+              cacheKey: tickCacheKey,
+              ops: deepClone(cachedTick.ops)
+            });
+          } else {
+            const acquaintances = selectActiveAcquaintances(rIndex, prof?.profile ?? null, baseLwReduced, {
+              presentIds: lwPresentIds,
+              playerId: lwPlayerId,
+              tick: lwTargetTick,
+              limit: AGENDA_ACTIVE_MAX
+            });
+            const lwInput = this.buildLivingWorldInput({
+              mode: "tick",
+              index: rIndex,
+              pack: pack2,
+              c,
+              reduced: baseLwReduced,
+              acquaintances,
+              targetTick: lwTargetTick,
+              lastTick: lwLastTick,
+              presentIds: lwPresentIds,
+              playerId: lwPlayerId
+            });
+            try {
+              const raw2 = await this.withTimeout(
+                callStructured(
+                  this.host.model,
+                  "living_world",
+                  PROMPTS.living_world,
+                  lwInput,
+                  { signal: abort.signal, operationId, maxTokens: 2400, maxAttempts: 2, callTimeoutMs: lwTimeoutMs, log: (l) => this.debugLog("task", l) }
+                ),
+                lwTimeoutMs,
+                abort.signal
+              );
+              this.checkFences(fences, excludeLast);
+              const filtered = filterLivingWorldOutput(raw2, rIndex, pack2, rIndex.state, lwTargetTick, baseLwReduced, {
+                sideLines: c.sideLines,
+                avoidedScopes: c.avoidedScopes,
+                presentIds: lwPresentIds,
+                playerId: lwPlayerId,
+                mode: "tick"
+              });
+              stagedLivingBatches.push({
+                id: newId("lwb"),
+                at: this.host.now(),
+                kind: "evolve",
+                tick: lwTargetTick,
+                anchor: lwAnchor,
+                basisStateHash: lwBasisHash,
+                cacheKey: tickCacheKey,
+                ops: filtered.ops
+              });
+              stagedTickCache = {
+                key: tickCacheKey,
+                at: this.host.now(),
+                tick: lwTargetTick,
+                ops: deepClone(filtered.ops),
+                ...filtered.dropped.length ? { dropped: filtered.dropped.slice(0, 12) } : {}
+              };
+            } catch (e) {
+              if (e instanceof EngineError && (e.kind === "cancelled" || e.kind === "stale_response")) throw e;
+              this.rejects.push(`living_world: kept prior state (${e.message.slice(0, 160)})`);
+              this.host.log("warn", "living_world tick fallback: " + e.message);
+            }
+          }
+        }
+        if (lwMode === "auto" && !c.nsfwMode && !leapTo && !continuing && !this.inOtherFrame()) {
+          const midLwState = {
+            batches: [...c.livingWorld?.batches || [], ...stagedLivingBatches],
+            prefs: c.livingWorld?.prefs || emptyLivingWorldPrefs()
+          };
+          const midLwReduced = reduceLivingWorld(midLwState, manifestWithUser, this.current.replay, lwTargetTick);
+          const activeCatchupsAtAnchor = (c.livingWorld?.batches || []).filter(
+            (b) => midLwReduced.activeBatchIds.has(b.id) && b.kind === "catchup" && sameAnchor(b.anchor, lwAnchor) && b.basisStateHash === lwBasisHash
+          ).length;
+          const remainingCatchupCap = Math.max(0, DORMANT_CATCHUP_MAX - activeCatchupsAtAnchor);
+          const dormantTargets = remainingCatchupCap > 0 ? selectDormantCatchupTargets(rIndex, prof?.profile ?? null, midLwReduced, {
+            sceneIds: lwSceneEntityIds,
+            mentionedIds: lwMentionedIds,
+            playerId: lwPlayerId,
+            targetTick: lwTargetTick,
+            startTick: c.binding.startTick,
+            limit: remainingCatchupCap
+          }) : [];
+          const uncachedTargets = [];
+          for (const target of dormantTargets) {
+            const ck = dormantCatchupCacheKey(target.clusterKey, target.repId, lwAnchor, lwTargetTick);
+            const activeHit = (c.livingWorld?.batches || []).some(
+              (b) => midLwReduced.activeBatchIds.has(b.id) && b.kind === "catchup" && b.cacheKey === ck && sameAnchor(b.anchor, lwAnchor) && b.basisStateHash === lwBasisHash
+            );
+            if (activeHit) continue;
+            const cachedCatchup = c.livingWorldCache?.catchups?.[ck];
+            if (cachedCatchup) {
+              stagedLivingBatches.push({
+                id: newId("lwb"),
+                at: this.host.now(),
+                kind: "catchup",
+                tick: lwTargetTick,
+                anchor: lwAnchor,
+                basisStateHash: lwBasisHash,
+                cacheKey: ck,
+                ops: deepClone(cachedCatchup.ops)
+              });
+              continue;
+            }
+            uncachedTargets.push({ target, cacheKey: ck });
+          }
+          if (uncachedTargets.length) {
+            const catchupInput = this.buildLivingWorldInput({
+              mode: "catchup",
+              index: rIndex,
+              pack: pack2,
+              c,
+              reduced: midLwReduced,
+              acquaintances: uncachedTargets.map((x) => x.target),
+              targetTick: lwTargetTick,
+              lastTick: lwLastTick,
+              presentIds: lwPresentIds,
+              playerId: lwPlayerId
+            });
+            try {
+              const raw2 = await this.withTimeout(
+                callStructured(
+                  this.host.model,
+                  "living_world",
+                  PROMPTS.living_world,
+                  catchupInput,
+                  { signal: abort.signal, operationId, maxTokens: 1200, maxAttempts: 2, callTimeoutMs: lwTimeoutMs, log: (l) => this.debugLog("task", l) }
+                ),
+                lwTimeoutMs,
+                abort.signal
+              );
+              this.checkFences(fences, excludeLast);
+              const filtered = filterLivingWorldOutput(raw2, rIndex, pack2, rIndex.state, lwTargetTick, midLwReduced, {
+                sideLines: c.sideLines,
+                avoidedScopes: c.avoidedScopes,
+                presentIds: lwPresentIds,
+                playerId: lwPlayerId,
+                mode: "catchup"
+              });
+              for (const { target, cacheKey } of uncachedTargets) {
+                const targetOps = filtered.ops.filter(
+                  (opItem) => opItem.kind === "upsert_agenda" && opItem.agenda.clusterKey === target.clusterKey
+                );
+                stagedLivingBatches.push({
+                  id: newId("lwb"),
+                  at: this.host.now(),
+                  kind: "catchup",
+                  tick: lwTargetTick,
+                  anchor: lwAnchor,
+                  basisStateHash: lwBasisHash,
+                  cacheKey,
+                  ops: targetOps
+                });
+                stagedCatchupCaches.push({
+                  key: cacheKey,
+                  at: this.host.now(),
+                  tick: lwTargetTick,
+                  ops: deepClone(targetOps)
+                });
+              }
+            } catch (e) {
+              if (e instanceof EngineError && (e.kind === "cancelled" || e.kind === "stale_response")) throw e;
+              this.rejects.push(`living_world: dormant catch-up skipped (${e.message.slice(0, 160)})`);
+              this.host.log("warn", "living_world catchup fallback: " + e.message);
+            }
+          }
+        }
+        const turnLwState = {
+          batches: [...c.livingWorld?.batches || [], ...stagedLivingBatches],
+          prefs: c.livingWorld?.prefs || emptyLivingWorldPrefs()
+        };
+        const turnLwReduced = reduceLivingWorld(turnLwState, manifestWithUser, this.current.replay, lwTargetTick);
+        let turnWorldRumors;
+        let turnSceneAgendas = [];
+        let turnAcquaintanceAgendas;
+        let turnLivingWorldBg = null;
+        let turnLwRecallLines = [];
+        let turnLwRecallInput = null;
+        if (lwAllowed) {
+          const extraPlaces = this.visitedPlacesFromReplay(this.current.replay, rIndex, [
+            ...prevGmInterp?.places || [],
+            ...(userInterp?.sceneEntities || []).filter((id2) => rIndex.entityExists(id2) && rIndex.entityKind(id2) === "place"),
+            ...horaeSceneIds.filter((id2) => rIndex.entityExists(id2) && rIndex.entityKind(id2) === "place")
+          ]);
+          const activeGuise = this.activePlayerGuise(rIndex, lwPlayerId, lwPresentIds);
+          const turnAccess = computePlayerAccess(rIndex, lwPlayerId, prof?.profile ?? null, activeGuise, rIndex.state, extraPlaces.length ? { extraPlaces } : void 0);
+          turnLwRecallInput = {
+            reduced: turnLwReduced,
+            access: turnAccess,
+            prefs: c.livingWorld?.prefs ?? null,
+            playerId: lwPlayerId
+          };
+          const selectedRumors = selectVisibleRumorsForContext(turnLwReduced, turnAccess, rIndex, {
+            prefs: c.livingWorld?.prefs,
+            playerId: lwPlayerId,
+            sideLines: c.sideLines,
+            avoidedScopes: c.avoidedScopes,
+            tick: lwTargetTick,
+            limit: 2
+          });
+          if (selectedRumors.length) {
+            turnWorldRumors = selectedRumors.map((r) => ({
+              pulseId: r.pulseId,
+              medium: r.medium,
+              headline: r.headline,
+              summary: r.summary,
+              stage: r.stage,
+              followed: r.followed,
+              accessLabel: r.accessLabel,
+              ...r.scheduledTick != null ? { scheduledLabel: formatTick(r.scheduledTick, c.binding.originDate) } : {}
+            }));
+          }
+          turnSceneAgendas = selectSceneAgendasForContext(turnLwReduced, rIndex, {
+            sceneIds: lwSceneEntityIds,
+            mentionedIds: lwMentionedIds,
+            playerId: lwPlayerId,
+            sideLines: c.sideLines,
+            avoidedScopes: c.avoidedScopes,
+            tick: lwTargetTick,
+            limit: 3
+          });
+          if (turnSceneAgendas.length) {
+            turnAcquaintanceAgendas = turnSceneAgendas.map((a) => ({
+              entityId: a.entityId,
+              name: a.entityName,
+              progress: a.progress,
+              publicSummary: a.publicSummary,
+              privatePlan: a.privatePlan,
+              ...a.source === "catchup" ? { caughtUp: true } : {}
+            }));
+          }
+          if (userEntry && (turnLwReduced.pulses.length || turnLwReduced.archivedPulses.length)) {
+            const alreadyInjected = new Set((turnWorldRumors || []).map((r) => r.pulseId));
+            turnLwRecallLines = this.matchArchivedRumorsForTurn(
+              turnLwReduced,
+              turnAccess,
+              rIndex,
+              this.ooc(userEntry.text).story,
+              lwSceneEntityIds,
+              alreadyInjected,
+              c.livingWorld?.prefs,
+              lwPlayerId
+            );
+          }
+          const bgRumors = [
+            ...turnLwRecallLines.slice(0, 1).map((r) => ({ medium: r.medium, headline: r.headline, summary: r.summary })),
+            ...(turnWorldRumors || []).map((r) => ({ medium: r.medium, headline: r.headline, summary: r.summary })),
+            ...turnLwRecallLines.slice(1).map((r) => ({ medium: r.medium, headline: r.headline, summary: r.summary }))
+          ];
+          const bgAgendas = turnSceneAgendas.map((a) => ({
+            name: a.entityName,
+            progress: a.progress,
+            publicSummary: a.publicSummary
+          }));
+          if (bgRumors.length || bgAgendas.length) {
+            turnLivingWorldBg = {
+              ...bgRumors.length ? { rumors: bgRumors } : {},
+              ...bgAgendas.length ? { agendas: bgAgendas } : {}
+            };
+          }
+        }
         const legacy = (!prof || integrationFailed) && !privateScene;
         const companions = leapTo ? [] : companionEvents(index, uniq([...sceneSeeds, ...horaeSceneIds]), prof?.profile.playerId ?? null, ctxClock);
         await this.judgeForeknowledge(companions, abort.signal, operationId);
@@ -61328,7 +65649,9 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
           worldLore: this.worldLoreSection(),
           minds: void 0,
           combat: void 0,
-          states: statesSection(rIndex, uniq([...prof ? [prof.profile.playerId] : [], ...prevGmInterp?.present || [], ...sceneSeeds, ...fightNow(rIndex.state).participants]), (id2) => this.fighterName(rIndex, prof?.profile ?? null, id2), cp) || void 0
+          states: statesSection(rIndex, uniq([...prof ? [prof.profile.playerId] : [], ...prevGmInterp?.present || [], ...sceneSeeds, ...fightNow(rIndex.state).participants]), (id2) => this.fighterName(rIndex, prof?.profile ?? null, id2), cp) || void 0,
+          worldRumors: turnWorldRumors,
+          acquaintanceAgendas: turnAcquaintanceAgendas
         };
         const turnCombat = await combatBeforeReply(rIndex, !leapTo && !continuing, async () => {
           this.setStatus("planning", "Judging the fight\u2026");
@@ -61365,17 +65688,25 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
         if (verifiedAssets.length >= packetArgs.budgetChars) throw new EngineError("capacity", "\u672C\u8F6E\u8D44\u4EA7\u660E\u7EC6\u8D85\u8FC7\u8BB0\u5FC6\u5305\u9884\u7B97\u3002\u8BF7\u7F29\u5C0F\u76D8\u70B9\u8303\u56F4\u6216\u8C03\u5927\u4E0A\u4E0B\u6587\u9884\u7B97\u3002\u672A\u622A\u65AD\u6216\u53D1\u9001\u6B63\u6587\u3002");
         let recallNote = "";
         if (this.host.recallForTurn && (op === "normal" || op === "swipe" || op === "regenerate") && fresh2 && lastIsUser && userEntry && !jumpTo && !leapTo && !continuing) {
-          recallNote = await this.host.recallForTurn({
-            index: rIndex,
-            query: this.ooc(userEntry.text).story,
-            scene: uniq([...userInterp?.sceneEntities || [], ...prevGmInterp?.present || [], ...sceneSeeds]),
-            player: prof?.profile.playerId,
-            signal: abort.signal,
-            operationId
-          });
+          this.turnLivingWorldRecall = turnLwRecallInput;
+          try {
+            recallNote = await this.host.recallForTurn({
+              index: rIndex,
+              query: this.ooc(userEntry.text).story,
+              scene: uniq([...userInterp?.sceneEntities || [], ...prevGmInterp?.present || [], ...sceneSeeds]),
+              player: prof?.profile.playerId,
+              signal: abort.signal,
+              operationId
+            });
+          } finally {
+            this.turnLivingWorldRecall = null;
+          }
           this.checkFences(fences, excludeLast);
           Object.assign(packetArgs, { historyPlan: this.host.historyPlan?.(operationId) });
         } else if (this.host.recallForTurn) log.watch("skip")("skipped", "\u5F53\u524D\u64CD\u4F5C\u6CA1\u6709\u65B0\u7684\u73A9\u5BB6\u5267\u60C5\u8F93\u5165\uFF0C\u672A\u542F\u52A8\u4E13\u9879\u68C0\u7D22\u3002");
+        if (turnLwRecallLines.length) {
+          recallNote += "\n\n[\u672C\u8F6E\u98CE\u95FB\u8865\u5145\u68C0\u7D22\uFF0C\u4EC5\u4F5C\u53C2\u8003\uFF1B\u4E0D\u8986\u76D6\u65E2\u6709\u4E8B\u5B9E\uFF0C\u7EDD\u4E0D\u7F16\u9020\u672A\u663E\u9732\u6697\u7EBF]\n" + turnLwRecallLines.map((r) => r.line).join("\n");
+        }
         recallNote += verifiedAssets;
         let orderStep;
         let orderSteps = [];
@@ -61476,7 +65807,7 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
           const plan4 = this.host.historyPlan?.(operationId);
           const mindText = () => plan4?.excerpts?.size ? buildPacket({ ...packetArgs, storyRecall: void 0, historyPlan: { ...plan4, report: () => {
           } } }).text : packet.text;
-          const minds = await this.planMinds(rIndex, retrieval, mindText, userEntry, prevGm, prof?.profile.personaName || "", involved, abort.signal, operationId);
+          const minds = await this.planMinds(rIndex, retrieval, mindText, userEntry, prevGm, prof?.profile.personaName || "", involved, abort.signal, operationId, lwAllowed ? turnLwReduced.agendas : void 0);
           this.checkFences(fences, excludeLast);
           if (minds) {
             packetArgs.minds = minds;
@@ -61510,7 +65841,7 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
         for (let attempt = 0; attempt <= this.settings.maxRepairs + (lastResort ? 1 : 0); attempt++) {
           log.stage = "evaluate";
           this.setStatus("validating", attempt > this.settings.maxRepairs ? "Re-checking final HARD repair\u2026" : attempt ? `Re-checking repaired draft (${attempt}/${this.settings.maxRepairs})\u2026` : "Validating\u2026");
-          let review = await this.reviewCandidate({ text: candidate2, verifiedAssets, orderSteps, sideSteps, index: rIndex, userEntry: lastIsUser || op !== "continue" ? userEntry : null, operationId, signal: abort.signal, mode: "draft", plan: plan3, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: lp?.notes || [], stagedHard: lp?.stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept });
+          let review = await this.reviewCandidate({ text: candidate2, verifiedAssets, orderSteps, sideSteps, index: rIndex, userEntry: lastIsUser || op !== "continue" ? userEntry : null, operationId, signal: abort.signal, mode: "draft", plan: plan3, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: lp?.notes || [], stagedHard: lp?.stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept, livingWorldBackground: turnLivingWorldBg });
           this.checkFences(fences, excludeLast);
           let adj = null;
           let adjTo = clock;
@@ -61541,7 +65872,7 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
             log.stage = "evaluate";
             const stagedIndex = this.readIndex(pack2, this.overlay(rIndex.state, adj.records.filter((r) => r.storyTime.lo <= end.lo)));
             const stagedHard = new Map([...lp?.stagedHard || [], ...adj.stagedHard]);
-            review = await this.reviewCandidate({ text: candidate2, verifiedAssets, orderSteps, sideSteps, index: stagedIndex, userEntry: lastIsUser || op !== "continue" ? userEntry : null, operationId, signal: abort.signal, mode: "draft", plan: plan3, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: [...lp?.notes || [], ...adj.notes], stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept });
+            review = await this.reviewCandidate({ text: candidate2, verifiedAssets, orderSteps, sideSteps, index: stagedIndex, userEntry: lastIsUser || op !== "continue" ? userEntry : null, operationId, signal: abort.signal, mode: "draft", plan: plan3, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: [...lp?.notes || [], ...adj.notes], stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept, livingWorldBackground: turnLivingWorldBg });
             const stagedTimeBound = review.gate.timeBound;
             review.gate = runGate({
               orderStepIds: orderSteps.length ? orderSteps.map((s) => s.step_id) : void 0,
@@ -61710,7 +66041,19 @@ ${continuedEntry.text}` : ""), excludeLastAssistant: excludeLast, signal: abort.
           this.setStatus("committing", "Saving\u2026");
         }
         log.stage = "publish";
-        const done = await this.commit(c, { op, interp, fences, candidate: candidate2, commitId, messageId, variantId, contentHash });
+        const done = await this.commit(c, {
+          op,
+          interp,
+          fences,
+          candidate: candidate2,
+          commitId,
+          messageId,
+          variantId,
+          contentHash,
+          livingWorldBatches: stagedLivingBatches,
+          livingWorldTickCache: stagedTickCache,
+          livingWorldCatchupCaches: stagedCatchupCaches
+        });
         committed = true;
         if (!done.saved) {
           const msg = `The reply is in the chat, but saving it failed (${c.recoveryState.reason || "unknown error"}). Use Retry to save again.`;
@@ -61865,6 +66208,27 @@ ${continuedEntry.text}` : ""), excludeLastAssistant: excludeLast, signal: abort.
     }
     updated?.(r.issue ? "fallback" : "ok", r.issue ? r.issue.reasons.join(" / ") : "\u7248\u672C " + c.revision + " \xB7 \u8D26\u672C " + r.ledger.length + " \u6761");
     const saved = monitor?.watch("save");
+    if (a.livingWorldBatches?.length) {
+      const lw = this.ensureLivingWorldState(c);
+      for (const batch of a.livingWorldBatches) {
+        if (!lw.batches.some((b) => b.id === batch.id)) lw.batches.push(batch);
+      }
+    }
+    if (a.livingWorldTickCache || a.livingWorldCatchupCaches?.length) {
+      c.livingWorldCache ||= {};
+      if (a.livingWorldTickCache) c.livingWorldCache.tick = a.livingWorldTickCache;
+      if (a.livingWorldCatchupCaches?.length) {
+        const merged = { ...c.livingWorldCache.catchups || {} };
+        for (const entry2 of a.livingWorldCatchupCaches) merged[entry2.key] = entry2;
+        const rows = Object.entries(merged);
+        if (rows.length > 24) {
+          rows.sort((x, y) => y[1].at - x[1].at || x[0].localeCompare(y[0]));
+          c.livingWorldCache.catchups = Object.fromEntries(rows.slice(0, 24));
+        } else {
+          c.livingWorldCache.catchups = merged;
+        }
+      }
+    }
     if (!r.issue && c.recoveryState.status === "error") c.recoveryState = { status: "ok" };
     try {
       await this.host.save();
@@ -63532,6 +67896,7 @@ ${lines2.join("\n")}`;
     c.nsfwMode = on;
     c.configRevisions.push({ at: this.host.now(), summary: `NSFW mode ${on ? "on" : "off"}` });
     await this.host.save();
+    this.emit();
   }
   /** Director narrative pacing tier for this campaign ('slow' | 'episodic' | 'chapter'). */
   pacing() {
@@ -63550,6 +67915,468 @@ ${lines2.join("\n")}`;
     c.configRevisions.push({ at: this.host.now(), summary: `Narrative pacing set to ${next}` });
     await this.host.save();
     this.emit();
+  }
+  // ---------------------------------------------------------------------------------------------
+  // Dual-Track Living World Engine (M18): 0-cost UI APIs, manual evolution & internal helpers
+  ensureLivingWorldState(c) {
+    if (!c.livingWorld) c.livingWorld = emptyLivingWorldState();
+    if (!c.livingWorld.batches) c.livingWorld.batches = [];
+    if (!c.livingWorld.prefs) c.livingWorld.prefs = emptyLivingWorldPrefs();
+    if (!c.livingWorld.prefs.followedIds) c.livingWorld.prefs.followedIds = [];
+    if (!c.livingWorld.prefs.readIds) c.livingWorld.prefs.readIds = [];
+    if (!c.livingWorld.prefs.dismissedIds) c.livingWorld.prefs.dismissedIds = [];
+    return c.livingWorld;
+  }
+  visitedPlacesFromReplay(replayRes, index, extra = []) {
+    const out = [];
+    for (const a of replayRes.applied) {
+      if (a.interp.flashback) continue;
+      for (const p of a.interp.places || []) {
+        if (index.entityExists(p) && index.entityKind(p) === "place") out.push(p);
+      }
+    }
+    for (const p of extra) {
+      if (index.entityExists(p) && index.entityKind(p) === "place") out.push(p);
+    }
+    return uniq(out);
+  }
+  activePlayerGuise(index, playerId, present) {
+    if (!playerId) return null;
+    if (present?.length) {
+      const mappedPlayer = playerIdentityId(index, canonicalEntityId(index, playerId));
+      const body2 = new Set(index.bodyClusterOf(mappedPlayer).map((id2) => playerIdentityId(index, canonicalEntityId(index, id2))));
+      const pres = present.map((id2) => playerIdentityId(index, canonicalEntityId(index, id2)));
+      if (pres.includes(mappedPlayer)) return mappedPlayer;
+      const alt = pres.find((id2) => body2.has(id2));
+      if (alt) return alt;
+    }
+    return playerId;
+  }
+  buildLivingWorldInput(opts) {
+    const { mode, index, pack: pack2, c, reduced, acquaintances, targetTick, lastTick, presentIds, playerId } = opts;
+    const origin = c.binding.originDate || null;
+    const followedSet = new Set(c.livingWorld?.prefs?.followedIds || []);
+    const flavorCues = uniq([
+      pack2.pack.description ? pack2.pack.description.slice(0, 240) : "",
+      pack2.pack.calendar.origin_label || "",
+      pack2.pack.calendar.notes ? pack2.pack.calendar.notes.slice(0, 140) : "",
+      pack2.pack.combat?.basis ? pack2.pack.combat.basis.slice(0, 140) : "",
+      ...[...pack2.entities.values()].filter((e) => e.kind === "world" || e.kind === "organization" || e.kind === "place").slice(0, 6).map((e) => `${e.name}: ${e.static_description.slice(0, 80)}`)
+    ].filter(Boolean));
+    const hardRegister = pendingHard(pack2, index.state).map((h) => ({
+      id: h.event.id,
+      title: h.event.title,
+      window: `${formatTick(h.lo, origin)} - ${formatTick(h.hi, origin)}`
+    }));
+    const unavailableEntities = [];
+    for (const e of [...pack2.entities.values(), ...index.state.runtimeEntities.values()]) {
+      const reason = this.entityUnavailable(index, targetTick, e.id);
+      if (reason) {
+        unavailableEntities.push(`${e.id} | ${e.name} | ${reason}`);
+        if (unavailableEntities.length >= 60) break;
+      }
+    }
+    const eng = engagementView(index.state, pack2, { sideLines: c.sideLines });
+    const blockedTopics = uniq([
+      ...eng.bindingTopics(targetTick).map((t2) => t2.topicLabel || t2.topicKey),
+      ...c.avoidedScopes || []
+    ]);
+    const identitySecrecyGuard = index.identityLinksNow().filter((l) => l.secrecy !== "public").map((l) => ({
+      a: l.a,
+      a_name: index.entityName(l.a),
+      b: l.b,
+      b_name: index.entityName(l.b),
+      mode: l.mode,
+      secrecy: l.secrecy,
+      player_knows: playerId ? index.knowsIdentityLink(playerId, l.a, l.b) : false
+    }));
+    const regIds = uniq([
+      ...acquaintances.flatMap((a) => [a.repId, ...a.otherIdentities]),
+      ...presentIds,
+      ...reduced.pulses.flatMap((p) => [...p.entityIds, ...p.placeIds, ...p.orgIds]),
+      ...[...pack2.entities.values()].filter((e) => e.kind === "place").slice(0, 20).map((e) => e.id),
+      ...[...pack2.entities.values()].filter((e) => e.kind === "organization").slice(0, 20).map((e) => e.id),
+      ...[...pack2.entities.values()].filter((e) => e.kind === "person").slice(0, 20).map((e) => e.id)
+    ]).filter((id2) => index.entityExists(id2));
+    const registryLines = regIds.slice(0, 80).map((id2) => `${id2} | ${index.entityName(id2)} | ${index.entityKind(id2)}`);
+    const recentPlayerRipples = [...index.state.occurrences.values()].filter((o) => (o.origin === "player" || o.origin === "gm") && o.time.lo <= targetTick && playerVisible(index, o.visibility, playerId)).sort((a, b) => a.seq - b.seq).slice(-6).map((o) => `${formatTick(o.time.lo, origin)} ${o.title}: ${o.account.slice(0, 140)}`);
+    return {
+      world: {
+        title: pack2.pack.title,
+        language: pack2.pack.language || "zh-CN",
+        flavor_cues: flavorCues
+      },
+      hard_register: hardRegister,
+      unavailable_entities: unavailableEntities,
+      blocked_topics: blockedTopics,
+      identity_secrecy_guard: identitySecrecyGuard,
+      registry: registryLines,
+      active_pulses: mode === "tick" ? reduced.pulses.map((p) => ({
+        id: p.id,
+        stage: p.stage,
+        topic_label: p.topicLabel,
+        entity_ids: p.entityIds,
+        place_ids: p.placeIds,
+        org_ids: p.orgIds,
+        secret_truth: p.secretTruth,
+        has_circle: !!p.circleScoped,
+        has_public: !!p.publicOpen,
+        public_headline: p.publicOpen?.headline ?? null,
+        updated: formatTick(p.updatedTick, origin),
+        followed: followedSet.has(p.id)
+      })) : [],
+      pulse_slot_budget: mode === "tick" ? {
+        min: PULSE_ACTIVE_MIN,
+        max: PULSE_ACTIVE_MAX,
+        current: reduced.pulses.length,
+        spawn_allowed: Math.max(0, PULSE_ACTIVE_MAX - reduced.pulses.length)
+      } : { min: 0, max: 0, current: 0, spawn_allowed: 0 },
+      active_acquaintances: acquaintances.map((a) => ({
+        rep_id: a.repId,
+        name: a.name,
+        other_identities: a.otherIdentities,
+        relation: a.relation,
+        absent_hours: a.absentMinutes != null ? Math.round(a.absentMinutes / 60 * 10) / 10 : null,
+        prev_agenda: a.prevAgenda ? {
+          goal: a.prevAgenda.goal,
+          progress: a.prevAgenda.progress,
+          next_move: a.prevAgenda.nextMove,
+          expected_beat: a.prevAgenda.expectedBeat,
+          public_summary: a.prevAgenda.publicSummary,
+          private_plan: a.prevAgenda.privatePlan,
+          location_id: a.prevAgenda.locationId
+        } : null
+      })),
+      recent_player_ripples: recentPlayerRipples,
+      mode,
+      time: {
+        now: fromTick(targetTick),
+        label: formatTick(targetTick, origin),
+        last_tick_label: formatTick(lastTick, origin),
+        elapsed_hours: Math.max(0, Math.round((targetTick - lastTick) / 60 * 10) / 10),
+        present_ids: [...presentIds]
+      }
+    };
+  }
+  matchArchivedRumorsForTurn(reduced, access, index, query, sceneIds, excludeIds, prefs, playerId) {
+    const rawQ = String(query || "").trim();
+    if (!rawQ || !(reduced.pulses.length || reduced.archivedPulses.length)) return [];
+    const searchable = (s) => String(s || "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    const qNorm = searchable(rawQ);
+    if (!qNorm) return [];
+    const tokens4 = /* @__PURE__ */ new Set();
+    for (const run2 of qNorm.match(/[\p{Script=Han}]{2,}/gu) || []) {
+      for (let i = 0; i + 2 <= run2.length; i++) tokens4.add(run2.slice(i, i + 2));
+    }
+    for (const w of qNorm.match(/[a-z0-9]{3,}/g) || []) tokens4.add(w);
+    const hasEntity = (id2) => typeof index.entityExists === "function" ? index.entityExists(id2) : true;
+    const nameOf2 = (id2) => typeof index.entityName === "function" ? index.entityName(id2) : "";
+    const mentionedNames = uniq(
+      (typeof index.scanEntities === "function" ? index.scanEntities(rawQ) : []).flatMap((m) => [m?.phrase, m?.id ? nameOf2(m.id) : ""]).filter(Boolean).map(searchable).filter((n) => n.length >= 2)
+    );
+    const sceneNames = uniq(
+      sceneIds.map((id2) => hasEntity(id2) ? searchable(nameOf2(id2)) : "").filter((n) => n.length >= 2)
+    );
+    const dismissed = new Set(prefs?.dismissedIds || []);
+    const followed = new Set(prefs?.followedIds || []);
+    const seen = /* @__PURE__ */ new Set();
+    const hits = [];
+    for (const p of [...reduced.pulses, ...reduced.archivedPulses]) {
+      if (seen.has(p.id) || excludeIds.has(p.id) || dismissed.has(p.id)) continue;
+      seen.add(p.id);
+      const validPublic = p.publicOpen && isValidPublicOpen(p.publicOpen, index) ? p.publicOpen : null;
+      const circleRes = evaluateCircleAccess(p.circleScoped, access, index, playerId);
+      let medium = "";
+      let headline = "";
+      let summary = "";
+      if (circleRes.allowed && !circleRes.covertToActiveGuise && p.circleScoped) {
+        medium = p.circleScoped.medium;
+        headline = p.circleScoped.headline;
+        summary = p.circleScoped.summary;
+      } else if (validPublic) {
+        medium = validPublic.medium;
+        headline = validPublic.headline;
+        summary = validPublic.summary;
+      } else {
+        continue;
+      }
+      const h = searchable(headline);
+      const b = searchable(summary);
+      let titleHits = 0;
+      let bodyHits = 0;
+      for (const t2 of tokens4) {
+        if (h.includes(t2)) titleHits++;
+        else if (b.includes(t2)) bodyHits++;
+      }
+      const vis = `${h} ${b}`;
+      const namedHits = mentionedNames.filter((n) => vis.includes(n)).length;
+      const sceneHits = sceneNames.filter((n) => vis.includes(n)).length;
+      if (titleHits === 0 && bodyHits < 2 && namedHits === 0 && !(bodyHits >= 1 && sceneHits > 0)) continue;
+      const score = titleHits * 6 + bodyHits * 2 + namedHits * 4 + sceneHits + (followed.has(p.id) ? 3 : 0);
+      hits.push({
+        pulseId: p.id,
+        medium,
+        headline,
+        summary,
+        line: `[\u98CE\u95FB\xB7${medium}] ${headline} \u2014 ${summary}`,
+        score,
+        updatedTick: p.updatedTick
+      });
+    }
+    hits.sort((a, b) => b.score - a.score || b.updatedTick - a.updatedTick || a.pulseId.localeCompare(b.pulseId));
+    return hits.slice(0, 2).map(({ score: _s, updatedTick: _u, ...row2 }) => row2);
+  }
+  /** Living World evolution mode for this campaign ('auto' | 'manual' | 'off'). */
+  livingWorldMode() {
+    return normalizeLivingWorldMode(this.campaign()?.livingWorldMode ?? this.settings.livingWorldMode);
+  }
+  /** Switch Living World mode (0 LLM calls, persisted with the chat, never triggers reconcile). */
+  async setLivingWorldMode(mode) {
+    const c = this.campaign();
+    if (!c) return;
+    const next = normalizeLivingWorldMode(mode);
+    c.livingWorldMode = next;
+    c.configRevisions.push({ at: this.host.now(), summary: `Living World mode set to ${next}` });
+    await this.host.save();
+    this.emit();
+  }
+  /** Deterministic composite revision key for UI memoization (`refreshIfChanged` / Overview `stamp`). */
+  livingWorldRevision() {
+    const c = this.campaign();
+    if (!c || !this.current) return "unbound";
+    const nowTick = this.storyNow() ?? this.current.replay.state.clock.lo;
+    const mode = this.livingWorldMode();
+    const nsfw = !!c.nsfwMode;
+    const busy = this.livingWorldBusy;
+    const reduced = reduceLivingWorld(c.livingWorld, c.manifest, this.current.replay, nowTick);
+    const p = c.livingWorld?.prefs;
+    const prefsSig = p ? `${[...p.followedIds || []].sort().join(",")}|${[...p.readIds || []].sort().join(",")}|${[...p.dismissedIds || []].sort().join(",")}` : "";
+    const idSig = `${this.playerProfile()?.rev ?? 0}:${c.playerIdentity?.sourceId ?? ""}`;
+    return `${mode}:${nsfw ? 1 : 0}:${busy ? 1 : 0}:${c.revision}:${idSig}:${reduced.revision}:${sha256(prefsSig).slice(0, 12)}`;
+  }
+  /** Blind-safe / spoiler-aware Living World view for UI drawers & Overview. */
+  livingWorldView(spoilers = false) {
+    const c = this.campaign();
+    if (!c || !this.current) return null;
+    const index = this.current.index;
+    const replayRes = this.current.replay;
+    const nowTick = this.storyNow() ?? replayRes.state.clock.lo;
+    const mode = this.livingWorldMode();
+    const nsfwMode = !!c.nsfwMode;
+    const busy = this.livingWorldBusy;
+    const reduced = reduceLivingWorld(c.livingWorld, c.manifest, replayRes, nowTick);
+    const prof = this.playerProfile();
+    const playerId = prof?.profile.playerId ?? index.playerId ?? null;
+    const lastGm = [...replayRes.applied].reverse().find((x) => x.interp.role === "gm" && !x.interp.flashback)?.interp;
+    const present = (lastGm?.present || []).filter((id2) => index.entityExists(id2));
+    const extraPlaces = this.visitedPlacesFromReplay(replayRes, index);
+    const activeGuise = this.activePlayerGuise(index, playerId, present);
+    const access = computePlayerAccess(index, playerId, prof?.profile ?? null, activeGuise, replayRes.state, extraPlaces.length ? { extraPlaces } : void 0);
+    const projected = projectLivingWorldView(reduced, access, index, {
+      mode,
+      spoilers,
+      prefs: c.livingWorld?.prefs,
+      playerId
+    });
+    return {
+      ...projected,
+      revision: this.livingWorldRevision(),
+      unreadCount: nsfwMode ? 0 : projected.unreadCount,
+      nsfwMode,
+      busy,
+      nowTick,
+      originDate: c.binding.originDate || null
+    };
+  }
+  /** Unread player-visible active pulse count (0 when unbound, off, or nsfwMode). */
+  livingWorldUnreadCount() {
+    const c = this.campaign();
+    if (!c || !c.enabled || !this.current) return 0;
+    if (this.livingWorldMode() === "off" || c.nsfwMode) return 0;
+    return this.livingWorldView(false)?.unreadCount ?? 0;
+  }
+  /** Pure-frontend Living World recall input for `live-recall.ts` (`planLanes`), or `undefined` when unbound, off, or nsfwMode. */
+  livingWorldRecallInput() {
+    const c = this.campaign();
+    if (!c || !c.enabled || !this.current) return void 0;
+    if (this.livingWorldMode() === "off" || c.nsfwMode) return void 0;
+    if (this.turnLivingWorldRecall) return this.turnLivingWorldRecall;
+    const index = this.current.index;
+    const replayRes = this.current.replay;
+    const nowTick = this.storyNow() ?? replayRes.state.clock.lo;
+    const reduced = reduceLivingWorld(c.livingWorld, c.manifest, replayRes, nowTick);
+    const prof = this.playerProfile();
+    const playerId = prof?.profile.playerId ?? index.playerId ?? null;
+    const lastGm = [...replayRes.applied].reverse().find((x) => x.interp.role === "gm" && !x.interp.flashback)?.interp;
+    const present = (lastGm?.present || []).filter((id2) => index.entityExists(id2));
+    const extraPlaces = this.visitedPlacesFromReplay(replayRes, index);
+    const activeGuise = this.activePlayerGuise(index, playerId, present);
+    const access = computePlayerAccess(index, playerId, prof?.profile ?? null, activeGuise, replayRes.state, extraPlaces.length ? { extraPlaces } : void 0);
+    return {
+      reduced,
+      access,
+      prefs: c.livingWorld?.prefs ?? null,
+      playerId
+    };
+  }
+  /** Toggle watching/following a pulse (0 LLM calls, never calls reconcile). */
+  async toggleWatchPulse(pulseId) {
+    const c = this.campaign();
+    if (!c || !pulseId) return;
+    const lw = this.ensureLivingWorldState(c);
+    const idx = lw.prefs.followedIds.indexOf(pulseId);
+    if (idx >= 0) lw.prefs.followedIds.splice(idx, 1);
+    else lw.prefs.followedIds.push(pulseId);
+    await this.host.save();
+    this.emit();
+  }
+  /** Mark one pulse or all currently visible active pulses as read (0 LLM calls, never calls reconcile). */
+  async markPulseRead(pulseId) {
+    const c = this.campaign();
+    if (!c) return;
+    const lw = this.ensureLivingWorldState(c);
+    if (pulseId === "all") {
+      const view = this.livingWorldView(!!c.uiPreferences?.spoilers);
+      const ids = view ? view.pulses.map((p) => p.id) : [];
+      let changed2 = false;
+      for (const id2 of ids) {
+        if (!lw.prefs.readIds.includes(id2)) {
+          lw.prefs.readIds.push(id2);
+          changed2 = true;
+        }
+      }
+      if (!changed2) return;
+    } else {
+      if (!pulseId || lw.prefs.readIds.includes(pulseId)) return;
+      lw.prefs.readIds.push(pulseId);
+    }
+    await this.host.save();
+    this.emit();
+  }
+  /** Dismiss a pulse from player-visible feed & GM whispers (0 LLM calls, never calls reconcile). */
+  async dismissPulse(pulseId) {
+    const c = this.campaign();
+    if (!c || !pulseId) return;
+    const lw = this.ensureLivingWorldState(c);
+    if (!lw.prefs.dismissedIds.includes(pulseId)) lw.prefs.dismissedIds.push(pulseId);
+    lw.prefs.followedIds = lw.prefs.followedIds.filter((id2) => id2 !== pulseId);
+    await this.host.save();
+    this.emit();
+  }
+  /** Explicit user-triggered 1-beat Living World evolution ("立即演化一拍"). 0 reconcile calls. */
+  async evolveLivingWorld() {
+    const c0 = this.campaign();
+    if (!c0 || !c0.enabled || !this.current) return { ok: false, reason: "unbound" };
+    if (this.host.isGroup()) return { ok: false, reason: "group_unsupported" };
+    if (this.host.isWriter && !this.host.isWriter()) return { ok: false, reason: "read_only" };
+    if (this.opActive || this.editingWorkshop || this.livingWorldBusy) return { ok: false, reason: "busy" };
+    if (this.livingWorldMode() === "off") return { ok: false, reason: "off" };
+    if (c0.nsfwMode) return { ok: false, reason: "nsfw_silenced" };
+    return this.exclusive(async () => {
+      const c = this.campaign();
+      if (!c || !c.enabled || !this.current) return { ok: false, reason: "unbound" };
+      if (this.opActive || this.editingWorkshop || this.livingWorldBusy) return { ok: false, reason: "busy" };
+      if (this.livingWorldMode() === "off") return { ok: false, reason: "off" };
+      if (c.nsfwMode) return { ok: false, reason: "nsfw_silenced" };
+      const operationId = newId("lw");
+      const abort = new AbortController();
+      const startChat = this.host.chatId() || "";
+      const startEpoch = this.epoch;
+      const startRev = c.revision;
+      this.opActive = { operationId, abort, fences: null, op: "normal" };
+      this.livingWorldBusy = true;
+      this.setStatus("planning", "\u6D3B\u4E16\u754C\u6F14\u5316\u4E2D\u2026");
+      try {
+        const index = this.current.index;
+        const replayRes = this.current.replay;
+        const pack2 = index.pack;
+        const targetTick = this.storyNow() ?? replayRes.state.clock.lo;
+        const existingReduced = reduceLivingWorld(c.livingWorld, c.manifest, replayRes, targetTick);
+        const lastTick = existingReduced.lastTick ?? c.binding.startTick;
+        const prof = this.playerProfile();
+        const playerId = prof?.profile.playerId ?? index.playerId ?? null;
+        const lastGm = [...replayRes.applied].reverse().find((x) => x.interp.role === "gm" && !x.interp.flashback)?.interp;
+        const presentIds = (lastGm?.present || []).filter((id2) => index.entityExists(id2));
+        const acquaintances = selectActiveAcquaintances(index, prof?.profile ?? null, existingReduced, {
+          presentIds,
+          playerId,
+          tick: targetTick,
+          limit: AGENDA_ACTIVE_MAX
+        });
+        const input2 = this.buildLivingWorldInput({
+          mode: "tick",
+          index,
+          pack: pack2,
+          c,
+          reduced: existingReduced,
+          acquaintances,
+          targetTick,
+          lastTick,
+          presentIds,
+          playerId
+        });
+        const timeoutMs = Math.min(this.settings.taskTimeoutMs, 6e4);
+        const raw2 = await this.withTimeout(
+          callStructured(
+            this.host.model,
+            "living_world",
+            PROMPTS.living_world,
+            input2,
+            { signal: abort.signal, operationId, maxTokens: 2400, maxAttempts: 2, callTimeoutMs: timeoutMs, log: (l) => this.debugLog("task", l) }
+          ),
+          timeoutMs,
+          abort.signal
+        );
+        if (abort.signal.aborted) return { ok: false, reason: "cancelled" };
+        if (this.campaign() !== c || (this.host.chatId() || "") !== startChat || this.epoch !== startEpoch || c.revision !== startRev || !this.current) {
+          return { ok: false, reason: "stale" };
+        }
+        const filtered = filterLivingWorldOutput(raw2, index, pack2, index.state, targetTick, existingReduced, {
+          sideLines: c.sideLines,
+          avoidedScopes: c.avoidedScopes,
+          presentIds,
+          playerId,
+          mode: "tick"
+        });
+        const anchorId = this.manualAnchorMessageId();
+        const manifestEntry = anchorId ? c.manifest.find((m) => m.messageId === anchorId) : void 0;
+        const anchor = manifestEntry ? { messageId: manifestEntry.messageId, variantId: manifestEntry.variantId, contentHash: manifestEntry.contentHash } : { messageId: null, variantId: "", contentHash: "" };
+        const basisStateHash = basisHashForAnchor(c.manifest, replayRes, anchor.messageId);
+        const batch = {
+          id: newId("lwb"),
+          at: this.host.now(),
+          kind: "evolve",
+          tick: targetTick,
+          anchor,
+          basisStateHash,
+          ops: filtered.ops
+        };
+        const lw = this.ensureLivingWorldState(c);
+        lw.batches.push(batch);
+        try {
+          await this.host.save();
+        } catch (saveErr) {
+          lw.batches.pop();
+          throw saveErr;
+        }
+        return { ok: true, addedOps: filtered.ops.length };
+      } catch (e) {
+        const err = e;
+        if (err instanceof EngineError && err.kind === "cancelled") return { ok: false, reason: "cancelled" };
+        this.host.log("warn", "living_world manual evolve failed: " + (err?.message || String(e)));
+        return { ok: false, reason: err?.message || "failed" };
+      } finally {
+        this.livingWorldBusy = false;
+        this.opActive = null;
+        if (!this.campaign() || (this.host.chatId() || "") === startChat) {
+          const curC = this.campaign();
+          if (!curC || curC.recoveryState.status === "ok") this.setStatus("idle", "");
+          else this.emit();
+        } else {
+          this.emit();
+        }
+      }
+    });
   }
   /** How many are fighting now (0: no fight), for the inspector's 战斗 entry. */
   fighting() {
@@ -68873,7 +73700,75 @@ function directKnowers(index, e) {
   }
   return [...out];
 }
-function planLanes(index, text2, scene, player, db) {
+function recallLivingWorldRumors(index, text2, scene, lw) {
+  const limit2 = Math.min(2, Math.max(0, lw.limit ?? 2));
+  if (limit2 === 0 || !String(text2 || "").trim()) return [];
+  const allPulses = [...lw.reduced?.pulses || [], ...lw.reduced?.archivedPulses || []];
+  if (!allPulses.length) return [];
+  const now = index.state.clock.lo;
+  const viewerId = lw.playerId ?? lw.access.playerId ?? index.playerId ?? null;
+  const dismissedSet = new Set(lw.prefs?.dismissedIds || []);
+  const followedSet = new Set(lw.prefs?.followedIds || []);
+  const keywords = termsFor2(index, text2);
+  const mentions2 = typeof index.scanEntities === "function" ? index.scanEntities(text2) : [];
+  const searchable = (s) => String(s || "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const hasEntity = (id2) => typeof index.entityExists === "function" ? index.entityExists(id2) : true;
+  const nameOf2 = (id2) => typeof index.entityName === "function" ? index.entityName(id2) : "";
+  const mentionedNames = [...new Set(
+    mentions2.flatMap((m) => [m?.phrase, m?.id ? nameOf2(m.id) : ""]).filter(Boolean).map(searchable).filter((n) => n.length >= 2)
+  )];
+  const sceneNames = [...new Set(
+    scene.map((id2) => mapPersonId(index, id2)).map((id2) => id2 && hasEntity(id2) ? searchable(nameOf2(id2)) : "").filter((n) => n.length >= 2)
+  )];
+  const seen = /* @__PURE__ */ new Set();
+  const matched = [];
+  for (const p of allPulses) {
+    if (seen.has(p.id) || dismissedSet.has(p.id)) continue;
+    seen.add(p.id);
+    const validPublic = p.publicOpen && isValidPublicOpen(p.publicOpen, index) ? p.publicOpen : null;
+    const circleRes = evaluateCircleAccess(p.circleScoped, lw.access, index, viewerId);
+    let medium = "";
+    let headline = "";
+    let summary = "";
+    let tier;
+    if (circleRes.allowed && !circleRes.covertToActiveGuise && p.circleScoped) {
+      medium = p.circleScoped.medium;
+      headline = p.circleScoped.headline;
+      summary = p.circleScoped.summary;
+      tier = "circle";
+    } else if (validPublic) {
+      medium = validPublic.medium;
+      headline = validPublic.headline;
+      summary = validPublic.summary;
+      tier = "public";
+    } else {
+      continue;
+    }
+    const hText = searchable(headline);
+    const bText = searchable(summary);
+    const visText = `${hText} ${bText}`;
+    const titleHits = keywords.filter((t2) => hText.includes(t2));
+    const bodyHits = keywords.filter((t2) => !hText.includes(t2) && bText.includes(t2));
+    const namedHits = mentionedNames.filter((n) => visText.includes(n)).length;
+    const sceneHits = sceneNames.filter((n) => visText.includes(n)).length;
+    const ok = titleHits.length > 0 || bodyHits.length >= 2 || namedHits > 0 || bodyHits.length >= 1 && sceneHits > 0;
+    if (!ok) continue;
+    const age = Math.max(0, now - p.updatedTick);
+    const score = titleHits.length * 6 + bodyHits.length * 2 + namedHits * 4 + sceneHits * 1.5 + (followedSet.has(p.id) ? 3 : 0) + (tier === "circle" ? 1 : 0) + 4 / (1 + age / 360);
+    matched.push({
+      id: `lw:${p.id}`,
+      title: clean2(`[\u98CE\u95FB\xB7${medium}] ${headline}`, 72),
+      detail: clean2(summary, 148),
+      original: clean2(`[\u98CE\u95FB\xB7${medium}] ${headline} \u2014 ${summary}`, 240),
+      seq: 0,
+      age,
+      score,
+      cue: titleHits.length ? "\u98CE\u95FB\u6807\u9898 " + titleHits.slice(0, 4).join("\u3001") : "\u98CE\u95FB\u5173\u952E\u8BCD"
+    });
+  }
+  return matched.sort((a, b) => b.score - a.score || a.age - b.age || a.id.localeCompare(b.id)).slice(0, limit2);
+}
+function planLanes(index, text2, scene, player, db, livingWorld) {
   const q = normalize2(text2);
   const now = index.state.clock.lo;
   const mindCluster = (id2) => typeof index.mindClusterOf === "function" ? index.mindClusterOf(id2) : [id2];
@@ -69040,8 +73935,10 @@ function planLanes(index, text2, scene, player, db) {
   }
   const pool = ranked2(world.filter((r) => !used.has(r.id)), 18);
   const memories = actors.filter((id2) => perActor.get(id2).length).map((id2) => ({ role: "memory", actor: index.entityName(id2), rows: ranked2(perActor.get(id2), 8) }));
-  const primary = { role: "world", rows: pool.slice(0, 10) };
-  const archive2 = { role: "memory", rows: pool.slice(10) };
+  const lwRows = livingWorld ? recallLivingWorldRumors(index, text2, scene, livingWorld) : [];
+  const worldCap = Math.max(0, 10 - lwRows.length);
+  const primary = { role: "world", rows: lwRows.length ? [...pool.slice(0, worldCap), ...lwRows] : pool.slice(0, 10) };
+  const archive2 = { role: "memory", rows: pool.slice(worldCap) };
   if (!special.length) return [primary, ...memories.length ? memories : [archive2]];
   return [special[0], ...memories.slice(0, 1), ...special.slice(1), primary, ...memories.slice(1), ...memories.length ? [] : [archive2]];
 }
@@ -70180,7 +75077,7 @@ async function recall2(host2, engine2, input2, mode) {
     if (!db) dbStatus = "\u6570\u636E\u5E93\u6682\u672A\u5BF9\u9F50 \xB7 \u81EA\u52A8\u4FDD\u7559\u539F\u4E0A\u4E0B\u6587";
     pending2 = record?.begin("select");
     const spoilers = host2.getCampaign()?.uiPreferences?.spoilers === true;
-    const lanes3 = planLanes(input2.index, input2.query, input2.scene, input2.player, db);
+    const lanes3 = planLanes(input2.index, input2.query, input2.scene, input2.player, db, engine2.livingWorldRecallInput?.());
     record?.showLocally("select", titles(lanes3, spoilers));
     pending2?.("ok", candidates(lanes3));
     run2.phase = "\u67E5\u627E\u534F\u4F5C\u4E13\u7528\u5BC6\u94A5";
@@ -70456,7 +75353,7 @@ function showRecall(host2, engine2) {
       }
       pending2 = rec?.begin("select");
       const spoilers = host2.getCampaign()?.uiPreferences?.spoilers === true;
-      const lanes3 = planLanes(index, text2, [], index.playerId || void 0, db);
+      const lanes3 = planLanes(index, text2, [], index.playerId || void 0, db, engine2.livingWorldRecallInput?.());
       rec?.showLocally("select", titles(lanes3, spoilers));
       pending2?.("ok", candidates(lanes3));
       rec?.add("skip", "skipped", "\u4EC5\u67E5\u6570\u636E\u5E93\uFF0C\u6CA1\u6709\u53D1\u51FA\u6A21\u578B\u8BF7\u6C42\u6216\u5267\u60C5\u6D88\u606F\u3002");
@@ -77017,6 +81914,7 @@ function option(k, text2) {
   }
   if (k === "dangerLevel") return choice(text2, ["low", "medium", "high"]);
   if (k === "narrativePacing") return choice(text2, ["slow", "episodic", "chapter"]);
+  if (k === "livingWorldMode") return choice(text2, ["auto", "manual", "off"]);
   if (k === "playerVoice") {
     const v = JSON.parse(text2);
     if (!v || Object.keys(v).length !== Object.keys(d).length || !Object.keys(d).every((key2) => typeof v[key2] === "boolean")) return invalid("\u8BF7\u4FDD\u7559\u5168\u90E8\u4EE3\u5199\u5F00\u5173");
@@ -79259,6 +84157,7 @@ function mountOverview2(engine2, assets, read2, openBridge, reference, nav) {
           <option value="chapter">\u7AE0\u8282</option>
         </select>
       </div>
+      <div class="co-pulse-wrap" data-pulses-pill hidden><button type="button" class="co-pulse-pill" data-act="open-pulses" title="\u67E5\u770B\u4E16\u754C\u7EBF \u2192 \u98CE\u95FB"><span class="co-pulse-dot" aria-hidden="true"></span><span class="co-pulse-text"></span>${symbol("arrow")}</button></div>
       <section data-next-beat hidden><button type="button" class="co-link" data-order>${symbol("clock")}\u4E0B\u4E00\u5E55<small data-beat-rank></small>${symbol("arrow")}</button>
         <div class="co-beat-title"></div></section>
       <section><button type="button" class="co-link" data-monitor>${symbol("monitor")}\u6A21\u578B\u8BF7\u6C42<small>\u8FD0\u884C\u76D1\u63A7</small>${symbol("arrow")}</button>
@@ -79316,7 +84215,23 @@ function mountOverview2(engine2, assets, read2, openBridge, reference, nav) {
     const pacing = normalizePacing(engine2.pacing?.() ?? DEFAULT_NARRATIVE_PACING);
     const spoilers = !!camp?.uiPreferences?.spoilers;
     const nowTick = engine2.storyNow?.() ?? current?.replay.state.clock.lo;
-    const stamp5 = JSON.stringify([bridge?.stamp, camp?.assetJournal?.length, ref?.floor, ref?.swipe, ref?.limited, ref?.wallets, ref?.items, pacing, spoilers, nowTick, camp?.enabled]);
+    const lwMode = normalizeLivingWorldMode(engine2.livingWorldMode?.() ?? DEFAULT_LIVING_WORLD_MODE);
+    const lwNsfw = !!(engine2.nsfwMode?.() ?? camp?.nsfwMode);
+    const lwUnread = (() => {
+      try {
+        return engine2.livingWorldUnreadCount?.() ?? 0;
+      } catch {
+        return 0;
+      }
+    })();
+    const lwRev = (() => {
+      try {
+        return engine2.livingWorldRevision?.() ?? "";
+      } catch {
+        return "";
+      }
+    })();
+    const stamp5 = JSON.stringify([bridge?.stamp, camp?.assetJournal?.length, ref?.floor, ref?.swipe, ref?.limited, ref?.wallets, ref?.items, pacing, spoilers, nowTick, camp?.enabled, lwRev, lwUnread, lwNsfw, lwMode]);
     if (!dirty && current === previous && rev === revision && bridgeStamp === stamp5) return;
     bridgeStamp = stamp5;
     const data = snapshot2(engine2, bridge);
@@ -79335,6 +84250,9 @@ function mountOverview2(engine2, assets, read2, openBridge, reference, nav) {
     const pacingSel2 = el(".co-pacing-sel");
     if (pacingSel2.value !== pacing) pacingSel2.value = pacing;
     pacingSel2.disabled = !camp;
+    const showPulse = !!(camp?.enabled && lwUnread > 0 && !lwNsfw && lwMode !== "off");
+    el("[data-pulses-pill]").hidden = !showPulse;
+    el(".co-pulse-text").textContent = showPulse ? `${lwUnread} \u6761\u65B0\u98CE\u95FB` : "";
     el("[data-card]").hidden = !bridge;
     el("[data-bridge] small").textContent = bridge && bridge.floor >= 0 ? "#" + bridge.floor + " \xB7 \u56DE\u590D " + (bridge.swipe + 1) : "";
     el(".co-variables").innerHTML = bridge?.rows.map((r) => `<div><small>${esc14(r.label)}</small><div>${esc14(r.value ?? "\u672C\u6761\u7F3A\u5931")}</div></div>`).join("") || "";
@@ -79508,6 +84426,7 @@ function mountOverview2(engine2, assets, read2, openBridge, reference, nav) {
     if (engine2.isBusy?.()) return;
     nav?.leap?.();
   };
+  el('[data-act="open-pulses"]').onclick = () => nav?.graph?.({ mode: "current", panel: "pulses" });
   const pacingSel = el(".co-pacing-sel");
   pacingSel.onchange = () => {
     const next = normalizePacing(pacingSel.value);
@@ -79543,9 +84462,10 @@ function mountOverview2(engine2, assets, read2, openBridge, reference, nav) {
     el(".co-scroll").scrollTop = 0;
     el("[data-debts]").hidden = true;
     el("[data-holds]").hidden = true;
+    el("[data-pulses-pill]").hidden = true;
     el(".co-dock-btn").title = "\u63A8\u8FDB\u5230\u4E0B\u4E00\u4EF6\u6709\u4E8B\u53D1\u751F";
     el(".co-pacing-sel").value = DEFAULT_NARRATIVE_PACING;
-    for (const s of ["[data-count]", ".co-cast", ".co-owner", ".co-money", "[data-debts-count]", ".co-debts", "[data-holds-count]", ".co-holds", ".co-bag", "[data-time]", "[data-date]", ".co-calls", ".co-phases", "[role=status]", "time"]) el(s).replaceChildren();
+    for (const s of [".co-pulse-text", "[data-count]", ".co-cast", ".co-owner", ".co-money", "[data-debts-count]", ".co-debts", "[data-holds-count]", ".co-holds", ".co-bag", "[data-time]", "[data-date]", ".co-calls", ".co-phases", "[role=status]", "time"]) el(s).replaceChildren();
     off = center2?.observe((disconnected) => disconnected ? update(void 0) : schedule());
     layout3();
   }
@@ -95453,6 +100373,59 @@ function openInspectorTab(tabId) {
     chooser.dispatchEvent(new Event("change", { bubbles: true }));
   }
 }
+var LIVING_WORLD_META = {
+  auto: {
+    zh: "\u81EA\u52A8",
+    en: "Auto",
+    descZh: "\u5267\u60C5\u63A8\u8FDB \u226512 \u5C0F\u65F6\u3001\u8DE8\u65E5\u6216\u65F6\u95F4\u8DF3\u8DC3\u65F6\u81EA\u52A8\u6F14\u5316 1 \u62CD\u98CE\u95FB\u4E0E\u719F\u4EBA\u8FD1\u51B5\uFF08\u63A8\u8350\uFF09",
+    descEn: "Auto-evolve 1 offscreen beat on \u226512h spans, day rollover, or time leaps (recommended)"
+  },
+  manual: {
+    zh: "\u624B\u52A8",
+    en: "Manual",
+    descZh: "\u5E73\u65F6\u4E0D\u6D88\u8017\u540E\u53F0\u8C03\u7528\uFF0C\u4EC5\u5728\u4E16\u754C\u7EBF\u300C\u98CE\u95FB\u300D\u70B9\u51FB\u300C\u7ACB\u5373\u6F14\u5316\u4E00\u62CD\u300D\u65F6\u6F14\u5316",
+    descEn: 'Zero background calls; evolves only when clicking "Evolve 1 beat" in Pulse'
+  },
+  off: {
+    zh: "\u5173\u95ED",
+    en: "Off",
+    descZh: "\u5B8C\u5168\u5173\u95ED\u6D3B\u4E16\u754C\u540E\u53F0\u6F14\u5316\u3001\u98CE\u95FB\u52A8\u6001\u4E0E\u719F\u4EBA\u5E55\u540E\u8FFD\u5E73\uFF080 \u989D\u5916\u5F00\u9500\uFF09",
+    descEn: "Disables Living World evolution, rumors, and offscreen catch-up"
+  }
+};
+function currentLivingWorldMode() {
+  return normalizeLivingWorldMode(E?.livingWorldMode?.() ?? getSettings?.()?.livingWorldMode ?? DEFAULT_LIVING_WORLD_MODE);
+}
+function livingWorldOptionsHtml(selected, isEn) {
+  return LIVING_WORLD_MODES.map((mode) => {
+    const meta = LIVING_WORLD_META[mode];
+    const label4 = isEn ? `${meta.en}${mode === "auto" ? " (recommended)" : ""}` : `${meta.zh}${mode === "auto" ? "\uFF08\u63A8\u8350\uFF09" : ""}`;
+    return `<option value="${mode}" ${selected === mode ? "selected" : ""}>${esc23(label4)}</option>`;
+  }).join("");
+}
+function livingWorldUnreadCount() {
+  try {
+    return E?.livingWorldUnreadCount?.() ?? 0;
+  } catch {
+    return 0;
+  }
+}
+function livingWorldModelHint() {
+  const isEn = getLang() === "en";
+  const pid = getSettings?.()?.taskProfileId || "";
+  if (!pid) return isEn ? "Analysis model \xB7 1 call" : "\u5206\u6790\u6A21\u578B \xB7 1 \u6B21\u8C03\u7528";
+  if (pid === CHAT_PROFILE) return isEn ? "Chat connection \xB7 1 call" : "\u5F53\u524D\u804A\u5929\u8FDE\u63A5 \xB7 1 \u6B21\u8C03\u7528";
+  try {
+    const profiles = ctx().ConnectionManagerRequestService?.getSupportedProfiles?.() || [];
+    const hit2 = profiles.find((p) => p.id === pid);
+    if (hit2?.name) {
+      const shortName = [...hit2.name].length > 16 ? [...hit2.name].slice(0, 15).join("") + "\u2026" : hit2.name;
+      return isEn ? `${shortName} \xB7 1 call` : `${shortName} \xB7 1 \u6B21\u8C03\u7528`;
+    }
+  } catch {
+  }
+  return isEn ? "Analysis model \xB7 1 call" : "\u5206\u6790\u6A21\u578B \xB7 1 \u6B21\u8C03\u7528";
+}
 function pacingOptionsHtml(selected, isEn) {
   return NARRATIVE_PACINGS.map((tier) => {
     const meta = PACING_META[tier];
@@ -95606,7 +100579,7 @@ function mountUi(engine2, host2, settings, lock2) {
   refreshUi();
 }
 function mountTopButton() {
-  if (graphPanel) return;
+  if (graphPanel && document.getElementById("canon-graph-panel")) return;
   graphPanel = new GraphPanel((sp) => {
     void sp;
     if (packPreview) {
@@ -95722,9 +100695,71 @@ function mountTopButton() {
     if (graphPanel?.isOpen()) graphPanel.toggle(false);
     openCheckupPanel();
   };
+  graphPanel.livingWorld = {
+    read: (spoilers) => {
+      try {
+        return E.livingWorldView?.(spoilers) ?? null;
+      } catch {
+        return null;
+      }
+    },
+    setMode: async (mode) => {
+      try {
+        await E.setLivingWorldMode(mode);
+      } finally {
+        const hub = document.querySelector("#ce-hub");
+        if (hub?.open) renderHubContent(hub);
+        refreshUi();
+      }
+    },
+    evolveNow: async () => {
+      try {
+        return await E.evolveLivingWorld();
+      } finally {
+        const hub = document.querySelector("#ce-hub");
+        if (hub?.open) renderHubContent(hub);
+        refreshUi();
+      }
+    },
+    toggleWatch: async (id2) => {
+      try {
+        await E.toggleWatchPulse(id2);
+      } finally {
+        refreshUi();
+      }
+    },
+    markRead: async (id2) => {
+      try {
+        await E.markPulseRead(id2);
+      } finally {
+        const hub = document.querySelector("#ce-hub");
+        if (hub?.open) renderHubContent(hub);
+        refreshUi();
+      }
+    },
+    dismiss: async (id2) => {
+      try {
+        await E.dismissPulse(id2);
+      } finally {
+        const hub = document.querySelector("#ce-hub");
+        if (hub?.open) renderHubContent(hub);
+        refreshUi();
+      }
+    },
+    onJumpToTick: (tick2, description, title3) => {
+      graphPanel?.toggle(false);
+      openLeapDialog({
+        final: tick2,
+        description,
+        title: title3 ?? (getLang() === "en" ? "Time leap \xB7 Watch forecast beat" : "\u65F6\u95F4\u8DF3\u8DC3 \xB7 \u8DF3\u5230\u9884\u544A\u65F6\u523B")
+      });
+    },
+    modelHint: () => livingWorldModelHint()
+  };
 }
-function openGraph() {
-  graphPanel?.toggle(true);
+function openGraph(opts) {
+  if (opts) graphPanel?.openAt(opts);
+  else graphPanel?.toggle(true);
 }
 function studio(draft) {
   openWorldStudio(H2, E, { refresh: refreshUi, configured: () => !!getSettings().taskProfileId, start: openBindWizard, preview(pack2, back) {
@@ -95783,6 +100818,10 @@ function renderHubContent(dialog) {
   const isEn = getLang() === "en";
   const activePacing = currentPacing();
   const blockedTopics = camp?.enabled ? topicBlockCount() : 0;
+  const lwMode = currentLivingWorldMode();
+  const lwNsfw = !!(E.nsfwMode?.() ?? camp?.nsfwMode);
+  const lwUnread = camp?.enabled && !lwNsfw && lwMode !== "off" ? livingWorldUnreadCount() : 0;
+  const lwModeLabel = isEn ? LIVING_WORLD_META[lwMode].en : LIVING_WORLD_META[lwMode].zh;
   const pacingBar = camp?.enabled ? `<section class="ch-pacing" aria-label="${isEn ? "Narrative pacing" : "\u53D9\u4E8B\u8282\u594F"}">
         <span class="ch-pacing-lbl">${isEn ? "Pacing" : "\u53D9\u4E8B\u8282\u594F"}</span>
         <div class="ch-pacing-seg" role="group" aria-label="${isEn ? "Narrative pacing" : "\u53D9\u4E8B\u8282\u594F"}">
@@ -95793,6 +100832,7 @@ function renderHubContent(dialog) {
   }).join("")}
         </div>
       </section>` : "";
+  const pulseHint = camp?.enabled ? !lwNsfw && lwUnread > 0 && lwMode !== "off" ? `<button type="button" class="ch-pulse-hint" data-act="pulses"><span>${isEn ? `Pulse \xB7 <b>${lwUnread}</b> new` : `\u98CE\u95FB \xB7 <b>${lwUnread}</b> \u6761\u65B0\u52A8\u6001`}</span><span>${esc23(lwModeLabel)} \xB7 ${isEn ? "View \u203A" : "\u67E5\u770B \u203A"}</span></button>` : `<button type="button" class="ch-pulse-hint is-quiet" data-act="pulses"><span>${lwNsfw ? isEn ? "World Pulse \xB7 NSFW silenced" : "\u98CE\u95FB\u52A8\u6001 \xB7 NSFW \u9759\u9ED8\u4E2D" : isEn ? `World Pulse \xB7 Living World: ${esc23(lwModeLabel)}` : `\u98CE\u95FB\u52A8\u6001 \xB7 \u6D3B\u4E16\u754C\uFF1A${esc23(lwModeLabel)}`}</span><span>${isEn ? "View \u203A" : "\u67E5\u770B \u203A"}</span></button>` : "";
   const topicHint = blockedTopics > 0 ? `<button type="button" class="ch-topic-hint" data-act="inspect-decisions"><span>${isEn ? `<b>${blockedTopics}</b> blocked topic${blockedTopics > 1 ? "s" : ""}` : `\u5DF2\u5C4F\u853D <b>${blockedTopics}</b> \u4E2A\u8BDD\u9898`}</span><span>${isEn ? "Manage \u203A" : "\u7BA1\u7406 \u203A"}</span></button>` : "";
   const setupButtons = `${act("graph", "\u89E3\u6790\u4E16\u754C\u4E66", "atlas", "\u914D\u7F6E \u2192 \u89E3\u6790 \u2192 \u5BA1\u6838 \u2192 \u5E94\u7528\u5165\u5E93")}
       ${!camp?.enabled ? act("recall", "\u7BA1\u7406\u4E16\u754C\u4E66\u6761\u76EE", "lore-manager", "\u5206\u7C7B\u67E5\u770B\u4E0E\u9759\u9ED8\u5C4F\u853D\uFF08\u4E0D\u6539\u539F\u4E66\uFF09") : ""}
@@ -95807,7 +100847,7 @@ function renderHubContent(dialog) {
     ${act("graph", "\u914D\u7F6E\u53D8\u91CF\u6865\u63A5", "bridge", "\u8BFB\u53D6\u539F\u5361\u72B6\u6001\u680F\u4E0E MVU \u53D8\u91CF")}
     ${monitor ? act("overview", "\u5C55\u5F00\u672C\u5C40\u901F\u89C8", "overview", "\u67E5\u770B\u65F6\u95F4\u3001\u5728\u573A\u4EBA\u7269\u4E0E\u968F\u8EAB\u80CC\u5305") + act("power", overview?.enabled ? "\u5173\u95ED\u60AC\u6D6E\u901F\u89C8\u7A97" : "\u5F00\u542F\u60AC\u6D6E\u901F\u89C8\u7A97", "overview-switch", overview?.enabled ? "\u5F53\u524D\u5DF2\u5E38\u9A7B\u663E\u793A\u5728\u5C4F\u5E55\u4FA7\u8FB9" : "\u6253\u5F00\u5E38\u9A7B\u4FA7\u8FB9\u60AC\u6D6E\u901F\u89C8") : ""}`;
   dialog.innerHTML = `<header><b>\u4E16\u754C\u7EC7\u673A</b><span>${camp?.enabled ? "\u5DF2\u542F\u7528 \xB7 \u672C\u5C40" : "\u672A\u542F\u7528"}</span><button type="button" data-act="close" aria-label="\u5173\u95ED">${symbol("close")}</button></header>
-    ${pacingBar}${topicHint}
+    ${pacingBar}${pulseHint}${topicHint}
     ${camp?.enabled ? `<div class="ch-main">${playButtons}</div><h4>\u4E16\u754C\u4E66\u4E0E\u8D44\u6599\u51C6\u5907</h4><div>${setupButtons}</div><h4>\u504F\u597D\u4E0E\u60AC\u6D6E\u5DE5\u5177</h4><div>${prefsButtons}</div>` : `<div class="ch-main">${setupButtons}</div>${camp ? `<h4>\u5F53\u524D\u672C\u5C40</h4><div>${playButtons}</div>` : ""}<h4>\u504F\u597D\u4E0E\u60AC\u6D6E\u5DE5\u5177</h4><div>${prefsButtons}</div>`}`;
   const toggle = dialog.querySelector("[data-act=overview-switch]");
   if (toggle) {
@@ -95889,6 +100929,10 @@ function mountStatus() {
     if (act === "checkup") openCheckupPanel();
     if (act === "lore-manager") openLorePanel();
     if (act === "bridge") openCardBridge(H2, E, getSettings, refreshUi);
+    if (act === "pulses") {
+      openGraph({ mode: "current", panel: "pulses" });
+      return;
+    }
     if (act === "graph") openGraph();
     if (act === "recall") showRecall(H2, E);
     if (act === "workshop") openWorkshop(H2, E, getSettings, false, void 0, () => openGraph(), workshopOpts());
@@ -95962,7 +101006,8 @@ function openLeapDialog(prefill) {
     (alt) => `<button type="button" class="canon-dock-chip" data-dock-tick="${alt.tick}" aria-pressed="false" title="${esc23(alt.reason)}">${esc23(shortDockLabel(alt.label))} \xB7 ${esc23(shortTick(alt.tick))} (${esc23(formatDockDelta(alt.deltaMin))})</button>`
   ).join("")}</div>` : ""}
     </div>` : "";
-  const el = modal(`<h3>${t(prefill ? "leapNextTitle" : "leapTitle")}</h3>
+  const heading2 = prefill?.title ?? t(prefill ? "leapNextTitle" : "leapTitle");
+  const el = modal(`<h3>${esc23(heading2)}</h3>
     <div>${t("leapNow")}: <b>${esc23(label4(now))}</b></div>
     ${dockHtml}
     <label>${t("leapTo")} <input class="text_pole canon-leap-to" value="${esc23(label4(prefill?.final ?? now))}" placeholder="${esc23(t("leapToPh"))}"></label>
@@ -96196,12 +101241,19 @@ function renderSettings() {
     if (E.packMissing()) chat.push(`<div class="canon-note err">${t("packMissing")}</div><div class="canon-btns"><button class="menu_button" data-act="update">${t("packRelink")}</button></div>`);
     else if (E.packOutdated()) chat.push(`<div class="canon-note err">${t("packOutdated")}</div><div class="canon-btns"><button class="menu_button" data-act="update">${t("updatePack")}</button></div>`);
     const curPacing = currentPacing();
+    const curLwMode = currentLivingWorldMode();
     const isEn = getLang() === "en";
     chat.push(field2(
       isEn ? "Current chat narrative pacing" : "\u5F53\u524D\u5C40\u53D9\u4E8B\u8282\u594F",
       "",
       `<select class="text_pole" data-campaign-pacing aria-label="${isEn ? "Current chat narrative pacing" : "\u5F53\u524D\u5C40\u53D9\u4E8B\u8282\u594F"}">${pacingOptionsHtml(curPacing, isEn)}</select>`,
       esc23(isEn ? PACING_META[curPacing].descEn : PACING_META[curPacing].descZh)
+    ));
+    chat.push(field2(
+      isEn ? "Current chat Living World" : "\u5F53\u524D\u5C40\u6D3B\u4E16\u754C\u6F14\u5316",
+      "",
+      `<select class="text_pole" data-campaign-living-world aria-label="${isEn ? "Current chat Living World" : "\u5F53\u524D\u5C40\u6D3B\u4E16\u754C\u6F14\u5316"}">${livingWorldOptionsHtml(curLwMode, isEn)}</select>`,
+      esc23(isEn ? LIVING_WORLD_META[curLwMode].descEn : LIVING_WORLD_META[curLwMode].descZh)
     ));
     const btn7 = (act, label4, tipKey, cls = "") => `<button class="menu_button ${cls}" data-act="${act}" title="${esc23(t(tipKey))}">${label4}</button>`;
     chat.push(`<div class="canon-btns">
@@ -96215,12 +101267,18 @@ function renderSettings() {
   const category = (zh, en) => out.push('<div class="canon-category">' + (getLang() === "en" ? en : zh) + "</div>");
   category("\u8FDE\u63A5\u4E0E\u751F\u6210", "Connection & generation");
   const defPacing = normalizePacing(s.narrativePacing);
+  const defLwMode = normalizeLivingWorldMode(s.livingWorldMode);
   const settingsEn = getLang() === "en";
   out.push(sectionCard("secModel", "", '<div class="canon-btns"><button class="menu_button canon-btn" type="button" data-act="prompts">\u63D0\u793A\u8BCD\u7BA1\u7406\u4E2D\u5FC3</button></div>' + profileField(s.taskProfileId || "") + field2(
     settingsEn ? "Default narrative pacing (new chats)" : "\u65B0\u5C40\u9ED8\u8BA4\u53D9\u4E8B\u8282\u594F",
     "",
     `<select class="text_pole" data-set="narrativePacing" aria-label="${settingsEn ? "Default narrative pacing" : "\u65B0\u5C40\u9ED8\u8BA4\u53D9\u4E8B\u8282\u594F"}">${pacingOptionsHtml(defPacing, settingsEn)}</select>`,
     esc23(settingsEn ? PACING_META[defPacing].descEn : PACING_META[defPacing].descZh)
+  ) + field2(
+    settingsEn ? "Default Living World mode (new chats)" : "\u65B0\u5C40\u9ED8\u8BA4\u6D3B\u4E16\u754C\u6F14\u5316",
+    "",
+    `<select class="text_pole" data-set="livingWorldMode" aria-label="${settingsEn ? "Default Living World mode" : "\u65B0\u5C40\u9ED8\u8BA4\u6D3B\u4E16\u754C\u6F14\u5316"}">${livingWorldOptionsHtml(defLwMode, settingsEn)}</select>`,
+    esc23(settingsEn ? LIVING_WORLD_META[defLwMode].descEn : LIVING_WORLD_META[defLwMode].descZh)
   ) + check2("mindPlans", s.mindPlans !== false, t("mindPlans"), "mindPlansTip") + (s.mindPlans !== false ? mindField() : "") + field2(t("replyLength"), "replyLengthTip", `<input type="text" class="text_pole" data-set="replyLength" value="${esc23(String(s.replyLength || ""))}" placeholder="${esc23(t("replyLengthPlaceholder"))}">`, t("replyLengthShort")) + field2(t("oocKeyword"), "oocKeywordTip", `<input type="text" class="text_pole" data-set="oocKeyword" value="${esc23(String(s.oocKeyword ?? "OOC"))}" placeholder="OOC">`, t("oocKeywordShort")) + check2("recordPanelTies", s.recordPanelTies !== false, t("recordPanelTies"), "recordPanelTiesTip") + field2(t("affinityTags"), "affinityTagsTip", `<input type="text" class="text_pole" data-set="affinityTags" maxlength="320" value="${esc23(String(s.affinityTags ?? ""))}" placeholder="affinity">`, t("affinityTagsShort")) + check2("notifyDone", s.notifyDone !== false, t("notifyDone"), "notifyDoneTip") + (s.notifyDone !== false ? check2("notifySound", s.notifySound !== false, t("notifySound"), "notifySoundTip") + notifyNote() : "")));
   out.push(sectionCard("cpTitle", "cpCardTip", copilotFields()));
   category("\u4EBA\u7269\u4E0E\u5267\u60C5", "Characters & story");
@@ -96490,6 +101548,22 @@ async function onSettingsChange(ev) {
     refreshUi();
     return;
   }
+  if (tgt.dataset.campaignLivingWorld !== void 0) {
+    if (!E.campaign() || typeof E.setLivingWorldMode !== "function") return;
+    const next = normalizeLivingWorldMode(tgt.value);
+    tgt.disabled = true;
+    try {
+      await E.setLivingWorldMode(next);
+    } catch (err) {
+      reportError("living-world", err);
+    } finally {
+      tgt.disabled = false;
+    }
+    const hub = document.querySelector("#ce-hub");
+    if (hub?.open) renderHubContent(hub);
+    refreshUi();
+    return;
+  }
   const key2 = tgt.dataset.set;
   if (!key2) return;
   const s = getSettings();
@@ -96501,7 +101575,7 @@ async function onSettingsChange(ev) {
     refreshUi();
     return;
   }
-  s[key2] = key2 === "narrativePacing" ? normalizePacing(tgt.value) : tgt.type === "checkbox" ? tgt.checked : tgt.tagName === "SELECT" || tgt.tagName === "TEXTAREA" || tgt.type === "text" ? tgt.value : Number(tgt.value);
+  s[key2] = key2 === "narrativePacing" ? normalizePacing(tgt.value) : key2 === "livingWorldMode" ? normalizeLivingWorldMode(tgt.value) : tgt.type === "checkbox" ? tgt.checked : tgt.tagName === "SELECT" || tgt.tagName === "TEXTAREA" || tgt.type === "text" ? tgt.value : Number(tgt.value);
   if (key2 === "uiLang") setLang(tgt.value === "en" ? "en" : "zh");
   if (key2 === "notifyDone" && tgt.checked) primeNotifications();
   applyLocal(E, H2, s);
@@ -97025,7 +102099,14 @@ function refreshUi() {
         return null;
       }
     })();
-    graphPanel.refreshIfChanged(`${c?.chatId || ""}|${c?.branchId || ""}|${c?.transcriptFingerprint || ""}|${getSettings().affinityTags || ""}|${c?.packHash || ""}|${st?.lastSeq ?? ""}|${E.storyNow() ?? ""}|${c?.playerIdentity?.sourceId || ""}|${c?.originalVersion ?? c?.originalLine?.length ?? 0}|${c?.alignmentVersion ?? 0}|${c?.uiPreferences.spoilers ? 1 : 0}`);
+    const lwRev = (() => {
+      try {
+        return E.livingWorldRevision?.() ?? "";
+      } catch {
+        return "";
+      }
+    })();
+    graphPanel.refreshIfChanged(`${c?.chatId || ""}|${c?.branchId || ""}|${c?.transcriptFingerprint || ""}|${getSettings().affinityTags || ""}|${c?.packHash || ""}|${st?.lastSeq ?? ""}|${E.storyNow() ?? ""}|${c?.playerIdentity?.sourceId || ""}|${c?.originalVersion ?? c?.originalLine?.length ?? 0}|${c?.alignmentVersion ?? 0}|${c?.uiPreferences.spoilers ? 1 : 0}|${lwRev}`);
   }
   if (E.noticeSeq > lastNoticeCount) {
     const fresh2 = Math.min(E.noticeSeq - lastNoticeCount, E.notices.length);

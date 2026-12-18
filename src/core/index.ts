@@ -3,7 +3,7 @@
 // own as dist/canon-core.mjs.
 
 // the engine and what a host gives it
-export { CanonEngine, DEFAULT_SETTINGS, LOCAL_LORE_MUTE_REASON, labelForError, formatUsd, type EngineSettings, type CopilotProposal, type CopilotView } from './runtime/engine';
+export { CanonEngine, DEFAULT_SETTINGS, LOCAL_LORE_MUTE_REASON, labelForError, formatUsd, type EngineSettings, type EngineLivingWorldView, type CopilotProposal, type CopilotView } from './runtime/engine';
 export { COPILOT_GUIDE_EN, COPILOT_GUIDE_ZH } from './copilot';
 export type { HostPort, PanelRelation, Persona, PublishRequest, LorePort, SceneTrackerPort, SceneTrackerStatus } from './runtime/host';
 export { TASK_TAG, isTransient, type ChatMsg, type DraftRequest, type ModelPort, type TaskName, type TokenUsage, type DraftInfo } from './runtime/model';
@@ -26,6 +26,61 @@ export type { LoreEntry } from './runtime/lore';
 export { textHash, type WorldAddition, type WorldOverride } from './runtime/worldset';
 export { VOICE_KINDS, playerVoice } from './runtime/voice';
 export { DEFAULT_NARRATIVE_PACING, NARRATIVE_PACINGS, normalizePacing, directorBlock, pacingTurnNote, type NarrativePacing } from './runtime/pacing';
+export {
+  LIVING_WORLD_MODES,
+  DEFAULT_LIVING_WORLD_MODE,
+  normalizeLivingWorldMode,
+  LIVING_WORLD_AUTO_DELTA_MIN,
+  DORMANT_ABSENCE_MIN,
+  DORMANT_CATCHUP_MAX,
+  PULSE_ACTIVE_MIN,
+  PULSE_ACTIVE_MAX,
+  AGENDA_ACTIVE_MAX,
+  PULSE_SCHEDULE_HORIZON_DAYS,
+  emptyLivingWorldPrefs,
+  emptyLivingWorldState,
+  mindClusterKey,
+  shouldTriggerLivingWorldTick,
+  dormantCatchupCacheKey,
+  basisHashForAnchor,
+  reduceLivingWorld,
+  pruneLivingWorldForBranch,
+  computePlayerAccess,
+  evaluateCircleAccess,
+  leaksSecretIdentity,
+  isValidPublicOpen,
+  projectLivingWorldView,
+  selectVisibleRumorsForContext,
+  selectSceneAgendasForContext,
+  selectLivingWorldDockBeats,
+  type LivingWorldMode,
+  type PulseStage,
+  type PulseVisibilityTier,
+  type PulseCircleAccess,
+  type PulseCircleLayer,
+  type PulsePublicLayer,
+  type WorldPulse,
+  type PersonalAgenda,
+  type LivingWorldOp,
+  type LivingWorldAnchor,
+  type LivingWorldBatch,
+  type LivingWorldPrefs,
+  type LivingWorldState,
+  type LivingWorldCacheEntry,
+  type LivingWorldCache,
+  type ReducedLivingWorld,
+  type PlayerOrgAccess,
+  type PlayerAccess,
+  type CircleAccessResult,
+  type LivingWorldPulseView,
+  type LivingWorldAgendaView,
+  type LivingWorldView,
+  type LivingWorldDockBeat,
+  type ContextRumorItem,
+  type ContextSceneAgenda,
+  type LivingWorldAcquaintance,
+} from './runtime/living-world';
+export { WORLD_RUMORS_MAX, ACQUAINTANCE_AGENDAS_MAX, type WorldRumorNote, type AcquaintanceAgendaNote, type LivingWorldReviewBg } from './runtime/context';
 export { isStrongDismissal, type TopicBlockView, type BindingReason } from './runtime/integration';
 export { storyOnly } from './runtime/ooc';
 export { parseLeapTime, suggestNextDock, MIN_DOCK_GAP_MIN, type DockOption, type DockOptionKind, type NextDockResult } from './runtime/leap';

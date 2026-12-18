@@ -382,7 +382,7 @@ async function recall(host:StHost, engine:CanonEngine, input:LiveInput, mode:Run
     if(!db)dbStatus='数据库暂未对齐 · 自动保留原上下文';
     pending=record?.begin('select');
     const spoilers=host.getCampaign()?.uiPreferences?.spoilers===true;
-    const lanes = planLanes(input.index,input.query,input.scene,input.player,db);
+    const lanes = planLanes(input.index,input.query,input.scene,input.player,db,engine.livingWorldRecallInput?.());
     record?.showLocally('select',titles(lanes,spoilers));
     pending?.('ok',candidates(lanes));
     run.phase = '查找协作专用密钥';
@@ -616,7 +616,7 @@ export function showRecall(host:StHost,engine:CanonEngine) {
       if(popup!==box||query.value!==text||engine.current?.index!==index||!matches(host)){error='查询条件已变化';return;}
       pending=rec?.begin('select');
       const spoilers=host.getCampaign()?.uiPreferences?.spoilers===true;
-      const lanes=planLanes(index,text,[],index.playerId||undefined,db);
+      const lanes=planLanes(index,text,[],index.playerId||undefined,db,engine.livingWorldRecallInput?.());
       rec?.showLocally('select',titles(lanes,spoilers));
       pending?.('ok',candidates(lanes));
       rec?.add('skip','skipped','仅查数据库，没有发出模型请求或剧情消息。');

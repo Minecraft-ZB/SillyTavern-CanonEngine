@@ -14,7 +14,7 @@ import {createGuide,chatSize,guideKey} from './guide';
 import {mappedClock,mappingKey,readCard,guardCardText} from './card-map';
 // Small persistent UI: status pill near the composer, settings drawer, binding wizard,
 // on-demand inspector (spoilers behind a toggle), per-variant banners and conflict markers.
-import { VOICE_KINDS, playerVoice, labelForError, formatUsd, interpretationsFor, baseKey, parseTickLabel, parseDateLabel, parseOriginLabel, formatTick, parseLeapTime, DEFAULT_NARRATIVE_PACING, NARRATIVE_PACINGS, normalizePacing, t, setLang, getLang, COPILOT_GUIDE_EN, COPILOT_GUIDE_ZH, GraphPanel, packGraph, currentGraph, createInspector, validatePackText, type CanonEngine, type EngineSettings, type LoadedPack, type NarrativePacing, type NextDockResult, timelineData } from '../../core';
+import { VOICE_KINDS, playerVoice, labelForError, formatUsd, interpretationsFor, baseKey, parseTickLabel, parseDateLabel, parseOriginLabel, formatTick, parseLeapTime, DEFAULT_NARRATIVE_PACING, NARRATIVE_PACINGS, normalizePacing, DEFAULT_LIVING_WORLD_MODE, LIVING_WORLD_MODES, normalizeLivingWorldMode, t, setLang, getLang, COPILOT_GUIDE_EN, COPILOT_GUIDE_ZH, GraphPanel, packGraph, currentGraph, createInspector, validatePackText, type CanonEngine, type EngineSettings, type LivingWorldMode, type LoadedPack, type NarrativePacing, type NextDockResult, timelineData } from '../../core';
 import type { StHost } from './st';
 import { diagnosticReport } from '../../core';
 import { ctx, NS, gen } from './st';
@@ -117,6 +117,65 @@ function openInspectorTab(tabId: string) {
     chooser.value = tabId;
     chooser.dispatchEvent(new Event('change', { bubbles: true }));
   }
+}
+
+const LIVING_WORLD_META: Record<LivingWorldMode, { zh: string; en: string; descZh: string; descEn: string }> = {
+  auto: {
+    zh: '自动',
+    en: 'Auto',
+    descZh: '剧情推进 ≥12 小时、跨日或时间跳跃时自动演化 1 拍风闻与熟人近况（推荐）',
+    descEn: 'Auto-evolve 1 offscreen beat on ≥12h spans, day rollover, or time leaps (recommended)',
+  },
+  manual: {
+    zh: '手动',
+    en: 'Manual',
+    descZh: '平时不消耗后台调用，仅在世界线「风闻」点击「立即演化一拍」时演化',
+    descEn: 'Zero background calls; evolves only when clicking "Evolve 1 beat" in Pulse',
+  },
+  off: {
+    zh: '关闭',
+    en: 'Off',
+    descZh: '完全关闭活世界后台演化、风闻动态与熟人幕后追平（0 额外开销）',
+    descEn: 'Disables Living World evolution, rumors, and offscreen catch-up',
+  },
+};
+
+function currentLivingWorldMode(): LivingWorldMode {
+  return normalizeLivingWorldMode(E?.livingWorldMode?.() ?? getSettings?.()?.livingWorldMode ?? DEFAULT_LIVING_WORLD_MODE);
+}
+
+function livingWorldOptionsHtml(selected: LivingWorldMode, isEn: boolean): string {
+  return LIVING_WORLD_MODES.map((mode) => {
+    const meta = LIVING_WORLD_META[mode];
+    const label = isEn
+      ? `${meta.en}${mode === 'auto' ? ' (recommended)' : ''}`
+      : `${meta.zh}${mode === 'auto' ? '（推荐）' : ''}`;
+    return `<option value="${mode}" ${selected === mode ? 'selected' : ''}>${esc(label)}</option>`;
+  }).join('');
+}
+
+function livingWorldUnreadCount(): number {
+  try {
+    return E?.livingWorldUnreadCount?.() ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+function livingWorldModelHint(): string {
+  const isEn = getLang() === 'en';
+  const pid = getSettings?.()?.taskProfileId || '';
+  if (!pid) return isEn ? 'Analysis model · 1 call' : '分析模型 · 1 次调用';
+  if (pid === CHAT_PROFILE) return isEn ? 'Chat connection · 1 call' : '当前聊天连接 · 1 次调用';
+  try {
+    const profiles: { id: string; name: string; model?: string }[] = (ctx() as any).ConnectionManagerRequestService?.getSupportedProfiles?.() || [];
+    const hit = profiles.find((p) => p.id === pid);
+    if (hit?.name) {
+      const shortName = [...hit.name].length > 16 ? [...hit.name].slice(0, 15).join('') + '…' : hit.name;
+      return isEn ? `${shortName} · 1 call` : `${shortName} · 1 次调用`;
+    }
+  } catch { /* fallback to default hint */ }
+  return isEn ? 'Analysis model · 1 call' : '分析模型 · 1 次调用';
 }
 
 function pacingOptionsHtml(selected: NarrativePacing, isEn: boolean): string {
@@ -238,7 +297,7 @@ export function mountUi(engine: CanonEngine, host: StHost, settings: typeof getS
 // ---------------------------------------------------------------------------------------------
 // Top-bar button + history graph panel
 function mountTopButton() {
-  if (graphPanel) return;
+  if (graphPanel && document.getElementById('canon-graph-panel')) return;
   graphPanel = new GraphPanel((sp) => {
     void sp;
     if (packPreview) { const pg = packGraph(packPreview.pack, packPreview.origin); return { pack: pg, current: null, spoilers: true, preview: packPreview.label }; }
@@ -311,10 +370,68 @@ function mountTopButton() {
     if (graphPanel?.isOpen()) graphPanel.toggle(false);
     openCheckupPanel();
   };
+  graphPanel.livingWorld = {
+    read: (spoilers) => { try { return E.livingWorldView?.(spoilers) ?? null; } catch { return null; } },
+    setMode: async (mode) => {
+      try {
+        await E.setLivingWorldMode(mode);
+      } finally {
+        const hub = document.querySelector<HTMLDialogElement>('#ce-hub');
+        if (hub?.open) renderHubContent(hub);
+        refreshUi();
+      }
+    },
+    evolveNow: async () => {
+      try {
+        return await E.evolveLivingWorld();
+      } finally {
+        const hub = document.querySelector<HTMLDialogElement>('#ce-hub');
+        if (hub?.open) renderHubContent(hub);
+        refreshUi();
+      }
+    },
+    toggleWatch: async (id) => {
+      try {
+        await E.toggleWatchPulse(id);
+      } finally {
+        refreshUi();
+      }
+    },
+    markRead: async (id) => {
+      try {
+        await E.markPulseRead(id);
+      } finally {
+        const hub = document.querySelector<HTMLDialogElement>('#ce-hub');
+        if (hub?.open) renderHubContent(hub);
+        refreshUi();
+      }
+    },
+    dismiss: async (id) => {
+      try {
+        await E.dismissPulse(id);
+      } finally {
+        const hub = document.querySelector<HTMLDialogElement>('#ce-hub');
+        if (hub?.open) renderHubContent(hub);
+        refreshUi();
+      }
+    },
+    onJumpToTick: (tick, description, title) => {
+      graphPanel?.toggle(false);
+      openLeapDialog({
+        final: tick,
+        description,
+        title: title ?? (getLang() === 'en' ? 'Time leap · Watch forecast beat' : '时间跳跃 · 跳到预告时刻'),
+      });
+    },
+    modelHint: () => livingWorldModelHint(),
+  };
 
 }
 
-export function openGraph() { graphPanel?.toggle(true); }
+export function openGraph(opts?: Parameters<GraphPanel['openAt']>[0]) {
+  if (opts) graphPanel?.openAt(opts);
+  else graphPanel?.toggle(true);
+}
 
 function studio(draft?:Draft){
   openWorldStudio(H,E,{refresh:refreshUi,configured:()=>!!getSettings().taskProfileId,start:openBindWizard,preview(pack,back){
@@ -375,6 +492,10 @@ function renderHubContent(dialog: HTMLDialogElement){
   const isEn=getLang()==='en';
   const activePacing=currentPacing();
   const blockedTopics=camp?.enabled?topicBlockCount():0;
+  const lwMode=currentLivingWorldMode();
+  const lwNsfw=!!(E.nsfwMode?.()??camp?.nsfwMode);
+  const lwUnread=camp?.enabled&&!lwNsfw&&lwMode!=='off'?livingWorldUnreadCount():0;
+  const lwModeLabel=isEn?LIVING_WORLD_META[lwMode].en:LIVING_WORLD_META[lwMode].zh;
   const pacingBar=camp?.enabled
     ? `<section class="ch-pacing" aria-label="${isEn?'Narrative pacing':'叙事节奏'}">
         <span class="ch-pacing-lbl">${isEn?'Pacing':'叙事节奏'}</span>
@@ -386,6 +507,11 @@ function renderHubContent(dialog: HTMLDialogElement){
           }).join('')}
         </div>
       </section>`
+    : '';
+  const pulseHint=camp?.enabled
+    ? (!lwNsfw&&lwUnread>0&&lwMode!=='off'
+      ? `<button type="button" class="ch-pulse-hint" data-act="pulses"><span>${isEn?`Pulse · <b>${lwUnread}</b> new`:`风闻 · <b>${lwUnread}</b> 条新动态`}</span><span>${esc(lwModeLabel)} · ${isEn?'View ›':'查看 ›'}</span></button>`
+      : `<button type="button" class="ch-pulse-hint is-quiet" data-act="pulses"><span>${lwNsfw?(isEn?'World Pulse · NSFW silenced':'风闻动态 · NSFW 静默中'):(isEn?`World Pulse · Living World: ${esc(lwModeLabel)}`:`风闻动态 · 活世界：${esc(lwModeLabel)}`)}</span><span>${isEn?'View ›':'查看 ›'}</span></button>`)
     : '';
   const topicHint=blockedTopics>0
     ? `<button type="button" class="ch-topic-hint" data-act="inspect-decisions"><span>${isEn?`<b>${blockedTopics}</b> blocked topic${blockedTopics>1?'s':''}`:`已屏蔽 <b>${blockedTopics}</b> 个话题`}</span><span>${isEn?'Manage ›':'管理 ›'}</span></button>`
@@ -410,7 +536,7 @@ function renderHubContent(dialog: HTMLDialogElement){
     ${monitor?act('overview','展开本局速览','overview','查看时间、在场人物与随身背包')
       +act('power',overview?.enabled?'关闭悬浮速览窗':'开启悬浮速览窗','overview-switch',overview?.enabled?'当前已常驻显示在屏幕侧边':'打开常驻侧边悬浮速览'):''}`;
   dialog.innerHTML=`<header><b>世界织机</b><span>${camp?.enabled?'已启用 · 本局':'未启用'}</span><button type="button" data-act="close" aria-label="关闭">${symbol('close')}</button></header>
-    ${pacingBar}${topicHint}
+    ${pacingBar}${pulseHint}${topicHint}
     ${camp?.enabled
       ? `<div class="ch-main">${playButtons}</div><h4>世界书与资料准备</h4><div>${setupButtons}</div><h4>偏好与悬浮工具</h4><div>${prefsButtons}</div>`
       : `<div class="ch-main">${setupButtons}</div>${camp?`<h4>当前本局</h4><div>${playButtons}</div>`:''}<h4>偏好与悬浮工具</h4><div>${prefsButtons}</div>`}`;
@@ -473,6 +599,7 @@ function mountStatus() {
     if (act === 'checkup') openCheckupPanel();
     if (act === 'lore-manager') openLorePanel();
     if (act === 'bridge') openCardBridge(H,E,getSettings,refreshUi);
+    if (act === 'pulses') { openGraph({ mode: 'current', panel: 'pulses' }); return; }
     if (act === 'graph') openGraph();
     if (act === 'recall') showRecall(H, E);
     if (act === 'workshop') openWorkshop(H,E,getSettings,false,undefined,()=>openGraph(),workshopOpts());
@@ -504,7 +631,7 @@ function mountStatus() {
 
 /** 时间跳跃: a target time and what the character does meanwhile, written into the reply box as {{time_leap:…}} plus the
  *  description (the player checks it and sends it as usual; the directive is part of the message). */
-export function openLeapDialog(prefill?: { final: number; description: string }) {
+export function openLeapDialog(prefill?: { final: number; description: string; title?: string }) {
   const camp = E.campaign();
   const st = E.current?.replay.state;
   if (!camp || !st) return;
@@ -536,7 +663,8 @@ export function openLeapDialog(prefill?: { final: number; description: string })
         `<button type="button" class="canon-dock-chip" data-dock-tick="${alt.tick}" aria-pressed="false" title="${esc(alt.reason)}">${esc(shortDockLabel(alt.label))} · ${esc(shortTick(alt.tick))} (${esc(formatDockDelta(alt.deltaMin))})</button>`
       ).join('')}</div>` : ''}
     </div>` : '';
-  const el = modal(`<h3>${t(prefill ? 'leapNextTitle' : 'leapTitle')}</h3>
+  const heading = prefill?.title ?? t(prefill ? 'leapNextTitle' : 'leapTitle');
+  const el = modal(`<h3>${esc(heading)}</h3>
     <div>${t('leapNow')}: <b>${esc(label(now))}</b></div>
     ${dockHtml}
     <label>${t('leapTo')} <input class="text_pole canon-leap-to" value="${esc(label(prefill?.final ?? now))}" placeholder="${esc(t('leapToPh'))}"></label>
@@ -779,12 +907,19 @@ function renderSettings() {
     if (E.packMissing()) chat.push(`<div class="canon-note err">${t('packMissing')}</div><div class="canon-btns"><button class="menu_button" data-act="update">${t('packRelink')}</button></div>`);
     else if (E.packOutdated()) chat.push(`<div class="canon-note err">${t('packOutdated')}</div><div class="canon-btns"><button class="menu_button" data-act="update">${t('updatePack')}</button></div>`);
     const curPacing = currentPacing();
+    const curLwMode = currentLivingWorldMode();
     const isEn = getLang() === 'en';
     chat.push(field(
       isEn ? 'Current chat narrative pacing' : '当前局叙事节奏',
       '',
       `<select class="text_pole" data-campaign-pacing aria-label="${isEn ? 'Current chat narrative pacing' : '当前局叙事节奏'}">${pacingOptionsHtml(curPacing, isEn)}</select>`,
       esc(isEn ? PACING_META[curPacing].descEn : PACING_META[curPacing].descZh),
+    ));
+    chat.push(field(
+      isEn ? 'Current chat Living World' : '当前局活世界演化',
+      '',
+      `<select class="text_pole" data-campaign-living-world aria-label="${isEn ? 'Current chat Living World' : '当前局活世界演化'}">${livingWorldOptionsHtml(curLwMode, isEn)}</select>`,
+      esc(isEn ? LIVING_WORLD_META[curLwMode].descEn : LIVING_WORLD_META[curLwMode].descZh),
     ));
     const btn = (act: string, label: string, tipKey: string, cls = '') => `<button class="menu_button ${cls}" data-act="${act}" title="${esc(t(tipKey))}">${label}</button>`;
     chat.push(`<div class="canon-btns">
@@ -800,6 +935,7 @@ function renderSettings() {
   category('连接与生成','Connection & generation');
   // ---- model and replies
   const defPacing = normalizePacing(s.narrativePacing);
+  const defLwMode = normalizeLivingWorldMode(s.livingWorldMode);
   const settingsEn = getLang() === 'en';
   out.push(sectionCard('secModel', '', '<div class="canon-btns"><button class="menu_button canon-btn" type="button" data-act="prompts">提示词管理中心</button></div>'+profileField(s.taskProfileId || '') +
     field(
@@ -807,6 +943,12 @@ function renderSettings() {
       '',
       `<select class="text_pole" data-set="narrativePacing" aria-label="${settingsEn ? 'Default narrative pacing' : '新局默认叙事节奏'}">${pacingOptionsHtml(defPacing, settingsEn)}</select>`,
       esc(settingsEn ? PACING_META[defPacing].descEn : PACING_META[defPacing].descZh),
+    ) +
+    field(
+      settingsEn ? 'Default Living World mode (new chats)' : '新局默认活世界演化',
+      '',
+      `<select class="text_pole" data-set="livingWorldMode" aria-label="${settingsEn ? 'Default Living World mode' : '新局默认活世界演化'}">${livingWorldOptionsHtml(defLwMode, settingsEn)}</select>`,
+      esc(settingsEn ? LIVING_WORLD_META[defLwMode].descEn : LIVING_WORLD_META[defLwMode].descZh),
     ) +
     check('mindPlans', (s as any).mindPlans !== false, t('mindPlans'), 'mindPlansTip') + ((s as any).mindPlans !== false ? mindField() : '') +
     field(t('replyLength'), 'replyLengthTip', `<input type="text" class="text_pole" data-set="replyLength" value="${esc(String(s.replyLength || ''))}" placeholder="${esc(t('replyLengthPlaceholder'))}">`, t('replyLengthShort')) +
@@ -1053,6 +1195,22 @@ async function onSettingsChange(ev: Event) {
     refreshUi();
     return;
   }
+  if (tgt.dataset.campaignLivingWorld !== undefined) {
+    if (!E.campaign() || typeof E.setLivingWorldMode !== 'function') return;
+    const next = normalizeLivingWorldMode(tgt.value);
+    tgt.disabled = true;
+    try {
+      await E.setLivingWorldMode(next);
+    } catch (err) {
+      reportError('living-world', err);
+    } finally {
+      tgt.disabled = false;
+    }
+    const hub = document.querySelector<HTMLDialogElement>('#ce-hub');
+    if (hub?.open) renderHubContent(hub);
+    refreshUi();
+    return;
+  }
   const key = tgt.dataset.set;
   if (!key) return;
   const s = getSettings() as any;
@@ -1066,7 +1224,9 @@ async function onSettingsChange(ev: Event) {
   }
   s[key] = key === 'narrativePacing'
     ? normalizePacing(tgt.value)
-    : tgt.type === 'checkbox' ? tgt.checked : tgt.tagName === 'SELECT' || tgt.tagName === 'TEXTAREA' || tgt.type === 'text' ? tgt.value : Number(tgt.value);
+    : key === 'livingWorldMode'
+      ? normalizeLivingWorldMode(tgt.value)
+      : tgt.type === 'checkbox' ? tgt.checked : tgt.tagName === 'SELECT' || tgt.tagName === 'TEXTAREA' || tgt.type === 'text' ? tgt.value : Number(tgt.value);
   if (key === 'uiLang') setLang(tgt.value === 'en' ? 'en' : 'zh');
   if (key === 'notifyDone' && tgt.checked) primeNotifications(); // the click is the user gesture permission prompts want
   applyLocal(E,H,s);
@@ -1525,7 +1685,7 @@ export function refreshUi() {
   // a proposal that waits for the player is put in front of them
   if (E.copilot.phase === 'pending' && !copilotOpen() && copilotShown !== E.copilot.proposal?.id) { copilotShown = E.copilot.proposal?.id || ''; showCopilot(); }
   renderCopilot();
-  if (graphPanel) { const c = E.campaign(); const st = (() => { try { return E.graphSource()?.state; } catch { return null; } })(); graphPanel.refreshIfChanged(`${c?.chatId || ''}|${c?.branchId || ''}|${c?.transcriptFingerprint || ''}|${getSettings().affinityTags || ''}|${c?.packHash || ''}|${st?.lastSeq ?? ''}|${E.storyNow() ?? ''}|${c?.playerIdentity?.sourceId||''}|${c?.originalVersion??c?.originalLine?.length??0}|${c?.alignmentVersion??0}|${c?.uiPreferences.spoilers ? 1 : 0}`); }
+  if (graphPanel) { const c = E.campaign(); const st = (() => { try { return E.graphSource()?.state; } catch { return null; } })(); const lwRev = (() => { try { return E.livingWorldRevision?.() ?? ''; } catch { return ''; } })(); graphPanel.refreshIfChanged(`${c?.chatId || ''}|${c?.branchId || ''}|${c?.transcriptFingerprint || ''}|${getSettings().affinityTags || ''}|${c?.packHash || ''}|${st?.lastSeq ?? ''}|${E.storyNow() ?? ''}|${c?.playerIdentity?.sourceId||''}|${c?.originalVersion??c?.originalLine?.length??0}|${c?.alignmentVersion??0}|${c?.uiPreferences.spoilers ? 1 : 0}|${lwRev}`); }
   if (E.noticeSeq > lastNoticeCount) {
     const fresh = Math.min(E.noticeSeq - lastNoticeCount, E.notices.length);
     for (const n of E.notices.slice(-fresh)) {

@@ -22,6 +22,8 @@ import { comparisonData, filterComparison, mountComparison, type SparseGuideMeta
 import { causeLabel, countLocalGuesses, originalLinks, projectedTracks, sequenceGuides, type Projection } from './comparison-projection';
 import { filterOrderFlow, hasOrderFlow, orderFlowDetails, orderFlowLayout, orderFlowTracks, shouldPreferOrderFlow, type CompareMapView, type OrderFlowBundle } from './comparison-order-flow';
 import type { AlignmentMark } from '../runtime/alignment-marks';
+import type { EngineLivingWorldView } from '../runtime/engine';
+import type { LivingWorldAgendaView, LivingWorldMode, LivingWorldPulseView, PulseCircleLayer } from '../runtime/living-world';
 import { mountStory } from './comparison-story';
 import { mountOverview, type OverviewEditor } from './overview';
 import { buildOverview, alignmentEvidence, type OverviewData } from './overview-model';
@@ -710,6 +712,21 @@ export interface NatureView {
 export type RelationsView = RelationshipMap;
 type RelSide = RelationsView['rows'][number]['ab'];
 
+export type WorldlinePanel = 'overview' | 'list' | 'map' | 'pulses' | 'members' | 'nature' | 'relations';
+
+export interface LivingWorldController {
+  read(spoilers: boolean): EngineLivingWorldView | null;
+  setMode(mode: LivingWorldMode): Promise<void>;
+  evolveNow(): Promise<{ ok: boolean; reason?: string; addedOps?: number }>;
+  toggleWatch(pulseId: string): Promise<void>;
+  markRead(pulseId: string | 'all'): Promise<void>;
+  dismiss?(pulseId: string): Promise<void>;
+  onJumpToTick?: (tick: number, description: string, title?: string) => void;
+  modelHint?: () => string;
+}
+
+type PulseFilter = 'all' | 'public' | 'circle' | 'watched' | 'acquaintances' | 'underground' | 'agendas';
+
 /** Forms of address as the panels show them: 「姐姐大人」（总是）；「那个笨蛋」（有时：跟别人提起他时）. */
 export function addressText(list: { term: string; use: string; when?: string }[]): string {
   return list.map((f) => `「${f.term}」（${t('addrUse_' + f.use)}${f.when ? `：${f.when}` : ''}）`).join('；');
@@ -914,7 +931,8 @@ export class GraphPanel {
   onJumpFloor?: (floor: number) => void;
   onOpenAtlas?: (opts?: { view?: 'aliases' }) => void;
   onOpenCheckup?: () => void;
-  openAt(opts: { mode?: 'current' | 'pack'; panel?: 'overview' | 'list' | 'map' | 'members' | 'nature' | 'relations'; query?: string; comparing?: boolean } = {}) {
+  livingWorld?: LivingWorldController;
+  openAt(opts: { mode?: 'current' | 'pack'; panel?: WorldlinePanel; query?: string; comparing?: boolean } = {}) {
     if (!this.isOpen()) this.toggle(true);
     if (opts.comparing !== undefined) this.comparing = opts.comparing && !!this.data.pack && !!this.data.current;
     if (opts.mode && this.data[opts.mode]) {
@@ -924,6 +942,10 @@ export class GraphPanel {
     if (opts.panel) {
       this.panel = opts.panel;
       if (opts.panel === 'overview' || opts.panel === 'list' || opts.panel === 'map') this.lastEvents = opts.panel;
+      if (opts.panel === 'pulses') {
+        this.comparing = false;
+        if (this.data.current) this.mode = 'current';
+      }
     }
     if (opts.query !== undefined) {
       this.filter = defaultFilter();
@@ -948,7 +970,10 @@ export class GraphPanel {
   private story?:ReturnType<typeof mountStory>;
   private resize?: ResizeObserver;
   private loaded?: ReturnType<GraphPanel['getData']>;
-  private panel: 'overview' | 'list' | 'map' | 'members' | 'nature' | 'relations' = 'overview';
+  private panel: WorldlinePanel = 'overview';
+  private pulseFilter: PulseFilter = 'all';
+  private pulseBusy = false;
+  private pulseError = '';
   overviewEditor?:OverviewEditor;
   alignmentEditor?:AlignmentEditor;
   private aligned=true;
@@ -983,6 +1008,9 @@ export class GraphPanel {
       this.aligned=true;
       this.mode = 'current';
       this.panel = this.lastEvents = 'overview';
+      this.pulseFilter = 'all';
+      this.pulseBusy = false;
+      this.pulseError = '';
       this.overview?.dispose();this.overview=undefined;
       this.filter = defaultFilter();
       this.el.classList.remove('cg-focus-mode');
@@ -1231,6 +1259,8 @@ export class GraphPanel {
       this.comparing=false;
       this.mode = d.preview ? 'pack' : 'current';
       this.panel = this.lastEvents = 'overview';
+      this.pulseFilter = 'all';
+      this.pulseError = '';
       this.filter = defaultFilter();
       this.resetView();
     }
@@ -1257,8 +1287,25 @@ export class GraphPanel {
     const overview=this.panel==='overview';
     const hideStoryStrip = (this.comparing && this.panel === 'map' && this.resolvedCompareView === 'order-flow') || this.isPackOrderFlow(d.pack);
     const showStoryStrip = !overview && !!d.pack?.order && (!current || this.comparing) && this.events && !hideStoryStrip;
-    const tabs = [['overview','wlOverview'],['list','wlList'], ['map','wlMap'], ...(!d.preview ? [['relations','wlPeople'], ['nature','wlNature'], ['members','wlOrgs']] : [])];
-    const qLabel = t(this.panel === 'map' ? 'netSearch' : this.events ? 'graphSearch' : this.panel==='relations' ? 'relSearch' : 'wlSearch');
+    const showPulsesTab = !d.preview && !!d.current && !!this.livingWorld;
+    const lwView = showPulsesTab
+      ? (() => { try { return this.livingWorld!.read(this.panel === 'pulses' ? d.spoilers : false); } catch { return null; } })()
+      : null;
+    const tabDotHidden = !(lwView && lwView.unreadCount > 0 && !lwView.nsfwMode && lwView.mode !== 'off');
+    const tabs: [WorldlinePanel, string][] = [
+      ['overview', 'wlOverview'],
+      ['list', 'wlList'],
+      ['map', 'wlMap'],
+      ...(showPulsesTab ? [['pulses', 'wlPulses'] as [WorldlinePanel, string]] : []),
+      ...(!d.preview ? [['relations', 'wlPeople'] as [WorldlinePanel, string], ['nature', 'wlNature'] as [WorldlinePanel, string], ['members', 'wlOrgs'] as [WorldlinePanel, string]] : []),
+    ];
+    const qLabel = t(
+      this.panel === 'map' ? 'netSearch'
+        : this.panel === 'pulses' ? 'pulseSearch'
+          : this.events ? 'graphSearch'
+            : this.panel === 'relations' ? 'relSearch'
+              : 'wlSearch',
+    );
     const tool = (act: string, label: string, extra = '') => `<button type="button" data-act="${act}" ${extra}>${label}</button>`;
     const time = g && g.nowTick !== null ? formatTick(g.nowTick, g.origin).split(' ').slice(0, 2).join(' ') : '';
     const choices = ['wlAll','wlStory','wlDiverged','wlPending','wlFollowing'];
@@ -1267,7 +1314,9 @@ export class GraphPanel {
         ${d.current.frames?.now ? this.frameSelect(d.current) : ''}
         ${tool('digest', t('digest'), 'class="cg-digest"')}<small>${esc(t('digestTip'))}</small>
         ${d.digested ? tool('undigest', t('undigest')) : ''}</div></details>` : '';
-    const previous = this.keepView ? this.el.querySelector('.cg-stream')?.scrollTop : undefined;
+    const previous = this.keepView
+      ? (this.panel === 'pulses' ? this.el.querySelector('.cg-pulses-wrap')?.scrollTop : this.el.querySelector('.cg-stream')?.scrollTop)
+      : undefined;
     this.el.innerHTML = `
       <div class="cg-head">
         <div class="cg-brand"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 6v12m0-5c0-5 12 0 12-7"/><circle cx="6" cy="4" r="2"/><circle cx="6" cy="20" r="2"/><circle cx="18" cy="4" r="2"/></svg>
@@ -1283,7 +1332,11 @@ export class GraphPanel {
         </div>
         ${!this.comparing && d.current && (this.panel==='relations' ? !current : current || !this.events) ? `<label class="cg-lanechk" title="${esc(t('spoilers'))}"><input type="checkbox" class="cg-spoil" ${d.spoilers ? 'checked' : ''}>${t('ciSpoilers')}</label>` : ''}`}
       </div>
-      <nav class="cg-pages">${tabs.map(([id,key]) => tool(id,this.comparing && id==='list' ? '按日列表' : t(key),`class="cg-${id}-btn" aria-pressed="${this.panel === id}"`)).join('')}</nav>
+      <nav class="cg-pages">${tabs.map(([id, key]) => {
+        const label = this.comparing && id === 'list' ? '按日列表' : t(key);
+        const dot = id === 'pulses' ? `<span class="cg-tab-dot"${tabDotHidden ? ' hidden' : ''} aria-hidden="true"></span>` : '';
+        return tool(id, `${label}${dot}`, `class="cg-${id}-btn" aria-pressed="${this.panel === id}"`);
+      }).join('')}</nav>
       <div class="cg-bar">
         ${this.panel==='relations' && current ? `<select class="cn-scope" aria-label="${t('relScope')}">
           <option value="story" ${!this.sharedOnly?'selected':''}>${t('relStory')}</option>
@@ -1309,10 +1362,10 @@ export class GraphPanel {
       <div class="cg-body">${showStoryStrip?
           '<div class="cg-story-stack"><section class="cg-story-strip" aria-label="原作剧情顺位"></section><div class="cg-canvas"></div></div>':
           '<div class="cg-canvas"></div>'}<div class="cg-detail" hidden></div></div>`;
-    this.draw(previous);
+    this.draw(previous, lwView);
   }
 
-  private draw(previous?: number) {
+  private draw(previous?: number, preloadedLw?: EngineLivingWorldView | null) {
     this.overview?.dispose();this.overview=undefined;
     installWorldlineSplits(this.el);
     const d = this.loaded!;
@@ -1347,7 +1400,9 @@ export class GraphPanel {
       };
       render(this.filter.q?0:undefined);
     }
-    const oldTop = this.keepView ? previous : undefined;
+    const oldTop = this.keepView
+      ? (previous ?? (this.panel === 'pulses' ? this.el.querySelector('.cg-pulses-wrap')?.scrollTop : undefined))
+      : undefined;
     this.el.dataset.panel = this.panel;
     this.el.classList.toggle('cg-diagram', this.diagram);
     if (!this.diagram) this.el.classList.remove('cg-focus-mode');
@@ -1466,6 +1521,13 @@ export class GraphPanel {
       else if (this.mode === 'pack') canvas.innerHTML = this.packRelationsEmptyHtml();
       else canvas.innerHTML = `<div class="cg-empty">${t(this.mode === 'current' && !this.sharedOnly ? 'relNoStory' : 'relationsNone')}</div>`;
     } else if (this.panel === 'relations') canvas.innerHTML = this.relationsHtml(d.spoilers);
+    else if (this.panel === 'pulses') {
+      canvas.innerHTML = this.pulsesHtml(d.spoilers, preloadedLw);
+      if (oldTop !== undefined) {
+        const wrap = canvas.querySelector<HTMLElement>('.cg-pulses-wrap');
+        if (wrap) wrap.scrollTop = oldTop;
+      }
+    }
     else if (this.panel === 'nature') canvas.innerHTML = this.natureHtml(d.spoilers);
     else if (this.panel === 'members') canvas.innerHTML = this.membersHtml(d.spoilers);
     else if (this.isPackOrderFlow(d.pack) && d.pack) {
@@ -1700,6 +1762,246 @@ export class GraphPanel {
       return `<tr class="cg-mstate-${r.state}${r.overlay ? ' cg-row-overlay' : ''}"><td>${esc(r.a)}${r.player ? ` <span class="cg-hint">${t('naturePlayer')}</span>` : ''}</td><td>${esc(r.b)}</td><td>${when(r)}</td><td>${esc(r.bond)}${relationEvidence(r)}${this.relationHistoryFold(r)}</td><td>${side(r.ab)}</td><td>${side(r.ba)}</td><td>${esc(r.together || '')}</td></tr>`;
     }).join('');
     return `${nav}<div class="cg-memberswrap"><table class="canon-table cg-members cg-relations"><tr><th>${t('relationsA')}</th><th>${t('relationsB')}</th><th>${t('relationsWhen')}</th><th>${t('relationsBond')}</th><th>${t('relationsAB')}</th><th>${t('relationsBA')}</th><th>${t('relationsTogether')}</th></tr>${body}</table>${v.hidden ? `<div class="cg-hint">${t('relationsHidden').replace('{n}', String(v.hidden))}</div>` : ''}</div>`;
+  }
+
+  private formatEvolveError(reason?: string): string {
+    if (!reason) return tf('lwEvolveFailed', { r: 'unknown' });
+    if (reason === 'unbound') return t('graphNoData');
+    if (reason === 'group_unsupported') return t('groupUnsupported');
+    if (reason === 'read_only') return t('notWriter');
+    if (reason === 'busy') return t('busy');
+    if (reason === 'off') return t('lwOffNotice');
+    if (reason === 'nsfw_silenced') return t('lwNsfwSilence');
+    return tf('lwEvolveFailed', { r: reason });
+  }
+
+  private unmetAccessLabel(circle: PulseCircleLayer): string {
+    const a = circle.access;
+    const parts: string[] = [];
+    if (a.orgIds?.length) parts.push(a.orgIds.join(' / '));
+    if (a.contactIds?.length) parts.push(a.contactIds.join(' / '));
+    if (a.placeIds?.length) parts.push(a.placeIds.join(' / '));
+    if (a.roleKeywords?.length) parts.push(a.roleKeywords.join(' / '));
+    return parts.length ? tf('lwBadgeLockedDetail', { need: parts.join(' · ') }) : t('lwBadgeLocked');
+  }
+
+  /** 风闻 / Pulse: dual-track Living World feed with strict blind-mode anti-spoiler & zero hidden counts. */
+  private pulsesHtml(spoilers: boolean, preloaded?: EngineLivingWorldView | null): string {
+    if (!this.livingWorld) return `<div class="cg-empty">${t('graphNoData')}</div>`;
+    let view: EngineLivingWorldView | null = preloaded !== undefined ? preloaded : null;
+    if (preloaded === undefined) {
+      try { view = this.livingWorld.read(spoilers); } catch { view = null; }
+    }
+    if (!view) return `<div class="cg-empty">${t('graphNoData')}</div>`;
+
+    if (!spoilers && (this.pulseFilter === 'underground' || this.pulseFilter === 'agendas')) {
+      this.pulseFilter = 'all';
+    }
+
+    const busy = this.pulseBusy || view.busy;
+    const evolveDisabled = view.mode === 'off' || view.nsfwMode || busy;
+    const hint = this.livingWorld.modelHint?.() || t('lwModelHint');
+    const showReadAll = !view.nsfwMode && view.mode !== 'off' && view.unreadCount > 1;
+
+    const ctrlHtml = `<div class="cg-pulses-ctrl">
+      <div class="cg-pulses-mode" role="group" aria-label="${esc(t('lwModeGroup'))}">
+        ${(['auto', 'manual', 'off'] as const).map((m) =>
+          `<button type="button" class="cg-pulses-mode-btn${view!.mode === m ? ' is-on' : ''}" data-lw-mode="${m}" aria-pressed="${view!.mode === m}">${esc(t('lwMode_' + m))}</button>`
+        ).join('')}
+      </div>
+      <button type="button" class="cg-pulses-evolve" data-act="pulse-evolve"${evolveDisabled ? ' disabled' : ''}>${esc(busy ? t('lwEvolving') : t('lwEvolve'))}</button>
+      <span class="cg-pulses-evolve-hint">${esc(hint)}</span>
+      ${showReadAll ? `<button type="button" class="cg-pulses-readall" data-act="pulse-read-all">${esc(t('lwMarkAllRead'))}</button>` : ''}
+    </div>`;
+
+    const banners: string[] = [];
+    if (view.nsfwMode) banners.push(`<div class="cg-pulses-banner" data-banner="nsfw" role="status">${esc(t('lwNsfwSilence'))}</div>`);
+    if (view.mode === 'off') banners.push(`<div class="cg-pulses-banner" data-banner="off" role="status">${esc(t('lwOffNotice'))}</div>`);
+    if (this.pulseError) banners.push(`<div class="cg-pulses-banner" data-banner="error" role="alert">${esc(this.pulseError)}</div>`);
+
+    if (view.mode === 'off') {
+      return `<div class="cg-pulses-wrap">${ctrlHtml}${banners.join('')}</div>`;
+    }
+
+    // Defense-in-depth blind isolation on pulses & Track 2 acquaintances
+    const visiblePulse = (p: LivingWorldPulseView): boolean => {
+      if (spoilers) return true;
+      if (p.dismissed) return false;
+      if (p.visibilityTier === 'silent' && !p.discoveredByPlayer) return false;
+      return true;
+    };
+    const baseActive = (view.pulses || []).filter(visiblePulse);
+    const baseArchived = (view.archivedPulses || []).filter(visiblePulse);
+    const baseAgendas = spoilers
+      ? (view.agendas || [])
+      : (view.agendas || []).filter((a) => typeof a.publicSummary === 'string' && a.publicSummary.trim().length > 0);
+
+    const hasPublicAcquaintances = baseAgendas.some((a) => typeof a.publicSummary === 'string' && a.publicSummary.trim().length > 0);
+    if (!spoilers && this.pulseFilter === 'acquaintances' && !hasPublicAcquaintances) {
+      this.pulseFilter = 'all';
+    }
+
+    const filterItems: [PulseFilter, string][] = [
+      ['all', 'lwFilter_all'],
+      ['public', 'lwFilter_public'],
+      ['circle', 'lwFilter_circle'],
+      ['watched', 'lwFilter_watched'],
+      ...(spoilers || hasPublicAcquaintances ? [['acquaintances', 'lwFilter_acquaintances'] as [PulseFilter, string]] : []),
+      ...(spoilers ? [['underground', 'lwFilter_underground'] as [PulseFilter, string], ['agendas', 'lwFilter_agendas'] as [PulseFilter, string]] : []),
+    ];
+
+    const filtersHtml = `<div class="cg-pulses-filters" role="group" aria-label="${esc(t('lwFilterGroup'))}">
+      ${filterItems.map(([key, lbl]) =>
+        `<button type="button" class="cg-pulses-filter${this.pulseFilter === key ? ' is-on' : ''}" data-pulse-filter="${key}" aria-pressed="${this.pulseFilter === key}">${esc(t(lbl))}</button>`
+      ).join('')}
+    </div>`;
+
+    const q = this.filter.q.trim().toLowerCase();
+    const matchPulseQuery = (p: LivingWorldPulseView): boolean => {
+      if (!q) return true;
+      const fields: (string | null | undefined)[] = [
+        p.headline,
+        p.summary,
+        p.medium,
+        p.visibilityTier === 'circle' ? p.accessLabel : null,
+        p.visibilityTier === 'public' ? p.publicBasis : null,
+      ];
+      if (spoilers || p.discoveredByPlayer) fields.push(p.secretTruth);
+      if (spoilers) fields.push(p.topicLabel);
+      return fields.some((s) => typeof s === 'string' && s.toLowerCase().includes(q));
+    };
+    const matchPulseFilter = (p: LivingWorldPulseView): boolean => {
+      if (this.pulseFilter === 'public') return p.visibilityTier === 'public';
+      if (this.pulseFilter === 'circle') return p.visibilityTier === 'circle';
+      if (this.pulseFilter === 'watched') return !!p.followed;
+      if (this.pulseFilter === 'underground') return p.visibilityTier === 'silent' || (!!p.circleScoped && p.visibilityTier !== 'circle');
+      return true;
+    };
+    const matchAgendaQuery = (a: LivingWorldAgendaView): boolean => {
+      if (!q) return true;
+      const fields: (string | null | undefined)[] = [a.entityName, a.publicSummary];
+      if (spoilers) fields.push(a.goal, a.progress, a.nextMove, a.expectedBeat, a.privatePlan, a.locationName);
+      return fields.some((s) => typeof s === 'string' && s.toLowerCase().includes(q));
+    };
+
+    const renderPulseCard = (p: LivingWorldPulseView): string => {
+      const unread = !p.read && !view!.nsfwMode;
+      const isSilentSpoiler = spoilers && p.visibilityTier === 'silent';
+      const hasUnmetCircle = spoilers && !!p.circleScoped && p.visibilityTier !== 'circle';
+      const cardCls = `cg-pulse-card${unread ? ' is-unread' : ''}${p.followed ? ' is-followed' : ''}${isSilentSpoiler ? ' is-silent' : ''}`;
+      const timeText = formatTick(p.updatedTick, view!.originDate).replace(/ \(D-?\d+\)$/, '');
+      const stageLabel = t('lwStage_' + p.stage);
+
+      const tags: string[] = [];
+      if (p.scheduledTick != null && p.scheduledTick > view!.nowTick) {
+        const schedText = formatTick(p.scheduledTick, view!.originDate).replace(/ \(D-?\d+\)$/, '');
+        tags.push(tf('lwScheduledAt', { t: schedText }));
+      }
+      if (p.anonymous) tags.push(t('lwAnonymous'));
+      if (p.unverified) tags.push(t('lwUnverified'));
+      if (p.visibilityTier === 'public' && p.publicBasis) tags.push(p.publicBasis);
+      if (spoilers && p.topicLabel && p.topicLabel !== p.headline) tags.push(p.topicLabel);
+
+      const showSecret = (spoilers || !!p.discoveredByPlayer) && !!(p.secretTruth && p.secretTruth.trim());
+      const canJump = p.scheduledTick != null && p.scheduledTick > view!.nowTick && !!this.livingWorld?.onJumpToTick;
+
+      return `<article class="${cardCls}" data-pulse-id="${esc(p.id)}" data-visibility-tier="${esc(p.visibilityTier)}" data-stage="${esc(p.stage)}">
+        <div class="cg-pulse-head">
+          ${p.medium ? `<span class="cg-pulse-medium">${esc(p.medium)}</span>` : ''}
+          <span class="cg-pulse-stage" data-stage="${esc(p.stage)}">${esc(stageLabel)}</span>
+          <time class="cg-pulse-time">${esc(timeText)}</time>
+          ${unread ? '<span class="cg-pulse-unread-dot" aria-hidden="true"></span>' : ''}
+          ${isSilentSpoiler ? `<span class="cg-pulse-badge-silent">${esc(t('lwBadgeSilent'))}</span>` : ''}
+          ${hasUnmetCircle ? `<span class="cg-pulse-badge-locked">${esc(this.unmetAccessLabel(p.circleScoped!))}</span>` : ''}
+        </div>
+        ${p.visibilityTier === 'circle' ? `<div class="cg-pulse-access">${esc(t('lwAccessPrefix'))}${esc(p.accessLabel || t('lwFilter_circle'))}</div>` : ''}
+        <h4 class="cg-pulse-title">${esc(p.headline || (spoilers ? p.topicLabel : ''))}</h4>
+        <p class="cg-pulse-body">${esc(p.summary)}</p>
+        ${tags.length ? `<div class="cg-pulse-tags">${tags.map((tag) => `<span class="cg-pulse-tag">${esc(tag)}</span>`).join('')}</div>` : ''}
+        ${showSecret ? `<div class="cg-pulse-secret"><span class="cg-pulse-secret-label">${esc(t(p.discoveredByPlayer && !spoilers ? 'lwDiscoveredLabel' : 'lwSecretLabel'))}</span><span>${esc(p.secretTruth!.trim())}</span></div>` : ''}
+        <div class="cg-pulse-actions">
+          <button type="button" class="cg-pulse-btn${p.followed ? ' is-on' : ''}" data-act="pulse-watch" data-pulse-id="${esc(p.id)}" aria-pressed="${p.followed}">${esc(t(p.followed ? 'lwWatched' : 'lwWatch'))}</button>
+          ${canJump ? `<button type="button" class="cg-pulse-btn" data-act="pulse-jump" data-pulse-id="${esc(p.id)}" data-tick="${p.scheduledTick}" data-title="${esc(p.headline || p.topicLabel)}">${esc(t('lwJump'))}</button>` : ''}
+          ${!p.read ? `<button type="button" class="cg-pulse-btn" data-act="pulse-read" data-pulse-id="${esc(p.id)}">${esc(t('lwMarkRead'))}</button>` : ''}
+        </div>
+      </article>`;
+    };
+
+    const renderAgendaCard = (a: LivingWorldAgendaView): string => {
+      const pub = (a.publicSummary || '').trim();
+      if (!spoilers) {
+        return `<article class="cg-agenda-card" data-cluster-key="${esc(a.clusterKey)}" data-entity-id="${esc(a.entityId)}">
+          <div class="cg-agenda-head">
+            <strong class="cg-agenda-name">${esc(a.entityName)}</strong>
+          </div>
+          <p class="cg-agenda-public">${esc(pub)}</p>
+        </article>`;
+      }
+      const rows: [string, string | undefined][] = [
+        ['lwAgendaGoal', a.goal],
+        ['lwAgendaProgress', a.progress],
+        ['lwAgendaNextMove', a.nextMove],
+        ['lwAgendaExpectedBeat', a.expectedBeat],
+      ];
+      const gridRows = rows
+        .filter(([, val]) => !!(val && val.trim()))
+        .map(([lblKey, val]) => `<div class="cg-agenda-row"><span class="cg-agenda-label">${esc(t(lblKey))}</span><span>${esc(val!.trim())}</span></div>`)
+        .join('');
+      const priv = (a.privatePlan || '').trim();
+      return `<article class="cg-agenda-card" data-cluster-key="${esc(a.clusterKey)}" data-entity-id="${esc(a.entityId)}" data-agenda-source="${esc(a.source)}">
+        <div class="cg-agenda-head">
+          <strong class="cg-agenda-name">${esc(a.entityName)}</strong>
+          ${a.source === 'catchup' ? `<span class="cg-agenda-badge-catchup">${esc(t('lwBadgeCatchup'))}</span>` : ''}
+        </div>
+        ${pub ? `<p class="cg-agenda-public">${esc(pub)}</p>` : ''}
+        ${gridRows ? `<div class="cg-agenda-grid">${gridRows}</div>` : ''}
+        ${priv ? `<div class="cg-agenda-private"><span class="cg-agenda-label">${esc(t('lwAgendaPrivatePlan'))}</span><span>${esc(priv)}</span></div>` : ''}
+      </article>`;
+    };
+
+    const renderAgendasSection = (list: LivingWorldAgendaView[], headKey: string): string => {
+      if (!list.length) return '';
+      return `<section class="cg-agendas-sec">
+        <h4 class="cg-agendas-head">${esc(t(headKey))}</h4>
+        <div class="cg-agendas-list">${list.map(renderAgendaCard).join('')}</div>
+      </section>`;
+    };
+
+    let bodyHtml = '';
+    if (this.pulseFilter === 'acquaintances' || this.pulseFilter === 'agendas') {
+      const scopedAgendas = (this.pulseFilter === 'acquaintances'
+        ? baseAgendas.filter((a) => typeof a.publicSummary === 'string' && a.publicSummary.trim().length > 0)
+        : baseAgendas
+      ).filter(matchAgendaQuery);
+      const headKey = spoilers && this.pulseFilter === 'agendas' ? 'lwAgendasHead' : 'lwAcquaintancesHead';
+      bodyHtml = scopedAgendas.length
+        ? renderAgendasSection(scopedAgendas, headKey)
+        : `<div class="cg-pulses-empty">${esc(q ? t('lwEmptyFilter') : t('lwEmptyAgendas'))}</div>`;
+    } else {
+      const activeList = baseActive.filter((p) => matchPulseFilter(p) && matchPulseQuery(p));
+      const archivedList = baseArchived.filter((p) => matchPulseFilter(p) && matchPulseQuery(p));
+      const agendaList = this.pulseFilter === 'all' ? baseAgendas.filter(matchAgendaQuery) : [];
+
+      const parts: string[] = [];
+      if (activeList.length) {
+        parts.push(`<div class="cg-pulses-list">${activeList.map(renderPulseCard).join('')}</div>`);
+      }
+      if (agendaList.length) {
+        parts.push(renderAgendasSection(agendaList, spoilers ? 'lwAgendasHead' : 'lwAcquaintancesHead'));
+      }
+      if (archivedList.length) {
+        parts.push(`<details class="cg-pulses-archived"><summary>${esc(t('lwArchivedHeading'))}</summary><div class="cg-pulses-list">${archivedList.map(renderPulseCard).join('')}</div></details>`);
+      }
+      if (!parts.length) {
+        const emptyKey = q || this.pulseFilter !== 'all'
+          ? 'lwEmptyFilter'
+          : view.mode === 'manual' ? 'lwEmptyManual' : 'lwEmpty';
+        parts.push(`<div class="cg-pulses-empty">${esc(t(emptyKey))}</div>`);
+      }
+      bodyHtml = parts.join('');
+    }
+
+    return `<div class="cg-pulses-wrap">${ctrlHtml}${banners.join('')}${filtersHtml}${bodyHtml}</div>`;
   }
 
   /** 当前时空: the scene's time frame, changeable by hand when the reviewer missed a move between frames. */
@@ -1999,7 +2301,15 @@ export class GraphPanel {
       if (sum) sum.textContent = t('wlFilter') + (this.activeFilters ? ' · ' + this.activeFilters : '');
       return;
     }
-    if (tg.classList.contains('cg-spoil')) { this.setSpoilers(tg.checked); this.keepView = true; this.refresh(); return; }
+    if (tg.classList.contains('cg-spoil')) {
+      if (!tg.checked && (this.pulseFilter === 'underground' || this.pulseFilter === 'agendas')) {
+        this.pulseFilter = 'all';
+      }
+      this.setSpoilers(tg.checked);
+      this.keepView = true;
+      this.refresh();
+      return;
+    }
     if (tg.classList.contains('cg-frame-sel')) { tg.disabled = true; void this.onEventAction('set-frame', tg.value).finally(() => { this.keepView = true; this.refresh(); }); }
   }
 
@@ -2101,6 +2411,26 @@ export class GraphPanel {
       }
       return;
     }
+    const lwModeBtn = tg.closest<HTMLElement>('[data-lw-mode]');
+    if (lwModeBtn) {
+      const mode = lwModeBtn.dataset.lwMode;
+      if ((mode === 'auto' || mode === 'manual' || mode === 'off') && this.livingWorld) {
+        this.pulseError = '';
+        void this.livingWorld.setMode(mode)
+          .catch((e) => { this.pulseError = (e as Error)?.message || String(e); })
+          .finally(() => { this.keepView = true; this.refresh(); });
+      }
+      return;
+    }
+    const pfBtn = tg.closest<HTMLElement>('[data-pulse-filter]');
+    if (pfBtn) {
+      const pf = pfBtn.dataset.pulseFilter as PulseFilter | undefined;
+      if (pf && (this.loaded?.spoilers || (pf !== 'underground' && pf !== 'agendas'))) {
+        this.pulseFilter = pf;
+        this.draw();
+      }
+      return;
+    }
     for (const pop of this.el.querySelectorAll<HTMLDetailsElement>('.cg-popup[open]')) if (!pop.contains(tg)) pop.open = false;
     const b = tg.closest<HTMLElement>('[data-mode],[data-act],[data-scope],[data-index],[data-related]');
     const act = b?.dataset.act;
@@ -2112,6 +2442,62 @@ export class GraphPanel {
     if (act === 'open-atlas') { this.onOpenAtlas?.(); return; }
     if (act === 'open-atlas-aliases') { this.onOpenAtlas?.({ view: 'aliases' }); return; }
     if (act === 'open-checkup') { this.onOpenCheckup?.(); return; }
+    if (act === 'pulse-evolve') {
+      if (!this.livingWorld || this.pulseBusy || (b as HTMLButtonElement | null)?.disabled) return;
+      const cur = (() => { try { return this.livingWorld!.read(!!this.loaded?.spoilers); } catch { return null; } })();
+      if (!cur || cur.mode === 'off' || cur.nsfwMode || cur.busy) return;
+      this.pulseBusy = true;
+      this.pulseError = '';
+      this.keepView = true;
+      this.renderPanel();
+      void this.livingWorld.evolveNow()
+        .then((res) => {
+          this.pulseError = res && res.ok ? '' : this.formatEvolveError(res?.reason);
+        })
+        .catch((e) => {
+          this.pulseError = tf('lwEvolveFailed', { r: (e as Error)?.message || String(e) });
+        })
+        .finally(() => {
+          this.pulseBusy = false;
+          this.keepView = true;
+          this.refresh();
+        });
+      return;
+    }
+    if (act === 'pulse-read-all') {
+      if (!this.livingWorld) return;
+      if (b) (b as HTMLButtonElement).disabled = true;
+      void this.livingWorld.markRead('all')
+        .catch((e) => { this.pulseError = (e as Error)?.message || String(e); })
+        .finally(() => { this.keepView = true; this.refresh(); });
+      return;
+    }
+    if (act === 'pulse-watch') {
+      const id = b?.dataset.pulseId || b?.closest<HTMLElement>('[data-pulse-id]')?.dataset.pulseId || '';
+      if (!id || !this.livingWorld) return;
+      if (b) (b as HTMLButtonElement).disabled = true;
+      void this.livingWorld.toggleWatch(id)
+        .catch((e) => { this.pulseError = (e as Error)?.message || String(e); })
+        .finally(() => { this.keepView = true; this.refresh(); });
+      return;
+    }
+    if (act === 'pulse-read') {
+      const id = b?.dataset.pulseId || b?.closest<HTMLElement>('[data-pulse-id]')?.dataset.pulseId || '';
+      if (!id || !this.livingWorld) return;
+      if (b) (b as HTMLButtonElement).disabled = true;
+      void this.livingWorld.markRead(id)
+        .catch((e) => { this.pulseError = (e as Error)?.message || String(e); })
+        .finally(() => { this.keepView = true; this.refresh(); });
+      return;
+    }
+    if (act === 'pulse-jump') {
+      const tick = Number(b?.dataset.tick);
+      const title = b?.dataset.title || '';
+      if (Number.isFinite(tick) && this.livingWorld?.onJumpToTick) {
+        this.livingWorld.onJumpToTick(tick, tf('lwJumpDesc', { title }), t('leapPulseTitle'));
+      }
+      return;
+    }
     if (act === 'net-paged' || act === 'net-show-all') {
       const wantAll = act === 'net-show-all';
       if (this.netSettings.showAll !== wantAll) {
@@ -2194,12 +2580,14 @@ export class GraphPanel {
       this.panel=act;
       this.resetView();this.renderPanel();return;
     }
-    if(this.comparing&&(b?.dataset.mode||['members','nature','relations'].includes(act||''))){
-      this.comparing=false;this.resetView();
+    if(this.comparing&&(b?.dataset.mode||['members','nature','relations','pulses'].includes(act||''))){
+      this.comparing=false;
+      if (act === 'pulses' && this.data.current) this.mode = 'current';
+      this.resetView();
     }
     if (b?.dataset.mode) {
       this.mode = b.dataset.mode as 'pack' | 'current';
-      if(!['relations','nature','members'].includes(this.panel)) this.panel = this.lastEvents;
+      if (!['relations', 'nature', 'members'].includes(this.panel) && !(this.panel === 'pulses' && this.mode === 'current')) this.panel = this.lastEvents;
       this.netSettings.showAll = false;
       this.resetView();
       this.filter = defaultFilter();
@@ -2209,9 +2597,10 @@ export class GraphPanel {
     if (act === 'close') { this.toggle(false); return; }
     if (act === 'back') { this.closeDetail(); return; }
     if (act === 'preview-exit') { this.onPreviewEnd?.(); this.refresh(); return; }
-    if (act === 'overview'||act === 'list' || act === 'map' || act === 'members' || act === 'nature' || act === 'relations') {
+    if (act === 'overview'||act === 'list' || act === 'map' || act === 'pulses' || act === 'members' || act === 'nature' || act === 'relations') {
       const wasEvents = this.events;
-      if ((this.events || act==='relations') && this.panel === act) return;
+      if ((this.events || act==='relations' || act==='pulses') && this.panel === act) return;
+      if (act === 'pulses' && this.data.current) this.mode = 'current';
       this.panel = act === this.panel ? this.lastEvents : act;
       if (this.panel==='overview'||this.panel==='list'||this.panel==='map') this.lastEvents = this.panel;
       if (!wasEvents || !this.events) { this.filter.q = ''; this.resetView(); }

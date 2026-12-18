@@ -1,5 +1,20 @@
 // This is the live host path. Never open an exported archive or the harbour database.
-import { canonicalEntityId, epistemicRecallTag, playerIdentityId, playerIdentitySource, applyPrompt, type PromptPolicy, sha256, type HostPort, type WorldIndex } from '../../core';
+import {
+  canonicalEntityId,
+  epistemicRecallTag,
+  evaluateCircleAccess,
+  isValidPublicOpen,
+  playerIdentityId,
+  playerIdentitySource,
+  applyPrompt,
+  type LivingWorldPrefs,
+  type PlayerAccess,
+  type PromptPolicy,
+  type ReducedLivingWorld,
+  sha256,
+  type HostPort,
+  type WorldIndex,
+} from '../../core';
 import { recallRange } from '../../v2/memory';
 import type { Category } from '../../v2/contracts';
 import { normalize as norm, tokens, searchRows, type IndexResponse, type SearchRecord } from '../../v2/search-index';
@@ -96,7 +111,122 @@ function directKnowers(index:WorldIndex, e:{ visibility:{ mode:string; knower_id
   }
   return [...out];
 }
-export function planLanes(index:WorldIndex, text:string, scene:string[], player?:string,db?:ReturnType<typeof verifyIndex>):Lane[] {
+export interface LivingWorldRecallInput {
+  reduced: ReducedLivingWorld;
+  access: PlayerAccess;
+  prefs?: LivingWorldPrefs | null;
+  playerId?: string | null;
+  limit?: number;
+}
+
+/**
+ * Pure-frontend in-memory matching for Living World active & archived pulses (M18).
+ * Matches ONLY against `playerAccess`-approved `public_open` or non-covert `circle_scoped` layers
+ * (NEVER `secret_truth`, NEVER unaccessed circles, NEVER touching PG / `search-index.ts` / `directParents`).
+ * Returns at most 1–2 concise `[风闻·{medium}]` rows for the `world` recall lane.
+ */
+export function recallLivingWorldRumors(
+  index: WorldIndex,
+  text: string,
+  scene: string[],
+  lw: LivingWorldRecallInput,
+): Row[] {
+  const limit = Math.min(2, Math.max(0, lw.limit ?? 2));
+  if (limit === 0 || !String(text || '').trim()) return [];
+  const allPulses = [...(lw.reduced?.pulses || []), ...(lw.reduced?.archivedPulses || [])];
+  if (!allPulses.length) return [];
+  const now = index.state.clock.lo;
+  const viewerId = lw.playerId ?? lw.access.playerId ?? index.playerId ?? null;
+  const dismissedSet = new Set(lw.prefs?.dismissedIds || []);
+  const followedSet = new Set(lw.prefs?.followedIds || []);
+  const keywords = termsFor(index, text);
+  const mentions = typeof index.scanEntities === 'function' ? index.scanEntities(text) : [];
+  const searchable = (s: unknown) => String(s || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const hasEntity = (id: string) => (typeof index.entityExists === 'function' ? index.entityExists(id) : true);
+  const nameOf = (id: string) => (typeof index.entityName === 'function' ? index.entityName(id) : '');
+  const mentionedNames = [...new Set(
+    mentions.flatMap((m) => [m?.phrase, m?.id ? nameOf(m.id) : '']).filter(Boolean).map(searchable).filter((n) => n.length >= 2),
+  )];
+  const sceneNames = [...new Set(
+    scene.map((id) => mapPersonId(index, id))
+      .map((id) => (id && hasEntity(id) ? searchable(nameOf(id)) : ''))
+      .filter((n) => n.length >= 2),
+  )];
+
+  const seen = new Set<string>();
+  const matched: Row[] = [];
+  for (const p of allPulses) {
+    if (seen.has(p.id) || dismissedSet.has(p.id)) continue;
+    seen.add(p.id);
+
+    const validPublic = p.publicOpen && isValidPublicOpen(p.publicOpen, index) ? p.publicOpen : null;
+    const circleRes = evaluateCircleAccess(p.circleScoped, lw.access, index, viewerId);
+    let medium = '';
+    let headline = '';
+    let summary = '';
+    let tier: 'circle' | 'public';
+    if (circleRes.allowed && !circleRes.covertToActiveGuise && p.circleScoped) {
+      medium = p.circleScoped.medium;
+      headline = p.circleScoped.headline;
+      summary = p.circleScoped.summary;
+      tier = 'circle';
+    } else if (validPublic) {
+      medium = validPublic.medium;
+      headline = validPublic.headline;
+      summary = validPublic.summary;
+      tier = 'public';
+    } else {
+      continue;
+    }
+
+    const hText = searchable(headline);
+    const bText = searchable(summary);
+    const visText = `${hText} ${bText}`;
+    const titleHits = keywords.filter((t) => hText.includes(t));
+    const bodyHits = keywords.filter((t) => !hText.includes(t) && bText.includes(t));
+    const namedHits = mentionedNames.filter((n) => visText.includes(n)).length;
+    const sceneHits = sceneNames.filter((n) => visText.includes(n)).length;
+
+    const ok = titleHits.length > 0
+      || bodyHits.length >= 2
+      || namedHits > 0
+      || (bodyHits.length >= 1 && sceneHits > 0);
+    if (!ok) continue;
+
+    const age = Math.max(0, now - p.updatedTick);
+    const score = titleHits.length * 6
+      + bodyHits.length * 2
+      + namedHits * 4
+      + sceneHits * 1.5
+      + (followedSet.has(p.id) ? 3 : 0)
+      + (tier === 'circle' ? 1 : 0)
+      + 4 / (1 + age / 360);
+
+    matched.push({
+      id: `lw:${p.id}`,
+      title: clean(`[风闻·${medium}] ${headline}`, 72),
+      detail: clean(summary, 148),
+      original: clean(`[风闻·${medium}] ${headline} — ${summary}`, 240),
+      seq: 0,
+      age,
+      score,
+      cue: titleHits.length ? '风闻标题 ' + titleHits.slice(0, 4).join('、') : '风闻关键词',
+    });
+  }
+
+  return matched
+    .sort((a, b) => b.score - a.score || a.age - b.age || a.id.localeCompare(b.id))
+    .slice(0, limit);
+}
+
+export function planLanes(
+  index:WorldIndex,
+  text:string,
+  scene:string[],
+  player?:string,
+  db?:ReturnType<typeof verifyIndex>,
+  livingWorld?:LivingWorldRecallInput,
+):Lane[] {
   const q=norm(text);
   const now=index.state.clock.lo;
   const mindCluster=(id:string):string[]=>typeof index.mindClusterOf==='function'?index.mindClusterOf(id):[id];
@@ -249,8 +379,10 @@ export function planLanes(index:WorldIndex, text:string, scene:string[], player?
   const pool=ranked(world.filter(r=>!used.has(r.id)),18);
   const memories:Lane[]=actors.filter(id=>perActor.get(id)!.length)
     .map(id=>({role:'memory',actor:index.entityName(id),rows:ranked(perActor.get(id)!,8)}));
-  const primary:Lane={role:'world',rows:pool.slice(0,10)};
-  const archive:Lane={role:'memory',rows:pool.slice(10)};
+  const lwRows = livingWorld ? recallLivingWorldRumors(index, text, scene, livingWorld) : [];
+  const worldCap = Math.max(0, 10 - lwRows.length);
+  const primary:Lane={role:'world',rows:lwRows.length ? [...pool.slice(0,worldCap),...lwRows] : pool.slice(0,10)};
+  const archive:Lane={role:'memory',rows:pool.slice(worldCap)};
   if(!special.length)return [primary,...(memories.length?memories:[archive])];
   // Give the current speaker a slot. A public task never receives individual memories.
   return [special[0],...memories.slice(0,1),...special.slice(1),primary,...memories.slice(1),...(memories.length?[]:[archive])];

@@ -25,14 +25,15 @@ import personaAbilitiesSchema from '../../../schemas/runtime/persona-abilities.s
 import worldChangesSchema from '../../../schemas/runtime/world-changes.schema.json';
 import worldConfirmSchema from '../../../schemas/runtime/world-confirm.schema.json';
 import copilotSchema from '../../../schemas/runtime/copilot.schema.json';
+import livingWorldSchema from '../../../schemas/runtime/living-world.schema.json';
 
 const TASK_SCHEMAS: Record<string, Record<string, any>> = {
-  extract_user: extractUserSchema, discover: discoverSchema, evaluate: evaluateSchema, adjudicate: adjudicateSchema, impact: impactSchema, plan: planSchema, digest: digestSchema, profile: profileSchema, integrate: integrateSchema, foreknow: foreknowSchema, leap: leapSchema, world_check: worldCheckSchema, mind: mindSchema, affiliations: affiliationsSchema, ends: endsSchema, relate: relateSchema, combat: combatSchema, combat_fill: combatFillSchema, combat_who: combatWhoSchema, persona_abilities: personaAbilitiesSchema, world_changes: worldChangesSchema, world_confirm: worldConfirmSchema, copilot: copilotSchema,
+  extract_user: extractUserSchema, discover: discoverSchema, evaluate: evaluateSchema, adjudicate: adjudicateSchema, impact: impactSchema, plan: planSchema, digest: digestSchema, profile: profileSchema, integrate: integrateSchema, foreknow: foreknowSchema, leap: leapSchema, world_check: worldCheckSchema, mind: mindSchema, affiliations: affiliationsSchema, ends: endsSchema, relate: relateSchema, combat: combatSchema, combat_fill: combatFillSchema, combat_who: combatWhoSchema, persona_abilities: personaAbilitiesSchema, world_changes: worldChangesSchema, world_confirm: worldConfirmSchema, copilot: copilotSchema, living_world: livingWorldSchema,
 };
 import { EngineError } from '../domain/util';
 import { turnLog } from './diagnostics';
 
-export type TaskName = 'extract_user' | 'discover' | 'evaluate' | 'adjudicate' | 'impact' | 'plan' | 'digest' | 'profile' | 'integrate' | 'foreknow' | 'leap' | 'world_check' | 'mind' | 'affiliations' | 'ends' | 'relate' | 'combat' | 'combat_fill' | 'combat_who' | 'persona_abilities' | 'world_changes' | 'world_confirm' | 'copilot';
+export type TaskName = 'extract_user' | 'discover' | 'evaluate' | 'adjudicate' | 'impact' | 'plan' | 'digest' | 'profile' | 'integrate' | 'foreknow' | 'leap' | 'world_check' | 'mind' | 'affiliations' | 'ends' | 'relate' | 'combat' | 'combat_fill' | 'combat_who' | 'persona_abilities' | 'world_changes' | 'world_confirm' | 'copilot' | 'living_world';
 
 export interface ChatMsg { role: 'system' | 'user' | 'assistant'; content: string }
 
@@ -116,6 +117,7 @@ const validators: Record<TaskName, ((d: unknown) => boolean) & { errors?: { inst
   world_changes: V.world_changes,
   world_confirm: V.world_confirm,
   copilot: V.copilot,
+  living_world: V.living_world,
 };
 
 /** Extract the first balanced JSON object from model text (handles code fences / prose around it). */
@@ -242,7 +244,7 @@ function repairItems(root: unknown, errors: { keyword: string; instancePath: str
  *  Lists that are checks (player_actions, state_claims, claim_checks, violations, hard_checks) stay strict. */
 /** What the automatic repairs of the current call changed (reported to the user). */
 let repairNotes: string[] = [];
-const DROPPABLE_ITEMS = new Set(['step_enactments', 'new_entities', 'transitions', 'occurrences', 'references', 'claims', 'statements']);
+const DROPPABLE_ITEMS = new Set(['step_enactments', 'new_entities', 'transitions', 'occurrences', 'references', 'claims', 'statements', 'pulses', 'agendas']);
 /** Last resort for items of record-only lists that still fail validation. The offending FIELD is
  *  neutralized first (nullable -> null, optional -> removed, a bad list element -> removed); the whole
  *  item is dropped only when a required field it cannot do without is broken. An occurrence that
@@ -392,13 +394,14 @@ export type StructuredOpts = { signal?: AbortSignal; maxAttempts?: number; opera
 // with every call, and last the thing the call is about. Fields not listed keep their place in between.
 const STABLE_FIRST = ['persona', 'world', 'setting', 'public_identity', 'organizations', 'background_lore', 'hard_register', 'protected_hard_detailed',
   'predicates', 'plan', 'plan_steps', 'due_hard', 'candidate_events', 'recognition_groups', 'player_voice', 'player_entity', 'player_character',
-  'changes', 'retrieved_context', 'context', 'actual_world', 'entities', 'player'];
+  'changes', 'retrieved_context', 'context', 'actual_world', 'entities', 'player', 'unavailable_entities', 'blocked_topics', 'identity_secrecy_guard'];
 const CHANGING_LAST = ['registry', 'occurrences', 'opportunities', 'engagement_context', 'engagement', 'recent_situation', 'recent_scene',
   'recent_contacts', 'offered_contact', 'canon_events_now', 'scene_grouping', 'chance_events_with_companion', 'grudges_now', 'staged_offscreen',
   'reeval_reasons', 'claims', 'references', 'accepted_changes', 'enacted_plan_steps', 'candidate_anchors', 'deviations', 'previous_errors', 'people',
   'scene_framing', 'fight_now', 'game_start', 'part', 'additions_wanted', 'items', 'pairs', 'last_reply', 'player_action_scope',
-  'player_ooc_instructions', 'player_input', 'player_message', 'message', 'text', 'candidate', 'mode', 'allowed_mode', 'forced_reason', 'now',
-  'current_time', 'horae_time'];
+  'player_ooc_instructions', 'player_input', 'player_message', 'message', 'text', 'candidate', 'active_pulses', 'active_acquaintances',
+  'pulse_slot_budget', 'recent_player_ripples', 'mode', 'allowed_mode', 'forced_reason', 'now',
+  'current_time', 'horae_time', 'time'];
 const FIELD_RANK = new Map<string, number>([...STABLE_FIRST.map((k, i) => [k, i - STABLE_FIRST.length] as [string, number]), ...CHANGING_LAST.map((k, i) => [k, 1000 + i] as [string, number])]);
 /** The input with its top-level fields in cache order (see above); a list or a scalar as it is. */
 export function cacheOrdered(input: unknown): unknown {

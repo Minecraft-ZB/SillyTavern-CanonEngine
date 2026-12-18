@@ -16,12 +16,13 @@
 type Schema = Record<string, any>;
 
 /** Lists whose items only record or look up things. */
-export const RECORD_LISTS: ReadonlySet<string> = new Set(['transitions', 'occurrences', 'new_entities', 'step_enactments', 'references', 'claims', 'statements', 'scene_entities', 'steps', 'assumptions', 'risks', 'adjudications', 'changed']);
+export const RECORD_LISTS: ReadonlySet<string> = new Set(['transitions', 'occurrences', 'new_entities', 'step_enactments', 'references', 'claims', 'statements', 'scene_entities', 'steps', 'assumptions', 'risks', 'adjudications', 'changed', 'pulses', 'agendas']);
 
 /** Fields an item of a record list cannot do without (dropped when empty). */
 const IDENTITY: Record<string, string[]> = {
   occurrences: ['title'], new_entities: ['name'], transitions: ['entity_id', 'predicate'], step_enactments: ['step_id', 'occurrence_ref'],
   references: ['phrase'], claims: ['quote'], statements: ['summary'], steps: ['step_id', 'action'], adjudications: ['event_id'],
+  pulses: ['id', 'topic_label', 'secret_truth'], agendas: ['entity_id'],
 };
 
 /** Fields that are never filled in: their absence must fail validation. Key: top-level list ('' = top level). */

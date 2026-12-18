@@ -1,4 +1,4 @@
-import { DEFAULT_NARRATIVE_PACING, normalizePacing, playerIdentityId, playerIdentitySource, amountText, assetState, baseKey, debtParties, formatTick, visibleLedger, type CardBridge, type CanonEngine, type Hold, type Holding, type NarrativePacing } from '../../core';
+import { DEFAULT_LIVING_WORLD_MODE, DEFAULT_NARRATIVE_PACING, normalizeLivingWorldMode, normalizePacing, playerIdentityId, playerIdentitySource, amountText, assetState, baseKey, debtParties, formatTick, visibleLedger, type CardBridge, type CanonEngine, type Hold, type Holding, type NarrativePacing } from '../../core';
 import type { MonitorCenter } from './monitor-ui';
 import { label, opName, outcome, stopped } from './monitor-model';
 import { symbol } from './symbol';
@@ -112,7 +112,7 @@ function balance(cents:number){
 
 export type OverviewAssetTarget = { account?: boolean; item?: string; tab?: number; holds?: boolean };
 export type OverviewNav = {
-  graph?: (opts?: { panel?: 'overview' | 'list' | 'map' | 'members' | 'nature' | 'relations'; query?: string }) => void;
+  graph?: (opts?: { mode?: 'current' | 'pack'; panel?: 'overview' | 'list' | 'map' | 'pulses' | 'members' | 'nature' | 'relations'; query?: string }) => void;
   order?: () => void;
   leap?: () => void;
   onPacingChange?: (pacing: NarrativePacing) => void;
@@ -142,6 +142,7 @@ export function mountOverview(engine:CanonEngine,assets:(target?:OverviewAssetTa
           <option value="chapter">章节</option>
         </select>
       </div>
+      <div class="co-pulse-wrap" data-pulses-pill hidden><button type="button" class="co-pulse-pill" data-act="open-pulses" title="查看世界线 → 风闻"><span class="co-pulse-dot" aria-hidden="true"></span><span class="co-pulse-text"></span>${symbol('arrow')}</button></div>
       <section data-next-beat hidden><button type="button" class="co-link" data-order>${symbol('clock')}下一幕<small data-beat-rank></small>${symbol('arrow')}</button>
         <div class="co-beat-title"></div></section>
       <section><button type="button" class="co-link" data-monitor>${symbol('monitor')}模型请求<small>运行监控</small>${symbol('arrow')}</button>
@@ -202,7 +203,11 @@ export function mountOverview(engine:CanonEngine,assets:(target?:OverviewAssetTa
     const pacing=normalizePacing(engine.pacing?.()??DEFAULT_NARRATIVE_PACING);
     const spoilers=!!camp?.uiPreferences?.spoilers;
     const nowTick=engine.storyNow?.()??current?.replay.state.clock.lo;
-    const stamp=JSON.stringify([bridge?.stamp,camp?.assetJournal?.length,ref?.floor,ref?.swipe,ref?.limited,ref?.wallets,ref?.items,pacing,spoilers,nowTick,camp?.enabled]);
+    const lwMode=normalizeLivingWorldMode(engine.livingWorldMode?.()??DEFAULT_LIVING_WORLD_MODE);
+    const lwNsfw=!!(engine.nsfwMode?.()??camp?.nsfwMode);
+    const lwUnread=(()=>{try{return engine.livingWorldUnreadCount?.()??0;}catch{return 0;}})();
+    const lwRev=(()=>{try{return engine.livingWorldRevision?.()??'';}catch{return '';}})();
+    const stamp=JSON.stringify([bridge?.stamp,camp?.assetJournal?.length,ref?.floor,ref?.swipe,ref?.limited,ref?.wallets,ref?.items,pacing,spoilers,nowTick,camp?.enabled,lwRev,lwUnread,lwNsfw,lwMode]);
     if(!dirty&&current===previous&&rev===revision&&bridgeStamp===stamp)return;
     bridgeStamp=stamp;
     const data=snapshot(engine,bridge);
@@ -220,6 +225,9 @@ export function mountOverview(engine:CanonEngine,assets:(target?:OverviewAssetTa
     const pacingSel=el('.co-pacing-sel') as HTMLSelectElement;
     if(pacingSel.value!==pacing)pacingSel.value=pacing;
     pacingSel.disabled=!camp;
+    const showPulse=!!(camp?.enabled&&lwUnread>0&&!lwNsfw&&lwMode!=='off');
+    el('[data-pulses-pill]').hidden=!showPulse;
+    el('.co-pulse-text').textContent=showPulse?`${lwUnread} 条新风闻`:'';
     el('[data-card]').hidden=!bridge;
     el('[data-bridge] small').textContent=bridge&&bridge.floor>=0?'#'+bridge.floor+' · 回复 '+(bridge.swipe+1):'';
     el('.co-variables').innerHTML=bridge?.rows.map(r=>`<div><small>${esc(r.label)}</small><div>${esc(r.value??'本条缺失')}</div></div>`).join('')||'';
@@ -365,6 +373,7 @@ export function mountOverview(engine:CanonEngine,assets:(target?:OverviewAssetTa
   clockBox.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();nav?.graph?.();}};
   const dockBtn=el('.co-dock-btn') as HTMLButtonElement;
   dockBtn.onclick=()=>{if(engine.isBusy?.())return;nav?.leap?.();};
+  el('[data-act="open-pulses"]').onclick=()=>nav?.graph?.({mode:'current',panel:'pulses'});
   const pacingSel=el('.co-pacing-sel') as HTMLSelectElement;
   pacingSel.onchange=()=>{
     const next=normalizePacing(pacingSel.value);
@@ -388,9 +397,10 @@ export function mountOverview(engine:CanonEngine,assets:(target?:OverviewAssetTa
     el('.co-scroll').scrollTop=0;
     el('[data-debts]').hidden=true;
     el('[data-holds]').hidden=true;
+    el('[data-pulses-pill]').hidden=true;
     (el('.co-dock-btn') as HTMLButtonElement).title='推进到下一件有事发生';
     (el('.co-pacing-sel') as HTMLSelectElement).value=DEFAULT_NARRATIVE_PACING;
-    for(const s of ['[data-count]','.co-cast','.co-owner','.co-money','[data-debts-count]','.co-debts','[data-holds-count]','.co-holds','.co-bag','[data-time]','[data-date]','.co-calls','.co-phases','[role=status]','time'])el(s).replaceChildren();
+    for(const s of ['.co-pulse-text','[data-count]','.co-cast','.co-owner','.co-money','[data-debts-count]','.co-debts','[data-holds-count]','.co-holds','.co-bag','[data-time]','[data-date]','.co-calls','.co-phases','[role=status]','time'])el(s).replaceChildren();
     off=center?.observe(disconnected=>disconnected?update(undefined):schedule());
     layout();
   }

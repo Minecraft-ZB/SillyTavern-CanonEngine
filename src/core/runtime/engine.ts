@@ -40,7 +40,7 @@ import { askEnds, needsUntil, readUntil, withUntil, type EndAsk } from './ends';
 import { checkLeapPlan, leapBatches, leapChapters, mergeLeapPlans, leapEventInput, leapEvents, leapNotes, leapProblem, leapRecord, leapSection, leapText, parseLeap, suggestNextDock, LEAP_VOICE, type CheckedLeapPlan, type LeapPlanOut, type NextDockResult } from './leap';
 import { CONTINUE_INSTRUCTION, EVAL_ORDER_NOTE, EVAL_SIDE_NOTE, EVAL_FRAMES_NOTE, EVAL_GROUPS_NOTE, EVAL_CHANCE_NOTE, EVAL_LEAP_NOTE, EXTRACT_GROUPS_NOTE, HARD_LAST_RESORT_INSTRUCTION, PROMPTS, REPAIR_INSTRUCTION, replyLengthNote } from './prompts';
 import { baseKey, earliestChange, fingerprintPrefix, interpretationsFor, replay, sameBasis, scopeOf, stateHash, type ReplayResult } from './replay';
-import { buildPacket, DELIBERATION_TEXT, MIND_FIELDS, MIND_PLAN_MAX, mindsSection, retrieve, sceneFrameOf, type ClaimInput, type MindOut, type RefInput, type Retrieval } from './context';
+import { buildPacket, DELIBERATION_TEXT, MIND_FIELDS, MIND_PLAN_MAX, mindsSection, retrieve, sceneFrameOf, type AcquaintanceAgendaNote, type ClaimInput, type LivingWorldReviewBg, type MindOut, type RefInput, type Retrieval, type WorldRumorNote } from './context';
 import { MAIN_FRAME, conversionText, frameName, localTime } from '../domain/frames';
 import { matchScope, namingRecord, runGate, toStoryTime, type EvalOutput, type GateInput, type GateResult } from './gate';
 import { checkTimeEvidence, evidenceLine, settleSceneEnd } from './scenetime';
@@ -56,6 +56,46 @@ import { answeredBy, contactDecision, playLinks, playedProfile, playerOrgs, name
 import { sharedDecisionRules } from './integration';
 import { DEFAULT_PLAYER_VOICE, playerVoice, voiceAllows, voiceInput, voiceTurnNote, type PlayerVoice } from './voice';
 import { DEFAULT_NARRATIVE_PACING, normalizePacing, pacingTurnNote, untimedAdvanceMax, voiceAllowsForPacing, type NarrativePacing } from './pacing';
+import {
+  AGENDA_ACTIVE_MAX,
+  DEFAULT_LIVING_WORLD_MODE,
+  DORMANT_CATCHUP_MAX,
+  PULSE_ACTIVE_MAX,
+  PULSE_ACTIVE_MIN,
+  basisHashForAnchor,
+  computePlayerAccess,
+  dormantCatchupCacheKey,
+  emptyLivingWorldPrefs,
+  emptyLivingWorldState,
+  evaluateCircleAccess,
+  filterLivingWorldOutput,
+  isValidPublicOpen,
+  mindClusterKey,
+  normalizeLivingWorldMode,
+  projectLivingWorldView,
+  pruneLivingWorldForBranch,
+  reduceLivingWorld,
+  selectActiveAcquaintances,
+  selectDormantCatchupTargets,
+  selectLivingWorldDockBeats,
+  selectSceneAgendasForContext,
+  selectVisibleRumorsForContext,
+  shouldTriggerLivingWorldTick,
+  type ContextSceneAgenda,
+  type LivingWorldAcquaintance,
+  type LivingWorldAnchor,
+  type LivingWorldBatch,
+  type LivingWorldCacheEntry,
+  type LivingWorldDockBeat,
+  type LivingWorldMode,
+  type LivingWorldPrefs,
+  type LivingWorldState,
+  type LivingWorldView,
+  type PersonalAgenda,
+  type PlayerAccess,
+  type RawLivingWorldOutput,
+  type ReducedLivingWorld,
+} from './living-world';
 import { ENGINE_RELEASE, STORAGE_VERSION } from './types';
 import { oocNote, splitOoc } from './ooc';
 import { memoKey, PackMemo } from './memo';
@@ -174,6 +214,16 @@ export interface EngineSettings {
   alignmentLookahead?: number;
   /** Default director narrative pacing tier for new chats ('slow' | 'episodic' | 'chapter'). */
   narrativePacing: NarrativePacing;
+  /** Default Living World offscreen evolution mode for new chats ('auto' | 'manual' | 'off'). */
+  livingWorldMode: LivingWorldMode;
+}
+
+/** Enriched Living World view returned by `CanonEngine.livingWorldView()`. */
+export interface EngineLivingWorldView extends LivingWorldView {
+  nsfwMode: boolean;
+  busy: boolean;
+  nowTick: number;
+  originDate: { y: number; m: number; d: number } | null;
 }
 
 /** Output budget for analysis of a text: structured output grows with the analyzed text (~3 tokens per CJK character). */
@@ -207,7 +257,7 @@ export function candidateId(index: WorldIndex, x: string): Id | null {
   return index.whoOne(x.replace(/[-_.]+/g, ' ').trim());
 }
 
-const TASK_LABEL: Record<string, string> = { extract_user: 'reading the player message', discover: 'finding references', evaluate: 'checking consistency', plan: 'planning', adjudicate: 'offscreen events', impact: 'impact check', profile: 'reading the Persona', integrate: 'how the world reacts to the player', foreknow: 'what the people with you have planned', leap: 'planning the time leap', world_check: 'checking the lorebook against this game', mind: 'what the people here think and plan', relate: 'how the relations change', combat: 'judging the fight', combat_fill: 'what the fighters are', combat_who: 'who the fighters are', persona_abilities: 'reading what your character can do', world_changes: 'reading this game world changes', world_confirm: 'a second look at a rewrite of this game world' };
+const TASK_LABEL: Record<string, string> = { extract_user: 'reading the player message', discover: 'finding references', evaluate: 'checking consistency', plan: 'planning', adjudicate: 'offscreen events', impact: 'impact check', profile: 'reading the Persona', integrate: 'how the world reacts to the player', foreknow: 'what the people with you have planned', leap: 'planning the time leap', world_check: 'checking the lorebook against this game', mind: 'what the people here think and plan', relate: 'how the relations change', combat: 'judging the fight', combat_fill: 'what the fighters are', combat_who: 'who the fighters are', persona_abilities: 'reading what your character can do', world_changes: 'reading this game world changes', world_confirm: 'a second look at a rewrite of this game world', living_world: '活世界演化' };
 
 /** Length and provider stats of the published reply, shown after the turn timings. */
 export interface ReplyStats { chars: number; finish?: string; outputTokens?: number; reasoningTokens?: number; maxTokens?: number }
@@ -247,6 +297,7 @@ export const DEFAULT_SETTINGS: Required<EngineSettings> = {
   orderLookahead: 2,
   alignmentLookahead: 2,
   narrativePacing: DEFAULT_NARRATIVE_PACING,
+  livingWorldMode: DEFAULT_LIVING_WORLD_MODE,
 };
 
 /** Standard state predicates overlaid in memory for eventless/original-line packs without altering packHash. */
@@ -495,7 +546,9 @@ export class CanonEngine {
   }
 
   private editingWorkshop=false;
-  isBusy(): boolean { return !!this.opActive || this.editingWorkshop; }
+  private livingWorldBusy = false;
+  private turnLivingWorldRecall: { reduced: ReducedLivingWorld; access: PlayerAccess; prefs: LivingWorldPrefs | null; playerId: Id | null } | null = null;
+  isBusy(): boolean { return !!this.opActive || this.editingWorkshop || this.livingWorldBusy; }
 
   /** Isolated replay. The shadow host cannot publish, access credentials or save a chat. */
   async previewWorkshop(data:CampaignData,entries:SourceEntry[],model:HostPort['model']|undefined,signal:AbortSignal){
@@ -841,9 +894,11 @@ export class CanonEngine {
         delete c.alignmentReview;
         // A copied save can diverge in whom the user plays. Require confirmation in the new branch.
         delete c.playerIdentity;
+        const kept = new Set(this.host.readTranscript().map((e) => e.messageId));
+        if (c.livingWorld) c.livingWorld = pruneLivingWorldForBranch(c.livingWorld, kept);
+        c.livingWorldCache = undefined;
         if(c.checkpointRoot){
           // Native copies can keep the old integrity token, and may stop at an earlier message.
-          const kept=new Set(this.host.readTranscript().map(e=>e.messageId));
           if(c.assetJournal)c.assetJournal=c.assetJournal.filter(b=>kept.has(b.anchor.messageId));
           if(c.manualRecords)c.manualRecords=c.manualRecords.filter(m=>!m.afterMessageId||kept.has(m.afterMessageId));
           if(c.playerProfiles)c.playerProfiles=c.playerProfiles.filter(p=>!p.afterMessageId||kept.has(p.afterMessageId));
@@ -1546,13 +1601,21 @@ export class CanonEngine {
     });
   }
 
-  private async planMinds(index: WorldIndex, retrieval: Retrieval, context: () => string, userEntry: SourceEntry, prevGm: SourceEntry | null, playerName: string, involved: Id[], signal: AbortSignal, operationId: string): Promise<string> {
+  private async planMinds(index: WorldIndex, retrieval: Retrieval, context: () => string, userEntry: SourceEntry, prevGm: SourceEntry | null, playerName: string, involved: Id[], signal: AbortSignal, operationId: string, offscreenAgendas?: readonly PersonalAgenda[]): Promise<string> {
     const userText = this.ooc(userEntry.text).story;
     const named = new Set([...index.scanEntities(userText).map((m) => m.id), ...involved]);
     const people = selectMindPlanTargets(index, retrieval, named);
     if (!people.length) return '';
     const allLinks = index.identityLinksNow();
     const inScene = (id: Id) => !!retrieval.entities.get(id)?.has('scene');
+    const agendaByCluster = new Map<string, { goal: string; progress: string; nextMove: string; privatePlan: string }>();
+    for (const a of offscreenAgendas || []) {
+      if (!a.active) continue;
+      const ck = a.clusterKey || mindClusterKey(index, a.entityId);
+      if (!agendaByCluster.has(ck)) {
+        agendaByCluster.set(ck, { goal: a.goal, progress: a.progress, nextMove: a.nextMove, privatePlan: a.privatePlan });
+      }
+    }
     try {
       const out = await this.withTimeout(callStructured<MindOut>(this.host.model, 'mind', analysisPrompt(this.host.promptPolicy?.(),'mind'), {
         people: people.map(({ id, mind, cluster }) => {
@@ -1574,6 +1637,7 @@ export class CanonEngine {
               ...(on ? { nature: [on.habits, on.uses, on.limits].filter(Boolean).join(' ') } : {}),
             };
           });
+          const agenda = agendaByCluster.get(mindClusterKey(index, id));
           return {
             id,
             name: index.entityName(id),
@@ -1581,6 +1645,7 @@ export class CanonEngine {
             mind: { deliberation: DELIBERATION_TEXT[mind.deliberation], sharpness: mind.sharpness, ...Object.fromEntries(MIND_FIELDS.filter(([k]) => mind[k]?.trim()).map(([k, label]) => [label, mind[k]!.trim()])) },
             ...(n ? { nature: [n.habits, n.uses, n.limits].filter(Boolean).join(' ') } : {}),
             ...(otherIdentities.length ? { other_identities: otherIdentities } : {}),
+            ...(agenda ? { offscreen_agenda: agenda } : {}),
           };
         }),
         context: context(),
@@ -1739,6 +1804,20 @@ export class CanonEngine {
         isUnavailable: (who) => this.entityUnavailable(index, now, who),
       })
       : undefined;
+    let livingWorldBeats: LivingWorldDockBeat[] | undefined;
+    if (this.livingWorldMode() !== 'off' && !c.nsfwMode) {
+      const reduced = reduceLivingWorld(c.livingWorld, c.manifest, this.current.replay, now);
+      const extraPlaces = this.visitedPlacesFromReplay(this.current.replay, index);
+      const activeGuise = this.activePlayerGuise(index, playerId, present);
+      const access = computePlayerAccess(index, playerId, prof?.profile ?? null, activeGuise, st, extraPlaces.length ? { extraPlaces } : undefined);
+      livingWorldBeats = selectLivingWorldDockBeats(reduced, access, index, {
+        prefs: c.livingWorld?.prefs,
+        playerId,
+        sideLines: c.sideLines,
+        avoidedScopes: c.avoidedScopes,
+        tick: now,
+      });
+    }
     return suggestNextDock({
       index,
       now,
@@ -1753,6 +1832,7 @@ export class CanonEngine {
       skippedOriginalIds,
       sideLines: c.sideLines,
       sideLineStates: sStates,
+      livingWorldBeats,
     });
   }
 
@@ -1821,6 +1901,8 @@ export class CanonEngine {
     hostile?: HostileDue | null;
     /** The player takes the text as it stands (GateInput.accept). */
     accept?: boolean;
+    /** Compact read-only summary of M18 visible rumors & scene-NPC agendas injected into GM (never secret_truth/privatePlan). */
+    livingWorldBackground?: LivingWorldReviewBg | null;
   }): Promise<ReviewResult> {
     // Keep the original for identity and publication. The gate, discovery, retrieval and
     // evaluator must all see the same narrative, even when staged events cause a second pass.
@@ -1888,6 +1970,7 @@ export class CanonEngine {
       perception: prof ? { open: this.settings.secretsReadable !== false, defenses: prof.profile.defenses, player: prof.profile.playerId } : undefined,
       decisions: decisionsSection(decisions) || undefined,
       states: statesSection(index, uniq([...(prof ? [prof.profile.playerId] : []), ...a.sceneSeeds, ...retrieval.entities.keys()]), (id) => this.fighterName(index, prof?.profile ?? null, id), tick) || undefined,
+      livingWorldBackground: a.livingWorldBackground ?? undefined,
     });
     const due = pendingHard(pack, index.state).filter((h) => h.lo <= tick + this.settings.horizonMinutes);
     const groups = prof ? recognitionGroups(index, prof.profile) : [];
@@ -2357,6 +2440,342 @@ export class CanonEngine {
           checkpointTick: cp,
         });
         retrieved('ok','关联事件 '+retrieval.occurrences.size+' · 实体 '+retrieval.entities.size+' · 歧义 '+retrieval.ambiguous.length);
+        // Dual-track Living World pre-draft orchestration (M18):
+        // Runs strictly AFTER stageLeap & retrieve and BEFORE buildPacket & planMinds; NEVER inside reconcile.
+        // All newly produced batches stay in-memory (`stagedLivingBatches`) and persist ONLY when commit() succeeds.
+        const lwMode = this.livingWorldMode();
+        const lwAllowed = lwMode !== 'off' && !c.nsfwMode;
+        const manifestWithUser = entries.map((e) => ({
+          messageId: e.messageId,
+          variantId: e.variantId,
+          contentHash: e.contentHash,
+          role: e.role,
+        }));
+        const lwAnchorSource = userEntry ?? entries.filter((e) => e.role !== 'system').at(-1) ?? null;
+        const lwAnchor: LivingWorldAnchor = lwAnchorSource
+          ? { messageId: lwAnchorSource.messageId, variantId: lwAnchorSource.variantId, contentHash: lwAnchorSource.contentHash }
+          : { messageId: null, variantId: '', contentHash: '' };
+        const lwBasisHash = basisHashForAnchor(manifestWithUser, this.current!.replay, lwAnchor.messageId);
+        const lwTargetTick = leapTo ?? jumpTo ?? cp;
+        const stagedLivingBatches: LivingWorldBatch[] = [];
+        let stagedTickCache: LivingWorldCacheEntry | undefined;
+        const stagedCatchupCaches: LivingWorldCacheEntry[] = [];
+        const baseLwReduced = reduceLivingWorld(c.livingWorld, manifestWithUser, this.current!.replay, lwTargetTick);
+        const lwLastTick = baseLwReduced.lastTick ?? c.binding.startTick;
+        const lwPlayerId = prof?.profile.playerId ?? rIndex.playerId ?? null;
+        const lwPresentIds = uniq([
+          ...(prevGmInterp?.present || []),
+          ...(userInterp?.sceneEntities || []).filter((id) => rIndex.entityExists(id) && rIndex.entityKind(id) === 'person'),
+          ...horaeSceneIds.filter((id) => rIndex.entityExists(id) && rIndex.entityKind(id) === 'person'),
+        ]);
+        const lwMentionedIds = uniq([
+          ...(userEntry ? rIndex.scanEntities(this.ooc(userEntry.text).story).map((m) => m.id) : []),
+          ...(userInterp?.sceneEntities || []),
+          ...userRefs.filter((r) => r.candidates?.length === 1).map((r) => r.candidates![0]),
+        ]).filter((id) => rIndex.entityExists(id) && rIndex.entityKind(id) === 'person');
+        const lwSceneEntityIds = uniq([
+          ...lwPresentIds,
+          ...sceneSeeds.filter((id) => rIndex.entityExists(id) && rIndex.entityKind(id) === 'person'),
+        ]);
+        const sameAnchor = (a: LivingWorldAnchor, b: LivingWorldAnchor) =>
+          a.messageId === b.messageId && a.variantId === b.variantId && a.contentHash === b.contentHash;
+        const hasActiveEvolveAtAnchor = (c.livingWorld?.batches || []).some((b) =>
+          baseLwReduced.activeBatchIds.has(b.id)
+          && b.kind === 'evolve'
+          && sameAnchor(b.anchor, lwAnchor)
+          && b.basisStateHash === lwBasisHash,
+        );
+        const lwTimeoutMs = Math.min(this.settings.taskTimeoutMs, 60_000);
+        if (lwAllowed && shouldTriggerLivingWorldTick(lwMode, {
+          nsfwMode: !!c.nsfwMode,
+          inOtherFrame: this.inOtherFrame(),
+          continuing,
+          isLeap: leapTo !== null,
+          targetTick: lwTargetTick,
+          lastTick: lwLastTick,
+        }) && !hasActiveEvolveAtAnchor) {
+          const tickCacheKey = sha256(JSON.stringify({ kind: 'tick', anchor: lwAnchor, basisStateHash: lwBasisHash, targetTick: lwTargetTick }));
+          const cachedTick = c.livingWorldCache?.tick?.key === tickCacheKey ? c.livingWorldCache.tick : null;
+          if (cachedTick) {
+            stagedLivingBatches.push({
+              id: newId('lwb'),
+              at: this.host.now(),
+              kind: 'evolve',
+              tick: lwTargetTick,
+              anchor: lwAnchor,
+              basisStateHash: lwBasisHash,
+              cacheKey: tickCacheKey,
+              ops: deepClone(cachedTick.ops),
+            });
+          } else {
+            const acquaintances = selectActiveAcquaintances(rIndex, prof?.profile ?? null, baseLwReduced, {
+              presentIds: lwPresentIds,
+              playerId: lwPlayerId,
+              tick: lwTargetTick,
+              limit: AGENDA_ACTIVE_MAX,
+            });
+            const lwInput = this.buildLivingWorldInput({
+              mode: 'tick',
+              index: rIndex,
+              pack,
+              c,
+              reduced: baseLwReduced,
+              acquaintances,
+              targetTick: lwTargetTick,
+              lastTick: lwLastTick,
+              presentIds: lwPresentIds,
+              playerId: lwPlayerId,
+            });
+            try {
+              const raw = await this.withTimeout(
+                callStructured<RawLivingWorldOutput>(
+                  this.host.model,
+                  'living_world',
+                  PROMPTS.living_world,
+                  lwInput,
+                  { signal: abort.signal, operationId, maxTokens: 2400, maxAttempts: 2, callTimeoutMs: lwTimeoutMs, log: (l) => this.debugLog('task', l) },
+                ),
+                lwTimeoutMs,
+                abort.signal,
+              );
+              this.checkFences(fences, excludeLast);
+              const filtered = filterLivingWorldOutput(raw, rIndex, pack, rIndex.state, lwTargetTick, baseLwReduced, {
+                sideLines: c.sideLines,
+                avoidedScopes: c.avoidedScopes,
+                presentIds: lwPresentIds,
+                playerId: lwPlayerId,
+                mode: 'tick',
+              });
+              stagedLivingBatches.push({
+                id: newId('lwb'),
+                at: this.host.now(),
+                kind: 'evolve',
+                tick: lwTargetTick,
+                anchor: lwAnchor,
+                basisStateHash: lwBasisHash,
+                cacheKey: tickCacheKey,
+                ops: filtered.ops,
+              });
+              stagedTickCache = {
+                key: tickCacheKey,
+                at: this.host.now(),
+                tick: lwTargetTick,
+                ops: deepClone(filtered.ops),
+                ...(filtered.dropped.length ? { dropped: filtered.dropped.slice(0, 12) } : {}),
+              };
+            } catch (e) {
+              if (e instanceof EngineError && (e.kind === 'cancelled' || e.kind === 'stale_response')) throw e;
+              this.rejects.push(`living_world: kept prior state (${(e as Error).message.slice(0, 160)})`);
+              this.host.log('warn', 'living_world tick fallback: ' + (e as Error).message);
+            }
+          }
+        }
+        // Dormant acquaintance lazy catch-up (auto mode only, !nsfwMode, !leapTo, !continuing, !inOtherFrame)
+        if (lwMode === 'auto' && !c.nsfwMode && !leapTo && !continuing && !this.inOtherFrame()) {
+          const midLwState: LivingWorldState = {
+            batches: [...(c.livingWorld?.batches || []), ...stagedLivingBatches],
+            prefs: c.livingWorld?.prefs || emptyLivingWorldPrefs(),
+          };
+          const midLwReduced = reduceLivingWorld(midLwState, manifestWithUser, this.current!.replay, lwTargetTick);
+          const activeCatchupsAtAnchor = (c.livingWorld?.batches || []).filter((b) =>
+            midLwReduced.activeBatchIds.has(b.id)
+            && b.kind === 'catchup'
+            && sameAnchor(b.anchor, lwAnchor)
+            && b.basisStateHash === lwBasisHash,
+          ).length;
+          const remainingCatchupCap = Math.max(0, DORMANT_CATCHUP_MAX - activeCatchupsAtAnchor);
+          const dormantTargets = remainingCatchupCap > 0
+            ? selectDormantCatchupTargets(rIndex, prof?.profile ?? null, midLwReduced, {
+                sceneIds: lwSceneEntityIds,
+                mentionedIds: lwMentionedIds,
+                playerId: lwPlayerId,
+                targetTick: lwTargetTick,
+                startTick: c.binding.startTick,
+                limit: remainingCatchupCap,
+              })
+            : [];
+          const uncachedTargets: { target: LivingWorldAcquaintance; cacheKey: string }[] = [];
+          for (const target of dormantTargets) {
+            const ck = dormantCatchupCacheKey(target.clusterKey, target.repId, lwAnchor, lwTargetTick);
+            const activeHit = (c.livingWorld?.batches || []).some((b) =>
+              midLwReduced.activeBatchIds.has(b.id)
+              && b.kind === 'catchup'
+              && b.cacheKey === ck
+              && sameAnchor(b.anchor, lwAnchor)
+              && b.basisStateHash === lwBasisHash,
+            );
+            if (activeHit) continue;
+            const cachedCatchup = c.livingWorldCache?.catchups?.[ck];
+            if (cachedCatchup) {
+              stagedLivingBatches.push({
+                id: newId('lwb'),
+                at: this.host.now(),
+                kind: 'catchup',
+                tick: lwTargetTick,
+                anchor: lwAnchor,
+                basisStateHash: lwBasisHash,
+                cacheKey: ck,
+                ops: deepClone(cachedCatchup.ops),
+              });
+              continue;
+            }
+            uncachedTargets.push({ target, cacheKey: ck });
+          }
+          if (uncachedTargets.length) {
+            const catchupInput = this.buildLivingWorldInput({
+              mode: 'catchup',
+              index: rIndex,
+              pack,
+              c,
+              reduced: midLwReduced,
+              acquaintances: uncachedTargets.map((x) => x.target),
+              targetTick: lwTargetTick,
+              lastTick: lwLastTick,
+              presentIds: lwPresentIds,
+              playerId: lwPlayerId,
+            });
+            try {
+              const raw = await this.withTimeout(
+                callStructured<RawLivingWorldOutput>(
+                  this.host.model,
+                  'living_world',
+                  PROMPTS.living_world,
+                  catchupInput,
+                  { signal: abort.signal, operationId, maxTokens: 1200, maxAttempts: 2, callTimeoutMs: lwTimeoutMs, log: (l) => this.debugLog('task', l) },
+                ),
+                lwTimeoutMs,
+                abort.signal,
+              );
+              this.checkFences(fences, excludeLast);
+              const filtered = filterLivingWorldOutput(raw, rIndex, pack, rIndex.state, lwTargetTick, midLwReduced, {
+                sideLines: c.sideLines,
+                avoidedScopes: c.avoidedScopes,
+                presentIds: lwPresentIds,
+                playerId: lwPlayerId,
+                mode: 'catchup',
+              });
+              for (const { target, cacheKey } of uncachedTargets) {
+                const targetOps = filtered.ops.filter(
+                  (opItem) => opItem.kind === 'upsert_agenda' && opItem.agenda.clusterKey === target.clusterKey,
+                );
+                stagedLivingBatches.push({
+                  id: newId('lwb'),
+                  at: this.host.now(),
+                  kind: 'catchup',
+                  tick: lwTargetTick,
+                  anchor: lwAnchor,
+                  basisStateHash: lwBasisHash,
+                  cacheKey,
+                  ops: targetOps,
+                });
+                stagedCatchupCaches.push({
+                  key: cacheKey,
+                  at: this.host.now(),
+                  tick: lwTargetTick,
+                  ops: deepClone(targetOps),
+                });
+              }
+            } catch (e) {
+              if (e instanceof EngineError && (e.kind === 'cancelled' || e.kind === 'stale_response')) throw e;
+              this.rejects.push(`living_world: dormant catch-up skipped (${(e as Error).message.slice(0, 160)})`);
+              this.host.log('warn', 'living_world catchup fallback: ' + (e as Error).message);
+            }
+          }
+        }
+        const turnLwState: LivingWorldState = {
+          batches: [...(c.livingWorld?.batches || []), ...stagedLivingBatches],
+          prefs: c.livingWorld?.prefs || emptyLivingWorldPrefs(),
+        };
+        const turnLwReduced = reduceLivingWorld(turnLwState, manifestWithUser, this.current!.replay, lwTargetTick);
+        let turnWorldRumors: WorldRumorNote[] | undefined;
+        let turnSceneAgendas: ContextSceneAgenda[] = [];
+        let turnAcquaintanceAgendas: AcquaintanceAgendaNote[] | undefined;
+        let turnLivingWorldBg: LivingWorldReviewBg | null = null;
+        let turnLwRecallLines: { pulseId: string; medium: string; headline: string; summary: string; line: string }[] = [];
+        let turnLwRecallInput: { reduced: ReducedLivingWorld; access: PlayerAccess; prefs: LivingWorldPrefs | null; playerId: Id | null } | null = null;
+        if (lwAllowed) {
+          const extraPlaces = this.visitedPlacesFromReplay(this.current!.replay, rIndex, [
+            ...(prevGmInterp?.places || []),
+            ...(userInterp?.sceneEntities || []).filter((id) => rIndex.entityExists(id) && rIndex.entityKind(id) === 'place'),
+            ...horaeSceneIds.filter((id) => rIndex.entityExists(id) && rIndex.entityKind(id) === 'place'),
+          ]);
+          const activeGuise = this.activePlayerGuise(rIndex, lwPlayerId, lwPresentIds);
+          const turnAccess = computePlayerAccess(rIndex, lwPlayerId, prof?.profile ?? null, activeGuise, rIndex.state, extraPlaces.length ? { extraPlaces } : undefined);
+          turnLwRecallInput = {
+            reduced: turnLwReduced,
+            access: turnAccess,
+            prefs: c.livingWorld?.prefs ?? null,
+            playerId: lwPlayerId,
+          };
+          const selectedRumors = selectVisibleRumorsForContext(turnLwReduced, turnAccess, rIndex, {
+            prefs: c.livingWorld?.prefs,
+            playerId: lwPlayerId,
+            sideLines: c.sideLines,
+            avoidedScopes: c.avoidedScopes,
+            tick: lwTargetTick,
+            limit: 2,
+          });
+          if (selectedRumors.length) {
+            turnWorldRumors = selectedRumors.map((r) => ({
+              pulseId: r.pulseId,
+              medium: r.medium,
+              headline: r.headline,
+              summary: r.summary,
+              stage: r.stage,
+              followed: r.followed,
+              accessLabel: r.accessLabel,
+              ...(r.scheduledTick != null ? { scheduledLabel: formatTick(r.scheduledTick, c.binding.originDate) } : {}),
+            }));
+          }
+          turnSceneAgendas = selectSceneAgendasForContext(turnLwReduced, rIndex, {
+            sceneIds: lwSceneEntityIds,
+            mentionedIds: lwMentionedIds,
+            playerId: lwPlayerId,
+            sideLines: c.sideLines,
+            avoidedScopes: c.avoidedScopes,
+            tick: lwTargetTick,
+            limit: 3,
+          });
+          if (turnSceneAgendas.length) {
+            turnAcquaintanceAgendas = turnSceneAgendas.map((a) => ({
+              entityId: a.entityId,
+              name: a.entityName,
+              progress: a.progress,
+              publicSummary: a.publicSummary,
+              privatePlan: a.privatePlan,
+              ...(a.source === 'catchup' ? { caughtUp: true } : {}),
+            }));
+          }
+          if (userEntry && (turnLwReduced.pulses.length || turnLwReduced.archivedPulses.length)) {
+            const alreadyInjected = new Set((turnWorldRumors || []).map((r) => r.pulseId));
+            turnLwRecallLines = this.matchArchivedRumorsForTurn(
+              turnLwReduced,
+              turnAccess,
+              rIndex,
+              this.ooc(userEntry.text).story,
+              lwSceneEntityIds,
+              alreadyInjected,
+              c.livingWorld?.prefs,
+              lwPlayerId,
+            );
+          }
+          const bgRumors = [
+            ...turnLwRecallLines.slice(0, 1).map((r) => ({ medium: r.medium, headline: r.headline, summary: r.summary })),
+            ...(turnWorldRumors || []).map((r) => ({ medium: r.medium, headline: r.headline, summary: r.summary })),
+            ...turnLwRecallLines.slice(1).map((r) => ({ medium: r.medium, headline: r.headline, summary: r.summary })),
+          ];
+          const bgAgendas = turnSceneAgendas.map((a) => ({
+            name: a.entityName,
+            progress: a.progress,
+            publicSummary: a.publicSummary,
+          }));
+          if (bgRumors.length || bgAgendas.length) {
+            turnLivingWorldBg = {
+              ...(bgRumors.length ? { rumors: bgRumors } : {}),
+              ...(bgAgendas.length ? { agendas: bgAgendas } : {}),
+            };
+          }
+        }
         // Legacy ways in (pack hooks, 关注) — with narrative integration they are inputs of the integrate task; when
         // that analysis failed, or without integration, they are shown as before but never for a declined event.
         const legacy = (!prof || integrationFailed) && !privateScene;
@@ -2391,6 +2810,8 @@ export class CanonEngine {
           minds: undefined as string | undefined,
           combat: undefined as string | undefined,
           states: statesSection(rIndex, uniq([...(prof ? [prof.profile.playerId] : []), ...(prevGmInterp?.present || []), ...sceneSeeds, ...fightNow(rIndex.state).participants]), (id) => this.fighterName(rIndex, prof?.profile ?? null, id), cp) || undefined,
+          worldRumors: turnWorldRumors,
+          acquaintanceAgendas: turnAcquaintanceAgendas,
         };
         // 战斗分析 (combat/turn.ts): a fight under way is judged before the reply and the GM writes the ruling
         const turnCombat = await combatBeforeReply(rIndex, !leapTo && !continuing, async () => {
@@ -2419,15 +2840,23 @@ export class CanonEngine {
         if(verifiedAssets.length>=packetArgs.budgetChars)throw new EngineError('capacity','本轮资产明细超过记忆包预算。请缩小盘点范围或调大上下文预算。未截断或发送正文。');
         let recallNote = '';
         if (this.host.recallForTurn && (op === 'normal' || op === 'swipe' || op === 'regenerate') && fresh && lastIsUser && userEntry && !jumpTo && !leapTo && !continuing) {
-          recallNote = await this.host.recallForTurn({
-            index: rIndex, query: this.ooc(userEntry.text).story,
-            scene: uniq([...(userInterp?.sceneEntities || []), ...(prevGmInterp?.present || []), ...sceneSeeds]),
-            player: prof?.profile.playerId, signal: abort.signal, operationId,
-          });
+          this.turnLivingWorldRecall = turnLwRecallInput;
+          try {
+            recallNote = await this.host.recallForTurn({
+              index: rIndex, query: this.ooc(userEntry.text).story,
+              scene: uniq([...(userInterp?.sceneEntities || []), ...(prevGmInterp?.present || []), ...sceneSeeds]),
+              player: prof?.profile.playerId, signal: abort.signal, operationId,
+            });
+          } finally {
+            this.turnLivingWorldRecall = null;
+          }
           this.checkFences(fences, excludeLast);
           Object.assign(packetArgs,{historyPlan:this.host.historyPlan?.(operationId)});
         } else if(this.host.recallForTurn)log.watch('skip')('skipped','当前操作没有新的玩家剧情输入，未启动专项检索。');
         // Reserve room before building optional context. Keep narrator data out of character planning.
+        if (turnLwRecallLines.length) {
+          recallNote += '\n\n[本轮风闻补充检索，仅作参考；不覆盖既有事实，绝不编造未显露暗线]\n' + turnLwRecallLines.map((r) => r.line).join('\n');
+        }
         recallNote+=verifiedAssets;
         let orderStep:OrderStep|undefined;
         let orderSteps:OrderStep[]=[];
@@ -2525,7 +2954,7 @@ export class CanonEngine {
           const involved = uniq([...(userInterp?.sceneEntities || []), ...userRefs.filter((r) => r.candidates?.length === 1).map((r) => r.candidates![0])]);
           const plan=this.host.historyPlan?.(operationId);
           const mindText=()=>plan?.excerpts?.size ? buildPacket({...packetArgs,storyRecall:undefined,historyPlan:{...plan,report:()=>{}}}).text : packet.text;
-          const minds = await this.planMinds(rIndex, retrieval, mindText, userEntry!, prevGm, prof?.profile.personaName || '', involved, abort.signal, operationId);
+          const minds = await this.planMinds(rIndex, retrieval, mindText, userEntry!, prevGm, prof?.profile.personaName || '', involved, abort.signal, operationId, lwAllowed ? turnLwReduced.agendas : undefined);
           this.checkFences(fences, excludeLast);
           if (minds) { packetArgs.minds = minds; packet = buildPacket(packetArgs); }
         }
@@ -2563,7 +2992,7 @@ export class CanonEngine {
         for (let attempt = 0; attempt <= this.settings.maxRepairs + (lastResort ? 1 : 0); attempt++) {
           log.stage = 'evaluate';
           this.setStatus('validating', attempt > this.settings.maxRepairs ? 'Re-checking final HARD repair…' : attempt ? `Re-checking repaired draft (${attempt}/${this.settings.maxRepairs})…` : 'Validating…');
-          let review = await this.reviewCandidate({ text: candidate, verifiedAssets, orderSteps, sideSteps, index: rIndex, userEntry: lastIsUser || op !== 'continue' ? userEntry : null, operationId, signal: abort.signal, mode: 'draft', plan, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: lp?.notes || [], stagedHard: lp?.stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept });
+          let review = await this.reviewCandidate({ text: candidate, verifiedAssets, orderSteps, sideSteps, index: rIndex, userEntry: lastIsUser || op !== 'continue' ? userEntry : null, operationId, signal: abort.signal, mode: 'draft', plan, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: lp?.notes || [], stagedHard: lp?.stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept, livingWorldBackground: turnLivingWorldBg });
           this.checkFences(fences, excludeLast);
           // Interval adjudication for the proposed advance. The review that sees the staged results may place the
           // reply's end later: then the events whose windows close in the extra time are settled too (live finding:
@@ -2589,7 +3018,7 @@ export class CanonEngine {
             log.stage = 'evaluate';
             const stagedIndex = this.readIndex(pack, this.overlay(rIndex.state, adj.records.filter((r) => r.storyTime.lo <= end.lo)));
             const stagedHard = new Map([...(lp?.stagedHard || []), ...adj.stagedHard]);
-            review = await this.reviewCandidate({ text: candidate, verifiedAssets, orderSteps, sideSteps, index: stagedIndex, userEntry: lastIsUser || op !== 'continue' ? userEntry : null, operationId, signal: abort.signal, mode: 'draft', plan, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: [...(lp?.notes || []), ...adj.notes], stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept });
+            review = await this.reviewCandidate({ text: candidate, verifiedAssets, orderSteps, sideSteps, index: stagedIndex, userEntry: lastIsUser || op !== 'continue' ? userEntry : null, operationId, signal: abort.signal, mode: 'draft', plan, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: [...(lp?.notes || []), ...adj.notes], stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept, livingWorldBackground: turnLivingWorldBg });
             const stagedTimeBound = review.gate.timeBound;
             // Gate HARD crossing with staged offscreen occurrences against the committed clock
             review.gate = runGate({
@@ -2723,7 +3152,12 @@ export class CanonEngine {
           this.setStatus('committing', 'Saving…');
         }
         log.stage = 'publish';
-        const done = await this.commit(c, { op, interp, fences, candidate, commitId, messageId, variantId, contentHash });
+        const done = await this.commit(c, {
+          op, interp, fences, candidate, commitId, messageId, variantId, contentHash,
+          livingWorldBatches: stagedLivingBatches,
+          livingWorldTickCache: stagedTickCache,
+          livingWorldCatchupCaches: stagedCatchupCaches,
+        });
         // from here the reply is in the conversation and the world state includes it
         committed = true;
         if (!done.saved) {
@@ -2814,7 +3248,12 @@ export class CanonEngine {
    *    host could not store it (recoveryState `unsaved`, cleared by the next save that succeeds).
    *  The journal (pendingTransaction) is written with the reply by the host's publish and covers a crash between the
    *  two: recoverPending applies the same rule after a reload. */
-  private async commit(c: CampaignData, a: { op: OpType; interp: Interpretation; fences: Fences; candidate: string; commitId: string; messageId: string; variantId: string; contentHash: string }): Promise<{ saved: boolean }> {
+  private async commit(c: CampaignData, a: {
+    op: OpType; interp: Interpretation; fences: Fences; candidate: string; commitId: string; messageId: string; variantId: string; contentHash: string;
+    livingWorldBatches?: LivingWorldBatch[];
+    livingWorldTickCache?: LivingWorldCacheEntry;
+    livingWorldCatchupCaches?: LivingWorldCacheEntry[];
+  }): Promise<{ saved: boolean }> {
     c.pendingTransaction = {
       commitId: a.commitId, operationId: a.fences.operationId, predecessorRevision: c.revision, sourceFingerprint: a.fences.sourcePrefixHash, targetHash: a.contentHash,
       opType: a.op, interpretation: a.interp,
@@ -2859,6 +3298,27 @@ export class CanonEngine {
     const saved=monitor?.watch('save');
     // Save the landed reply and the resolved error together. A failed write
     // below replaces this with 'unsaved' so retry only persists, never resends.
+    if (a.livingWorldBatches?.length) {
+      const lw = this.ensureLivingWorldState(c);
+      for (const batch of a.livingWorldBatches) {
+        if (!lw.batches.some((b) => b.id === batch.id)) lw.batches.push(batch);
+      }
+    }
+    if (a.livingWorldTickCache || a.livingWorldCatchupCaches?.length) {
+      c.livingWorldCache ||= {};
+      if (a.livingWorldTickCache) c.livingWorldCache.tick = a.livingWorldTickCache;
+      if (a.livingWorldCatchupCaches?.length) {
+        const merged: Record<string, LivingWorldCacheEntry> = { ...(c.livingWorldCache.catchups || {}) };
+        for (const entry of a.livingWorldCatchupCaches) merged[entry.key] = entry;
+        const rows = Object.entries(merged);
+        if (rows.length > 24) {
+          rows.sort((x, y) => y[1].at - x[1].at || x[0].localeCompare(y[0]));
+          c.livingWorldCache.catchups = Object.fromEntries(rows.slice(0, 24));
+        } else {
+          c.livingWorldCache.catchups = merged;
+        }
+      }
+    }
     if(!r.issue && c.recoveryState.status==='error')c.recoveryState={status:'ok'};
     try {
       await this.host.save();
@@ -4452,6 +4912,7 @@ export class CanonEngine {
     c.nsfwMode = on;
     c.configRevisions.push({ at: this.host.now(), summary: `NSFW mode ${on ? 'on' : 'off'}` });
     await this.host.save();
+    this.emit();
   }
 
   /** Director narrative pacing tier for this campaign ('slow' | 'episodic' | 'chapter'). */
@@ -4473,6 +4934,527 @@ export class CanonEngine {
     c.configRevisions.push({ at: this.host.now(), summary: `Narrative pacing set to ${next}` });
     await this.host.save();
     this.emit();
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Dual-Track Living World Engine (M18): 0-cost UI APIs, manual evolution & internal helpers
+
+  private ensureLivingWorldState(c: CampaignData): LivingWorldState {
+    if (!c.livingWorld) c.livingWorld = emptyLivingWorldState();
+    if (!c.livingWorld.batches) c.livingWorld.batches = [];
+    if (!c.livingWorld.prefs) c.livingWorld.prefs = emptyLivingWorldPrefs();
+    if (!c.livingWorld.prefs.followedIds) c.livingWorld.prefs.followedIds = [];
+    if (!c.livingWorld.prefs.readIds) c.livingWorld.prefs.readIds = [];
+    if (!c.livingWorld.prefs.dismissedIds) c.livingWorld.prefs.dismissedIds = [];
+    return c.livingWorld;
+  }
+
+  private visitedPlacesFromReplay(replayRes: ReplayResult, index: WorldIndex, extra: readonly Id[] = []): Id[] {
+    const out: Id[] = [];
+    for (const a of replayRes.applied) {
+      if (a.interp.flashback) continue;
+      for (const p of a.interp.places || []) {
+        if (index.entityExists(p) && index.entityKind(p) === 'place') out.push(p);
+      }
+    }
+    for (const p of extra) {
+      if (index.entityExists(p) && index.entityKind(p) === 'place') out.push(p);
+    }
+    return uniq(out);
+  }
+
+  private activePlayerGuise(index: WorldIndex, playerId: Id | null, present?: readonly Id[]): Id | null {
+    if (!playerId) return null;
+    if (present?.length) {
+      const mappedPlayer = playerIdentityId(index, canonicalEntityId(index, playerId));
+      const body = new Set(index.bodyClusterOf(mappedPlayer).map((id) => playerIdentityId(index, canonicalEntityId(index, id))));
+      const pres = present.map((id) => playerIdentityId(index, canonicalEntityId(index, id)));
+      if (pres.includes(mappedPlayer)) return mappedPlayer;
+      const alt = pres.find((id) => body.has(id));
+      if (alt) return alt;
+    }
+    return playerId;
+  }
+
+  private buildLivingWorldInput(opts: {
+    mode: 'tick' | 'catchup';
+    index: WorldIndex;
+    pack: LoadedPack;
+    c: CampaignData;
+    reduced: ReducedLivingWorld;
+    acquaintances: LivingWorldAcquaintance[];
+    targetTick: number;
+    lastTick: number;
+    presentIds: readonly Id[];
+    playerId: Id | null;
+  }) {
+    const { mode, index, pack, c, reduced, acquaintances, targetTick, lastTick, presentIds, playerId } = opts;
+    const origin = c.binding.originDate || null;
+    const followedSet = new Set(c.livingWorld?.prefs?.followedIds || []);
+    const flavorCues = uniq([
+      pack.pack.description ? pack.pack.description.slice(0, 240) : '',
+      pack.pack.calendar.origin_label || '',
+      pack.pack.calendar.notes ? pack.pack.calendar.notes.slice(0, 140) : '',
+      pack.pack.combat?.basis ? pack.pack.combat.basis.slice(0, 140) : '',
+      ...[...pack.entities.values()]
+        .filter((e) => e.kind === 'world' || e.kind === 'organization' || e.kind === 'place')
+        .slice(0, 6)
+        .map((e) => `${e.name}: ${e.static_description.slice(0, 80)}`),
+    ].filter(Boolean));
+    const hardRegister = pendingHard(pack, index.state).map((h) => ({
+      id: h.event.id,
+      title: h.event.title,
+      window: `${formatTick(h.lo, origin)} - ${formatTick(h.hi, origin)}`,
+    }));
+    const unavailableEntities: string[] = [];
+    for (const e of [...pack.entities.values(), ...index.state.runtimeEntities.values()]) {
+      const reason = this.entityUnavailable(index, targetTick, e.id);
+      if (reason) {
+        unavailableEntities.push(`${e.id} | ${e.name} | ${reason}`);
+        if (unavailableEntities.length >= 60) break;
+      }
+    }
+    const eng = engagementView(index.state, pack, { sideLines: c.sideLines });
+    const blockedTopics = uniq([
+      ...eng.bindingTopics(targetTick).map((t) => t.topicLabel || t.topicKey),
+      ...(c.avoidedScopes || []),
+    ]);
+    const identitySecrecyGuard = index.identityLinksNow()
+      .filter((l) => l.secrecy !== 'public')
+      .map((l) => ({
+        a: l.a,
+        a_name: index.entityName(l.a),
+        b: l.b,
+        b_name: index.entityName(l.b),
+        mode: l.mode,
+        secrecy: l.secrecy,
+        player_knows: playerId ? index.knowsIdentityLink(playerId, l.a, l.b) : false,
+      }));
+    const regIds = uniq([
+      ...acquaintances.flatMap((a) => [a.repId, ...a.otherIdentities]),
+      ...presentIds,
+      ...reduced.pulses.flatMap((p) => [...p.entityIds, ...p.placeIds, ...p.orgIds]),
+      ...[...pack.entities.values()].filter((e) => e.kind === 'place').slice(0, 20).map((e) => e.id),
+      ...[...pack.entities.values()].filter((e) => e.kind === 'organization').slice(0, 20).map((e) => e.id),
+      ...[...pack.entities.values()].filter((e) => e.kind === 'person').slice(0, 20).map((e) => e.id),
+    ]).filter((id) => index.entityExists(id));
+    const registryLines = regIds.slice(0, 80).map((id) => `${id} | ${index.entityName(id)} | ${index.entityKind(id)}`);
+    const recentPlayerRipples = [...index.state.occurrences.values()]
+      .filter((o) => (o.origin === 'player' || o.origin === 'gm') && o.time.lo <= targetTick && playerVisible(index, o.visibility, playerId))
+      .sort((a, b) => a.seq - b.seq)
+      .slice(-6)
+      .map((o) => `${formatTick(o.time.lo, origin)} ${o.title}: ${o.account.slice(0, 140)}`);
+
+    return {
+      world: {
+        title: pack.pack.title,
+        language: pack.pack.language || 'zh-CN',
+        flavor_cues: flavorCues,
+      },
+      hard_register: hardRegister,
+      unavailable_entities: unavailableEntities,
+      blocked_topics: blockedTopics,
+      identity_secrecy_guard: identitySecrecyGuard,
+      registry: registryLines,
+      active_pulses: mode === 'tick'
+        ? reduced.pulses.map((p) => ({
+            id: p.id,
+            stage: p.stage,
+            topic_label: p.topicLabel,
+            entity_ids: p.entityIds,
+            place_ids: p.placeIds,
+            org_ids: p.orgIds,
+            secret_truth: p.secretTruth,
+            has_circle: !!p.circleScoped,
+            has_public: !!p.publicOpen,
+            public_headline: p.publicOpen?.headline ?? null,
+            updated: formatTick(p.updatedTick, origin),
+            followed: followedSet.has(p.id),
+          }))
+        : [],
+      pulse_slot_budget: mode === 'tick'
+        ? {
+            min: PULSE_ACTIVE_MIN,
+            max: PULSE_ACTIVE_MAX,
+            current: reduced.pulses.length,
+            spawn_allowed: Math.max(0, PULSE_ACTIVE_MAX - reduced.pulses.length),
+          }
+        : { min: 0, max: 0, current: 0, spawn_allowed: 0 },
+      active_acquaintances: acquaintances.map((a) => ({
+        rep_id: a.repId,
+        name: a.name,
+        other_identities: a.otherIdentities,
+        relation: a.relation,
+        absent_hours: a.absentMinutes != null ? Math.round((a.absentMinutes / 60) * 10) / 10 : null,
+        prev_agenda: a.prevAgenda
+          ? {
+              goal: a.prevAgenda.goal,
+              progress: a.prevAgenda.progress,
+              next_move: a.prevAgenda.nextMove,
+              expected_beat: a.prevAgenda.expectedBeat,
+              public_summary: a.prevAgenda.publicSummary,
+              private_plan: a.prevAgenda.privatePlan,
+              location_id: a.prevAgenda.locationId,
+            }
+          : null,
+      })),
+      recent_player_ripples: recentPlayerRipples,
+      mode,
+      time: {
+        now: fromTick(targetTick),
+        label: formatTick(targetTick, origin),
+        last_tick_label: formatTick(lastTick, origin),
+        elapsed_hours: Math.max(0, Math.round(((targetTick - lastTick) / 60) * 10) / 10),
+        present_ids: [...presentIds],
+      },
+    };
+  }
+
+  private matchArchivedRumorsForTurn(
+    reduced: ReducedLivingWorld,
+    access: PlayerAccess,
+    index: WorldIndex,
+    query: string,
+    sceneIds: readonly Id[],
+    excludeIds: ReadonlySet<string>,
+    prefs: LivingWorldState['prefs'] | undefined,
+    playerId: Id | null,
+  ): { pulseId: string; medium: string; headline: string; summary: string; line: string }[] {
+    const rawQ = String(query || '').trim();
+    if (!rawQ || !(reduced.pulses.length || reduced.archivedPulses.length)) return [];
+    const searchable = (s: unknown) => String(s || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    const qNorm = searchable(rawQ);
+    if (!qNorm) return [];
+    const tokens = new Set<string>();
+    for (const run of qNorm.match(/[\p{Script=Han}]{2,}/gu) || []) {
+      for (let i = 0; i + 2 <= run.length; i++) tokens.add(run.slice(i, i + 2));
+    }
+    for (const w of qNorm.match(/[a-z0-9]{3,}/g) || []) tokens.add(w);
+    const hasEntity = (id: string) => (typeof index.entityExists === 'function' ? index.entityExists(id) : true);
+    const nameOf = (id: string) => (typeof index.entityName === 'function' ? index.entityName(id) : '');
+    const mentionedNames = uniq(
+      (typeof index.scanEntities === 'function' ? index.scanEntities(rawQ) : [])
+        .flatMap((m) => [m?.phrase, m?.id ? nameOf(m.id) : '']).filter(Boolean).map(searchable).filter((n) => n.length >= 2),
+    );
+    const sceneNames = uniq(
+      sceneIds.map((id) => (hasEntity(id) ? searchable(nameOf(id)) : '')).filter((n) => n.length >= 2),
+    );
+    const dismissed = new Set(prefs?.dismissedIds || []);
+    const followed = new Set(prefs?.followedIds || []);
+    const seen = new Set<string>();
+    const hits: { pulseId: string; medium: string; headline: string; summary: string; line: string; score: number; updatedTick: number }[] = [];
+    for (const p of [...reduced.pulses, ...reduced.archivedPulses]) {
+      if (seen.has(p.id) || excludeIds.has(p.id) || dismissed.has(p.id)) continue;
+      seen.add(p.id);
+      const validPublic = p.publicOpen && isValidPublicOpen(p.publicOpen, index) ? p.publicOpen : null;
+      const circleRes = evaluateCircleAccess(p.circleScoped, access, index, playerId);
+      let medium = '';
+      let headline = '';
+      let summary = '';
+      if (circleRes.allowed && !circleRes.covertToActiveGuise && p.circleScoped) {
+        medium = p.circleScoped.medium;
+        headline = p.circleScoped.headline;
+        summary = p.circleScoped.summary;
+      } else if (validPublic) {
+        medium = validPublic.medium;
+        headline = validPublic.headline;
+        summary = validPublic.summary;
+      } else {
+        continue;
+      }
+      const h = searchable(headline);
+      const b = searchable(summary);
+      let titleHits = 0;
+      let bodyHits = 0;
+      for (const t of tokens) {
+        if (h.includes(t)) titleHits++;
+        else if (b.includes(t)) bodyHits++;
+      }
+      const vis = `${h} ${b}`;
+      const namedHits = mentionedNames.filter((n) => vis.includes(n)).length;
+      const sceneHits = sceneNames.filter((n) => vis.includes(n)).length;
+      if (titleHits === 0 && bodyHits < 2 && namedHits === 0 && !(bodyHits >= 1 && sceneHits > 0)) continue;
+      const score = titleHits * 6 + bodyHits * 2 + namedHits * 4 + sceneHits + (followed.has(p.id) ? 3 : 0);
+      hits.push({
+        pulseId: p.id,
+        medium,
+        headline,
+        summary,
+        line: `[风闻·${medium}] ${headline} — ${summary}`,
+        score,
+        updatedTick: p.updatedTick,
+      });
+    }
+    hits.sort((a, b) => b.score - a.score || b.updatedTick - a.updatedTick || a.pulseId.localeCompare(b.pulseId));
+    return hits.slice(0, 2).map(({ score: _s, updatedTick: _u, ...row }) => row);
+  }
+
+  /** Living World evolution mode for this campaign ('auto' | 'manual' | 'off'). */
+  livingWorldMode(): LivingWorldMode {
+    return normalizeLivingWorldMode(this.campaign()?.livingWorldMode ?? this.settings.livingWorldMode);
+  }
+
+  /** Switch Living World mode (0 LLM calls, persisted with the chat, never triggers reconcile). */
+  async setLivingWorldMode(mode: LivingWorldMode): Promise<void> {
+    const c = this.campaign();
+    if (!c) return;
+    const next = normalizeLivingWorldMode(mode);
+    c.livingWorldMode = next;
+    c.configRevisions.push({ at: this.host.now(), summary: `Living World mode set to ${next}` });
+    await this.host.save();
+    this.emit();
+  }
+
+  /** Deterministic composite revision key for UI memoization (`refreshIfChanged` / Overview `stamp`). */
+  livingWorldRevision(): string {
+    const c = this.campaign();
+    if (!c || !this.current) return 'unbound';
+    const nowTick = this.storyNow() ?? this.current.replay.state.clock.lo;
+    const mode = this.livingWorldMode();
+    const nsfw = !!c.nsfwMode;
+    const busy = this.livingWorldBusy;
+    const reduced = reduceLivingWorld(c.livingWorld, c.manifest, this.current.replay, nowTick);
+    const p = c.livingWorld?.prefs;
+    const prefsSig = p
+      ? `${[...(p.followedIds || [])].sort().join(',')}|${[...(p.readIds || [])].sort().join(',')}|${[...(p.dismissedIds || [])].sort().join(',')}`
+      : '';
+    const idSig = `${this.playerProfile()?.rev ?? 0}:${c.playerIdentity?.sourceId ?? ''}`;
+    return `${mode}:${nsfw ? 1 : 0}:${busy ? 1 : 0}:${c.revision}:${idSig}:${reduced.revision}:${sha256(prefsSig).slice(0, 12)}`;
+  }
+
+  /** Blind-safe / spoiler-aware Living World view for UI drawers & Overview. */
+  livingWorldView(spoilers = false): EngineLivingWorldView | null {
+    const c = this.campaign();
+    if (!c || !this.current) return null;
+    const index = this.current.index;
+    const replayRes = this.current.replay;
+    const nowTick = this.storyNow() ?? replayRes.state.clock.lo;
+    const mode = this.livingWorldMode();
+    const nsfwMode = !!c.nsfwMode;
+    const busy = this.livingWorldBusy;
+    const reduced = reduceLivingWorld(c.livingWorld, c.manifest, replayRes, nowTick);
+    const prof = this.playerProfile();
+    const playerId = prof?.profile.playerId ?? index.playerId ?? null;
+    const lastGm = [...replayRes.applied].reverse().find((x) => x.interp.role === 'gm' && !x.interp.flashback)?.interp;
+    const present = (lastGm?.present || []).filter((id) => index.entityExists(id));
+    const extraPlaces = this.visitedPlacesFromReplay(replayRes, index);
+    const activeGuise = this.activePlayerGuise(index, playerId, present);
+    const access = computePlayerAccess(index, playerId, prof?.profile ?? null, activeGuise, replayRes.state, extraPlaces.length ? { extraPlaces } : undefined);
+    const projected = projectLivingWorldView(reduced, access, index, {
+      mode,
+      spoilers,
+      prefs: c.livingWorld?.prefs,
+      playerId,
+    });
+    return {
+      ...projected,
+      revision: this.livingWorldRevision(),
+      unreadCount: nsfwMode ? 0 : projected.unreadCount,
+      nsfwMode,
+      busy,
+      nowTick,
+      originDate: c.binding.originDate || null,
+    };
+  }
+
+  /** Unread player-visible active pulse count (0 when unbound, off, or nsfwMode). */
+  livingWorldUnreadCount(): number {
+    const c = this.campaign();
+    if (!c || !c.enabled || !this.current) return 0;
+    if (this.livingWorldMode() === 'off' || c.nsfwMode) return 0;
+    return this.livingWorldView(false)?.unreadCount ?? 0;
+  }
+
+  /** Pure-frontend Living World recall input for `live-recall.ts` (`planLanes`), or `undefined` when unbound, off, or nsfwMode. */
+  livingWorldRecallInput(): { reduced: ReducedLivingWorld; access: PlayerAccess; prefs: LivingWorldPrefs | null; playerId: Id | null } | undefined {
+    const c = this.campaign();
+    if (!c || !c.enabled || !this.current) return undefined;
+    if (this.livingWorldMode() === 'off' || c.nsfwMode) return undefined;
+    if (this.turnLivingWorldRecall) return this.turnLivingWorldRecall;
+    const index = this.current.index;
+    const replayRes = this.current.replay;
+    const nowTick = this.storyNow() ?? replayRes.state.clock.lo;
+    const reduced = reduceLivingWorld(c.livingWorld, c.manifest, replayRes, nowTick);
+    const prof = this.playerProfile();
+    const playerId = prof?.profile.playerId ?? index.playerId ?? null;
+    const lastGm = [...replayRes.applied].reverse().find((x) => x.interp.role === 'gm' && !x.interp.flashback)?.interp;
+    const present = (lastGm?.present || []).filter((id) => index.entityExists(id));
+    const extraPlaces = this.visitedPlacesFromReplay(replayRes, index);
+    const activeGuise = this.activePlayerGuise(index, playerId, present);
+    const access = computePlayerAccess(index, playerId, prof?.profile ?? null, activeGuise, replayRes.state, extraPlaces.length ? { extraPlaces } : undefined);
+    return {
+      reduced,
+      access,
+      prefs: c.livingWorld?.prefs ?? null,
+      playerId,
+    };
+  }
+
+  /** Toggle watching/following a pulse (0 LLM calls, never calls reconcile). */
+  async toggleWatchPulse(pulseId: string): Promise<void> {
+    const c = this.campaign();
+    if (!c || !pulseId) return;
+    const lw = this.ensureLivingWorldState(c);
+    const idx = lw.prefs.followedIds.indexOf(pulseId);
+    if (idx >= 0) lw.prefs.followedIds.splice(idx, 1);
+    else lw.prefs.followedIds.push(pulseId);
+    await this.host.save();
+    this.emit();
+  }
+
+  /** Mark one pulse or all currently visible active pulses as read (0 LLM calls, never calls reconcile). */
+  async markPulseRead(pulseId: string | 'all'): Promise<void> {
+    const c = this.campaign();
+    if (!c) return;
+    const lw = this.ensureLivingWorldState(c);
+    if (pulseId === 'all') {
+      const view = this.livingWorldView(!!c.uiPreferences?.spoilers);
+      const ids = view ? view.pulses.map((p) => p.id) : [];
+      let changed = false;
+      for (const id of ids) {
+        if (!lw.prefs.readIds.includes(id)) {
+          lw.prefs.readIds.push(id);
+          changed = true;
+        }
+      }
+      if (!changed) return;
+    } else {
+      if (!pulseId || lw.prefs.readIds.includes(pulseId)) return;
+      lw.prefs.readIds.push(pulseId);
+    }
+    await this.host.save();
+    this.emit();
+  }
+
+  /** Dismiss a pulse from player-visible feed & GM whispers (0 LLM calls, never calls reconcile). */
+  async dismissPulse(pulseId: string): Promise<void> {
+    const c = this.campaign();
+    if (!c || !pulseId) return;
+    const lw = this.ensureLivingWorldState(c);
+    if (!lw.prefs.dismissedIds.includes(pulseId)) lw.prefs.dismissedIds.push(pulseId);
+    lw.prefs.followedIds = lw.prefs.followedIds.filter((id) => id !== pulseId);
+    await this.host.save();
+    this.emit();
+  }
+
+  /** Explicit user-triggered 1-beat Living World evolution ("立即演化一拍"). 0 reconcile calls. */
+  async evolveLivingWorld(): Promise<{ ok: boolean; reason?: string; addedOps?: number }> {
+    const c0 = this.campaign();
+    if (!c0 || !c0.enabled || !this.current) return { ok: false, reason: 'unbound' };
+    if (this.host.isGroup()) return { ok: false, reason: 'group_unsupported' };
+    if (this.host.isWriter && !this.host.isWriter()) return { ok: false, reason: 'read_only' };
+    if (this.opActive || this.editingWorkshop || this.livingWorldBusy) return { ok: false, reason: 'busy' };
+    if (this.livingWorldMode() === 'off') return { ok: false, reason: 'off' };
+    if (c0.nsfwMode) return { ok: false, reason: 'nsfw_silenced' };
+
+    return this.exclusive(async () => {
+      const c = this.campaign();
+      if (!c || !c.enabled || !this.current) return { ok: false, reason: 'unbound' };
+      if (this.opActive || this.editingWorkshop || this.livingWorldBusy) return { ok: false, reason: 'busy' };
+      if (this.livingWorldMode() === 'off') return { ok: false, reason: 'off' };
+      if (c.nsfwMode) return { ok: false, reason: 'nsfw_silenced' };
+
+      const operationId = newId('lw');
+      const abort = new AbortController();
+      const startChat = this.host.chatId() || '';
+      const startEpoch = this.epoch;
+      const startRev = c.revision;
+      this.opActive = { operationId, abort, fences: null, op: 'normal' };
+      this.livingWorldBusy = true;
+      this.setStatus('planning', '活世界演化中…');
+      try {
+        const index = this.current.index;
+        const replayRes = this.current.replay;
+        const pack = index.pack;
+        const targetTick = this.storyNow() ?? replayRes.state.clock.lo;
+        const existingReduced = reduceLivingWorld(c.livingWorld, c.manifest, replayRes, targetTick);
+        const lastTick = existingReduced.lastTick ?? c.binding.startTick;
+        const prof = this.playerProfile();
+        const playerId = prof?.profile.playerId ?? index.playerId ?? null;
+        const lastGm = [...replayRes.applied].reverse().find((x) => x.interp.role === 'gm' && !x.interp.flashback)?.interp;
+        const presentIds = (lastGm?.present || []).filter((id) => index.entityExists(id));
+        const acquaintances = selectActiveAcquaintances(index, prof?.profile ?? null, existingReduced, {
+          presentIds,
+          playerId,
+          tick: targetTick,
+          limit: AGENDA_ACTIVE_MAX,
+        });
+        const input = this.buildLivingWorldInput({
+          mode: 'tick',
+          index,
+          pack,
+          c,
+          reduced: existingReduced,
+          acquaintances,
+          targetTick,
+          lastTick,
+          presentIds,
+          playerId,
+        });
+        const timeoutMs = Math.min(this.settings.taskTimeoutMs, 60_000);
+        const raw = await this.withTimeout(
+          callStructured<RawLivingWorldOutput>(
+            this.host.model,
+            'living_world',
+            PROMPTS.living_world,
+            input,
+            { signal: abort.signal, operationId, maxTokens: 2400, maxAttempts: 2, callTimeoutMs: timeoutMs, log: (l) => this.debugLog('task', l) },
+          ),
+          timeoutMs,
+          abort.signal,
+        );
+        if (abort.signal.aborted) return { ok: false, reason: 'cancelled' };
+        if (this.campaign() !== c || (this.host.chatId() || '') !== startChat || this.epoch !== startEpoch || c.revision !== startRev || !this.current) {
+          return { ok: false, reason: 'stale' };
+        }
+        const filtered = filterLivingWorldOutput(raw, index, pack, index.state, targetTick, existingReduced, {
+          sideLines: c.sideLines,
+          avoidedScopes: c.avoidedScopes,
+          presentIds,
+          playerId,
+          mode: 'tick',
+        });
+        const anchorId = this.manualAnchorMessageId();
+        const manifestEntry = anchorId ? c.manifest.find((m) => m.messageId === anchorId) : undefined;
+        const anchor: LivingWorldAnchor = manifestEntry
+          ? { messageId: manifestEntry.messageId, variantId: manifestEntry.variantId, contentHash: manifestEntry.contentHash }
+          : { messageId: null, variantId: '', contentHash: '' };
+        const basisStateHash = basisHashForAnchor(c.manifest, replayRes, anchor.messageId);
+        const batch: LivingWorldBatch = {
+          id: newId('lwb'),
+          at: this.host.now(),
+          kind: 'evolve',
+          tick: targetTick,
+          anchor,
+          basisStateHash,
+          ops: filtered.ops,
+        };
+        const lw = this.ensureLivingWorldState(c);
+        lw.batches.push(batch);
+        try {
+          await this.host.save();
+        } catch (saveErr) {
+          lw.batches.pop();
+          throw saveErr;
+        }
+        return { ok: true, addedOps: filtered.ops.length };
+      } catch (e) {
+        const err = e as EngineError;
+        if (err instanceof EngineError && err.kind === 'cancelled') return { ok: false, reason: 'cancelled' };
+        this.host.log('warn', 'living_world manual evolve failed: ' + (err?.message || String(e)));
+        return { ok: false, reason: err?.message || 'failed' };
+      } finally {
+        this.livingWorldBusy = false;
+        this.opActive = null;
+        if (!this.campaign() || (this.host.chatId() || '') === startChat) {
+          const curC = this.campaign();
+          if (!curC || curC.recoveryState.status === 'ok') this.setStatus('idle', '');
+          else this.emit();
+        } else {
+          this.emit();
+        }
+      }
+    });
   }
 
   /** How many are fighting now (0: no fight), for the inspector's 战斗 entry. */

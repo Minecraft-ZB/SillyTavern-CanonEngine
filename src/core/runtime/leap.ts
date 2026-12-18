@@ -17,6 +17,9 @@ import { contactDecision, engagementView, isBinding, jobLapsed, orgsOf, scopeKey
 import { fixedDate } from './original-order';
 import type { SideLineState } from './side-lines';
 import { playerVisible } from './views';
+import type { LivingWorldDockBeat } from './living-world';
+
+export type { LivingWorldDockBeat } from './living-world';
 
 /** {{time_leap:2004-10-10 08:00}} / {{time_leap:D1500 08:00}} (also with a full-width colon); one chapter of a longer
  *  leap: {{time_leap:2020-10-01 08:00 → 2024-10-10 08:00}} (this reply goes to the first time, the leap to the second). */
@@ -358,6 +361,8 @@ export interface SuggestNextDockInput {
   skippedOriginalIds?: ReadonlySet<string>;
   sideLines?: readonly SideLine[];
   sideLineStates?: ReadonlyMap<string, SideLineState>;
+  /** Player-visible scheduled public beats from Living World (M18): emitted as readable `world_beat` even when `!spoilers`. */
+  livingWorldBeats?: readonly LivingWorldDockBeat[];
 }
 
 const BLIND_BEAT_LABEL = '下一处剧情活跃时段';
@@ -422,7 +427,7 @@ export function suggestNextDock(input: SuggestNextDockInput): NextDockResult {
   const underWay = underWayEvents(state);
   const eng = engagementView(state, pack, { sideLines: input.sideLines });
 
-  const candidates: DockOption[] = [];
+  const candidates: (DockOption & { _subRank?: number })[] = [];
 
   // 1. Player-known commitments (100% blind-safe; event/arc labels masked when !spoilers)
   for (const s of eng.scopes.values()) {
@@ -525,6 +530,7 @@ export function suggestNextDock(input: SuggestNextDockInput): NextDockResult {
       label: spoilers ? `${ev.title} [${ev.classification}]` : BLIND_BEAT_LABEL,
       reason: spoilers ? `原作事件「${ev.title}」（${ev.classification}）` : BLIND_BEAT_REASON,
       deltaMin: target - now,
+      _subRank: spoilers ? 2 : 3,
     });
   }
 
@@ -545,6 +551,7 @@ export function suggestNextDock(input: SuggestNextDockInput): NextDockResult {
         label: spoilers ? row.title : BLIND_BEAT_LABEL,
         reason: spoilers ? `原作固定日期节点「${row.title}」` : BLIND_BEAT_REASON,
         deltaMin: target - now,
+        _subRank: spoilers ? 2 : 3,
       });
     }
   }
@@ -566,14 +573,37 @@ export function suggestNextDock(input: SuggestNextDockInput): NextDockResult {
       label: spoilers ? `主动敌对窗口：${holderName}` : BLIND_BEAT_LABEL,
       reason: spoilers ? `${holderName} 的敌对窗口（${g.why}）` : BLIND_BEAT_REASON,
       deltaMin: g.comes - now,
+      _subRank: spoilers ? 2 : 3,
     });
   }
 
-  // Sort by earliest tick, tie-breaking commitment > sideline > world_beat, and dedupe by tick
-  candidates.sort((a, b) => a.tick - b.tick || DOCK_KIND_RANK[a.kind] - DOCK_KIND_RANK[b.kind]);
+  // 3d. Living World scheduled public beats (M18): pre-filtered player-visible announcements keep their readable title even when !spoilers.
+  if (input.livingWorldBeats?.length) {
+    for (const beat of input.livingWorldBeats) {
+      if (beat.scheduledTick <= minTick || beat.scheduledTick > horizonEnd) continue;
+      const headline = String(beat.headline || '').trim();
+      if (!headline) continue;
+      const medium = String(beat.medium || '').trim();
+      candidates.push({
+        tick: beat.scheduledTick,
+        kind: 'world_beat',
+        label: beat.followed ? `★ ${headline}` : `公开预告：${headline}`,
+        reason: medium ? `来自「${medium}」的公开预告` : '来自公开渠道的预告',
+        deltaMin: beat.scheduledTick - now,
+        _subRank: beat.followed ? 0 : 1,
+      });
+    }
+  }
+
+  // Sort by earliest tick, tie-breaking commitment > sideline > world_beat (and followed/readable public beats over masked BLIND_BEAT_LABEL), then dedupe by tick
+  candidates.sort((a, b) =>
+    a.tick - b.tick
+    || DOCK_KIND_RANK[a.kind] - DOCK_KIND_RANK[b.kind]
+    || (a._subRank ?? 9) - (b._subRank ?? 9),
+  );
   const deduped: DockOption[] = [];
   const seenCandidateTicks = new Set<number>();
-  for (const c of candidates) {
+  for (const { _subRank: _ignored, ...c } of candidates) {
     if (seenCandidateTicks.has(c.tick)) continue;
     seenCandidateTicks.add(c.tick);
     deduped.push(c);

@@ -1,0 +1,321 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:canon-engine:task:living_world",
+ "title": "Canon Engine task output: living_world",
+ "type": "object",
+ "properties": {
+  "pulses": {
+   "type": "array",
+   "maxItems": 7,
+   "items": {
+    "type": "object",
+    "properties": {
+     "op": {
+      "enum": [
+       "advance",
+       "spawn",
+       "resolve",
+       "expire"
+      ]
+     },
+     "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+     },
+     "stage": {
+      "enum": [
+       "brewing",
+       "foreshadowed",
+       "escalating",
+       "resolved",
+       "archived"
+      ]
+     },
+     "topic_label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+     },
+     "entity_ids": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+       "type": "string"
+      }
+     },
+     "place_ids": {
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+       "type": "string"
+      }
+     },
+     "org_ids": {
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+       "type": "string"
+      }
+     },
+     "secret_truth": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 280
+     },
+     "circle_scoped": {
+      "oneOf": [
+       {
+        "type": "null"
+       },
+       {
+        "type": "object",
+        "properties": {
+         "medium": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+         },
+         "headline": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+         },
+         "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 220
+         },
+         "access": {
+          "type": "object",
+          "properties": {
+           "org_ids": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+             "type": "string"
+            }
+           },
+           "place_ids": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+             "type": "string"
+            }
+           },
+           "contact_ids": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+             "type": "string"
+            }
+           },
+           "role_keywords": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+             "type": "string"
+            }
+           }
+          },
+          "additionalProperties": false
+         },
+         "anonymous": {
+          "type": "boolean"
+         },
+         "unverified": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "medium",
+         "headline",
+         "summary",
+         "access"
+        ],
+        "additionalProperties": false
+       }
+      ]
+     },
+     "public_open": {
+      "oneOf": [
+       {
+        "type": "null"
+       },
+       {
+        "type": "object",
+        "properties": {
+         "medium": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+         },
+         "public_basis": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+         },
+         "headline": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+         },
+         "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 220
+         },
+         "scheduled_time": {
+          "oneOf": [
+           {
+            "type": "null"
+           },
+           {
+            "type": "object",
+            "properties": {
+             "day": {
+              "type": "integer",
+              "minimum": 1
+             },
+             "minute": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1439
+             }
+            },
+            "required": [
+             "day",
+             "minute"
+            ],
+            "additionalProperties": false
+           }
+          ]
+         },
+         "anonymous": {
+          "type": "boolean"
+         },
+         "unverified": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "medium",
+         "public_basis",
+         "headline",
+         "summary",
+         "scheduled_time"
+        ],
+        "additionalProperties": false
+       }
+      ]
+     },
+     "expires_time": {
+      "oneOf": [
+       {
+        "type": "null"
+       },
+       {
+        "type": "object",
+        "properties": {
+         "day": {
+          "type": "integer",
+          "minimum": 1
+         },
+         "minute": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1439
+         }
+        },
+        "required": [
+         "day",
+         "minute"
+        ],
+        "additionalProperties": false
+       }
+      ]
+     }
+    },
+    "required": [
+     "op",
+     "id",
+     "stage",
+     "topic_label",
+     "entity_ids",
+     "place_ids",
+     "secret_truth",
+     "circle_scoped",
+     "public_open",
+     "expires_time"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "agendas": {
+   "type": "array",
+   "maxItems": 5,
+   "items": {
+    "type": "object",
+    "properties": {
+     "entity_id": {
+      "type": "string",
+      "minLength": 1
+     },
+     "goal": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 140
+     },
+     "progress": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+     },
+     "next_move": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 140
+     },
+     "expected_beat": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 140
+     },
+     "public_summary": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "maxLength": 140
+     },
+     "private_plan": {
+      "type": "string",
+      "maxLength": 160
+     },
+     "location_id": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "entity_id",
+     "goal",
+     "progress",
+     "next_move",
+     "expected_beat",
+     "public_summary",
+     "private_plan",
+     "location_id"
+    ],
+    "additionalProperties": false
+   }
+  }
+ },
+ "required": [
+  "pulses",
+  "agendas"
+ ],
+ "additionalProperties": false
+}

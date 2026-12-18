@@ -38,6 +38,7 @@ function option(k:string,text:string):unknown{
   }
   if(k==='dangerLevel')return choice(text,['low','medium','high']);
   if(k==='narrativePacing')return choice(text,['slow','episodic','chapter']);
+  if(k==='livingWorldMode')return choice(text,['auto','manual','off']);
   if(k==='playerVoice'){
     const v=JSON.parse(text);
     if(!v||Object.keys(v).length!==Object.keys(d).length||!Object.keys(d).every(key=>typeof v[key]==='boolean'))return invalid('请保留全部代写开关');

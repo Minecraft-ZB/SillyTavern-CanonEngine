@@ -4,7 +4,7 @@ import type { CanonPack, FactDelta, FactValue, Id, LedgerRecord, NatureVersion, 
 export const STORAGE_VERSION = 1;
 /** Release version: shown to users, and written into campaigns and backups as the version that made them (kept equal
  *  to package.json/manifest.json by a unit test). */
-export const ENGINE_RELEASE = '1.97.0';
+export const ENGINE_RELEASE = '1.98.0';
 
 export type RecordDraft = Omit<LedgerRecord, 'sequence' | 'branchId' | 'commitId'>;
 
@@ -315,6 +315,12 @@ export interface CampaignData {
   nsfwMode?: boolean;
   /** 叙事节奏 (pacing.ts): per-campaign pacing tier ('slow' | 'episodic' | 'chapter'; omitted defaults to 'episodic'). */
   pacing?: import('./pacing').NarrativePacing;
+  /** 活世界引擎模式 (living-world.ts): per-campaign override ('auto' | 'manual' | 'off'; omitted defaults to account setting). */
+  livingWorldMode?: import('./living-world').LivingWorldMode;
+  /** 双轨活世界引擎 (living-world.ts): branch-safe reversible journal of world pulses, acquaintance agendas, and 0-cost prefs. */
+  livingWorld?: import('./living-world').LivingWorldState;
+  /** Derived, rebuildable cache for living-world ticks and dormant catch-ups (never history; cleared on branch fork). */
+  livingWorldCache?: import('./living-world').LivingWorldCache;
   /** 整理本局事件: display-only episodes of the player's events for the timeline (never used as history). */
   eventDigest?: EventDigest;
   /** Narrative integration (the world reacts to the player) is part of this campaign: set for chats bound with
@@ -459,3 +465,5 @@ export interface Fences {
 export type OpType = 'normal' | 'regenerate' | 'swipe' | 'continue' | 'rebuild';
 
 export type FactDeltaT = FactDelta;
+
+export type { LivingWorldMode, LivingWorldState, LivingWorldCache } from './living-world';
