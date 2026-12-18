@@ -1,4 +1,4 @@
-import { playerIdentityId, playerIdentitySource, amountText, assetState, baseKey, formatTick, visibleLedger, type CardBridge, type CanonEngine, type Holding } from '../../core';
+import { playerIdentityId, playerIdentitySource, amountText, assetState, baseKey, debtParties, formatTick, visibleLedger, type CardBridge, type CanonEngine, type Hold, type Holding } from '../../core';
 import type { MonitorCenter } from './monitor-ui';
 import { label, opName, outcome, stopped } from './monitor-model';
 import { symbol } from './symbol';
@@ -42,6 +42,9 @@ function snapshot(engine:CanonEngine,bridge?:CardBridge){
     const rows=receipts.get(id)??[];
     rows.push(r);receipts.set(id,rows);
   }
+  const playerName=player?(profile?.personaName||index.entityName(player)):'';
+  const nameOf=(id:string)=>(player&&id===player?playerName:index.entityName(id))||id;
+  const accountMap=new Map(assets.accounts.map(a=>[a.id,a]));
   const bag=player?carried(assets.items,player).map(x=>{
     const history=receipts.get(x.id)??[],first=history[0],last=history.at(-1);
     const where=x.inside?'放在 '+items.get(x.inside)?.name:x.slot?'已装备 · '+x.slot:'随身携带';
@@ -49,14 +52,57 @@ function snapshot(engine:CanonEngine,bridge?:CardBridge){
       x.unique?'编号 '+x.unique:''].filter(Boolean).join(' · ');
     return {...x,description,first,last};
   }):[];
+  const holds=player?(assets.holds??[]).filter((h:Hold)=>{
+    if(h.status!=='open')return false;
+    if(h.kind==='money'){
+      if(bridge?.money)return false;
+      const srcOwner=accountMap.get(h.account)?.owner;
+      const destOwner=h.dest?accountMap.get(h.dest)?.owner:undefined;
+      return h.owner===player||srcOwner===player||h.target===player||destOwner===player;
+    }
+    if(bridge?.items)return false;
+    return h.owner===player||h.target===player;
+  }).map((h:Hold)=>{
+    const outgoing=h.owner===player||(h.kind==='money'&&accountMap.get(h.account)?.owner===player);
+    const fromLabel=nameOf(h.owner);
+    const destPurse=h.kind==='money'&&h.dest?accountMap.get(h.dest):undefined;
+    const toLabel=h.counterparty||(destPurse?nameOf(destPurse.owner):h.target?nameOf(h.target):'待定');
+    return {
+      id:h.id,
+      kind:h.kind,
+      pill:outgoing?'冻结':'在途',
+      value:h.kind==='money'?balance(h.cents):h.name+' × '+h.count,
+      unit:h.kind==='money'?h.currency:'',
+      route:fromLabel+' → '+toLabel,
+      reason:h.reason||'',
+    };
+  }):[];
+  const debts=player&&!bridge?.money?(assets.debts??[]).filter(d=>d.remaining>0).flatMap(d=>{
+    const p=debtParties(assets,d,nameOf);
+    const isBorrower=p.borrowerId===player,isLender=p.lenderId===player;
+    if(!isBorrower&&!isLender)return [];
+    const purseName=(isBorrower?accountMap.get(d.to)?.name:accountMap.get(d.from)?.name)||'';
+    return [{
+      id:d.id,
+      direction:(isBorrower?'欠':'借出') as '欠'|'借出',
+      counterparty:isBorrower?p.lenderName:p.borrowerName,
+      lenderName:p.lenderName,
+      borrowerName:p.borrowerName,
+      isExternal:p.isExternal,
+      currency:p.currency,
+      remaining:d.remaining,
+      terms:d.terms||'',
+      purseName,
+    }];
+  }):[];
   const order=c.originalOrder,prog=order?engine.originalProgress():null;
   const nextRank=order&&prog&&prog.at<order.ids.length?prog.at+1:undefined;
   const nextId=nextRank?order!.ids[nextRank-1]:undefined;
   const nextTitle=nextId?c.originalLine?.find(r=>r.id===nextId)?.title:undefined;
   return {date,time:(now===clock.lo&&clock.hi!==clock.lo?'约 ':'')+time,names,
     nextBeat:nextRank&&nextTitle?{rank:nextRank,total:order!.ids.length,title:nextTitle}:undefined,
-    player:player&&(profile?.personaName||index.entityName(player)),
-    bag,wallets:assets.accounts.filter(a=>a.owner===player),issues:assets.issues.length};
+    player:player&&playerName,
+    bag,wallets:assets.accounts.filter(a=>a.owner===player),holds,debts,issues:assets.issues.length};
 }
 
 function balance(cents:number){
@@ -64,7 +110,9 @@ function balance(cents:number){
   return units.replace(/\B(?=(\d{3})+(?!\d))/g,',')+(fraction==='00'?'':'.'+fraction);
 }
 
-export function mountOverview(engine:CanonEngine,assets:(target?:{account?:boolean;item?:string})=>void,read?:()=>CardBridge|undefined,openBridge?:()=>void,
+export type OverviewAssetTarget = { account?: boolean; item?: string; tab?: number; holds?: boolean };
+
+export function mountOverview(engine:CanonEngine,assets:(target?:OverviewAssetTarget)=>void,read?:()=>CardBridge|undefined,openBridge?:()=>void,
   reference?:()=>AssetReference|undefined,
   nav?:{graph?:(opts?:{panel?:'overview'|'list'|'map'|'members'|'nature'|'relations';query?:string})=>void;order?:()=>void}){
   const root=document.createElement('aside');
@@ -89,6 +137,10 @@ export function mountOverview(engine:CanonEngine,assets:(target?:{account?:boole
       <section data-card hidden><button type="button" class="co-link" data-bridge>${symbol('graph')}原卡状态<small></small>${symbol('arrow')}</button><div class="co-variables"></div></section>
       <section><button type="button" class="co-link" data-money>${symbol('wallet')}持有货币<small>账户</small>${symbol('arrow')}</button>
         <div class="co-money"></div></section>
+      <section data-debts hidden><button type="button" class="co-link" data-debts-jump>${symbol('prompts')}借贷往来<small data-debts-count></small>${symbol('arrow')}</button>
+        <div class="co-debts"></div></section>
+      <section data-holds hidden><button type="button" class="co-link" data-holds-jump>${symbol('clock')}待收 / 暂扣<small data-holds-count></small>${symbol('arrow')}</button>
+        <div class="co-holds"></div></section>
       <section><button type="button" class="co-link" data-assets>${symbol('assets')}玩家背包<small>本局资产</small>${symbol('arrow')}</button>
         <div class="co-owner"></div><div class="co-bag"></div></section>
     </div>`;
@@ -133,7 +185,7 @@ export function mountOverview(engine:CanonEngine,assets:(target?:{account?:boole
     // Re-check the selected reply even when the engine has not advanced. Card
     // scripts can finish writing their per-reply variables after our render.
     const ref=current&&(!bridge?.money||!bridge?.items)?reference?.():undefined;
-    const stamp=JSON.stringify([bridge?.stamp,ref?.floor,ref?.swipe,ref?.limited,ref?.wallets,ref?.items]);
+    const stamp=JSON.stringify([bridge?.stamp,engine.campaign()?.assetJournal?.length,ref?.floor,ref?.swipe,ref?.limited,ref?.wallets,ref?.items]);
     if(!dirty&&current===previous&&rev===revision&&bridgeStamp===stamp)return;
     bridgeStamp=stamp;
     const data=snapshot(engine,bridge);
@@ -165,6 +217,23 @@ export function mountOverview(engine:CanonEngine,assets:(target?:{account?:boole
       '<div><span>'+esc(a.name)+'</span><strong>'+balance(a.cents)+' <small>'+esc(a.currency)+'</small></strong></div>').join(''):
       cardMoney?esc(source)+ref!.wallets.map(w=>'<div><span>'+esc(w.name)+'</span><strong>'+esc(w.tag)+'</strong></div>').join(''):
       data?.player?'未登记账户，余额未知':'等待本局账户';
+    const activeDebts=data?.debts??[];
+    el('[data-debts]').hidden=!activeDebts.length||!!bridge?.money;
+    el('[data-debts-count]').textContent=activeDebts.length?activeDebts.length+' 笔':'';
+    const expandedDebts=new Set([...root.querySelectorAll<HTMLDetailsElement>('.co-debts details[open]')].map(d=>d.dataset.debt));
+    el('.co-debts').innerHTML=activeDebts.length?activeDebts.map(d=>{
+      const partyMeta=d.direction==='欠'?'借款方 '+d.borrowerName+' → 出借方 '+d.lenderName:'出借方 '+d.lenderName+' → 借款方 '+d.borrowerName;
+      const meta=[partyMeta,d.purseName?'账户 '+d.purseName:'',d.isExternal?'外部往来':''].filter(Boolean).join(' · ');
+      return `<details data-debt="${esc(d.id)}" ${expandedDebts.has(d.id)?'open':''}>
+        <summary>${symbol('arrow')}<span class="co-debt-main"><em class="co-debt-dir" data-dir="${d.direction==='欠'?'owe':'lend'}">${d.direction}</em><span class="co-debt-who">${esc(d.counterparty)}</span>${d.isExternal?'<i class="co-badge-ext">外部</i>':''}${d.terms?'<i class="co-badge-terms">含条款</i>':''}</span><b>${balance(d.remaining)}${d.currency?' <small>'+esc(d.currency)+'</small>':''}</b></summary>
+        <div><p class="co-debt-meta">${esc(meta)}</p>${d.terms?'<p class="co-debt-terms">'+esc(d.terms)+'</p>':'<p class="co-debt-empty">无附加条款</p>'}<button type="button" data-debt-open="${esc(d.id)}">前往借贷管理</button></div></details>`;
+    }).join(''):'';
+    const activeHolds=data?.holds??[];
+    el('[data-holds]').hidden=!activeHolds.length||(!!bridge?.money&&!!bridge?.items);
+    el('[data-holds-count]').textContent=activeHolds.length?activeHolds.length+' 项':'';
+    el('.co-holds').innerHTML=activeHolds.length?activeHolds.slice(0,3).map(h=>
+      `<div class="co-hold-row"><div class="co-hold-top"><span class="co-hold-pill">${esc(h.pill)}</span><strong class="co-hold-val">${esc(h.value)}${h.unit?' <small>'+esc(h.unit)+'</small>':''}</strong></div><div class="co-hold-route">${esc(h.route)}</div>${h.reason?'<small class="co-hold-reason">'+esc(h.reason)+'</small>':''}</div>`
+    ).join('')+(activeHolds.length>3?`<div class="co-holds-more">其余 ${activeHolds.length-3} 项，点标题处理</div>`:''):'';
     const expanded=new Set([...root.querySelectorAll<HTMLDetailsElement>('.co-bag details[open]')].map(d=>d.dataset.item));
     el('.co-bag').innerHTML=data?.bag.length?data.bag.map(x=>{
       const note=x.first?.note;
@@ -234,17 +303,28 @@ export function mountOverview(engine:CanonEngine,assets:(target?:{account?:boole
   };
   el('[data-assets]').onclick=()=>{if(center)assets();};
   el('[data-money]').onclick=()=>{if(center)assets({account:true});};
-  el('.co-bag').onclick=e=>{
-    const target=e.target as Element;
-    const item=target.closest<HTMLElement>('[data-describe]')?.dataset.describe;
-    if(item&&center)assets({item});
-    const entry=target.closest('summary')?.closest('details');
-    if(entry&&!entry.open)requestAnimationFrame(()=>{
+  el('[data-holds-jump]').onclick=()=>{if(center)assets({holds:true});};
+  el('[data-debts-jump]').onclick=()=>{if(center)assets({tab:3});};
+  const scrollIntoPanel=(entry:HTMLDetailsElement)=>{
+    if(!entry.open)requestAnimationFrame(()=>{
       if(!entry.isConnected||!entry.open||root.hidden)return;
       const port=el('.co-scroll'),view=port.getBoundingClientRect(),box=entry.getBoundingClientRect();
       // Only move this list, never scroll the host's chat behind the floating panel.
       port.scrollTop+=Math.max(0,Math.min(box.top-view.top,box.bottom-view.bottom+8));
     });
+  };
+  el('.co-debts').onclick=e=>{
+    const target=e.target as Element;
+    if(target.closest<HTMLElement>('[data-debt-open]')&&center){assets({tab:3});return;}
+    const entry=target.closest('summary')?.closest('details');
+    if(entry)scrollIntoPanel(entry);
+  };
+  el('.co-bag').onclick=e=>{
+    const target=e.target as Element;
+    const item=target.closest<HTMLElement>('[data-describe]')?.dataset.describe;
+    if(item&&center)assets({item});
+    const entry=target.closest('summary')?.closest('details');
+    if(entry)scrollIntoPanel(entry);
   };
   el('[data-monitor]').onclick=()=>center?.show();
   el('[data-bridge]').onclick=()=>openBridge?.();
@@ -263,7 +343,9 @@ export function mountOverview(engine:CanonEngine,assets:(target?:{account?:boole
     root.hidden=true;
     el('.co-variables').replaceChildren();bridgeStamp=undefined;
     el('.co-scroll').scrollTop=0;
-    for(const s of ['[data-count]','.co-cast','.co-owner','.co-money','.co-bag','[data-time]','[data-date]','.co-calls','.co-phases','[role=status]','time'])el(s).replaceChildren();
+    el('[data-debts]').hidden=true;
+    el('[data-holds]').hidden=true;
+    for(const s of ['[data-count]','.co-cast','.co-owner','.co-money','[data-debts-count]','.co-debts','[data-holds-count]','.co-holds','.co-bag','[data-time]','[data-date]','.co-calls','.co-phases','[role=status]','time'])el(s).replaceChildren();
     off=center?.observe(disconnected=>disconnected?update(undefined):schedule());
     layout();
   }

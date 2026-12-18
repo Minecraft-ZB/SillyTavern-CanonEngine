@@ -513,6 +513,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     </details>
     ${set.books.map((b,i)=>`<label class="at-tick"><input type="checkbox" data-book="${i}" ${b.selected?'checked':''}><span>${esc(b.name)}<small>${esc(b.role)}</small></span></label>`).join('')||noBooksHtml}
     <label class="at-tick"><input type="checkbox" id="at-include-disabled"><span>扫描时临时包含已停用条目<small>只读原书内容，不改原世界书开关</small></span></label>
+    <label class="at-tick"><input type="checkbox" id="at-extract-initvar"><span>从 [InitVar] 提炼静态设定（仅读纯文本）<small>只提取人物/世界描述，自动跳过数值、代码与脚本；独立标识，不影响常规世界书缓存</small></span></label>
     <button data-do="scan">扫描所选世界书</button><div id="at-stats" class="ws-audit"></div>
     <details id="at-isolated" hidden><summary></summary>
       <small>只在本机显示。不会执行原卡脚本，也不会把这里暂存的片段发给模型或写入资料包。请对照原书检查条件。</small>
@@ -618,7 +619,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   <section class="ws-timeline">
   <div class="ws-row at-timeline-head"><div class="at-step-inline"><span class="at-step-num">3</span><h3 id="at-heading">审核与批量</h3></div><div class="at-bulk-btns"><button data-do="bulk">确认无疑点片段</button><button data-do="bulkAuto" class="ws-primary" data-hint="一次通过全部已终审且无终审异议的有效片段：允许同名提醒与历史结果自动补全，自动排除无异议的纯指令空段和少数缺引文/缺必填项的单项（可随时恢复），严格跳过含 AI 终审异议、锁定条件和失败的片段。">一键通过已终审</button></div></div>
   <div class="ws-row at-search-row"><input id="at-find" type="search" aria-label="搜索资料" placeholder="搜索人物、条目或原文"><select id="at-filter" aria-label="筛选资料">
-  <option value="">精读片段</option><option value="people_org">人物与组织条目</option><option value="outside">简略时间线</option><option value="unknown">时间未明</option>
+  <option value="">精读片段</option><option value="people_org">人物与组织条目</option><option value="initvar">InitVar 提炼</option><option value="outside">简略时间线</option><option value="unknown">时间未明</option>
   <option value="suggest">AI 建议精读</option><option value="doubt">AI 存疑或失败</option><option value="core">未入选的关键资料</option>
   <option value="read">全部粗读结果</option><option value="pending">待粗读</option><option value="all">整本资料</option>
   <option value="valid">可批量通过</option><option value="invalid">引文或必填项不符</option><option value="removed">已删除</option><option value="failed">失败</option><option value="gated">有解锁条件</option><option value="issue">需要核对</option><option value="todo">尚未确认</option><option value="done">已确认</option>${choices()}</select></div>
@@ -1061,7 +1062,8 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   function syncBookSummary(){
     const sum=dialog.querySelector<HTMLElement>('#at-books-summary');
     const selected=set.books.filter(b=>b.selected).length;
-    if(sum)sum.textContent='选择来源与扫描详情 · 已选 '+selected+' / '+set.books.length;
+    const withInitVar=!!dialog.querySelector<HTMLInputElement>('#at-extract-initvar')?.checked;
+    if(sum)sum.textContent='选择来源与扫描详情 · 已选 '+selected+' / '+set.books.length+(withInitVar?' · 含 InitVar 提炼':'');
     const hint=dialog.querySelector<HTMLElement>('#at-chat-books-hint');
     if(!hint)return;
     const uncheckedChat=set.books.filter(b=>b.role==='本聊天'&&!b.selected);
@@ -1154,7 +1156,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     const shown=filter==='outside'?brief.filter(({u,m})=>!q||[m.label,m.line,u.refs[0].title,u.body].join(' ').toLowerCase().includes(q)):source.filter(u=>{
       const b=cache[u.hash];
       const match=scoutFilter?(filter==='suggest'?suggested.has(u.hash):filter==='doubt'?doubt.has(u.hash):filter==='core'?core.has(u.hash):filter==='read'?!!note(u):true):
-        (filter==='removed'?!!b?.deleted:filter==='valid'?canPass(u):filter==='invalid'?evidenceIssue(u):filter==='failed'?!b?.omitted&&errors.has(u.hash):filter==='people_org'?isPeopleOrgUnit(u,b):!b?.deleted&&(!filter||filter==='all'||(filter==='gated'?!!u.gate:filter==='unknown'?!outline.get(u.hash)?.length:filter==='issue'?flagged(u):filter==='todo'?!b?.approved:filter==='done'?b?.approved:b?.items.some(r=>r.kind===filter))));
+        (filter==='removed'?!!b?.deleted:filter==='valid'?canPass(u):filter==='invalid'?evidenceIssue(u):filter==='failed'?!b?.omitted&&errors.has(u.hash):filter==='people_org'?isPeopleOrgUnit(u,b):!b?.deleted&&(!filter||filter==='all'||(filter==='gated'?!!u.gate:filter==='initvar'?u.initVar===true:filter==='unknown'?!outline.get(u.hash)?.length:filter==='issue'?flagged(u):filter==='todo'?!b?.approved:filter==='done'?b?.approved:b?.items.some(r=>r.kind===filter))));
       return match&&(!q||[u.refs[0].title,u.body,summary(u),note(u)?.why,...(b?.items||[]).map(r=>r.name+r.text)].join(' ').toLowerCase().includes(q));
     }).map(u=>({u,m:undefined}));
     lastShownCount=shown.length;
@@ -1222,10 +1224,11 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     };
     list.innerHTML=shown.slice(page*50,page*50+50).map(({u,m})=>{
       const b=cache[u.hash],ref=u.refs[0],bad=flagged(u);
-      if(m)return `<button data-unit="${u.hash}" aria-pressed="${selected===u}"><small>${esc(m.label)}<em>简线 · 可补全</em></small>
+      const initVarBadge=u.initVar?'<span class="at-badge-initvar">InitVar 提炼</span>':'';
+      if(m)return `<button data-unit="${u.hash}" aria-pressed="${selected===u}"><small>${initVarBadge}${esc(m.label)}<em>简线 · 可补全</em></small>
         <strong>${esc(ref.title||ref.book)}</strong><span>${esc(m.line)}</span></button>`;
       const state=heldBack(u)?'疑似改版 · 暂停':b?.omitted?'已排除':!inside(u)?'范围外':errors.has(u.hash)?'失败':b?.approved?'已确认':bad?'需要核对':b?.reviewed?'待确认':b?'待终审':'待提取';
-      return `<div class="at-select"><label><input type="checkbox" data-pick="${u.hash}" aria-label="选择 #${esc(ref.uid)} 第 ${ref.part} 段" ${choices.has(u.hash)?'':'disabled'} ${picked.has(u.hash)?'checked':''}></label><button data-unit="${u.hash}" aria-pressed="${selected===u}"><small>${esc(reasons.get(u.hash)||u.lane)}  · #${esc(ref.uid)} / ${ref.part}<em class="${bad?'ws-error':''}">${state}</em></small>
+      return `<div class="at-select"><label><input type="checkbox" data-pick="${u.hash}" aria-label="选择 #${esc(ref.uid)} 第 ${ref.part} 段" ${choices.has(u.hash)?'':'disabled'} ${picked.has(u.hash)?'checked':''}></label><button data-unit="${u.hash}" aria-pressed="${selected===u}"><small>${initVarBadge}${esc(reasons.get(u.hash)||u.lane)}  · #${esc(ref.uid)} / ${ref.part}<em class="${bad?'ws-error':''}">${state}</em></small>
       <strong>${esc(ref.title||ref.book)}</strong>${u.gate?`<small class="at-gate">解锁条件 · ${esc(gateLabel(u.gate))}</small>`:""}${note(u)?`<small>${esc(summary(u))}</small>`:scoutErrors.has(u.hash)?'<small class="ws-error">粗读失败 · 可重试</small>':''}
       <span>${esc((scoutFilter&&note(u)?.why)||b?.items.map(r=>(r.exclude?'已排除 · ':'')+kinds[r.kind]+' '+r.name).join(' / ')||b?.skip||u.body.slice(0,90))}</span></button></div>`;
     }).join('')||renderListEmpty();
@@ -1245,6 +1248,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     if(u.gate)try{open=unlocked(u.gate,host.cardBridge?.()?.sharedMvu);}catch{/* Missing or invalid mapping remains locked. */}
     editor.innerHTML=`<h3>核对原文</h3>
     ${u.gate?`<div class="ws-audit at-gate"><strong>${open?'当前回复满足条件':'当前锁定 · 未满足或缺少共享变量'}</strong><p>${esc(gateLabel(u.gate))}</p>这是作者核对页。游玩时只使用「变量桥接中心」已共享的 MVU 字段判断，满足条件且命中关键词才可能引用，不写入常驻人设和已发生事件。</div>`:''}
+    ${u.initVar?`<div class="ws-audit at-initvar-note"><strong>InitVar 静态设定提炼（0 费用本地提取）</strong><p>本段从 [InitVar] 条目本地纯文本白名单提炼，已自动跳过数值、代码与脚本；使用独立哈希与缓存键，不影响常规世界书的既有解析缓存。</p></div>`:''}
     <small>${u.refs.map(x=>esc(x.book+' · #'+x.uid+' · '+x.title+' · 第 '+x.part+' 段')).join('<br>')}</small>
     ${focus.enabled?`<div class="ws-audit">${esc(outline.get(u.hash)?.map(m=>m.label).join('、')||'时间未明')}
     ${focus.adopted?.includes(u.hash)?'<button data-do="pin">取消采纳此段</button>':focus.pins.includes(u.hash)?'<button data-do="pin">取消指定此段</button>':!inside(u)?'<button class="ws-primary" data-do="pin">加入精读并补全</button>':esc(reasons.get(u.hash))}</div>`:''}
@@ -1325,11 +1329,15 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     btn('partialDraft').hidden=!canExport||full;
     btn('partialSave').hidden=!canExport||full||!!supplement;
     btn('partialDraft').textContent='仅用已确认的 '+accepted.length+' 段'+(supplement?'补入原草稿':'生成草稿');
+    const includeInitVar=!!dialog.querySelector<HTMLInputElement>('#at-extract-initvar')?.checked;
+    const initVarUnits=scan?scan.units.filter(u=>u.initVar).length:0;
     find('#at-stats').textContent=scan?[
       '原书 '+scan.total+' 条 − 停用 '+scan.disabled+' − 跳过 '+scan.skipped+' ＝ 纳入 '+scan.accepted+' 条',
       '跳过中含机制 '+scan.mechanisms+' 条、纯排版 '+scan.format+' 条。已分离动态内容 '+scan.mixed+' 条。',
       '长文和条件分支多出 '+scan.expanded+' 段，去重 '+scan.duplicates+' 段。共 '+(scan.accepted+scan.expanded-scan.duplicates)+' 段，其中 '+scan.gated+' 段有解锁条件。',
       '本次选中 '+units.length+' 段 · 精读剩余 '+pending.length+' 组 · 范围外缓存 '+(Object.keys(cache).length-blocks.filter(Boolean).length)+' 段',
+      !includeInitVar&&(scan.initVarSkipped||0)>0?'检测到 '+scan.initVarSkipped+' 条 [InitVar] 条目（默认跳过；可展开书源勾选「InitVar 提炼」提取静态设定）':'',
+      includeInitVar&&(scan.initVarExtracted||0)>0?'含 InitVar 提炼 '+(initVarUnits||scan.initVarExtracted)+' 段（独立缓存键）':'',
       units.some(heldBack)?'疑似改版 '+units.filter(heldBack).length+' 段，批量跳过以免重复付费。可在「需要核对」查看。':'',
       scan.errors.length?'未读到 '+scan.errors.join('、')+'。请重试或取消勾选后再扫描。':''
     ].filter(Boolean).join('\n'):'请勾选来源后扫描世界书。';
@@ -1348,7 +1356,8 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   async function rescan(){
     reset();status('正在本机扫描所选世界书…');
     const includeDisabled=!!dialog.querySelector<HTMLInputElement>('#at-include-disabled')?.checked;
-    scan=await scanBooks(set,ac!.signal,new Set([...Object.keys(cache),...Object.keys(notes),...focus.pins,...(focus.adopted||[])]),undefined,{includeDisabled});check();
+    const includeInitVar=!!dialog.querySelector<HTMLInputElement>('#at-extract-initvar')?.checked;
+    scan=await scanBooks(set,ac!.signal,new Set([...Object.keys(cache),...Object.keys(notes),...focus.pins,...(focus.adopted||[])]),undefined,{includeDisabled,includeInitVar});check();
     revised=possibleRevisions(scan.units,cache);
     const isolated=find<HTMLDetailsElement>('#at-isolated');
     isolated.hidden=!scan.warnings.length&&!scan.held.length;
@@ -2854,7 +2863,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       el.checked=focus[k];
       void run(()=>guard(()=>{focus[k]=checked;return applyFocus();}));return;
     }
-    if(el.id==='at-include-disabled'){
+    if(el.id==='at-include-disabled'||el.id==='at-extract-initvar'){
       void run(()=>guard(async()=>{reset();await rescan();}));return;
     }
     if(!el.hasAttribute('data-book'))return;

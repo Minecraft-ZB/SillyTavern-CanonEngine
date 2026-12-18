@@ -966,7 +966,39 @@ details.canon-card[open] > summary.canon-card-title { margin-bottom:4px; }
 #ce-overview .co-bag span{margin-right:auto;color:var(--ce-ink);font-size:14px}
 #ce-overview .co-bag em{font-size:12px;font-style:normal;max-width:38%;padding:2px 7px;border-radius:6px;background:var(--ce-ok);color:var(--ce-good)}
 #ce-overview .co-bag b{font-variant-numeric:tabular-nums;flex:none;font-weight:500}
-#ce-overview[data-mode=float] :is(button,summary){min-height:44px}
+#ce-overview .co-holds{display:grid;gap:6px;margin-top:4px;font-size:13px;color:var(--ce-muted)}
+#ce-overview .co-hold-row{display:grid;gap:3px;min-width:0;padding:8px 10px;border-radius:9px;background:var(--ce-control);border:1px solid color-mix(in srgb,var(--ce-caution) 32%,var(--ce-line))}
+#ce-overview .co-hold-top{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 8px;min-width:0}
+#ce-overview .co-hold-pill{display:inline-flex;align-items:center;flex:none;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:650;line-height:1.45;background:#3b3020;color:var(--ce-caution);border:1px solid color-mix(in srgb,var(--ce-caution) 48%,var(--ce-line))}
+#ce-overview .co-hold-val{color:var(--ce-ink);font-size:13.5px;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;min-width:0}
+#ce-overview .co-hold-val small{color:var(--ce-caution);font-weight:500}
+#ce-overview .co-hold-route{font-size:12px;color:var(--ce-muted);overflow-wrap:anywhere;line-height:1.45}
+#ce-overview .co-hold-reason{display:block;font-size:12px;color:var(--ce-muted);opacity:.9;overflow-wrap:anywhere;line-height:1.45}
+#ce-overview .co-holds-more{font-size:12px;color:var(--ce-accent);padding:3px 2px 0;text-align:right}
+#ce-overview .co-debts{font-size:13px;color:var(--ce-muted)}
+#ce-overview .co-debts details{border-top:1px solid var(--ce-line)}
+#ce-overview .co-debts details:first-child{border-top:none}
+#ce-overview .co-debts summary{display:flex;align-items:center;flex-wrap:wrap;gap:5px 6px;min-height:41px;padding:7px 0;cursor:pointer;list-style:none}
+#ce-overview .co-debts summary::-webkit-details-marker{display:none}
+#ce-overview .co-debts summary .ce-symbol{width:14px;height:14px;color:var(--ce-muted);flex:none}
+#ce-overview .co-debts details[open] summary .ce-symbol{transform:rotate(90deg);color:var(--ce-accent)}
+#ce-overview .co-debts summary:hover .co-debt-who{color:var(--ce-accent)}
+#ce-overview .co-debt-main{display:flex;align-items:center;flex-wrap:wrap;gap:4px;flex:1 1 92px;min-width:0}
+#ce-overview .co-debt-dir{font-style:normal;font-size:11px;font-weight:700;padding:1px 6px;border-radius:6px;flex:none;background:var(--ce-error);color:var(--ce-bad)}
+#ce-overview .co-debt-dir[data-dir=lend]{background:var(--ce-ok);color:var(--ce-good)}
+#ce-overview .co-debt-who{color:var(--ce-ink);font-size:13.5px;overflow-wrap:anywhere;min-width:0}
+#ce-overview .co-badge-ext,#ce-overview .co-badge-terms{font-style:normal;font-size:10.5px;font-weight:600;padding:1px 5px;border-radius:5px;white-space:nowrap;flex:none;line-height:1.4}
+#ce-overview .co-badge-ext{background:#3b3020;color:var(--ce-caution);border:1px solid color-mix(in srgb,var(--ce-caution) 42%,var(--ce-line))}
+#ce-overview .co-badge-terms{background:var(--ce-selected);color:var(--ce-accent);border:1px solid color-mix(in srgb,var(--ce-accent) 40%,var(--ce-line))}
+#ce-overview .co-debts summary b{font-variant-numeric:tabular-nums;flex:none;margin-left:auto;font-weight:600;color:var(--ce-ink);white-space:nowrap}
+#ce-overview .co-debts summary b small{color:var(--ce-muted);font-weight:400}
+#ce-overview .co-debts details>div{border-radius:10px;background:var(--ce-control);padding:10px;margin-bottom:10px;line-height:1.6;overflow-wrap:anywhere}
+#ce-overview .co-debts details p{margin:0 0 6px}
+#ce-overview .co-debts .co-debt-meta{font-size:12px;color:var(--ce-muted)}
+#ce-overview .co-debts .co-debt-terms{padding:6px 9px;border-left:2px solid var(--ce-accent);border-radius:0 7px 7px 0;background:color-mix(in srgb,var(--ce-card) 85%,var(--ce-bg));color:var(--ce-ink);font-size:12.5px;white-space:pre-wrap;overflow-wrap:anywhere}
+#ce-overview .co-debts .co-debt-empty{font-size:12px;color:var(--ce-muted)}
+#ce-overview .co-debts button{margin:8px 0 0;width:100%;background:var(--ce-selected);color:var(--ce-accent)}
+#ce-overview[data-mode=float] :is(button,summary),#ce-overview[data-mode=float] .co-debts summary{min-height:44px}
 #ce-overview[data-mode=float] .co-head button{width:44px}
 #ce-overview[data-mode=float] .co-head{font-size:14px}
 #ce-overview[data-mode=float] section{padding-inline:12px}
@@ -974,6 +1006,8 @@ details.canon-card[open] > summary.canon-card-title { margin-bottom:4px; }
 @container (max-width:226px){
   #ce-overview .co-head b svg,#ce-overview .co-head [data-reset]{display:none}
   #ce-overview .co-clock{flex-wrap:wrap}
+  #ce-overview .co-hold-row{padding:7px 8px}
+  #ce-overview .co-debts summary b{white-space:normal;overflow-wrap:anywhere}
 }
 
 /* Prompt center */
@@ -1151,6 +1185,7 @@ details.canon-card[open] > summary.canon-card-title { margin-bottom:4px; }
 #ce-atlas :is(section,small,.ws-row,h3){overflow-wrap:anywhere;min-width:0}
 #ce-atlas label.at-tick{display:flex;gap:10px;align-items:center;color:var(--ce-ink);cursor:pointer;min-height:36px}
 #ce-atlas label.at-tick input{width:18px;height:18px;min-height:18px;flex:none;accent-color:var(--ce-accent);appearance:auto}
+#ce-atlas label.at-tick>span{min-width:0;overflow-wrap:anywhere}
 #ce-atlas .at-tick small{display:block}
 #ce-studio #ws-sandbox{color:var(--ce-accent);border-left:3px solid;padding-left:10px}
 #ce-atlas #at-stats{white-space:pre-line;color:var(--ce-muted);font-size:13px}
@@ -3311,4 +3346,33 @@ button.ce-lm-primary,button.ce-ck-primary{background:var(--ce-accent)!important;
   #ce-atlas .at-idlink-manual button { width:100%; justify-self:stretch; }
   #ce-atlas .at-idlink-row-btns { width:100%; }
   #ce-atlas .at-idlink-row-btns button { flex:1 1 110px; }
+}
+
+/* M16 InitVar static lore badge & editor notice */
+#ce-atlas #at-list span.at-badge-initvar,
+#ce-atlas .at-badge-initvar {
+  display:inline-flex; align-items:center; vertical-align:middle;
+  -webkit-line-clamp:unset; -webkit-box-orient:unset; overflow:visible;
+  max-width:100%; padding:1px 7px; margin:0 6px 2px 0; border-radius:999px;
+  font-size:11px; font-weight:650; line-height:1.4; white-space:nowrap;
+  background:var(--ce-selected); color:var(--ce-accent);
+  border:1px solid color-mix(in srgb,var(--ce-accent) 48%,var(--ce-border));
+}
+#ce-atlas .ws-audit.at-initvar-note {
+  color:var(--ce-accent);
+  border-left-color:var(--ce-accent);
+  background:color-mix(in srgb,var(--ce-selected) 52%,var(--ce-card));
+  overflow-wrap:anywhere; min-width:0;
+}
+#ce-atlas .ws-audit.at-initvar-note strong {
+  color:var(--ce-ink); font-size:13.5px;
+}
+#ce-atlas .ws-audit.at-initvar-note p {
+  margin:0; font-size:12.5px; line-height:1.55; color:var(--ce-muted); white-space:normal;
+}
+@media (max-width:450px) {
+  #ce-atlas #at-list span.at-badge-initvar,
+  #ce-atlas .at-badge-initvar {
+    padding:1px 6px; margin-right:4px; font-size:10.5px;
+  }
 }

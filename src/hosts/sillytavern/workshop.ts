@@ -1,4 +1,4 @@
-import {sha256,validatePackText,type CanonEngine,type EngineSettings} from '../../core';
+import {sha256,validatePackText,type AssetOperation,type CanonEngine,type EngineSettings} from '../../core';
 import {matches,memoryBinding,monitorCenter,post,syncSavedIndex,syncWarningFor,type AtlasCountSummary,type HttpError} from './checkpoint';
 import {type StHost} from './st';
 import {AnalysisNeeded,Session,type Preview} from './workshop-session';
@@ -13,7 +13,8 @@ import {addThread,currentThread,emptyBook,notebook,proposalBase,remember,restora
 import {clean} from './monitor-model';
 import {modelChoices,preferences,type ModelChoice} from './workshop-model';
 import {storyForRetainedReview} from './story';
-import {booksForCard,cardKey,scanBooks} from './atlas-source';
+import {booksForCard,cardKey,collectInitVarEntries,scanBooks} from './atlas-source';
+import type {InitVarRawEntry} from './atlas-initvar';
 import {atlasDraft} from './atlas-pack';
 import {readCardPeriodState} from './atlas-aliases';
 import {encodeWorld} from './world-draft';
@@ -159,14 +160,31 @@ export async function saveSqlAtlasPack(
   }
 }
 
-function isLocalLedgerValidationError(err: unknown): boolean {
+export function isLocalLedgerValidationError(err: unknown): boolean {
   const msg = String((err as Error)?.message ?? err ?? '');
-  return /金额超出范围或余额不足|原卡维护|资产操作|请先完成一轮对话|找不到(?:人物|实体)编号|不允许在本局更改|应为\s*\d+\s*到\s*\d+\s*的整数|未知资料编号|每批可确认|同一批请将|不支持本局静默屏蔽/.test(
+  return /金额超出范围或余额不足|金额必须大于零|金额请填|原卡维护|资产操作|请先完成一轮对话|找不到(?:人物|实体)(?:编号|、组织或地点)|不允许在本局更改|应为\s*\d+\s*到\s*\d+\s*的整数|未知资料编号|每批可确认|每批可提交|同一批请将|不支持本局静默屏蔽|暂扣|冻结|签收|退回|外部|条款|核销|免除|借入|重复操作|借贷模式|双账户借贷|同批账户引用|已结清|没有这笔欠款|还款超过未清|不能向自己|同币种|预设|接收方|接收人|关联身份|请检查\s*(?:「[^」]+」的字段|\S+\s*的长度、标签或空白)|账户不存在|物品不存在|数量需要正整数/.test(
     msg,
   );
 }
 
-export function openWorkshop(host:StHost,engine:CanonEngine,global:()=>Partial<EngineSettings>,startAssets=false,target?:{account?:boolean;item?:string},openGraph?:()=>void,opts?:WorkshopOpts){
+export function postCommitAssetTab(ops: readonly AssetOperation[] | undefined, why = ''): number {
+  if (!ops?.length) return 0;
+  if (ops.length > 1 && why.includes('[InitVar]')) {
+    return ops.some(o => o.op === 'open') ? 2 : 0;
+  }
+  const first = ops[0];
+  const op = String(first?.op || '');
+  if (op === 'loan' || op === 'borrow' || op === 'repay' || op === 'forgive') return 3;
+  if (op === 'open' || op === 'income' || op === 'expense' || op === 'transfer' || op === 'hold_money') return 2;
+  if (op === 'settle_hold' || op === 'cancel_hold') {
+    return String(first?.hold || '').startsWith('hm') ? 2 : 0;
+  }
+  if (op === 'hold_item') return 0;
+  if (op === 'equip') return 1;
+  return 0;
+}
+
+export function openWorkshop(host:StHost,engine:CanonEngine,global:()=>Partial<EngineSettings>,startAssets=false,target?:{account?:boolean;item?:string;tab?:number;holds?:boolean},openGraph?:()=>void,opts?:WorkshopOpts){
   if(!matches(host)||exit)return;
   ensureFeedbackStyle();
   const d=document.createElement('dialog');
@@ -221,7 +239,18 @@ export function openWorkshop(host:StHost,engine:CanonEngine,global:()=>Partial<E
   const [model,tools]=d.querySelectorAll<HTMLSelectElement>('.modelbar select');
   const chosen=()=>model.selectedOptions[0]?.textContent||'未选择模型';
   const stop=el<HTMLButtonElement>('[data-act=stop]');
-  const book=el('[data-book]'),review=el('[data-review]'),assetView:AssetView={actor:'',tab:target?.account?2:0,edit:target?.item};
+  const book=el('[data-book]'),review=el('[data-review]');
+  const initialTab=typeof target?.tab==='number'&&Number.isInteger(target.tab)&&target.tab>=0&&target.tab<=4?target.tab:target?.account?2:0;
+  const assetView:AssetView={actor:'',tab:initialTab,edit:target?.item,...(target?.holds?{holdsOnly:true}:{})};
+  let initVarEntries:InitVarRawEntry[]=[];
+  async function loadInitVarEntries(signal?:AbortSignal){
+    try{
+      if(!cardKey()){initVarEntries=[];return;}
+      const set=await booksForCard();
+      const col=await collectInitVarEntries(set,signal);
+      initVarEntries=col.entries;
+    }catch{initVarEntries=[];}
+  }
   function toggleAssets(on:boolean){
     d.dataset.assets=on?'yes':'no';
     el('.brand svg').outerHTML=symbol(on?'assets':'workshop');
@@ -510,29 +539,33 @@ export function openWorkshop(host:StHost,engine:CanonEngine,global:()=>Partial<E
   function dirty(){plan=undefined;paid=false;selected='';detailsError=null;drawEdits();browse();choose(2);}
   function drawAssets(next:Session){
     review.hidden=true;book.hidden=false;
-    renderAssets(book,next.draft,assetView,canUndo,op=>void previewAsset(op),(actor,task)=>{
+    renderAssets(book,next.draft,assetView,canUndo,(ops,why)=>void previewAsset(ops,why),(actor,task)=>{
       if(ctrl)return;
       if(input.value.trim()){notice('工作台中还有未发送的问题，请先处理。',true);toggleAssets(false);choose(1);return;}
       const latest=next.entries.filter(x=>x.role!=='system').slice(-2).filter(e=>e.role==='user');
       pins=['assets','owner/'+actor.id,...latest.map(e=>'m'+e.index)];
       input.value=assetWish(actor,task);
       toggleAssets(false);choose(1);drawThread();notice('发送时将定位状态栏和交易依据。请检查问题，尚未请求模型。');
-    },()=>void previewAsset());
+    },()=>void previewAsset(),{initVarEntries,onNotice:(msg,err)=>notice(msg,err)});
   }
-  async function previewAsset(op?:Record<string,unknown>){
-    if(ctrl||edits.length)return;
+  async function previewAsset(op?:AssetOperation|AssetOperation[],why='手动登记'){
+    if(ctrl){notice('当前有正在进行的操作，请稍候完成后再预演。',true);return;}
+    if(edits.length){notice('工作台还有未处理的待确认改动，请先确认或放弃后再登记资产。',true);return;}
+    const ops=op===undefined?undefined:Array.isArray(op)?op:[op];
+    if(ops&&!ops.length){notice('没有可预演的资产操作，请先勾选至少一项。',true);return;}
     await run(async signal=>{
-      const session=current(),undo=op?undefined:await session.available();
-      if(!op&&!undo)throw Error('当前版本不能撤销上一批');
+      const session=current(),undo=ops?undefined:await session.available();
+      if(!ops&&!undo)throw Error('当前版本不能撤销上一批');
       const batch=undo?undo.edits.map(e=>({...e,before:e.after,after:e.before,why:'撤销上一批'})):
-        [{id:'assets',field:'操作',before:'',after:JSON.stringify([op]),why:'手动登记'}];
+        [{id:'assets',field:'操作',before:'',after:JSON.stringify(ops),why}];
       if(undo&&batch.some(e=>e.id!=='assets')){
         toggleAssets(false);choose(2);notice('上一批包含其他工作台改动，请在编辑页查看撤销内容。');return;
       }
       const next=await session.preview(batch,signal,false,notice,undo);
       plan=next;edits=batch;
       book.hidden=true;review.hidden=false;el('.as-root').scrollTop=0;
-      review.innerHTML=`<div class="scroll"><div class="as-review"><div class="title">${undo?'撤销上一批':'核对本次记账'}</div>
+      const reviewHeading=undo?'撤销上一批':why==='手动登记'?'核对本次记账':'核对 · '+why;
+      review.innerHTML=`<div class="scroll"><div class="as-review"><div class="title">${esc(reviewHeading)}</div>
         ${next.changes.map(v=>'<article class="as-line">'+esc(v)+'</article>').join('')}
         <p class="quiet">确认后写入当前存档并同步数据库。剧情继续前，可以在本浏览器撤销最近一批。</p>
         </div></div>${approval(true)}`;
@@ -555,7 +588,7 @@ export function openWorkshop(host:StHost,engine:CanonEngine,global:()=>Partial<E
       if(stale)notice('当前对话的存档或资料已变化，旧提案已失效。请重新核对后再提案。',true);
     }
   }
-  async function refresh(){
+  async function refresh(signal?:AbortSignal){
     const id=host.getCampaign(),chat=host.chatId();
     notice('正在整理本局资料…');
     const lore=await host.lore.entries();
@@ -577,6 +610,8 @@ export function openWorkshop(host:StHost,engine:CanonEngine,global:()=>Partial<E
         historyScope=next.scope;
       }catch{warning('会话历史加载失败，本次仅临时保留。');}
     }
+    if(!d.open||!next.same())throw Error('聊天已切换，请重新打开工作台。');
+    await loadInitVarEntries(signal);
     if(!d.open||!next.same())throw Error('聊天已切换，请重新打开工作台。');
     const counts=new Map<string,number>();
     for(const s of next.draft.sheets.values())counts.set(s.group,(counts.get(s.group)||0)+1);
@@ -626,7 +661,7 @@ export function openWorkshop(host:StHost,engine:CanonEngine,global:()=>Partial<E
     if(act==='refresh'){
       if(edits.length)throw Error('请先确认或放弃本批改动');
       threadError=null;detailsError=null;
-      await refresh();return;
+      await refresh(signal);return;
     }
     const session=current();
     if(act==='sqlSync'){
@@ -635,7 +670,7 @@ export function openWorkshop(host:StHost,engine:CanonEngine,global:()=>Partial<E
       pendingSqlPack='';pendingSqlSaveText='';pendingSqlDowngrade=null;
       try{
         const set=await booksForCard();
-        const scan=await scanBooks(set,signal,new Set(),undefined,{includeDisabled:true});
+        const scan=await scanBooks(set,signal,new Set(),undefined,{includeDisabled:true,includeInitVar:true});
         const ck=cardKey(),owner=account();
         const localCache=await localRecord<Cache>(owner,'atlas-v1:'+owner+':'+ck,'read')||{};
         const approvedUnits=scan.units.filter(u=>localCache[u.hash]?.approved&&localCache[u.hash]?.reviewed&&!localCache[u.hash]?.omitted);
@@ -940,8 +975,11 @@ export function openWorkshop(host:StHost,engine:CanonEngine,global:()=>Partial<E
       if(isAssets){
         toggleAssets(true);
         if(!plan.undo){
-          const op=plan.data.assetJournal?.at(-1)?.ops[0]?.op;
-          assetView.tab=op==='loan'||op==='repay'?3:['open','income','expense','transfer'].includes(String(op))?2:op==='equip'?1:0;
+          const lastOps=plan.data.assetJournal?.at(-1)?.ops;
+          const assetWhy=plan.edits.find(e=>e.id==='assets')?.why||'';
+          assetView.tab=postCommitAssetTab(lastOps,assetWhy);
+          const firstOp=String(lastOps?.[0]?.op||'');
+          if(firstOp!=='settle_hold'&&firstOp!=='cancel_hold')assetView.holdsOnly=undefined;
         }
         el('.as-root').scrollTop=0;
       }

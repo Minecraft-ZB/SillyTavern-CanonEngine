@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.96.0 — 2026-12-19
+
+- **`[InitVar]` 初始变量 0 费用白名单提炼 + 复杂资产流转补完（M16 · 全题材通用 · 0 额外模型调用；更新 `assets.ts` 双规则哈希 `__CANON_ASSET_RULES__` 与 `__CANON_SERVER_RULES__`，Luker 服务端插件需 `--server` 重打并重启，无需改 PG 表结构/删库/开新档/重跑旧世界书缓存）**：
+  - **模块 B：`[InitVar]` 纯本地 0 费用白名单提炼与开局资产导入（[atlas-initvar.ts](src/hosts/sillytavern/atlas-initvar.ts)、[atlas-source.ts](src/hosts/sillytavern/atlas-source.ts)、[lore-manager.ts](src/hosts/sillytavern/lore-manager.ts)、[atlas-ui.ts](src/hosts/sillytavern/atlas-ui.ts)）**：
+    - 新建零 `eval` / 零 `new Function` 纯解析与清洗模块 `atlas-initvar.ts`：全部使用 `Object.create(null)` 防原型污染，四级确定性解析（严格 JSON → 字符串感知去注释/尾逗号/无引号中文键的宽松 JSON → 有界 YAML 缩进子集并拒绝 `&anchor`/`*alias` 炸弹 → 扁平 `stat_data` 兜底），自动解包 MVU `[值, 注释]` 元组，严格剥离 `$meta`/`$schema`/`template`/`strictSet`/`required`/`zod`/`updateRule` 等 MVU 元数据、脚本/更新标签/EJS/宏指令/凭据密钥与提示词注入，并设严格原文/深度/节点上限。
+    - **去向 1（世界书静态设定提炼，0 破坏普通缓存哈希）**：`atlas-source.ts` 与 `atlas-ui.ts` 提供默认关闭的 `#at-extract-initvar` 开关；勾选后定向放行停用 `[InitVar]` 条目、与正文混合的条目拆分为独立 `Unit`（`initVar: true`）且沿用标准哈希兼容服务端 `job-plan.mjs:26`，普通世界书分段哈希 100% 不变；`atlas-ui.ts` 新增 `InitVar 提炼` 筛选、徽标、统计提示与编辑器说明；`lore-manager.ts` 的 `MVU_PROTECT_RE` 补齐 `<\s*\/?\s*initvar\b` 保护防止被一键静默屏蔽。
+    - **去向 2（开局初始资产 0 费用导入预演）**：按目标人物作用域精准嗅探开局账户（`open`）、物品/装备（`register`，自动避开装备槽冲突）与外部初始债务（`borrow` + `mode: 'existing'` + 自动按最终勾选项重算 `@<opIndex>`），严格遵守未绑定玩家不串写 NPC/地点、对齐 `CardBridge` `authority(bridge)` 锁定与 `visibleLedger` 去重，走既有 24 条上限与 450ms 确认/撤销闭环。
+  - **模块 C：复杂资产流转补完——暂扣/待收（`holds`）+ 外部借入（`borrow`）/借出（`loan`）与纯文本条款（[assets.ts](src/core/runtime/assets.ts)、[card-bridge.ts](src/core/runtime/card-bridge.ts)、[workshop-data.ts](src/hosts/sillytavern/workshop-data.ts)、[workshop-assets.ts](src/hosts/sillytavern/workshop-assets.ts)、[workshop-ai.ts](src/hosts/sillytavern/workshop-ai.ts)）**：
+    - 扩充至 23 项纯确定性资产动作（`money()` 严格仅接受正数）：新增资金暂扣 `hold_money`（`hm*`，立即扣余额防双花）、物品暂扣 `hold_item`（`hi*`，同步纳入 `register` 唯一编号占用检查）、签收成交 `settle_hold`（默认沿用并锁定预填接收方）、拒收退回 `cancel_hold`（资金原路退回，物品优先安全合堆或在原堆叠已变动/入箱时按原属性独立重建不丢物）、外部借入 `borrow`（单钱包 + 外部债权人，与借出 `loan` 彻底分离防歧义）与减免核销 `forgive`（仅减待还不动余额）；`loan`/`borrow` 支持 `mode: 'disburse' | 'existing'`、同批账户引用 `@<opIndex>` 与纯文本条款 `terms`（`<= 200` 字，拒绝自动复利脚本）；导出共享 `debtParties()` 消除全仓库对外部借贷的非空强断言。
+    - 批回放与上下文加固：`assetState()` 回放前深拷贝 `holds`（含 `known`）与 `debts`（含 `external`）确保异常回滚 100% 干净；`assetRows()` 纳入 `holds`（旧档无 `holds` 时比特级不变）；`assetContext()` 扩充金融/暂扣触发词并注入 `open` 暂扣与 `terms`（保持 `note` 不入上下文）；`card-bridge.ts` 按 `i*`/`hi*` vs `hm*` 精准分域并补齐 `sourceId → player` 投影（严守 M15 保密马甲独立隔离）；AI 工作台资料表、检索词与指令同步支持全部新动作。
+  - **多端零负担交互与 320px/390px 适配（[asset-ui.ts](src/hosts/sillytavern/asset-ui.ts)、[asset-style.ts](src/hosts/sillytavern/asset-style.ts)、[workshop.ts](src/hosts/sillytavern/workshop.ts)、[overview.ts](src/hosts/sillytavern/overview.ts)、[ui.ts](src/hosts/sillytavern/ui.ts)、[style.css](style.css)）**：
+    - 本局资产保留原 5-Tab 结构，在顶部条件折叠展示待收/暂扣卡片（1 键签收 + 内联拒收退回，0 原生弹窗）；右栏 3 态切换明确区分「双方账户借出 / 借出给外部 / 向外部借入」+ 200 字条款实时计数；仅在有可导入字段时展示 `[InitVar]` 0 费用导入面板（2 列复选网格 + `CardBridge` 锁定条）；`workshop.ts` 的 `previewAsset` 扩展支持多条批量预演、`sqlSync` 透传 `includeInitVar: true`；浮动速览 HUD 新增条件显隐的「待收/暂扣」与折叠「借贷条款」区（空态/桥接接管时 0 占位，直达对应面板）。
+
 ## 1.95.0 — 2026-12-18
 
 - **多身份表里隔离 + 神念分身连线（M15 · Identity Links，全题材通用 · 0 额外运行时模型调用；`__CANON_SERVER_RULES__` 扩展为 19 个源码真源文件，Luker 服务端插件需 `--server` 重打并重启，无需改 PG 表结构/重建索引/开新档）**：

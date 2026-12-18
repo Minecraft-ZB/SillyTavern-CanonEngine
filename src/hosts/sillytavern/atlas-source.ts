@@ -1,4 +1,5 @@
 import {manualOnly,preprocess,preprocessLegacy,type PreprocessOptions,type Result} from './atlas-preprocess';
+import {extractInitVarLore,isInitVarEntry,type InitVarRawEntry} from './atlas-initvar';
 import type {DropRecord} from './atlas-ledger';
 import {sha256,gateLabel,type Gate} from '../../core';
 import {ctx} from './st';
@@ -88,12 +89,17 @@ export async function booksForCard():Promise<BookSet>{
 export type Lane='人物关系'|'地理组织'|'历史任务'|'规则物品'|'综合';
 export const lanes:Lane[]=['人物关系','地理组织','历史任务','规则物品','综合'];
 export type Ref={book:string;uid:string;title:string;part:number};
-export type Unit={hash:string;refs:Ref[];lane:Lane;keys:string[];body:string;important?:boolean;gate?:Gate;unlockHints?:string[]};
+export type Unit={hash:string;refs:Ref[];lane:Lane;keys:string[];body:string;important?:boolean;gate?:Gate;unlockHints?:string[];initVar?:true};
+export interface ScanOptions {
+  includeDisabled?:boolean;
+  includeInitVar?:boolean;
+}
 export interface Scan {
   held:{label:string;condition:string;body:string}[];
   accepted:number;mixed:number;gated:number;expanded:number;format:number;warnings:string[];
   units:Unit[]; total:number; skipped:number; mechanisms:number; disabled:number; duplicates:number; errors:string[];
   dropped?:DropRecord[]; unsafe?:number; empty?:number; heldAll?:number;
+  initVarExtracted?:number; initVarSkipped?:number;
 }
 const terms=(xs:unknown)=>Array.isArray(xs)?xs.filter((v):v is string=>typeof v==='string'&&!!v.trim()&&v.length<=60&&!/\{\{|<%|(?:sk-|ghp_)[\w-]{16,}/i.test(v)).slice(0,12):[];
 const STORY_LANE_RE=/任务|主线|剧情|支线|事件|历史|年表|序章|终章|尾声|间章|番外|外传|幕间|第\s*[零一二三四五六七八九十百千万两\d]+\s*(?:幕|章|回|卷|篇|节|话)|\b(?:quest|history|chapter|act|episode|prologue|epilogue|interlude|main[ _-]?story|side[ _-]?story)\b/i;
@@ -127,11 +133,12 @@ const skipDetails:Record<'empty'|'unsafe'|'mechanism'|'format',string>={
   mechanism:'识别为机制、指令或状态栏条目',
   format:'仅含排版或占位标签'
 };
-export async function scanBooks(set:BookSet,signal:AbortSignal,preserve=new Set<string>(),options?:PreprocessOptions,scanOpts?:{includeDisabled?:boolean}):Promise<Scan>{
+export async function scanBooks(set:BookSet,signal:AbortSignal,preserve=new Set<string>(),options?:PreprocessOptions,scanOpts?:ScanOptions):Promise<Scan>{
   const map=new Map<string,Unit>();
-  const scan:Scan={held:[],accepted:0,mixed:0,gated:0,expanded:0,format:0,warnings:[],units:[],total:0,skipped:0,mechanisms:0,disabled:0,duplicates:0,errors:[],dropped:[],unsafe:0,empty:0,heldAll:0};
+  const scan:Scan={held:[],accepted:0,mixed:0,gated:0,expanded:0,format:0,warnings:[],units:[],total:0,skipped:0,mechanisms:0,disabled:0,duplicates:0,errors:[],dropped:[],unsafe:0,empty:0,heldAll:0,initVarExtracted:0,initVarSkipped:0};
   const dropped=scan.dropped!;
   const expand=(piece:string)=>piece.replace(/\{\{char\}\}/gi,()=>set.title).replace(/\{\{user\}\}/gi,'玩家');
+  const includeInitVar=scanOpts?.includeInitVar===true;
   let chars=0;
   for(const book of set.books.filter(b=>b.selected)){
     signal.throwIfAborted();
@@ -145,13 +152,56 @@ export async function scanBooks(set:BookSet,signal:AbortSignal,preserve=new Set<
       const e=v as any;
       const uid=String(e?.uid??e?.id??key);
       const title=String(e?.comment||e?.name||'').slice(0,100);
-      if(!scanOpts?.includeDisabled&&(e?.disable||e?.enabled===false)){
+      const body=typeof e?.content==='string'?e.content.replace(/\r\n?/g,'\n').trim():'';
+      const isDisabled=!!(e?.disable||e?.enabled===false);
+      const initVarMatch=isInitVarEntry(title,body);
+      const keys=terms(e?.key??e?.keys);
+
+      const emitInitVar=(lore:NonNullable<ReturnType<typeof extractInitVarLore>>,startPart:number)=>{
+        let p=startPart;
+        const text=expand(lore.body);
+        const digest=(chunk:string)=>sha256(JSON.stringify([title,keys,chunk]));
+        for(const chunk of parts(text)){
+          const ref={book:book.name,uid,part:++p,title};
+          const hash=digest(chunk);
+          const existing=map.get(hash);
+          if(existing){
+            existing.refs.push(ref);existing.important||=e.constant===true;scan.duplicates++;
+            dropped.push({stage:'scan',code:'duplicate',book:book.name,uid,title,part:p,detail:'与已有片段内容重复（已合并引用）'});
+            continue;
+          }
+          if(map.size>=24000)throw Error('单次最多 24000 个片段，请分书处理。');
+          map.set(hash,{hash,body:chunk,keys,refs:[ref],lane:lore.lane,important:e.constant===true,initVar:true});
+        }
+        return p;
+      };
+
+      if(!scanOpts?.includeDisabled&&isDisabled){
+        if(includeInitVar&&initVarMatch){
+          const lore=extractInitVarLore(title,body);
+          if(lore){
+            chars+=body.length;
+            if(chars>12_000_000)throw Error('单次最多 1200 万字符，请分书处理。');
+            const part=emitInitVar(lore,0);
+            if(part>0){
+              scan.accepted++;
+              scan.initVarExtracted=(scan.initVarExtracted??0)+1;
+              if(part>1)scan.expanded+=part-1;
+              continue;
+            }
+          }
+        }else if(!includeInitVar&&initVarMatch){
+          scan.initVarSkipped=(scan.initVarSkipped??0)+1;
+        }
         scan.disabled++;
         dropped.push({stage:'scan',code:'disabled',book:book.name,uid,title,detail:'条目已停用'});
         continue;
       }
-      const body=typeof e?.content==='string'?e.content.replace(/\r\n?/g,'\n').trim():'';
-      const keys=terms(e?.key??e?.keys);
+
+      if(!includeInitVar&&initVarMatch){
+        scan.initVarSkipped=(scan.initVarSkipped??0)+1;
+      }
+
       let result:Result;
       if(preserve.size>0){
         const legacy=preprocessLegacy(title,body);
@@ -166,8 +216,9 @@ export async function scanBooks(set:BookSet,signal:AbortSignal,preserve=new Set<
       }else{
         result=preprocess(title,body,options);
       }
-      if(result.warning)scan.warnings.push(book.name+' #'+uid+' · '+result.warning);
-      if(!result.portions.length){
+      const lore=includeInitVar&&initVarMatch?extractInitVarLore(title,body):null;
+      if(result.warning&&(result.portions.length>0||!lore))scan.warnings.push(book.name+' #'+uid+' · '+result.warning);
+      if(!result.portions.length&&!lore){
         const reason=result.reason??'empty';
         if(reason==='mechanism')scan.mechanisms++;
         else if(reason==='format')scan.format++;
@@ -211,6 +262,11 @@ export async function scanBooks(set:BookSet,signal:AbortSignal,preserve=new Set<
           map.set(hash,{hash,body:chunk,keys,refs:[ref],lane:route,important:e.constant===true,...(gate?{gate}:{}),...(result.unlockHints?.length?{unlockHints:result.unlockHints}:{})});
         }
       }
+      if(lore){
+        const beforePart=part;
+        part=emitInitVar(lore,part);
+        if(part>beforePart)scan.initVarExtracted=(scan.initVarExtracted??0)+1;
+      }
       if(!part){
         if(heldConditions.length){
           scan.heldAll=(scan.heldAll??0)+1;
@@ -232,4 +288,50 @@ export async function scanBooks(set:BookSet,signal:AbortSignal,preserve=new Set<
   signal.throwIfAborted();
   scan.units=[...map.values()];
   return scan;
+}
+
+export interface InitVarCollection {
+  entries:InitVarRawEntry[];
+  books:string[];
+  errors:string[];
+}
+
+/** Collect all enabled and disabled [InitVar] entries from selected books (falling back to embedded book if none found). */
+export async function collectInitVarEntries(set:BookSet,signal?:AbortSignal):Promise<InitVarCollection>{
+  const entries:InitVarRawEntry[]=[];
+  const books:string[]=[];
+  const errors:string[]=[];
+  const seenHash=new Set<string>();
+
+  const scanList=async(list:Book[])=>{
+    for(const book of list){
+      signal?.throwIfAborted();
+      let raw:unknown;
+      try{
+        raw=book.embedded??(await set.load(book.name))?.entries;
+        if(!raw||typeof raw!=='object')throw Error();
+      }catch{errors.push(book.name);continue;}
+      let hit=false;
+      for(const [k,v] of Object.entries(raw)){
+        const e=v as any;
+        if(!e||typeof e!=='object')continue;
+        const uid=String(e.uid??e.id??k);
+        const title=String(e.comment||e.name||'').slice(0,100);
+        const content=typeof e.content==='string'?e.content.replace(/\r\n?/g,'\n').trim():'';
+        if(!content||!isInitVarEntry(title,content))continue;
+        const h=sha256(content);
+        if(seenHash.has(h))continue;
+        seenHash.add(h);
+        hit=true;
+        entries.push({book:book.name,uid,title,content,disabled:!!(e.disable||e.enabled===false)});
+      }
+      if(hit&&!books.includes(book.name))books.push(book.name);
+    }
+  };
+
+  await scanList(set.books.filter(b=>b.selected&&b.role!=='角色卡'));
+  if(!entries.length){
+    await scanList(set.books.filter(b=>!b.selected&&!!b.embedded&&b.role==='内嵌'));
+  }
+  return {entries,books,errors};
 }

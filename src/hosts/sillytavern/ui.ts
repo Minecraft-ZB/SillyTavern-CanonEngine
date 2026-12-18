@@ -147,7 +147,7 @@ export function mountUi(engine: CanonEngine, host: StHost, settings: typeof getS
   mountStatus();
   mountTopButton();
   overview?.destroy();
-  overview=memoryBinding()?mountOverview(E,(target)=>openWorkshop(H,E,getSettings,true,target,()=>openGraph(),workshopOpts()),()=>host.cardBridge?.(),()=>openCardBridge(H,E,getSettings,refreshUi),
+  overview=memoryBinding()?mountOverview(E,(target?:{account?:boolean;item?:string;tab?:number;holds?:boolean})=>openWorkshop(H,E,getSettings,true,target,()=>openGraph(),workshopOpts()),()=>host.cardBridge?.(),()=>openCardBridge(H,E,getSettings,refreshUi),
     ()=>{const saved=E.campaign();return saved?readAssetReference(ctx(),saved):undefined;},
     {graph:opts=>graphPanel?.openAt(opts),order:()=>openOriginalOrder(E,q=>graphPanel?.openAt({mode:'pack',panel:'overview',query:q}))}):undefined;
   inspector = createInspector({

@@ -120,7 +120,7 @@ const esc = (v: unknown) =>
     .replaceAll("'", '&#39;');
 
 const MVU_PROTECT_RE =
-  /\[InitVar\]|\bstat_data\b|\bgetMvuData\b|\bsetMvuData\b|<\s*\/?\s*(?:UpdateVariable|JSONPatch|StatusPlaceHolder|StatusBar|status_current_variable)\b/i;
+  /\[InitVar\]|\bstat_data\b|\bgetMvuData\b|\bsetMvuData\b|<\s*\/?\s*(?:UpdateVariable|JSONPatch|StatusPlaceHolder|StatusBar|status_current_variable|initvar)\b/i;
 
 const MECHANISM_TITLE_RE =
   /initvar|mvu[_ -]?(?:update|plot|init)|变量更新|变量列表|变量初始化|变量结构|变量格式|状态栏|行动选项|文风|写作风格|叙事风格|排版规则|格式规范|\b(?:status[ _-]?(?:bar|panel|hud|window|box|display|block|widget|format|template|tag|var|variable|update|schema|ui|placeholder)|player[ _-]?status|hud[ _-]?status|(?:action|choice|option|reply)[ _-]?selection|selection[ _-]?(?:bar|panel|menu|box|list|options?|choices?|prompt|format|rules?|tag|ui)|writing[ _-]?style|narrative[ _-]?style|prose[ _-]?style|output[ _-]?format|format(?:ting)?[ _-]?rules?)\b/i;

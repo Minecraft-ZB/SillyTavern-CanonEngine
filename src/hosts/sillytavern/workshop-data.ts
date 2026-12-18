@@ -1,4 +1,4 @@
-import { promptExample, promptStages, playerVoice, validNote, type PromptMode, type PromptStage, assetGuide, assetState, recheckBatch, type AssetActor, type AssetBatch } from '../../core';
+import { promptExample, promptStages, playerVoice, validNote, type PromptMode, type PromptStage, assetGuide, assetState, debtParties, recheckBatch, type AssetActor, type AssetBatch } from '../../core';
 import {playerIdentitySource,authority,visibleLedger,guardLedger,type CardBridge} from '../../core';
 import { DEFAULT_SETTINGS, LOCAL_LORE_MUTE_REASON, deepClone, fixedDate, interpretationsFor, newId, textHash, type CampaignData, type CanonEngine,
   type EngineSettings, type LedgerRecord, type LoreEntry, type SourceEntry, type WorldOverride } from '../../core';
@@ -115,16 +115,30 @@ export function library(engine:CanonEngine,entries:SourceEntry[],lore:LoreEntry[
     (c.assetJournal??=[]).push(batch);
   });
   field(book,'玩家编号',player||'未绑定');
-  field(book,'使用说明','仅提交一项编辑，操作填 JSON 数组，每项用 op 指定操作，最多24项。owner 和 target 用资产主体编号，item、inside、account、dest、debt 用资产记录的 id。kind 可选 item、container、property。count 数量默认1，转交和消耗默认整组。move 填 inside 或 location，随身表示取回。amount 为本次总额，最多两位小数，open 必须有余额证据。known 为其他知情者编号数组。每项可用 note 标注楼层依据。先查资产和资产流水，禁止重复入账、凭空补钱或把计划当成成交。');
+  field(book,'使用说明','仅提交一项编辑，操作填 JSON 数组，每项用 op 指定操作，最多24项。owner 和 target 用资产主体编号，item、inside、account、dest、debt、hold 用资产记录的 id（同批借贷的 account/dest 可用 @索引 指向更早的 open）。kind 可选 item、container、property。count 数量默认1，转交、暂扣和消耗默认整组。move 填 inside 或 location，随身表示取回。amount 为本次总额，最多两位小数且为正数，open 必须有余额证据。known 为其他知情者编号数组。reason 限100字，terms 限200字。每项可用 note 标注楼层依据。先查资产和资产流水，禁止重复入账、凭空补钱或把计划当成成交。');
   field(book,'操作及参数',assetGuide);
-  field(book,'交易补充','buy 是向外部购买，sell 的 account 是卖家收款账户、dest 是买家付款账户。特殊物品可填 unique 唯一编号，普通物品不用填。');
+  field(book,'交易补充','buy 是向外部购买，sell 的 account 是卖家收款账户、dest 是买家付款账户。特殊物品可填 unique 唯一编号，普通物品不用填。押金、托管、在途转账或待签收物品用 hold_money/hold_item 冻结，签收用 settle_hold，拒收退回用 cancel_hold。借出给他人或外部用 loan，向银行/组织等外部借入或记存量欠款/赊账用 borrow（mode=existing 不动余额，可附 terms 条款），减免核销用 forgive，禁止伪造不存在的外部账户。');
   field(book,'最近流水',balances.history.slice(-5).reverse().map(h=>'#'+h.floor+' · '+h.people.map(name).join(' → ')+' · '+h.text));
-  field(book,'已登记',{物品:balances.items.length,账户:balances.accounts.length,借款:balances.debts.length,流水:balances.history.length,暂停:balances.issues});
+  field(book,'已登记',{物品:balances.items.length,账户:balances.accounts.length,暂扣:balances.holds.filter(h=>h.status==='open').length,借款:balances.debts.length,流水:balances.history.length,暂停:balances.issues});
   for(const actor of actors)field(sheet(sheets,'owner/'+actor.id,'资产主体',actor.name),'主体',actor);
-  for(const x of [...balances.items,...balances.accounts,...balances.debts]){
-    const title='owner' in x?name(x.owner)+' · '+x.name+('holder' in x&&x.owner!==x.holder?' · '+name(x.holder)+'持有':''):
-      '借款 · '+[x.from,x.to].map(id=>name(balances.accounts.find(a=>a.id===id)!.owner)).join(' → ');
+  for(const x of balances.items){
+    const title=name(x.owner)+' · '+x.name+(x.owner!==x.holder?' · '+name(x.holder)+'持有':'');
     field(sheet(sheets,'asset/'+x.id,'资产',title),'记录（cents 和 remaining 单位为百分之一）',x);
+  }
+  for(const x of balances.accounts){
+    field(sheet(sheets,'asset/'+x.id,'资产',name(x.owner)+' · '+x.name),'记录（cents 和 remaining 单位为百分之一）',x);
+  }
+  for(const x of balances.debts){
+    const p=debtParties(balances,x,name);
+    const title='借款 · '+p.lenderName+' → '+p.borrowerName+(p.isExternal?'（外部）':'');
+    field(sheet(sheets,'asset/'+x.id,'资产',title),'记录（cents 和 remaining 单位为百分之一）',x);
+  }
+  for(const h of balances.holds){
+    const st=h.status==='open'?'进行中':h.status==='settled'?'已结算':'已退回';
+    const title=h.kind==='money'
+      ?'暂扣资金 · '+name(h.owner)+' · '+h.currency+'（'+st+'）'
+      :'暂扣物品 · '+name(h.owner)+' · '+h.name+'（'+st+'）';
+    field(sheet(sheets,'asset/'+h.id,'资产',title),'记录（cents 和 remaining 单位为百分之一）',h);
   }
   for(const x of balances.history.slice().reverse())
     field(sheet(sheets,'asset/'+x.id,'资产流水','#'+x.floor+' · '+x.people.map(name).join(' → ')+' · '+x.text),'流水',x);

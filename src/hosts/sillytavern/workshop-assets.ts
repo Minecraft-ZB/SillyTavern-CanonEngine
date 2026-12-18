@@ -29,8 +29,8 @@ export function assetWish(actor:AssetActor,task:AssetTask){
   };
   return '【'+tasks[task]+'】'+actor.name+'。'+scope[task]+'先核对归属和已有记录。只为确定的差异提交一批资产提案，每笔 note 标明楼层。未知数量、币种、余额或归属请单独列出，不猜测。';
 }
-const inventory=/持有金|行囊|背包|当前服装|随身物品|物品栏|装备|库存|账户|现金|钱包|余额|存款|财产|资产|负债|借款|inventory|equipment|balance|wallet/i;
-const trade=/获得|收入|支付|花费|归还|赠送|交给|转账|购买|卖出|收下|借出|借入|丢失|消耗|买下|入账|结账|扣除|收款|拾取|交付|换上|穿上|取下|收起|买了|还给|交还/;
+const inventory=/持有金|行囊|背包|当前服装|随身物品|物品栏|装备|库存|账户|现金|钱包|余额|存款|财产|资产|负债|借款|欠款|借贷|暂扣|押金|托管|抵押|贷款|分期|利息|赊账|条款|inventory|equipment|balance|wallet|escrow|hold|debt|deposit|loan/i;
+const trade=/获得|收入|支付|花费|归还|赠送|交给|转账|购买|卖出|收下|借出|借入|丢失|消耗|买下|入账|结账|扣除|收款|拾取|交付|换上|穿上|取下|收起|买了|还给|交还|暂扣|冻结|托管|签收|结算|拒收|退回|退款|赊账|还款|核销|减免|免除|借贷|包裹|汇款|escrow|refund|forgive|repay|borrow/i;
 const hidden=/<(think(?:ing)?|analysis|[a-z_]+_driver|[a-z_]+_protocol|bbi_image|selection|options|lore_search|memory_log|wlog|npc_log)\b[^>]*>[\s\S]*?<\/\1\s*>/gi;
 const statusPattern=/<(status|player_status|state|inventory|equipment|assets|背包|状态栏)(?=[\s>])[^>]*>[\s\S]*?<\/\1\s*>/gi;
 
@@ -94,7 +94,7 @@ export function locateAssets(entries:SourceEntry[],actor:AssetActor,mode:AssetTa
 
 export function assetInquiry(draft:Draft,wish:string,pins:string[],alias=''){
   const task=(Object.keys(tasks) as AssetTask[]).find(k=>wish.startsWith('【'+tasks[k]+'】'));
-  if(!task&&!pins.includes('assets')&&!inventory.test(wish)&&!/物品|行李|收支|装备|资金|记账/.test(wish))return;
+  if(!task&&!pins.includes('assets')&&!inventory.test(wish)&&!/物品|行李|收支|装备|资金|记账|暂扣|托管|借贷|欠款|核销/.test(wish))return;
   const picked=draft.actors.find(a=>pins.includes('owner/'+a.id));
   const actor=picked||draft.actors.find(a=>a.local&&wish.includes(a.name))||draft.actors.find(a=>a.player);
   if(!actor)return;
@@ -103,9 +103,11 @@ export function assetInquiry(draft:Draft,wish:string,pins:string[],alias=''){
   const state=visibleLedger(assetState(draft.data),draft.bridge,draft.actors.find(a=>a.player)?.id,draft.identitySource),id=actor.id;
   const items=state.items.filter(a=>a.owner===id||a.holder===id);
   const accounts=state.accounts.filter(a=>a.owner===id);
-  const debts=state.debts.filter(d=>d.remaining&&accounts.some(a=>a.id===d.from||a.id===d.to));
+  const accountIds=new Set(accounts.map(a=>a.id));
+  const debts=state.debts.filter(d=>d.remaining&&(accountIds.has(d.from)||accountIds.has(d.to)||d.external?.actorId===id));
+  const holds=state.holds.filter(h=>h.status==='open'&&(h.owner===id||h.target===id||(h.kind==='money'&&(accountIds.has(h.account)||(!!h.dest&&accountIds.has(h.dest))))));
   const history=state.history.filter(h=>h.people.includes(id)).slice(-6).reverse();
-  const records=[...accounts,...debts,...items,...history];
+  const records=[...accounts,...holds,...debts,...items,...history];
   const selected:typeof records=[];
   let size=0;
   for(const row of records){
@@ -113,7 +115,7 @@ export function assetInquiry(draft:Draft,wish:string,pins:string[],alias=''){
     if(size+s.length>4200)break;
     size+=s.length;selected.push(row);
   }
-  const facts={任务:tasks[mode],主体:actor,...(authority(draft.bridge)?{禁止重复登记:authority(draft.bridge)}:{}),本局已登记:{物品:items.length,账户:accounts.length,借款:debts.length,最近流水:history.length},
+  const facts={任务:tasks[mode],主体:actor,...(authority(draft.bridge)?{禁止重复登记:authority(draft.bridge)}:{}),本局已登记:{物品:items.length,账户:accounts.length,暂扣:holds.length,借款:debts.length,最近流水:history.length},
     记录节选_金额单位为百分之一:selected,记录有省略:records.length>selected.length,
     已扫描楼层:located.scanned,候选有省略:located.partial,候选依据:located.rows};
   const detail='已扫描 '+located.scanned+' 层，定位 '+located.rows.length+' 段候选依据'+
