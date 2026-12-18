@@ -30,7 +30,8 @@ const errors:Record<string,string>={
   model:'服务器找不到相同的模型或密钥。请检查已保存的连接、模型和解析专线。需要浏览器预设或代理的连接请取消勾选后台运行。',
   busy:'本卡已有任务，请查看服务器进度。',
   size:'本轮原文过长，请减少本轮组数。',invalid:'任务内容校验未通过，请刷新进度后重新扫描。',
-  credential:'资料中可能包含密钥，请检查前置文字。',budget:'已到保护线，请先核对费用。'
+  credential:'资料中可能包含密钥，请检查前置文字。',budget:'已到保护线，请先核对费用。',
+  host_unsupported:'当前为原版 SillyTavern，暂不支持 Luker 服务端后台任务。请取消勾选上方「交给酒馆服务器运行」，改用网页端世界解析中心继续处理。'
 };
 const offline='无法确认服务器状态。任务可能仍在运行，请先查看服务器进度，避免重复发送。';
 export const backgroundNotice='服务器将暂存本轮选中的原文和解析指令，任务结束后移除任务原文，保留结果和引文。收到接单提示后可关闭网页。已发请求可能计费。';
@@ -95,16 +96,17 @@ export function background(dialog:HTMLDialogElement,owner:string,space:string,va
   async function request(action:string,extra:object={}){
     if(!valid()||owner!==account())throw Error('请重新打开当前卡。');
     clearTimeout(timer);const current=++seq;
-    let data,response;
+    let data:any,response;
     try{
       response=await fetch('/api/plugins/canon-memory/jobs',{method:'POST',headers:ctx().getRequestHeaders(),credentials:'same-origin',
         cache:'no-store',redirect:'error',signal:AbortSignal.timeout(25000),body:JSON.stringify({space,action,...extra})});
-      data=await response.json();
+      try{data=await response.json();}catch{data=undefined;}
       if(!response.ok||data?.version!==1)throw Error();
       if(valid()&&current===seq)show(data);
       return data as Result;
     }catch{
-      const message=errors[data?.error]||offline;
+      const serverMsg=typeof data?.message==='string'&&data.message.trim()?data.message.trim():'';
+      const message=serverMsg||errors[data?.error]||offline;
       if(valid()&&current===seq){warning.hidden=false;warning.textContent=message;}
       throw Error(message);
     }finally{

@@ -46,8 +46,9 @@ describe('ordered original story evidence', () => {
     ['untrusted step id', g => { g.orderStepIds = ['s1']; g.evaluation.step_enactments![0].step_id = 's1'; }],
     ['no enactment', g => { delete g.evaluation.step_enactments; }],
     ['ambiguous ref', g => { g.evaluation.occurrences[1].ref = 'o1'; }],
-    ['different occurrence', g => { g.evaluation.step_enactments![0].occurrence_ref = 'o2'; }],
-    ['unrelated quote from same scene', g => { g.evaluation.step_enactments![0].quote = '海面上风平浪静。'; }],
+    ['missing occurrence ref', g => { g.evaluation.step_enactments![0].occurrence_ref = 'o_missing'; }],
+    ['quote not in text', g => { g.evaluation.step_enactments![0].quote = '完全不存在于正文的引文'; }],
+    ['punctuation-only quote', g => { g.text += '……'; g.evaluation.step_enactments![0].quote = '……'; }],
     ['only user intent', g => { g.userText = quote; g.text = '海面上风平浪静。'; }],
     ['stitched evidence omitting a negation', g => {
       g.text = '旧钟楼的大门并没有打开。';
@@ -60,7 +61,6 @@ describe('ordered original story evidence', () => {
     ['earlier event', g => { g.evaluation.occurrences[0].time = { ...at(0, 9), precision: 'minute' }; }],
     ['intervention', g => { g.evaluation.occurrences[0].origin = 'intervention'; }],
     ['incomplete', g => { g.evaluation.occurrences[0].disposition = 'ongoing'; }],
-    ['deviation', g => { g.evaluation.occurrences[0].disposition = 'diverged'; }],
     ['rejected candidate', g => { g.evaluation.decision = 'repair'; }],
   ];
   it.each(noEvidence)('keeps progress unchanged for %s', (_, mutate) => {
@@ -69,6 +69,15 @@ describe('ordered original story evidence', () => {
     const result = runGate(input);
     expect(result.records.flatMap(r => r.orderStepIds ?? [])).toEqual([]);
     expect(result.enactedSteps).toEqual([]);
+  });
+
+  it('accepts diverged completions and any valid contiguous verbatim quote from candidate text', () => {
+    const input = gateInput();
+    input.evaluation.occurrences[0].disposition = 'diverged';
+    input.evaluation.step_enactments![0].quote = '大门已经打开';
+    const result = runGate(input);
+    expect(result.violations).toEqual([]);
+    expect(result.records.find(r => r.occurrences?.[0].title === '钟楼开门')?.orderStepIds).toEqual([step_id]);
   });
 
   it('keeps normal plan steps separate even when the same occurrence proves both', () => {

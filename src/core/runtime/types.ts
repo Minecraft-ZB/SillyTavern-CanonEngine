@@ -4,7 +4,7 @@ import type { CanonPack, FactDelta, FactValue, Id, LedgerRecord, NatureVersion, 
 export const STORAGE_VERSION = 1;
 /** Release version: shown to users, and written into campaigns and backups as the version that made them (kept equal
  *  to package.json/manifest.json by a unit test). */
-export const ENGINE_RELEASE = '1.90.0';
+export const ENGINE_RELEASE = '1.91.0';
 
 export type RecordDraft = Omit<LedgerRecord, 'sequence' | 'branchId' | 'commitId'>;
 
@@ -240,6 +240,10 @@ export interface OriginalOrder {
   version:1; ids:string[]; startId:string;
   /** A fresh key when the user deliberately rewinds to a previously enacted step. */
   restart?:string;
+  /** Beat IDs explicitly marked completed by the user or AI workshop (reversible). */
+  manualDone?:string[];
+  /** Beat IDs explicitly skipped by the user or AI workshop (not counted as completed, reversible). */
+  manualSkipped?:string[];
 }
 export interface CampaignData {
   /** Display-only corrections. Never part of replay, story progress or model prompts. */

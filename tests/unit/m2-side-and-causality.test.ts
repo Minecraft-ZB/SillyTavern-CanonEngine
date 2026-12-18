@@ -259,7 +259,7 @@ describe('M2 independent side lines, strongly typed causal edges and state propa
     expect(grouped[1].title).toBe('春日庆典');
   });
 
-  it('gate allows diverged and substring quote for side: steps while keeping order: strict', () => {
+  it('gate allows diverged and contiguous substring quote for both order: and side: steps', () => {
     const pack = load(demoRaw());
     const state = emptyState(pack);
     const index = new WorldIndex(pack, state);
@@ -308,7 +308,7 @@ describe('M2 independent side lines, strongly typed causal edges and state propa
       },
     });
     expect(res.enactedSteps).toEqual([]);
-    expect(res.records.flatMap((r) => r.orderStepIds || [])).toEqual([]);
+    expect(res.records.flatMap((r) => r.orderStepIds || [])).toEqual([orderId]);
     expect(res.records.flatMap((r) => r.sideStepIds || [])).toEqual([sideId]);
   });
 

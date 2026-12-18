@@ -5,8 +5,10 @@ export const workshopStyle=`
 #ce-workshop::backdrop{background:#070c14bd;backdrop-filter:blur(4px)}
 #ce-workshop *{box-sizing:border-box;min-width:0;text-shadow:none;overflow-wrap:anywhere}
 #ce-workshop :is(button,select,input,textarea){margin:0;padding:9px 12px;border:1px solid var(--ce-line);background:var(--ce-raised);color:var(--ink);border-radius:9px;box-shadow:none;font:inherit;line-height:1.5;min-height:40px;cursor:pointer;white-space:normal}
+#ce-workshop select{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
 #ce-workshop .top button{display:inline-flex;align-items:center;justify-content:center;min-width:42px;min-height:42px}
 #ce-workshop .top button:is([data-act=close],[data-act=refresh]){background:transparent;padding:6px}
+#ce-workshop .top-nav,#ce-workshop .top-sys{display:flex;align-items:center;gap:8px;flex:none}
 #ce-workshop [data-danger=yes]{background:var(--ce-error);color:var(--ce-bad)}
 #ce-workshop .brand span{white-space:nowrap}
 #ce-workshop .list .item b{font-variant-numeric:tabular-nums}
@@ -22,8 +24,8 @@ export const workshopStyle=`
 #ce-workshop .spread{justify-content:space-between}
 #ce-workshop .quiet{color:var(--soft);font-size:12px}
 #ce-workshop .accent{color:var(--green)}
-#ce-workshop .top{padding:12px 18px;border-bottom:1px solid var(--line);background:var(--ce-panel)}
-#ce-workshop .brand{display:flex;align-items:center;gap:11px;font-weight:700;font-size:18px}
+#ce-workshop .top{display:flex;align-items:center;gap:8px;padding:12px 18px;border-bottom:1px solid var(--line);background:var(--ce-panel)}
+#ce-workshop .brand{display:flex;align-items:center;gap:11px;font-weight:700;font-size:18px;margin-right:auto}
 #ce-workshop .brand svg{color:var(--green);width:26px;height:26px}
 #ce-workshop .brand small{border-left:1px solid var(--ce-line);padding-left:12px;font-weight:400}
 #ce-workshop .hint{padding:8px 20px;color:var(--soft);background:var(--ce-card);border-bottom:1px solid var(--line);max-height:16dvh;overflow:auto}
@@ -43,7 +45,7 @@ export const workshopStyle=`
   linear-gradient(135deg,var(--green) 50%,transparent 51%) right 9px center/5px 5px no-repeat var(--ce-raised)}
 #ce-workshop .modelbar select:last-child{width:96px}
 #ce-workshop .sessions{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;padding:3px 14px 11px;background:var(--ce-panel);border-bottom:1px solid var(--line)}
-#ce-workshop .sessions select{width:100%;text-overflow:ellipsis;min-width:0}
+#ce-workshop .sessions select{width:100%;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:38px;line-height:1.25}
 #ce-workshop .sessions :is(select,button){font-size:13px;padding:6px 9px;min-height:38px}
 #ce-workshop [data-history-error]{color:#ffd0c9;padding:6px 12px;background:#402935}
 #ce-workshop .chattext{overflow-wrap:anywhere}
@@ -86,6 +88,9 @@ export const workshopStyle=`
 #ce-workshop .editfield .row{margin-bottom:5px}
 #ce-workshop .tabs{display:none}
 #ce-workshop .choice{margin-top:10px;display:block;text-align:left;width:100%;color:var(--ce-accent)}
+#ce-workshop .modelbar.is-focused select{border-color:var(--green);box-shadow:0 0 0 2px rgba(184,181,255,.35)}
+#ce-workshop .ce-err-card,#ce-workshop .ce-empty-state{margin:0 0 12px;max-width:100%}
+#ce-workshop .ce-err-card button,#ce-workshop .ce-empty-state button{min-height:38px}
 #ce-workshop [hidden]{display:none!important}
 @media(max-height:610px){
  #ce-workshop .approval{padding:7px 10px 9px}
@@ -98,13 +103,13 @@ export const workshopStyle=`
  #ce-workshop .approval-note{margin:0}
 }
 @media(max-width:1000px),(max-height:540px){
- #ce-workshop .top{padding:9px 12px;flex-wrap:nowrap}
- #ce-workshop .brand{font-size:16px;gap:6px}
+ #ce-workshop .top{padding:8px 10px;gap:6px;flex-wrap:nowrap}
+ #ce-workshop .brand{font-size:15px;gap:6px}
  #ce-workshop .brand small,#ce-workshop .brand svg{display:none}
- #ce-workshop .top button{padding:7px;font-size:13px;min-height:44px;min-width:44px}
- #ce-workshop .top .row{flex-wrap:nowrap}
+ #ce-workshop .top button{padding:6px 8px;font-size:13px;min-height:44px;min-width:42px}
+ #ce-workshop .top-nav,#ce-workshop .top-sys{gap:5px}
  #ce-workshop .sessions :is(select,button),#ce-workshop .modelbar select{min-height:44px}
- #ce-workshop .sessions select,#ce-workshop .modelbar select{font-size:16px}
+ #ce-workshop .sessions select,#ce-workshop .modelbar select{font-size:15px;height:44px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
  #ce-workshop .modelbar select:last-child{width:110px}
  #ce-workshop .top button .ce-symbol{display:block;width:20px;height:20px}
  #ce-workshop .tabs{display:grid;grid-template-columns:repeat(3,1fr);border-bottom:1px solid var(--line)}
@@ -123,5 +128,13 @@ export const workshopStyle=`
  #ce-workshop button{min-height:44px}
  #ce-workshop .pill{min-height:40px}
 }
-@media(max-height:540px){#ce-workshop .top,#ce-workshop .pad,#ce-workshop .dock,#ce-workshop .modelbar,#ce-workshop .sessions{padding-block:4px}#ce-workshop .dock textarea{min-height:45px;height:52px}#ce-workshop .dock{max-height:62%}#ce-workshop .dock .row{margin-top:2px!important}#ce-workshop .modelbar select{min-height:33px}#ce-workshop .pane:nth-child(2){overflow:auto}#ce-workshop [data-thread]{min-height:125px}#ce-workshop .dock{flex-shrink:0}}
+@media(max-width:640px){
+ #ce-workshop .top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 8px;padding:7px 10px}
+ #ce-workshop .brand{grid-column:1;grid-row:1;margin-right:0}
+ #ce-workshop .top-sys{grid-column:2;grid-row:1;gap:4px}
+ #ce-workshop .top-sys button{min-height:40px;min-width:40px;padding:5px}
+ #ce-workshop .top-nav{grid-column:1/-1;grid-row:2;flex-wrap:wrap;gap:5px}
+ #ce-workshop .top-nav button{flex:1 1 auto;min-height:36px;min-width:0;padding:5px 7px;font-size:12.5px;white-space:nowrap}
+}
+@media(max-height:540px){#ce-workshop .top,#ce-workshop .pad,#ce-workshop .dock,#ce-workshop .modelbar,#ce-workshop .sessions{padding-block:4px}#ce-workshop .dock textarea{min-height:45px;height:52px}#ce-workshop .dock{max-height:62%}#ce-workshop .dock .row{margin-top:2px!important}#ce-workshop .modelbar select,#ce-workshop .sessions select{min-height:33px;height:33px}#ce-workshop .pane:nth-child(2){overflow:auto}#ce-workshop [data-thread]{min-height:125px}#ce-workshop .dock{flex-shrink:0}}
 `;

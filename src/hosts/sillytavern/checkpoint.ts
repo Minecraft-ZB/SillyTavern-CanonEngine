@@ -173,12 +173,28 @@ function candidates(lanes:Lane[]){
 function titles(lanes:Lane[]){
   return lanes.flatMap(l=>l.rows.map(r=>(l.actor||'本局')+' · 账本 '+r.seq+' · '+r.title)).join('\n');
 }
+export interface AtlasCountSummary {
+  entities?: number;
+  events?: number;
+  settings?: number;
+  relations?: number;
+  hints?: number;
+  total?: number;
+}
+export interface HttpError extends Error {
+  status?: number;
+  code?: string;
+  serverMessage?: string;
+  current?: AtlasCountSummary;
+  incoming?: AtlasCountSummary;
+  data?: Record<string, unknown>;
+}
 class AssetIndexError extends Error {}
 function dbError(e:unknown){
   const reason=(e as Error)?.message||'';
   if(e instanceof AssetIndexError)return reason;
-  if(reason==='HTTP 409')return '资产规则版本不一致，请同步更新工作台和酒馆服务端插件并重启酒馆（HTTP 409）';
-  return reason==='stale'?'分支、存档版本、记录校验或命中集合不一致':(e as Error)?.name==='AbortError'?'等待数据库超过 4 秒或操作被取消':/^HTTP \d+$/.test(reason)?reason:'数据库连接或核对失败';
+  if((e as HttpError)?.status===409||/^HTTP 409\b/.test(reason))return '资产规则版本不一致，请同步更新工作台和酒馆服务端插件并重启酒馆（HTTP 409）';
+  return reason==='stale'?'分支、存档版本、记录校验或命中集合不一致':(e as Error)?.name==='AbortError'?'等待数据库超过 4 秒或操作被取消':/^HTTP \d+\b/.test(reason)?reason:'数据库连接或核对失败';
 }
 
 export function matches(host: StHost) {
@@ -289,7 +305,27 @@ export async function post(path:string, signal:AbortSignal, body?:unknown,rawToo
     headers:ctx().getRequestHeaders({omitContentType:body === undefined}),
     body:body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!response.ok) throw Error('HTTP '+response.status);
+  if (!response.ok) {
+    let parsed: Record<string, unknown> | undefined;
+    try {
+      const raw = await response.text();
+      if (raw) {
+        const v = JSON.parse(raw);
+        if (v && typeof v === 'object' && !Array.isArray(v)) parsed = v as Record<string, unknown>;
+      }
+    } catch { /* non-JSON error body */ }
+    const code = typeof parsed?.error === 'string' && parsed.error.trim() ? parsed.error.trim() : undefined;
+    const serverMessage = typeof parsed?.message === 'string' && parsed.message.trim() ? parsed.message.trim() : undefined;
+    const isCounts = (v: unknown): v is AtlasCountSummary => !!v && typeof v === 'object' && !Array.isArray(v);
+    const err = new Error('HTTP ' + response.status + (serverMessage ? ' · ' + serverMessage : '')) as HttpError;
+    err.status = response.status;
+    if (code) err.code = code;
+    if (serverMessage) err.serverMessage = serverMessage;
+    if (isCounts(parsed?.current)) err.current = parsed.current;
+    if (isCounts(parsed?.incoming)) err.incoming = parsed.incoming;
+    if (parsed) err.data = parsed;
+    throw err;
+  }
   // Explicit workshop tools belong to this request, not to the host's
   // non-streaming story formatter installed on Response.json().
   const data = rawTools ? JSON.parse(await response.text()) : await response.json();
@@ -386,7 +422,7 @@ async function recall(host:StHost, engine:CanonEngine, input:LiveInput, mode:Run
     if(mode==='live'&&db&&!run.error&&!run.lanes.some(l=>l.error||l.skipped)){
       const keep=new Set(run.lanes.flatMap(l=>l.selected.map(r=>r.id)));
       for(const e of run.parents||[])keep.add(e.id);
-      for(const lane of lanes)for(const r of lane.rows)keep.add(r.id);
+      for(const lane of deferred)for(const r of lane.rows)keep.add(r.id);
       const newest=[...input.index.state.occurrences.values()].sort((a,b)=>b.seq-a.seq).slice(0,10);
       for(const e of newest)keep.add(e.occurrenceId);
       run.savings=new Map();
@@ -401,7 +437,7 @@ async function recall(host:StHost, engine:CanonEngine, input:LiveInput, mode:Run
   } catch(e) {
     run.note = '';
     run.error = ac.signal.aborted ? '取消或超过 35 秒' : e instanceof Error && e.message==='stale' ?
-      '对话已变化，结果作废' : run.phase+'失败'+(e instanceof Error && /^HTTP \d+$/.test(e.message)?' · '+e.message:'');
+      '对话已变化，结果作废' : run.phase+'失败'+(e instanceof Error && /^HTTP \d+\b/.test(e.message)?' · '+e.message:'');
     if(pending)pending('fallback',run.error);else record?.add('recall','fallback',run.error);
     return '';
   } finally {

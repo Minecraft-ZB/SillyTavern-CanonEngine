@@ -40,14 +40,33 @@ function makeFakeDb() {
   const query = async (sql: string, params: any[] = []) => {
     const q = sql.replace(/\s+/g, ' ').trim();
     if (q === 'BEGIN' || q === 'COMMIT' || q === 'ROLLBACK' || q.startsWith('CREATE TABLE')) return { rows: [], rowCount: 0 };
+    if (q.includes("to_regclass('ce.atlas_job')")) {
+      return { rows: [{ tbl: 'ce.atlas_job' }], rowCount: 1 };
+    }
     if (q.startsWith('SELECT j.owner,j.space FROM ce.atlas_job j')) {
+      const [currentBootId] = params;
       const now = Date.now();
       const rows: { owner: string; space: string }[] = [];
       for (const [k, j] of jobs.entries()) {
         const [owner, space] = k.split('\0');
         const h = heads.get(k);
         if (!h) continue;
-        if (['running', 'pausing', 'cancelling'].includes(j.state?.phase) && (h.expires === null || h.expires <= now)) {
+        const staleLease = h.expires === null || h.expires <= now;
+        const staleBoot = Boolean(currentBootId) && (j.state?.bootId || '') !== currentBootId;
+        if (['running', 'pausing', 'cancelling'].includes(j.state?.phase) && (staleLease || staleBoot)) {
+          rows.push({ owner, space });
+        }
+      }
+      return { rows, rowCount: rows.length };
+    }
+    if (q.startsWith('SELECT h.owner,h.space FROM ce.sync_head h LEFT JOIN ce.atlas_job j')) {
+      const live = new Set(['running', 'pausing', 'cancelling', 'paused']);
+      const rows: { owner: string; space: string }[] = [];
+      for (const [k, h] of heads.entries()) {
+        if (!h.holder?.startsWith('job:')) continue;
+        const j = jobs.get(k);
+        if (!j || !live.has(j.state?.phase || '')) {
+          const [owner, space] = k.split('\0');
           rows.push({ owner, space });
         }
       }
@@ -68,6 +87,16 @@ function makeFakeDb() {
       const busy = Boolean(h.holder?.startsWith('job:') || (h.expires !== null && h.expires > now));
       const seconds = h.expires !== null ? Math.max(0, Math.ceil((h.expires - now) / 1000)) : 0;
       return { rows: [{ rev: String(h.rev), holder: h.holder, busy, seconds, pending: structuredClone(h.pending), progress: structuredClone(h.progress) }], rowCount: 1 };
+    }
+    if (q.startsWith('UPDATE ce.sync_head SET holder=NULL,expires=NULL WHERE')) {
+      const h = heads.get(hk(params[0], params[1]))!;
+      h.holder = null; h.expires = null;
+      return { rows: [], rowCount: 1 };
+    }
+    if (q.startsWith('UPDATE ce.sync_head SET holder=$3,expires=NULL WHERE')) {
+      const h = heads.get(hk(params[0], params[1]))!;
+      h.holder = params[2]; h.expires = null;
+      return { rows: [], rowCount: 1 };
     }
     if (q.startsWith('UPDATE ce.sync_head SET holder=$3 WHERE')) {
       heads.get(hk(params[0], params[1]))!.holder = params[2];
@@ -321,10 +350,10 @@ describe('M1 atlas-pipeline, atlas-channel, and jobs', () => {
     expect(cache[u.hash].items[0].domain).toBe('plot_beat');
   });
 
-  it('startup self-recovery converts expired running/cancelling jobs to paused/cancelled and keeps active ones', async () => {
+  it('startup self-recovery converts expired and foreign-boot running/cancelling jobs immediately while preserving paused locks', async () => {
     const { registerJobs } = await import('../../server/canon-memory/jobs.mjs');
     const db = makeFakeDb();
-    const sRun = '1'.repeat(64), sCancel = '2'.repeat(64), sLive = '3'.repeat(64);
+    const sRun = '1'.repeat(64), sCancel = '2'.repeat(64), sForeign = '3'.repeat(64), sPaused = '5'.repeat(64);
     const past = Date.now() - 10_000, future = Date.now() + 60_000;
 
     db.heads.set(`alice\0${sRun}`, { rev: 5, holder: 'job:old-run', expires: past, pending: {}, progress: {} });
@@ -333,13 +362,19 @@ describe('M1 atlas-pipeline, atlas-channel, and jobs', () => {
     db.heads.set(`alice\0${sCancel}`, { rev: 5, holder: 'job:old-cancel', expires: past, pending: {}, progress: {} });
     db.jobs.set(`alice\0${sCancel}`, { state: { id: 'job_' + '2'.repeat(24), epoch: 1, phase: 'cancelling', kind: 'read', total: 2, done: 0, active: {}, updated: past }, plan: '{"x":1}' });
 
-    db.heads.set(`alice\0${sLive}`, { rev: 5, holder: 'job:live', expires: future, pending: {}, progress: {} });
-    db.jobs.set(`alice\0${sLive}`, { state: { id: 'job_' + '3'.repeat(24), epoch: 1, phase: 'running', kind: 'read', total: 2, done: 0, active: {}, updated: Date.now() }, plan: '{"x":1}' });
+    // Running job from a previous process with unexpired lease must still recover immediately via bootId mismatch.
+    db.heads.set(`alice\0${sForeign}`, { rev: 5, holder: 'job:prev-boot', expires: future, pending: {}, progress: {} });
+    db.jobs.set(`alice\0${sForeign}`, { state: { id: 'job_' + '3'.repeat(24), epoch: 1, bootId: 'prev-boot-id', phase: 'running', kind: 'read', total: 2, done: 0, active: {}, updated: Date.now() }, plan: '{"x":1}' });
+
+    // Legitimate paused job retains its lock across restarts.
+    db.heads.set(`alice\0${sPaused}`, { rev: 5, holder: 'job:legit-paused', expires: null, pending: {}, progress: {} });
+    db.jobs.set(`alice\0${sPaused}`, { state: { id: 'job_' + '5'.repeat(24), epoch: 2, phase: 'paused', kind: 'read', total: 2, done: 1, active: {}, updated: past }, plan: '{"x":1}' });
 
     const shutdown = registerJobs({ post() {} }, db, { owner: 'alice' }, async () => ({ pins: {}, senders: {} }));
     await waitFor(() =>
       db.jobs.get(`alice\0${sRun}`)!.state.phase === 'paused' &&
-      db.jobs.get(`alice\0${sCancel}`)!.state.phase === 'cancelled'
+      db.jobs.get(`alice\0${sCancel}`)!.state.phase === 'cancelled' &&
+      db.jobs.get(`alice\0${sForeign}`)!.state.phase === 'paused'
     );
 
     const rJob = db.jobs.get(`alice\0${sRun}`)!;
@@ -348,14 +383,23 @@ describe('M1 atlas-pipeline, atlas-channel, and jobs', () => {
     expect(rJob.plan).toBe('{"x":1}');
     expect(rHead.holder).not.toBe('job:old-run');
     expect(rHead.holder?.startsWith('job:')).toBe(true);
+    expect(rHead.expires).toBeNull();
 
     const cJob = db.jobs.get(`alice\0${sCancel}`)!;
     const cHead = db.heads.get(`alice\0${sCancel}`)!;
     expect(cJob.plan).toBeNull();
     expect(cHead.holder).toBeNull();
 
-    expect(db.jobs.get(`alice\0${sLive}`)!.state.phase).toBe('running');
-    expect(db.heads.get(`alice\0${sLive}`)!.holder).toBe('job:live');
+    const fJob = db.jobs.get(`alice\0${sForeign}`)!;
+    const fHead = db.heads.get(`alice\0${sForeign}`)!;
+    expect(fJob.state.phase).toBe('paused');
+    expect(fJob.state.epoch).toBe(2);
+    expect(fHead.holder).not.toBe('job:prev-boot');
+    expect(fHead.holder?.startsWith('job:')).toBe(true);
+    expect(fHead.expires).toBeNull();
+
+    expect(db.jobs.get(`alice\0${sPaused}`)!.state.phase).toBe('paused');
+    expect(db.heads.get(`alice\0${sPaused}`)!.holder).toBe('job:legit-paused');
     await shutdown();
   });
 

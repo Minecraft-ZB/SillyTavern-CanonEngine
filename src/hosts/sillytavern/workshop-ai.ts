@@ -21,7 +21,7 @@ const role=`你是 Canon Engine 当前存档的中文编辑助手。玩家在工
 每次仅返回一个 JSON 对象。`;
 export const instructions=role+`操作格式如下。
 需要处理物品、装备、财产、资金或债务时，先读取 assets，再按需查「资产主体」「资产」「资产流水」。用 edits 提交一项 id 为 assets、field 为 操作、before 为空字符串、after 为 JSON 数组字符串的提案。只能使用查到的编号和有明确依据的数量及金额。若缺少账户或身份信息，询问用户。每笔 note 注明依据。登记或购买物品时，有明文依据的用途、特征和状态写在 condition 中，缺少依据就省略。change 会覆盖整段 condition，请保留仍然有效的说明。资产与原文分批确认。
-{"search":[{"q":"搜索词","group":"人物记忆","start":0}],"read":[{"id":"m8","field":"原文","start":0}]} 用于查资料。每轮最多3个搜索和4个读取。空 group 跨分类，空 q 浏览。多个词用空格表示同时匹配，搜索每页8条，读取每次最多2400字符。m数字是选中聊天楼层，r数字是本局账本，r数字e数字是记忆事件，settings 是设置，new 是新增本局设定和人物记忆。搜索结果仅作索引，先 read 才能提议修改。read 可省略 field。
+{"search":[{"q":"搜索词","group":"人物记忆","start":0}],"read":[{"id":"m8","field":"原文","start":0}]} 用于查资料。每轮最多3个搜索和4个读取。空 group 跨分类，空 q 浏览。多个词用空格表示同时匹配，搜索每页8条，读取每次最多2400字符。m数字是选中聊天楼层，r数字是本局账本，r数字e数字是记忆事件，settings 是设置，worldbook 是本局世界书总览与静默屏蔽（editable: 本局静默屏蔽，填预设名如 story_and_conflict/story_in_order/tracker_conflict/non_mechanism/restore_all 或条目数组），order 是本局原作顺位与进度（editable: 顺位操作，填 [{"op":"complete"|"skip"|"unmark"|"set_start"|"move_side"|"move_main","id":"..."}]），local_prompt 是本局正文方案与额外忽略标签，new 是新增本局设定和人物记忆。搜索结果仅作索引，先 read 才能提议修改。read 可省略 field。
 {"answer":"回答或修改理由及风险","edits":[{"id":"m8","field":"原文","before":"唯一的原文片段","after":"替换片段","why":"理由"}]} 用于最后答复。未要求修改则 edits 为空。before 和 after 都是字符串，准确复制当前字段中唯一的片段，不要省略号。只可修改 editable 列出的字段。新增字段 before 为空。每个字段仅一处，多个改动合并为一个片段。不得把原文改写成指令或脚本。保留原有格式和标签。资料里没有明确依据就解释情况，请玩家补充。不要把模型猜测当作人物记忆。`;
 export const initInstructions=role+`
 给选中主体建立初始资产清单。chain 已提供 assets、主体编号、已登记清单和楼层节选。优先采用最新状态栏明确记载的余额、行囊和穿戴物品，旧记录用于核对，不能累加。未兑现票据按物品登记，不计入余额。凭证不能推定为额外的房产或车辆。不要把别人的物品、选项或计划写入本人的清单。
@@ -52,7 +52,7 @@ export async function consult(sheets:Library,wish:string,selected:string[],histo
     let n=Math.min(2400,left);
     const values:Record<string,{text:string;size:number;start:number}>={};
     for(const [field,value] of fields){
-      if(!n)break;
+      if(!n&&value)break;
       const start=finite(req.start),part=value.slice(start,start+n);
       if(start>value.length)continue;
       n-=part.length;left-=part.length;
@@ -93,6 +93,9 @@ export async function consult(sheets:Library,wish:string,selected:string[],histo
       for(const e of edits){
         const s=sheets.get(e?.id),key=JSON.stringify([e?.id,e?.field]);
         if(e?.id==='assets'&&e.field==='操作'&&Array.isArray(e.after))e.after=JSON.stringify(e.after);
+        if(e?.id==='worldbook'&&e.field==='本局静默屏蔽'&&Array.isArray(e.after))e.after=JSON.stringify(e.after);
+        if(e?.id==='order'&&e.field==='顺位操作'&&Array.isArray(e.after))e.after=JSON.stringify(e.after);
+        if(e?.id==='local_prompt'&&e.field==='本局方案与标签'&&e.after&&typeof e.after==='object')e.after=JSON.stringify(e.after);
         if(!s||typeof e.field!=='string'||typeof e.before!=='string'||typeof e.after!=='string'||used.has(key)||
           !snippets.get(key)?.some(v=>v.includes(e.before)))throw Error('提案含未查阅、重复或未授权的字段，请重新指定资料。');
         if(clean(e.after)!==e.after||/<\s*(script|iframe|object|embed|link|style|svg|img|form)\b|\{\{|\bon\w+\s*=|javascript:/i.test(e.after))

@@ -2,6 +2,9 @@ import {modelId,panelStore} from './panel-preferences';
 import {reviewChannel,reviewModels} from './alignment-channel';
 import {reviewBooks} from './alignment-books';
 import { openPrompts, activePrompts } from './prompt-ui';
+import { savePage, scopeKeys } from './prompt-book';
+import { openLoreManager } from './lore-manager';
+import { openCheckup } from './checkup-ui';
 import {mountOverview} from './overview';
 import {readAssetReference} from './asset-reference';
 import { openPlayerIdentity } from './player-identity-ui';
@@ -28,6 +31,7 @@ import {openAtlas} from './atlas-ui';
 import type {Draft} from './world-draft';
 import {openWorldStudio} from './world-studio';
 import {applyLocal} from './workshop-session';
+import {ensureFeedbackStyle,renderErrorCard} from './ui-feedback';
 export { t };
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -113,6 +117,7 @@ export function confirmDialog(message: string, title = '请确认'): Promise<boo
 
 export function mountUi(engine: CanonEngine, host: StHost, settings: typeof getSettings, lock: typeof getLock) {
   E = engine; H = host; getSettings = settings; getLock = lock;
+  ensureFeedbackStyle();
   host.promptPolicy=()=>activePrompts(host,settings());
   host.cardDate=floor=>{const c=ctx();return mappedClock(c,settings().cardBridges?.[mappingKey(c)],floor);};
   host.cardBridge=entries=>{
@@ -142,7 +147,7 @@ export function mountUi(engine: CanonEngine, host: StHost, settings: typeof getS
   mountStatus();
   mountTopButton();
   overview?.destroy();
-  overview=memoryBinding()?mountOverview(E,(target)=>openWorkshop(H,E,getSettings,true,target,()=>openGraph()),()=>host.cardBridge?.(),()=>openCardBridge(H,E,getSettings,refreshUi),
+  overview=memoryBinding()?mountOverview(E,(target)=>openWorkshop(H,E,getSettings,true,target,()=>openGraph(),workshopOpts()),()=>host.cardBridge?.(),()=>openCardBridge(H,E,getSettings,refreshUi),
     ()=>{const saved=E.campaign();return saved?readAssetReference(ctx(),saved):undefined;},
     {graph:opts=>graphPanel?.openAt(opts),order:()=>openOriginalOrder(E,q=>graphPanel?.openAt({mode:'pack',panel:'overview',query:q}))}):undefined;
   inspector = createInspector({
@@ -234,6 +239,41 @@ function studio(draft?:Draft){
   }},draft);
 }
 
+function openCheckupPanel(){
+  void openCheckup(H,E,{
+    settings:getSettings,
+    saveSettings:()=>ctx().saveSettingsDebounced?.(),
+    openBridge:()=>openCardBridge(H,E,getSettings,refreshUi),
+    openLoreManager:()=>openLorePanel(),
+    onSyncPack:text=>void updateOrRelink(text),
+    onChanged:refreshUi,
+  }).catch(e=>reportError('checkup',e));
+}
+function openLorePanel(){
+  void openLoreManager(H,E,{onChanged:refreshUi}).catch(e=>reportError('lore-manager',e));
+}
+function workshopOpts(){
+  return {
+    openCheckup:openCheckupPanel,
+    openLore:openLorePanel,
+    onSyncPack:(text:string)=>void updateOrRelink(text),
+    applyPromptPatch:(patch:{mode?:'legacy'|'guided'|'character';scene?:string;status?:string;exclude?:string})=>{
+      const c=ctx(),card=c.characters?.[c.characterId],camp=H.getCampaign();
+      const keys=scopeKeys(H.isGroup()?'':card?.avatar||'',H.isGroup()?null:camp);
+      const chatKey=keys.find(k=>k.startsWith('chat-'));
+      if(!chatKey)return;
+      const s=getSettings();
+      const cur=structuredClone(s.promptBook?.[chatKey]?.current??{});
+      if(patch.mode!==undefined)cur.mode=patch.mode;
+      if(patch.scene!==undefined)cur.scene=patch.scene;
+      if(patch.status!==undefined)cur.status=patch.status;
+      if(patch.exclude!==undefined)cur.exclude=patch.exclude;
+      s.promptBook=savePage(s.promptBook,chatKey,cur);
+      c.saveSettingsDebounced?.();
+      refreshUi();
+    },
+  };
+}
 function showHub(){
   const folded=document.getElementById('ce-atlas-resume');
   if(folded){folded.click();return;}
@@ -250,26 +290,31 @@ function showHub(){
   const monRun=!!(monitor?.latest&&!monitor.latest.ended);
   const act=(key:Parameters<typeof symbol>[0],label:string,action:string=key,desc='',extra='')=>
     `<button type="button" data-act="${action}" ${extra}>${symbol(key)}<span>${esc(label)}${desc?'<small>'+esc(desc)+'</small>':''}</span></button>`;
-  const setupButtons=`${act('graph','世界书解析','atlas','选择模型 → 解析 → 审核 → 入库')}
-      ${act('graph','世界线工作台','studio','导入或编辑资料包草稿')}
-      ${act('workshop',camp?'使用教程':'启用本局','guide','新手引导与连接设置')}`;
-  const playButtons=camp?`${act('graph',t('wlTitle'),'graph','时间轴、因果图、人物与关系')}
-    ${camp.enabled?act('clock','原作顺位','original-order',orderDesc)
-      +act('inspect','玩家身份','player-identity',piMatches?'有 '+piMatches+' 位同名人物待核对':camp.playerIdentity?'已关联 · 查看或解除':'核对本局与历史同名',piMatches?'data-attention="yes"':''):''}
-    ${monitor?act('monitor',monWarn?'运行监控 · 有异常':monRun?'运行监控 · 运行中':'运行监控','monitor',monWarn?'查看拦截原因与排查建议':'请求耗时、日志与诊断',monWarn?'data-attention="yes"':'')
-      +act('assets','资产','assets','余额、随身物品与流水')
-      +act('workshop','AI 工作台','workshop','让 AI 查剧情并提案修改')
-      +act('recall',recallLabel(),'recall','查库测试与专项召回设置'):''}
-    ${act('inspect',t('inspect'),'inspect','玩家档案、事实、敌对与调试')}
-    ${!E.isBusy()&&camp.enabled&&(getLock()?.isOwner()??true)?(E.pendingLeap()?act('leap',t('leapNext'),'leap-next','继续分段跳跃'):'')+act('leap',t('leap'),'leap','快进故事时间并总结经过'):''}`:'';
-  const prefsButtons=`${act('prompts','提示词管理','prompts','叙事方案与预设标签识别')}
-    ${act('graph','变量桥接','bridge','读取原卡状态栏与 MVU')}
-    ${monitor?act('overview','本局速览','overview','右侧悬浮时间、在场人物与背包')
-      +act('power',overview?.enabled?'关闭悬浮窗':'启用悬浮窗','overview-switch',overview?.enabled?'当前已显示在屏幕侧边':'打开常驻悬浮速览'):''}`;
+  const mutedCount=(camp?.worldSettings?.overrides||[]).filter(o=>o.kind==='lore'&&o.action==='disable').length;
+  const isEn=getLang()==='en';
+  const setupButtons=`${act('graph','解析世界书','atlas','配置 → 解析 → 审核 → 应用入库')}
+      ${!camp?.enabled?act('recall','管理世界书条目','lore-manager','分类查看与静默屏蔽（不改原书）'):''}
+      ${act('graph','编辑世界线草稿','studio','导入、核对或导出世界线资料包')}
+      ${act('workshop',camp?'查看使用教程':'启动本局向导','guide','新手配置流程与分析模型连接')}`;
+  const playButtons=camp?`${act('graph',isEn?t('wlTitle'):'查看世界线与因果图','graph','时间轴、因果图、人物档案与关系网')}
+    ${camp.enabled?act('inspect','执行本局体检','checkup','查标签、SQL 同步与书源冲突')
+      +act('recall','管理世界书屏蔽','lore-manager',mutedCount?`已本局静默屏蔽 ${mutedCount} 条（不改原书）`:'本局静默屏蔽冗余剧情与冲突')
+      +act('clock','调整原作顺位','original-order',orderDesc)
+      +act('inspect','核对玩家身份','player-identity',piMatches?'有 '+piMatches+' 位同名人物待核对':camp.playerIdentity?'已关联 · 查看或解除绑定':'核对本局与历史同名人物',piMatches?'data-attention="yes"':''):''}
+    ${monitor?act('monitor',monWarn?'排查运行异常':monRun?'查看运行监控 · 运行中':'查看运行监控','monitor',monWarn?'查看拦截原因与修复建议':'请求耗时、阶段日志与诊断',monWarn?'data-attention="yes"':'')
+      +act('assets','管理角色资产','assets','余额、随身物品与收支流水')
+      +act('workshop','打开 AI 工作台','workshop','让 AI 查剧情并提案修改状态')
+      +act('recall',isEn?recallLabel():'配置记忆召回','recall',`${recallLabel()} · 测试查库与专项召回`):''}
+    ${act('inspect',isEn?t('inspect'):'检查本局状态','inspect','玩家档案、事实、敌对与调试')}
+    ${!E.isBusy()&&camp.enabled&&(getLock()?.isOwner()??true)?(E.pendingLeap()?act('leap',isEn?t('leapNext'):'继续时间跳跃','leap-next','继续下一段故事跳跃'):'')+act('leap',isEn?t('leap'):'发起时间跳跃','leap','快进故事时间并总结经过'):''}`:'';
+  const prefsButtons=`${act('prompts','管理提示词与标签','prompts','叙事方案与预设正文/状态标签')}
+    ${act('graph','配置变量桥接','bridge','读取原卡状态栏与 MVU 变量')}
+    ${monitor?act('overview','展开本局速览','overview','查看时间、在场人物与随身背包')
+      +act('power',overview?.enabled?'关闭悬浮速览窗':'开启悬浮速览窗','overview-switch',overview?.enabled?'当前已常驻显示在屏幕侧边':'打开常驻侧边悬浮速览'):''}`;
   dialog.innerHTML=`<header><b>世界织机</b><span>${camp?.enabled?'已启用 · 本局':'未启用'}</span><button type="button" data-act="close" aria-label="关闭">${symbol('close')}</button></header>
     ${camp?.enabled
-      ? `<div class="ch-main">${playButtons}</div><h4>准备与资料</h4><div>${setupButtons}</div><h4>偏好与工具</h4><div>${prefsButtons}</div>`
-      : `<div class="ch-main">${setupButtons}</div>${camp?`<h4>本局</h4><div>${playButtons}</div>`:''}<h4>偏好与工具</h4><div>${prefsButtons}</div>`}`;
+      ? `<div class="ch-main">${playButtons}</div><h4>世界书与资料准备</h4><div>${setupButtons}</div><h4>偏好与悬浮工具</h4><div>${prefsButtons}</div>`
+      : `<div class="ch-main">${setupButtons}</div>${camp?`<h4>当前本局</h4><div>${playButtons}</div>`:''}<h4>偏好与悬浮工具</h4><div>${prefsButtons}</div>`}`;
   const toggle=dialog.querySelector<HTMLButtonElement>('[data-act=overview-switch]');
   if(toggle){toggle.setAttribute('role','switch');toggle.setAttribute('aria-checked',String(!!overview?.enabled));}
   dialog.showModal();
@@ -303,13 +348,15 @@ function mountStatus() {
     if (act === 'original-order') {
       try { openOriginalOrder(E, q => graphPanel?.openAt({ mode: 'pack', panel: 'overview', query: q })); } catch (err) { reportError('original-order',err); }
     }
+    if (act === 'checkup') openCheckupPanel();
+    if (act === 'lore-manager') openLorePanel();
     if (act === 'bridge') openCardBridge(H,E,getSettings,refreshUi);
     if (act === 'graph') openGraph();
     if (act === 'recall') showRecall(H, E);
-    if (act === 'workshop') openWorkshop(H,E,getSettings,false,undefined,()=>openGraph());
+    if (act === 'workshop') openWorkshop(H,E,getSettings,false,undefined,()=>openGraph(),workshopOpts());
     if (act === 'overview') overview?.open();
     if (act === 'overview-switch') overview?.toggle();
-    if (act === 'assets') openWorkshop(H,E,getSettings,true,undefined,()=>openGraph());
+    if (act === 'assets') openWorkshop(H,E,getSettings,true,undefined,()=>openGraph(),workshopOpts());
     if (act === 'monitor') { const m = monitorCenter(H); if (m) { m.onOpenPrompts = () => openPrompts(H, E, getSettings); m.show(); } }
     if (act === 'monitor-copy') void monitorCenter(H)?.quickCopy();
     if (act === 'inspect') toggleInspector(true);
@@ -1198,17 +1245,24 @@ function conflictReport(rs: { messageIndex?: number; reason?: string; quote?: st
  *  mode the last turn's report with its drafts (in memory only). */
 export function showFailureReport(text: string | undefined, diagnostic = false) {
   if (!text) return;
+  ensureFeedbackStyle();
   document.getElementById('canon-report')?.remove();
   const box = document.createElement('div');
   box.id = 'canon-report';
   box.className = 'canon-report';
+  const canRetry = !!(E && !E.isBusy() && E.campaign()?.enabled);
   box.innerHTML = `<div class="canon-report-card" role="dialog" aria-labelledby="canon-report-title"><div class="canon-report-head"><b id="canon-report-title">${t(diagnostic ? 'diagnostic' : 'details')}</b>
     <span><button class="menu_button canon-btn" data-r="copy">${t(diagnostic ? 'reportCopy' : 'copy')}</button>
       ${diagnostic ? `<button class="menu_button canon-btn" data-r="download">${t('reportDownload')}</button>` : ''}
       <button class="menu_button canon-btn" data-r="close">${t('close')}</button></span></div>
     ${diagnostic ? `<div class="canon-report-note">${t('reportPrivacy')}</div>` : ''}
     <div class="canon-report-feedback" role="status"></div>
-    <pre class="canon-report-text" tabindex="0"></pre></div>`;
+    <div class="canon-report-summary"></div>
+    <details class="canon-report-raw"><summary>展开完整诊断文本（复制或下载时包含全文）</summary><pre class="canon-report-text" tabindex="0"></pre></details></div>`;
+  (box.querySelector('.canon-report-summary') as HTMLElement).innerHTML = renderErrorCard(text, {
+    titlePrefix: diagnostic ? '运行诊断' : '异常详情',
+    actions: canRetry ? [{ label: '重试上一轮操作', attr: 'data-r="retry"', primary: true }] : [],
+  });
   (box.querySelector('.canon-report-text') as HTMLElement).textContent = text;
   const feedback = box.querySelector('.canon-report-feedback')!;
   const prior = document.activeElement as HTMLElement | null;
@@ -1217,7 +1271,10 @@ export function showFailureReport(text: string | undefined, diagnostic = false) 
   box.addEventListener('click', async (ev) => {
     const r = (ev.target as HTMLElement).closest('[data-r]') as HTMLElement | null;
     if (ev.target === box || r?.dataset.r === 'close') close();
-    else if (r?.dataset.r === 'copy') {
+    else if (r?.dataset.r === 'retry') {
+      close();
+      void E.retry().catch(e => reportError('retry', e)).finally(refreshUi);
+    } else if (r?.dataset.r === 'copy') {
       const ok = await copyText(text);
       feedback.textContent = ok ? t('copied') : t('reportCopyFailed');
       r.focus();

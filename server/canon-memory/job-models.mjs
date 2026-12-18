@@ -10,16 +10,38 @@ const digest=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const maxReplyBytes=32*1024*1024;
 const host=file=>import(new URL('../../src/'+file,import.meta.url).href);
 const sources={deepseek:'DEEPSEEK',custom:'CUSTOM',openai:'OPENAI',makersuite:'MAKERSUITE',claude:'CLAUDE',mistralai:'MISTRALAI',xai:'XAI',groq:'GROQ',cohere:'COHERE',moonshot:'MOONSHOT'};
+const hostUnsupportedMessage='当前运行环境为原版 SillyTavern（缺少 Luker 服务端后台调度模块），暂不支持服务端后台任务；请改用网页端世界解析中心运行，无需修改 API Key。';
 const reject=()=>{throw Object.assign(Error('模型连接不可用或已改变'),{publicCode:'model',status:409});};
+const unsupportedHost=()=>{throw Object.assign(Error(hostUnsupportedMessage),{publicCode:'host_unsupported',publicMessage:hostUnsupportedMessage,status:501});};
+const isHostModuleMissing=e=>{
+  if(!e||typeof e!=='object')return false;
+  const code=String(e.code||'');
+  const msg=String(e.message||'');
+  return code==='ERR_MODULE_NOT_FOUND'||code==='MODULE_NOT_FOUND'||code==='ENOENT'||
+    /Cannot find (?:module|package)|luker-dispatch/i.test(msg);
+};
 
 // Resolve from the authenticated user's saved configuration. Never accept URLs,
 // API keys, headers, arbitrary tools or raw model requests from the browser.
 export async function lukerModels(user,routes,pinned,load=host){
   try{
     const {directories}=user;
-    const [s,{SecretManager,SECRET_KEYS},{createDispatchContext},{selectChatCompletionDispatch}]=await Promise.all([
-      readFile(join(directories.root,'settings.json'),'utf8').then(JSON.parse),
-      load('endpoints/secrets.js'),load('luker-dispatch/context.js'),load('endpoints/backends/chat-completions.js')]);
+    const loadHost=async file=>{
+      try{return await load(file);}
+      catch(e){
+        if(isHostModuleMissing(e))unsupportedHost();
+        throw e;
+      }
+    };
+    const [secretsMod,dispatchMod,backendMod]=await Promise.all([
+      loadHost('endpoints/secrets.js'),
+      loadHost('luker-dispatch/context.js'),
+      loadHost('endpoints/backends/chat-completions.js')]);
+    const {SecretManager,SECRET_KEYS}=secretsMod||{};
+    const {createDispatchContext}=dispatchMod||{};
+    const {selectChatCompletionDispatch}=backendMod||{};
+    if(typeof createDispatchContext!=='function'||typeof selectChatCompletionDispatch!=='function'||typeof SecretManager!=='function'||!SECRET_KEYS)unsupportedHost();
+    const s=JSON.parse(await readFile(join(directories.root,'settings.json'),'utf8'));
     const cm=s.extension_settings?.connectionManager,story=s.oai_settings;
     const state=new SecretManager(directories).getSecretState();
     const pins={},senders={};
@@ -82,7 +104,10 @@ export async function lukerModels(user,routes,pinned,load=host){
       };
     }
     return {pins,senders};
-  }catch{reject();}
+  }catch(e){
+    if(e?.publicCode==='host_unsupported')throw e;
+    reject();
+  }
 }
 
 export function modelRequest(stage,r,settings,messages){

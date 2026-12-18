@@ -73,6 +73,12 @@ export function orderProgress(rows:OriginalEvent[],order:OriginalOrder,applied:A
   const span=1+Math.max(0,Math.floor(lookahead||0));
   let at=start;
   const done=new Set<string>();
+  const manualSkipped=new Set<string>();
+  const activeIds=new Set(order.ids.slice(start));
+  for(const id of order.manualDone||[])if(activeIds.has(id))done.add(id);
+  for(const id of order.manualSkipped||[])if(activeIds.has(id)&&!done.has(id))manualSkipped.add(id);
+  const passed=(id:string)=>done.has(id)||manualSkipped.has(id);
+  while(at<order.ids.length&&passed(order.ids[at]))at++;
   const keys=new Map<string,string>();
   const keyOf=(row:OriginalEvent)=>{
     let k=keys.get(row.id);
@@ -83,7 +89,7 @@ export function orderProgress(rows:OriginalEvent[],order:OriginalOrder,applied:A
     const list:{idx:number;row:OriginalEvent;key:string}[]=[];
     for(let i=from;i<order.ids.length&&list.length<span;i++){
       const id=order.ids[i];
-      if(done.has(id))continue;
+      if(passed(id))continue;
       const row=byId.get(id);
       if(!row){
         if(span===1)break;
@@ -110,7 +116,7 @@ export function orderProgress(rows:OriginalEvent[],order:OriginalOrder,applied:A
       }
     }
     if(!hit)continue;
-    while(at<order.ids.length&&done.has(order.ids[at]))at++;
+    while(at<order.ids.length&&passed(order.ids[at]))at++;
     win=collect(at);
   }
   const next=at>=0?byId.get(order.ids[at]):undefined;
@@ -118,7 +124,7 @@ export function orderProgress(rows:OriginalEvent[],order:OriginalOrder,applied:A
   for(let i=order.ids.length-1;i>=start;i--){
     if(done.has(order.ids[i])){maxDone=i;break;}
   }
-  const skipped=new Set<string>();
+  const skipped=new Set<string>(manualSkipped);
   for(let i=at;i<maxDone;i++){
     if(!done.has(order.ids[i]))skipped.add(order.ids[i]);
   }
@@ -208,23 +214,34 @@ export function orderCue(rows:OriginalEvent[],order:OriginalOrder,progress:Order
   const la=Math.max(0,Math.floor(scene.lookahead||0));
   const span=1+la;
   const byId=new Map(rows.map(x=>[x.id,x]));
+  const idxOf=new Map(order.ids.map((id,i)=>[id,i]));
+  const manualSkipped=new Set(order.manualSkipped||[]);
+  let maxDone=-1;
+  if(progress.skipped?.size){
+    for(let i=order.ids.length-1;i>=Math.max(0,progress.start);i--){
+      if(progress.done.has(order.ids[i])){maxDone=i;break;}
+    }
+  }
+  // Distinguish manual skips (never re-offered) from out-of-order bypassed beats before maxDone
+  // (which stay eligible in the lookahead window unless manually skipped).
+  const skippedOut=(id:string,idx:number)=>progress.done.has(id)||manualSkipped.has(id)
+    ||(!!progress.skipped?.has(id)&&!(idx>=progress.at&&idx<maxDone));
   let candidates:{row:OriginalEvent;idx:number}[]=[];
   if(la>0){
-    const idxOf=new Map(order.ids.map((id,i)=>[id,i]));
     if(progress.window&&(progress.window.length>=span||progress.at<0)){
       candidates=progress.window
-        .filter(x=>!progress.done.has(x.id))
+        .filter(x=>!skippedOut(x.id,idxOf.get(x.id)??progress.at))
         .slice(0,span)
         .map(row=>({row,idx:idxOf.get(row.id)??progress.at}));
     }else if(progress.at>=0){
       for(let i=progress.at;i<order.ids.length&&candidates.length<span;i++){
         const id=order.ids[i];
-        if(progress.done.has(id))continue;
+        if(skippedOut(id,i))continue;
         const row=byId.get(id);
         if(row)candidates.push({row,idx:i});
       }
     }
-  }else if(progress.next){
+  }else if(progress.next&&!skippedOut(progress.next.id,progress.at)){
     candidates=[{row:progress.next,idx:progress.at}];
   }
   if(!candidates.length)return {note:'',reason:'本段顺位已走完'};

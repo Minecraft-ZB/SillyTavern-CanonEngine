@@ -17,9 +17,9 @@ CREATE TABLE IF NOT EXISTS ce.atlas_draft(
   owner text NOT NULL,space text NOT NULL,name text NOT NULL,basis text NOT NULL,body text NOT NULL,
   PRIMARY KEY(owner,space,name),FOREIGN KEY(owner,space,name)
     REFERENCES ce.sync_part(owner,space,name) ON DELETE CASCADE);`;
-const terminal=s=>['done','cancelled','limited','failed'].includes(s.phase);
+const terminal=s=>['done','cancelled','limited','failed','applied'].includes(s.phase);
 const summary=s=>{
-  const {finished,pins,stamps,excluded,...visible}=s;
+  const {finished,pins,stamps,excluded,bootId,...visible}=s;
   return visible;
 };
 // Older browser jobs may have left quarantined segments on the same card.
@@ -42,7 +42,7 @@ async function saveState(c,args,s,drop=false){
   await c.query('UPDATE ce.atlas_job SET state=$3,plan=CASE WHEN $4 THEN NULL ELSE plan END WHERE owner=$1 AND space=$2',[...args,s,drop]);
 }
 async function release(c,args,s){
-  s.active={};s.ended=Date.now();
+  s.active={};s.ended=Date.now();delete s.bootId;
   await saveState(c,args,s,true);
   await c.query(`UPDATE ce.sync_head SET holder=NULL,expires=NULL,rev=rev+1,progress=$3 WHERE owner=$1 AND space=$2`,[...args,progress(s)]);
 }
@@ -152,44 +152,69 @@ function readRequest(messages,status,stage,settings,prior){
   return [{...messages[0],content:messages[0].content+'\n'+advice},
     quotes?.length?{...messages[1],content:JSON.stringify([{...rows[0],verifyQuotes:quotes}])}:messages[1]];
 }
-function checkBudget(s){
-  need(s.calls<s.limit&&(!s.budget||!s.unknown&&s.spent<s.budget),'budget');
+export class BudgetLimit extends Pause{
+  constructor(message='budget'){
+    super(message);
+    this.publicCode='budget';
+    this.status=409;
+  }
 }
-async function recoverExpired(c,args,h,s,running){
-  if(!s||terminal(s)||s.phase==='paused'||h.seconds||running.has(args[1]))return false;
+function checkBudget(s){
+  if(!(s.calls<s.limit&&(!s.budget||!s.unknown&&s.spent<s.budget)))throw new BudgetLimit();
+}
+async function recoverExpired(c,args,h,s,running,bootId){
+  if(!s||terminal(s)||s.phase==='paused'||running.has(args[1]))return false;
+  const staleBoot=Boolean(bootId)&&s.bootId!==bootId;
+  if(h.seconds&&!staleBoot)return false;
   // After a crash, fence the old worker even if it wakes up later.
+  delete s.bootId;
   if(s.phase==='cancelling'){
     s.phase='cancelled';s.message=lostText;await release(c,args,s);
     return true;
   }
   s.phase='paused';s.message=lostText;s.active={};s.epoch++;
-  await c.query('UPDATE ce.sync_head SET holder=$3 WHERE owner=$1 AND space=$2',[...args,'job:'+randomUUID()]);
+  await c.query('UPDATE ce.sync_head SET holder=$3,expires=NULL WHERE owner=$1 AND space=$2',[...args,'job:'+randomUUID()]);
   await saveState(c,args,s);
   return true;
 }
 export function registerJobs(router,db,config,models){
-  let ready,closing=false,recovered=false;
+  const bootId=randomUUID();
+  let ddlReady,sweeping,closing=false,recovered=false;
   const running=new Map();
   const pools=accountPools(config);
   async function sweep(){
-    if(closing)return;
+    if(closing)return false;
     try{
+      let ok=true;
       const {rows}=await db.query(`SELECT j.owner,j.space FROM ce.atlas_job j
         JOIN ce.sync_head h ON h.owner=j.owner AND h.space=j.space
         WHERE j.state->>'phase' IN ('running','pausing','cancelling')
-          AND coalesce(h.expires<=clock_timestamp(),true)`);
+          AND (coalesce(h.expires<=clock_timestamp(),true) OR coalesce(j.state->>'bootId','')<>$1)`,[bootId]);
       for(const {owner,space} of rows){
         if(closing||running.has(space))continue;
         await lock(db,owner,space,async({c,args,h})=>{
           const row=await readJob(c,args);
-          await recoverExpired(c,args,h,row?.state,running);
-        }).catch(()=>{});
+          await recoverExpired(c,args,h,row?.state,running,bootId);
+        }).catch(()=>{ok=false;});
       }
-    }catch{/* Ignore transient DB unavailability or shutdown during startup recovery. */}
+      const {rows:ghosts}=await db.query(`SELECT h.owner,h.space FROM ce.sync_head h
+        LEFT JOIN ce.atlas_job j ON j.owner=h.owner AND j.space=h.space
+        WHERE h.holder LIKE 'job:%'
+          AND (j.owner IS NULL OR coalesce(j.state->>'phase','') NOT IN ('running','pausing','cancelling','paused'))`);
+      for(const {owner,space} of ghosts){
+        if(closing||running.has(space))continue;
+        await lock(db,owner,space,async()=>{}).catch(()=>{ok=false;});
+      }
+      return ok&&!closing;
+    }catch{/* Ignore transient DB unavailability or shutdown during startup recovery. */ return false;}
   }
-  const ensure=()=>ready??=ensureSync(db).then(()=>db.query(ddl)).then(()=>{
-    if(!recovered&&!closing){recovered=true;void sweep();}
-  }).catch(e=>{ready=undefined;throw e;});
+  const ensure=async()=>{
+    await (ddlReady??=ensureSync(db).then(()=>db.query(ddl)).catch(e=>{ddlReady=undefined;throw e;}));
+    if(!recovered&&!closing){
+      const p=(sweeping??=sweep().finally(()=>{sweeping=undefined;}));
+      if(await p)recovered=true;
+    }
+  };
   void Promise.resolve().then(()=>closing?undefined:ensure()).catch(()=>{});
   async function command(user,body){
     const {action,space,id,epoch}=body,owner=user.profile.handle;
@@ -236,7 +261,7 @@ export function registerJobs(router,db,config,models){
       const row=await readJob(c,args,action==='resume');
       let s=row?.state;
       if(action==='status'){
-        await recoverExpired(c,args,h,s,running);
+        await recoverExpired(c,args,h,s,running,bootId);
         out.job=s?summary(s):null;out.pending=ownPending(s,h);
         return;
       }
@@ -298,7 +323,7 @@ export function registerJobs(router,db,config,models){
       const token='job:'+randomUUID();
       if(submitted){
         const settings=plan.settings;
-        s={id,epoch:1,phase:'running',kind:plan.kind,title:plan.title,total:unitsOf(plan).length,
+        s={id,epoch:1,bootId,phase:'running',kind:plan.kind,title:plan.title,total:unitsOf(plan).length,
           excluded:Object.keys(h.pending),started:Date.now(),updated:Date.now(),pins,finished:doneMap,done:Object.keys(doneMap).length,extracted,reviewed:0,failed:0,checks:0,
           calls:0,limit:settings.policy.calls,spent:0,budget:settings.policy.usd,unknown:0,input:0,output:0,
           stamps:[],errors:[],active:{},models:unique(Object.values(plan.routes).map(r=>r.model)),message:'正在准备',
@@ -312,7 +337,7 @@ export function registerJobs(router,db,config,models){
         await c.query(`INSERT INTO ce.atlas_job(owner,space,state,plan) VALUES($1,$2,$3,$4)
           ON CONFLICT(owner,space) DO UPDATE SET state=excluded.state,plan=excluded.plan`,[...args,s,JSON.stringify(plan)]);
       }else{
-        s.phase='running';s.epoch++;s.message='正在接续未完成段';s.active={};s.finished=doneMap;s.done=Object.keys(doneMap).length;
+        s.phase='running';s.bootId=bootId;s.epoch++;s.message='正在接续未完成段';s.active={};s.finished=doneMap;s.done=Object.keys(doneMap).length;
         await saveState(c,args,s);
       }
       out.rev=(await c.query(`UPDATE ce.sync_head SET holder=$3,`+lease+`,pending=$5,progress=$4,rev=rev+1
@@ -335,7 +360,7 @@ export function registerJobs(router,db,config,models){
     try{
       // Do not retain the Express request, session, socket or browser credentials.
       res.json(await command({profile:{handle:config.owner},directories:user.directories},req.body||{}));
-    }catch(e){res.status(e.publicCode?e.status:503).json({error:e.publicCode||'offline'});}
+    }catch(e){res.status(e.publicCode?e.status:503).json({error:e.publicCode||'offline',...(e.publicMessage?{message:e.publicMessage}:{})});}
   });
   return async()=>{
     closing=true;
@@ -359,7 +384,7 @@ async function work(db,{owner,space,token,rev,s,plan,cache,senders,book,answers,
     pools.cancel(token,new Pause());
     for(const child of live)child.abort();
   },{once:true});
-  let tail=Promise.resolve(),fault=false;
+  let tail=Promise.resolve(),fault=false,budgetHit=false;
   const serial=fn=>{
     const next=tail.then(fn);
     tail=next.catch(e=>{
@@ -395,8 +420,18 @@ async function work(db,{owner,space,token,rev,s,plan,cache,senders,book,answers,
     await syncOperation(db,owner,{action:'reserve',space,token,rev,keys},async x=>{
       await reload(x);
       if(signal.aborted||s.phase!=='running'||run.reason&&run.reason!=='已到本轮请求次数上限')throw new Pause();
-      totals();checkBudget(s);
-      need(s.calls+batch.length<=s.limit,'budget');
+      totals();
+      try{
+        checkBudget(s);
+        if(s.calls+batch.length>s.limit)throw new BudgetLimit();
+      }catch(e){
+        if(e instanceof BudgetLimit){
+          budgetHit=true;
+          run.pause('已到请求或费用保护线');
+          pools.cancel(token,new Pause());
+        }
+        throw e;
+      }
       const at=Date.now();
       for(const {n,kind,group,model,keys} of batch){
         s.active[n]={stage:kind,group,at,model,units:keys.length};
@@ -635,10 +670,10 @@ async function work(db,{owner,space,token,rev,s,plan,cache,senders,book,answers,
         s.phase='failed';s.message='总览未通过，未派发分批编排。请核对连接后重新打开编排。';
       }else if(s.done===s.total&&!pending){
         s.phase='done';s.message=s.failed?'本轮完成，部分片段失败，请核对后按需重试':'本轮完成，结果已保存';
-      }else if(s.calls>=s.limit||s.budget&&(s.spent>=s.budget||s.unknown)){
+      }else if(!pending&&(budgetHit||s.calls>=s.limit||s.budget&&(s.spent>=s.budget||s.unknown))){
         s.phase='limited';s.message='已到请求或费用保护线，请核对后另开一轮';
       }else{
-        s.phase='paused';s.message=signal.aborted?lostText:run.reason||pauseText;
+        s.phase='paused';delete s.bootId;s.message=signal.aborted?lostText:run.reason||(budgetHit?'已到请求或费用保护线':pauseText);
         if(pending)s.message+=' · 有未核实的请求，未自动重发';
         await saveState(x.c,x.args,s);return;
       }

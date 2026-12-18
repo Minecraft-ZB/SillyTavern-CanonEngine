@@ -1,14 +1,62 @@
-import {defaultWriting,promptStages,promptMode,promptExample,playerVoice,originalPrompts,applyPrompt,deepClone,resolvePolicy,
+import {defaultWriting,promptStages,promptMode,promptExample,playerVoice,originalPrompts,applyPrompt,deepClone,resolvePolicy,validNote,
   type PromptLayer,type PromptStage,type PromptPolicy,type PromptMode,type CanonEngine} from '../../core';
 import {ctx,type StHost} from './st';
 import {symbol} from './symbol';
 import {type StSettings} from './settings';
 import {checkpointScope,liveBuild} from './checkpoint';
 import {scopeKeys,policyFor,savePage,modeNames,stages,checkFormat,estimate,conflicts} from './prompt-book';
-import {storyForReview,detectExtraWrapperTags,parseExcludeTags} from './story';
+import {storyForReview,detectExtraWrapperTags,parseExcludeTags,validAlias,formatAliases} from './story';
+import {panelTags} from './affinity';
 import {requestFor, laneName, type Lane} from './live-recall';
 import {instructions,initInstructions} from './workshop-ai';
 import {lastPrompt} from './prompt-samples';
+import {ensureFeedbackStyle,setFieldError,clearFieldErrors,classifyError} from './ui-feedback';
+
+const RESERVED_TAG=/^(?:story_scene|locator|bbi_image|combat_driver|story_driver|memory_log|wlog|status|affinity|selection|options|think|thinking|acg_think|analysis|reasoning|script|style|updatevariable|statusplaceholderimpl|jsonpatch)$/i;
+
+export function validatePromptNote(text:string,label='规则'):string{
+  const s=String(text??'');
+  if(!s)return '';
+  if(s.length>2000)return `${label}不能超过 2000 字（当前 ${s.length} 字），请精简后再保存。`;
+  if(/\{\{/.test(s))return `${label}不支持酒馆宏语法（包含 {{...}}），请改为普通说明文字。`;
+  if(/\[CANON[ _]ENGINE/i.test(s))return `${label}不能包含系统内部保留标记（[CANON ENGINE...]），请移除后再试。`;
+  if(/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(s)||!validNote(s))return `${label}包含无效控制字符，请清理后再保存。`;
+  return '';
+}
+
+export function validatePromptAlias(value:string,otherValue:string,affinity='',label='标签别名'):string{
+  const v=String(value??'').trim();
+  if(!v)return '';
+  if(/[<>]/.test(v)){
+    const stripped=v.replace(/[<>/\s]+/g,'')||'content';
+    return `${label}不要带尖括号，请直接填标签名（例如填 ${stripped} 而不是 ${v}）。`;
+  }
+  if(/\s/.test(v))return `${label}只能填单个短标签名，不能包含空格。`;
+  if(RESERVED_TAG.test(v))return `「${v}」属于系统内置或思考保留标签，不能用作${label}，请换一个名称。`;
+  if(!validAlias(v))return `${label}须以字母、汉字或下划线开头，仅含字母、数字、下划线或短横线，且不超过 40 字。`;
+  if(panelTags(affinity).includes(v.toLowerCase()))return `「${v}」已被关系面板标签占用，请改用其他名称。`;
+  const other=String(otherValue??'').trim();
+  if(other&&other.toLowerCase()===v.toLowerCase())return '正文别名与状态栏别名不能相同，请分别填写不同标签名。';
+  return '';
+}
+
+export function validatePromptExclude(raw:string,affinity='',sceneVal='',statusVal=''):string{
+  const s=String(raw??'').trim();
+  if(!s)return '';
+  const safe=formatAliases({scene:sceneVal.trim(),status:statusVal.trim()},affinity);
+  const parsed=parseExcludeTags(s,affinity,safe.scene,safe.status);
+  if(!parsed.invalid.length)return '';
+  const first=parsed.invalid[0];
+  if(/[<>]/.test(first)){
+    const stripped=first.replace(/[<>/\s]+/g,'')||'silu';
+    return `不要带尖括号，请直接填标签名（例如把 ${first} 改为 ${stripped}）。`;
+  }
+  const lower=first.toLowerCase();
+  if(RESERVED_TAG.test(first)||panelTags(affinity).includes(lower)||lower===safe.scene||lower===safe.status){
+    return `「${first}」与系统内置标签或已设置的别名冲突，不能加入额外忽略标签。`;
+  }
+  return `含无效标签名（${parsed.invalid.slice(0,3).join('、')}）：请填不带尖括号的短标签名，用逗号或空格分隔。`;
+}
 
 const titles:Record<PromptStage,string>={
   extract_user:'分辨行动、愿望、对白和场外要求，保留玩家决定的范围。',
@@ -46,6 +94,7 @@ const extras=Object.keys(originalPrompts).filter(k=>!Object.hasOwn(promptStages,
 const count=(n:number)=>n.toLocaleString('en-US');
 export function openPrompts(host:StHost,engine:CanonEngine,settings:()=>StSettings){
   if(document.getElementById('ce-prompts'))return;
+  ensureFeedbackStyle();
   const {keys,trial,card}=identity(host),camp=host.getCampaign(),chat=host.chatId();
   const sample=String([...(ctx().chat||[])].reverse().find(m=>m?.mes&&!m.is_user&&!m.is_system)?.mes||'');
   const cardText=[card?.description,card?.data?.description,card?.data?.system_prompt,card?.data?.post_history_instructions].join('\n');
@@ -119,10 +168,27 @@ export function openPrompts(host:StHost,engine:CanonEngine,settings:()=>StSettin
     find('nav').append(b);
     mobile.add(new Option(promptStages[id],id));
   }
+  function syncFieldErrors(p:PromptPolicy,affinity:string){
+    const noteErr=validatePromptNote(note.value,'补充规则');
+    const writingErr=k==='story'?validatePromptNote(writing.value,'正文写作规则'):'';
+    const effScene=scene.value.trim()||p.scene;
+    const effStatus=status.value.trim()||p.status;
+    const sceneErr=k==='story'?validatePromptAlias(scene.value,effStatus,affinity,'正文别名'):'';
+    const statusErr=k==='story'?validatePromptAlias(status.value,effScene,affinity,'状态栏别名'):'';
+    const excludeErr=k==='story'?validatePromptExclude(exclude.value,affinity,effScene,effStatus):'';
+    setFieldError(note,noteErr);
+    setFieldError(writing,writingErr);
+    setFieldError(scene,sceneErr);
+    setFieldError(status,statusErr);
+    setFieldError(exclude,excludeErr);
+    const anyDraftNoteErr=!!(draft.writing&&!validNote(draft.writing))||Object.values(draft.rules??{}).some(r=>!!r?.note&&!validNote(r.note));
+    return !!(noteErr||writingErr||sceneErr||statusErr||excludeErr||anyDraftNoteErr);
+  }
   function render(){
     const p=policy(),enabled=promptMode(p,k);
     const warn=conflicts(p,sample,cardText);
     const affinity=host.settings()?.affinityTags||'';
+    const hasFieldErr=syncFieldErrors(p,affinity);
     const bad=checkFormat(p,affinity);
     if(bad)warn.unshift(bad);
     let extraDetected:string[]=[];
@@ -198,10 +264,11 @@ export function openPrompts(host:StHost,engine:CanonEngine,settings:()=>StSettin
     if(tab!=='last')metrics=count(value.length)+' 字符 · 约 '+count(estimate(value))+' Token'+metrics;
     find('.cp-metrics span').textContent=metrics;
     find('.cp-explain').textContent=caption;pre.textContent=value;
-    cmd('save').disabled=!changed()||!!bad;
-    feedback.textContent=changed()?'更改尚未生效':'';
+    cmd('save').disabled=!changed()||!!bad||hasFieldErr;
+    feedback.textContent=hasFieldErr||bad?'请先修正标红的输入项再保存':changed()?'更改尚未生效':'';
   }
   function refresh(){
+    clearFieldErrors(d);
     scope.value=key;mode.value=draft.mode??'';mobile.value=k;
     const r=draft.rules?.[k];
     single.value=r?.mode??'';note.value=r?.note||'';
@@ -233,7 +300,10 @@ export function openPrompts(host:StHost,engine:CanonEngine,settings:()=>StSettin
       s.promptBook=next;
       try{ctx().saveSettingsDebounced();}catch(e){s.promptBook=prev;throw e;}
       load();feedback.textContent='已应用 · 下次请求生效';
-    }catch(e){feedback.textContent=(e as Error).message;}
+    }catch(e){
+      const friendly=classifyError(e);
+      feedback.textContent=friendly.kind==='validation'?(e as Error).message:friendly.title+'：'+friendly.reason;
+    }
   }
   function history(){
     confirm('版本历史 · '+scopeName(key),'最近 5 次保存前的设置。选中后可预览，确认保存才会应用。','');

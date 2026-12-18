@@ -619,11 +619,8 @@ export function buildPacket(inp: PacketInput, compact = false): Packet {
   const cpLabel = formatTick(checkpointTick, inp.origin);
   const required: string[] = [];
   const optional: string[] = [];
-  required.push(`[CANON ENGINE CONTEXT — persisted engine data for this request. Categories are distinct; do not print them.]`);
-  required.push(`CLOCK & SCENE: committed story time ${formatStoryTime(index.state.clock, inp.origin)}. ${inp.sceneLabel}`);
-  if (inp.leap && !inp.review) required.push(inp.leap);
-  if (checkpointTick > pack.coverage.end && pack.events.size > 0 && !inp.hasOriginalLine) required.push(`PACK COVERAGE ENDED at ${formatTick(pack.coverage.end, inp.origin)}: there is no further scheduled canon. Do not invent canonical events; continue only from actual history and the user's choices.`);
-  // Actual history
+  // Prepare history projection up front so quasi-static decisions (deduped if projected) can sit
+  // in the stable prefix ahead of turn-varying sections for higher upstream KV / Prompt Cache hits.
   const occIds = [...retrieval.occurrences.keys()].filter((id) => index.state.occurrences.has(id));
   occIds.sort((a, b) => index.state.occurrences.get(a)!.time.lo - index.state.occurrences.get(b)!.time.lo);
   const groups = new Map<string, string[]>();
@@ -633,8 +630,31 @@ export function buildPacket(inp: PacketInput, compact = false): Packet {
     : sceneHistLine(ids.map((id) => index.historyView(id, inp.origin)!), ids.map((id) => retrieval.occurrences.get(id)), compact));
   const projected=inp.historyPlan && !compact ? projectHistory(inp,groups,hist) : undefined;
   const historySection='ACTUAL HISTORY (retrieved because causally relevant OR mentioned; actually happened in this branch):\n' + (hist.length ? (projected?.lines??hist).join('\n') : '- (no matching actual occurrences)');
+
+  required.push(`[CANON ENGINE CONTEXT — persisted engine data for this request. Categories are distinct; do not print them.]`);
+  // Quasi-static sections first (stable across consecutive turns in a scene) to maximize Prompt Cache hits.
+  if (checkpointTick > pack.coverage.end && pack.events.size > 0 && !inp.hasOriginalLine) required.push(`PACK COVERAGE ENDED at ${formatTick(pack.coverage.end, inp.origin)}: there is no further scheduled canon. Do not invent canonical events; continue only from actual history and the user's choices.`);
+  if (inp.worldLore && !inp.review) required.push(inp.worldLore);
+  // The player in the world and their decisions: required, never dropped for budget, also for the reviewer.
+  if (inp.presence) required.push(inp.presence);
+  const nature = natureSection(index, retrieval, inp.perception);
+  if (nature) required.push(nature);
+  const relations = relationSection(index, retrieval, inp.origin, inp.perception?.player, inp.playerScope.join(' '), inp.present);
+  if (relations) required.push(relations);
+  const mind = inp.review ? '' : mindSection(index, retrieval);
+  if (mind) required.push(mind);
+  if (inp.recognition) required.push(inp.recognition);
+  if (inp.decisions) required.push(projected?.decisions??inp.decisions);
+  // Deviations (slow-changing branch history)
+  const devs = [...index.state.dispositions].filter(([, d]) => d.disposition !== 'occurred').map(([id, d]) => `- ${pack.events.get(id)?.title} [${id}] (${pack.events.get(id)?.classification}): ${d.disposition} — ${d.reason || ''}`);
+  if (devs.length) required.push('DEVIATIONS (original outcomes superseded by actual play; do not restore them):\n' + devs.join('\n'));
+
+  // Dynamic per-turn sections (clock, frames, history, checkpoint-stamped entity state, turn-scoped directives)
+  const clockSection = `CLOCK & SCENE: committed story time ${formatStoryTime(index.state.clock, inp.origin)}. ${inp.sceneLabel}`;
+  required.push(clockSection);
+  if (inp.leap && !inp.review) required.push(inp.leap);
   required.push(historySection);
-  // Entity state
+  // Entity state (kept immediately after ACTUAL HISTORY for consumers slicing between the two headers)
   const ents = [...retrieval.entities.keys()].filter((id) => index.entityExists(id));
   const views = ents.map((id) => index.entityState(id, { tick: checkpointTick }));
   const listed = new Set(occIds.map((id) => index.state.occurrences.get(id)!.recordId));
@@ -645,20 +665,10 @@ export function buildPacket(inp: PacketInput, compact = false): Packet {
   const states = views.filter((v) => !bare.includes(v)).map((v) => stateLine(v, compact, listed));
   if (bare.length) states.push(`- no established facts: ${bare.map((v) => `${v.name} [${v.entityId}]`).join(', ')}`);
   required.push(`ENTITY / SCENE STATE at checkpoint ${cpLabel} (applies to every depicted entity, including incidental route stops; no other supported change through ${cpLabel}; a property not listed for an entity is UNKNOWN — not established, do not assume normality):\n` + (states.length ? states.join('\n') : '- (no referenced entities)'));
-  const nature = natureSection(index, retrieval, inp.perception);
-  if (nature) required.push(nature);
-  const relations = relationSection(index, retrieval, inp.origin, inp.perception?.player, inp.playerScope.join(' '), inp.present);
-  if (relations) required.push(relations);
-  const mind = inp.review ? '' : mindSection(index, retrieval);
-  if (mind) required.push(mind);
   if (inp.minds && !inp.review) required.push(inp.minds);
   if (inp.combat) required.push(inp.combat);
   if (inp.states) required.push(inp.states);
-  // The player in the world and their decisions: required, never dropped for budget, also for the reviewer.
-  if (inp.presence) required.push(inp.presence);
-  if (inp.recognition) required.push(inp.recognition);
   if (inp.companions && !inp.review) required.push(inp.companions);
-  if (inp.decisions) required.push(projected?.decisions??inp.decisions);
   // Explicit canon statuses for referenced canonical events (non-occurrence distinctions)
   const canon = [...retrieval.canonEvents].map((id) => index.canonStatus(id, checkpointTick)).filter(Boolean) as CanonStatusView[];
   if (canon.length) required.push('REFERENCED CANON EVENTS — status in THIS branch (pending/future/omitted are NOT accomplished):\n' + canon.map(canonLine).join('\n'));
@@ -676,9 +686,6 @@ export function buildPacket(inp: PacketInput, compact = false): Packet {
   // Canon events the story has started but not finished: always shown, whether or not the latest messages name them.
   const underWay = underWayEvents(index, checkpointTick);
   if (underWay.length) required.push('CANON EVENTS UNDER WAY in this branch (started in the story, result NOT settled yet; continue from where they stand; how far the original route binds depends on the class — rule below):\n' + underWay.map((u) => `- ${u.title} [${u.id}] (${u.cls}; window ${formatTick(u.lo, inp.origin)} – ${formatTick(u.hi, inp.origin)}${eventFrameTag(pack, u.id, checkpointTick)}): so far — ${u.beats.join(' → ')}. ${routeLabel(u.cls)}:${routeText(index.pack.events.get(u.id), u.summary, presentAt(index, u.id, checkpointTick), /^zh/i.test(index.pack.pack.language))}${whyLine(index.pack.events.get(u.id), index)}${castLine(index.pack.events.get(u.id), index, checkpointTick, inp.origin)}`).join('\n'));
-  // Deviations
-  const devs = [...index.state.dispositions].filter(([, d]) => d.disposition !== 'occurred').map(([id, d]) => `- ${pack.events.get(id)?.title} [${id}] (${pack.events.get(id)?.classification}): ${d.disposition} — ${d.reason || ''}`);
-  if (devs.length) required.push('DEVIATIONS (original outcomes superseded by actual play; do not restore them):\n' + devs.join('\n'));
   // Hard obligations
   const hard = pendingHard(pack, index.state);
   const horizonEnd = checkpointTick + inp.horizon;
@@ -701,7 +708,6 @@ export function buildPacket(inp: PacketInput, compact = false): Packet {
   if (inp.requiredContacts && !inp.review) required.push(inp.requiredContacts);
   if (inp.hostile && !inp.review) required.push(inp.hostile);
   if (inp.privateScene && !inp.review) required.push(inp.privateScene);
-  if (inp.worldLore && !inp.review) required.push(inp.worldLore);
   if (inp.reaction && !inp.review) required.push(inp.reaction);
   if (!inp.review) required.push('PLAYER SCOPE (exact current player input; do not add actions/consent/dialogue beyond it):\n' + (inp.playerScope.length ? inp.playerScope.map((s) => '- ' + s).join('\n') : '- (no new player input in this operation)'));
   // Optional
@@ -736,9 +742,10 @@ export function buildPacket(inp: PacketInput, compact = false): Packet {
     required.push(CAST_RULE + (due.length ? '\nAT THE EVENT UNDER WAY:\n' + due.join('\n') : ''));
   }
 
-  // Time frames: right after the clock line, with the frames of the events shown above.
+  // Time frames: dynamically inserted right after CLOCK & SCENE (before ACTUAL HISTORY).
   const frames = framesSection(pack, index.state, checkpointTick, inp.origin, [...starting.map((u) => u.event.id), ...underWay.map((u) => u.id), ...dueSoon.map((h) => h.event.id), ...openEvents.map((t) => t.id), ...canon.map((c) => c.packEventId)]);
-  if (frames) required.splice(2, 0, frames);
+  const clockIdx = required.indexOf(clockSection);
+  if (frames && clockIdx >= 0) required.splice(clockIdx + 1, 0, frames);
   if (inp.review && inp.verifiedAssets) required.push(inp.verifiedAssets);
   optional.unshift(...sandboxHints(inp));
   if (inp.review) optional.length = 0;

@@ -157,9 +157,36 @@ try{
     }))});
     calls.length=0;
   },n);
-  await open();await click('fast');
+  await open();
+  assert.doesNotMatch(await a.locator('#at-fast').innerText(),/DeepSeek Flash/i);
+  // Path 1: without a USD cap (default usd=0), temporary fast mode clamps to safe concurrency (12) & RPM (120).
+  await click('fast');
   assert.equal(await a.locator('#at-pref-scope').inputValue(),'once');
-  for(const id of ['parallel','audit'])assert.equal(await a.locator('#at-'+id).inputValue(),'2500');
+  for(const id of ['parallel','audit','workers'])assert.equal(await a.locator('#at-'+id).inputValue(),'12');
+  assert.equal(await a.locator('#at-rpm').inputValue(),'120');
+  assert.match(await a.locator('footer span').innerText(),/未设费用暂停线|安全并发/);
+  // Path 2: small USD cap ($1) steps up to bounded tier (16 concurrency / 180 RPM).
+  await a.locator('.at-config:has(#at-usd) > summary').click();
+  await a.locator('.at-safety:has(#at-usd) > summary').click();
+  await a.locator('#at-usd').fill('1');
+  await a.locator('#at-usd').dispatchEvent('change');
+  await click('fast');
+  for(const id of ['parallel','audit','workers'])assert.equal(await a.locator('#at-'+id).inputValue(),'16');
+  assert.equal(await a.locator('#at-rpm').inputValue(),'180');
+  // Path 3: higher USD cap ($5) unlocks bounded ceiling (32 concurrency / 300 RPM; never 2500 or rpm=0).
+  await a.locator('#at-usd').fill('5');
+  await a.locator('#at-usd').dispatchEvent('change');
+  await click('fast');
+  for(const id of ['parallel','audit','workers'])assert.equal(await a.locator('#at-'+id).inputValue(),'32');
+  assert.equal(await a.locator('#at-rpm').inputValue(),'300');
+  assert.match(await a.locator('footer span').innerText(),/费用暂停线 \$5/);
+  // Clearing usd back to 0 while concurrency remains 32 must warn truthfully instead of claiming safe protection.
+  await a.locator('#at-usd').fill('0');
+  await a.locator('#at-usd').dispatchEvent('change');
+  assert.match(await a.locator('#at-speed').innerText(),/未处于安全并发保护/);
+  // Clear rpm throttle before running the synthetic 603-unit (1,206-call) in-memory mock batch.
+  await a.locator('#at-rpm').fill('0');
+  await a.locator('#at-rpm').dispatchEvent('change');
   await click('run');assert.equal(await count(),0);
   assert.match(await a.locator('.ws-message').innerText(),/提取 603 组，终审 603 组/);
   await click('yes');

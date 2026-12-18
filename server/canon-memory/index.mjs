@@ -126,20 +126,41 @@ export function makePool(){
 export const atlasDDL=`CREATE TABLE IF NOT EXISTS ce.world_atlas(
   owner text NOT NULL, card text NOT NULL, digest text NOT NULL, body text NOT NULL,
   updated timestamptz NOT NULL DEFAULT clock_timestamp(), PRIMARY KEY(owner,card,digest))`;
+export function atlasStats(pack){
+  const entities=Array.isArray(pack?.entities)?pack.entities.filter(e=>e&&e.id!=='world').length:0;
+  const events=Array.isArray(pack?.events)?pack.events.length:0;
+  const relations=Array.isArray(pack?.relations)?pack.relations.length:0;
+  const hints=Array.isArray(pack?.sandbox?.hints)?pack.sandbox.hints.length:0;
+  return {entities,events,relations,hints,total:entities+events+relations+hints};
+}
+export function isAtlasDowngrade(current,incoming,staleStored=false){
+  if(!current||current.total<=0)return false;
+  if(!incoming||incoming.total<=0)return true;
+  const noGrowth=incoming.entities<=current.entities&&incoming.events<=current.events&&
+    incoming.relations<=current.relations&&incoming.hints<=current.hints;
+  if(staleStored&&noGrowth&&incoming.total<current.total)return true;
+  if(current.entities>=5&&incoming.entities===0)return true;
+  if(current.events>=5&&incoming.events===0)return true;
+  if(current.total>=4&&incoming.total*2<current.total)return true;
+  return false;
+}
 export function registerAtlas(router,db,config){
   let ready;
   router.post('/atlas',async(req,res)=>{
     res.set('Cache-Control','no-store');
     const owner=req.user?.profile?.handle;
     if(!owner||owner!==config.owner||!req.user?.directories?.chats)return res.sendStatus(403);
-    const {action,card,text}=req.body||{};
+    const {action,card,text,force}=req.body||{};
     if(typeof card!=='string'||!/^[a-f0-9]{64}$/.test(card)||!['save','read'].includes(action)||
-      Object.keys(req.body).some(k=>!['action','card','text'].includes(k)))return res.sendStatus(400);
+      Object.keys(req.body).some(k=>!['action','card','text','force'].includes(k))||
+      force!==undefined&&(action!=='save'||typeof force!=='boolean'))return res.sendStatus(400);
+    let incoming;
     if(action==='save'){
       if(typeof text!=='string'||Buffer.byteLength(text)>64*1024*1024)return res.sendStatus(413);
       try{
         const check=validatePackText(text);
         if(!check.ok||!check.loaded?.pack.sandbox)return res.sendStatus(422);
+        incoming=atlasStats(check.loaded.pack);
       }catch{return res.sendStatus(422);}
     }
     try{
@@ -153,6 +174,29 @@ export function registerAtlas(router,db,config){
         return res.json({text:rows[0].body});
       }
       const digest=hash(text);
+      if(!force){
+        const latest=(await db.query(`SELECT body, digest FROM ce.world_atlas WHERE owner=$1 AND card=$2
+          ORDER BY updated DESC,digest LIMIT 1`,[owner,card])).rows[0];
+        if(latest&&latest.digest!==digest){
+          let current=null;
+          try{current=atlasStats(JSON.parse(latest.body));}catch{/* ignore malformed legacy row */}
+          if(current){
+            let staleStored=false;
+            if(!isAtlasDowngrade(current,incoming,false)&&incoming.total<current.total){
+              const seen=await db.query(`SELECT 1 FROM ce.world_atlas WHERE owner=$1 AND card=$2 AND digest=$3 LIMIT 1`,[owner,card,digest]);
+              staleStored=seen.rows.length>0;
+            }
+            if(isAtlasDowngrade(current,incoming,staleStored)){
+              return res.status(409).json({
+                error:'atlas_downgrade',
+                message:'检测到待保存的资料包明显少于或早于 PostgreSQL 已有版本，已阻止覆盖以防资料降级；如确认替换请显式携带 force: true。',
+                current,
+                incoming,
+              });
+            }
+          }
+        }
+      }
       await db.query(`INSERT INTO ce.world_atlas(owner,card,digest,body) VALUES($1,$2,$3,$4)
         ON CONFLICT(owner,card,digest) DO UPDATE SET updated=clock_timestamp()`,[owner,card,digest,text]);
       return res.json({digest});

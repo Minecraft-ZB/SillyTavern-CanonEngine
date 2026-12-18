@@ -127,7 +127,7 @@ const skipDetails:Record<'empty'|'unsafe'|'mechanism'|'format',string>={
   mechanism:'识别为机制、指令或状态栏条目',
   format:'仅含排版或占位标签'
 };
-export async function scanBooks(set:BookSet,signal:AbortSignal,preserve=new Set<string>(),options?:PreprocessOptions):Promise<Scan>{
+export async function scanBooks(set:BookSet,signal:AbortSignal,preserve=new Set<string>(),options?:PreprocessOptions,scanOpts?:{includeDisabled?:boolean}):Promise<Scan>{
   const map=new Map<string,Unit>();
   const scan:Scan={held:[],accepted:0,mixed:0,gated:0,expanded:0,format:0,warnings:[],units:[],total:0,skipped:0,mechanisms:0,disabled:0,duplicates:0,errors:[],dropped:[],unsafe:0,empty:0,heldAll:0};
   const dropped=scan.dropped!;
@@ -145,7 +145,7 @@ export async function scanBooks(set:BookSet,signal:AbortSignal,preserve=new Set<
       const e=v as any;
       const uid=String(e?.uid??e?.id??key);
       const title=String(e?.comment||e?.name||'').slice(0,100);
-      if(e?.disable||e?.enabled===false){
+      if(!scanOpts?.includeDisabled&&(e?.disable||e?.enabled===false)){
         scan.disabled++;
         dropped.push({stage:'scan',code:'disabled',book:book.name,uid,title,detail:'条目已停用'});
         continue;

@@ -1,6 +1,7 @@
 import {defaultChannel,modes,reviewOverhead,type Channels,type Effort} from './atlas-channel';
 import {clean} from './monitor-model';
 import {stageName,type Stage,allowance,type Policy} from './atlas-run';
+import {ensureFeedbackStyle,setFieldError} from './ui-feedback';
 
 export const parameters={
   parallel:['提取同时几组',3,'同时让几组原文去提取资料。越大越快，也更容易遇到接口限流。先试 3 组。'],
@@ -17,7 +18,7 @@ export const parameters={
   retries:['临时故障重试次数',2,'临时故障最多重试 5 次。接入同步时，断线或超时会先隔离，防止重复计费。开启后，终审漏答或编号有误的片段还会单独补审一次。填 0 不重试。截断另用拆分处理。'],
   rpm:['每分钟最多请求',0,'提取和终审共享这一额度。填 0 不额外限速。若接口规定每分钟 60 次，可先填 50。'],
   calls:['本轮请求次数上限',0,'提取、终审、拆分和重试都算一次。填 0 自动计算，发送前会列出最多几次。达到上限就暂停。'],
-  usd:['费用暂停线（美元）',0,'填 0 不检查金额。按已收到的报价或估算暂停。开着时遇到不报金额的连接也会暂停。已发请求可能让总额超出。'],
+  usd:['费用暂停线 (USD)',0,'填 0 不检查金额。按已收到的报价或估算暂停。开着时遇到不报金额的连接也会暂停。已发请求可能让总额超出。'],
 } as const;
 type Key=keyof typeof parameters;
 function number(k:Key){
@@ -74,11 +75,76 @@ export const safeguards=`<details class="at-safety"><summary>费用、重试与�
   <label class="at-tick"><input type="checkbox" id="at-split" checked>答复被截断时拆小再试</label>
   <small>拆分最多 3 层，临时故障重试最多 5 次。每次尝试都会占用请求额度，可能收费。停下后保留已缓存结果。</small>
   </details>`;
+export function validateAtlasField(el:HTMLElement|null|undefined):string{
+  if(!el||!el.id)return '';
+  if((el as HTMLInputElement).disabled)return '';
+  if(el.id.startsWith('at-prefix-')){
+    const prefix=(el as HTMLTextAreaElement).value||'';
+    if(prefix.trim()&&/\[redacted\]|\[凭据已隐藏\]/i.test(clean(prefix))){
+      return '疑似含密钥或凭据，请先移除。';
+    }
+    return '';
+  }
+  if(!el.id.startsWith('at-'))return '';
+  const key=el.id.slice(3);
+  if(!Object.hasOwn(parameters,key))return '';
+  const k=key as Key;
+  const input=el as HTMLInputElement;
+  const min=['output','reviewOutput','scoutOutput','retries','rpm','calls','usd'].includes(k)?0:1;
+  if(input.validity?.badInput)return '请输入有效数字。';
+  const raw=String(input.value??'').trim();
+  if(/output/i.test(k)&&raw==='')return '';
+  if(raw==='')return `不能为空（需 ≥ ${min}）。`;
+  const n=Number(raw);
+  if(!Number.isFinite(n))return '格式不正确，请输入数字。';
+  if(n<0)return `不能为负数（需 ≥ ${min}）。`;
+  if(n<min)return `不能小于 ${min}。`;
+  if(k!=='usd'&&!Number.isSafeInteger(n))return '须填整数，不能含小数。';
+  if(k==='timeout'&&n>86400)return '最长 86400 秒（24 小时），请调小。';
+  if(k==='retries'&&n>5)return '最多填 5 次，避免重复计费。';
+  return '';
+}
+const attachedValidation=new WeakMap<HTMLDialogElement,()=>void>();
+export function attachInlineValidation(d:HTMLDialogElement):()=>void{
+  const existing=attachedValidation.get(d);
+  if(existing)return existing;
+  ensureFeedbackStyle();
+  const checkNode=(target:EventTarget|null)=>{
+    const el=target as HTMLElement|null;
+    if(!el||!el.id)return;
+    if(el.id==='at-limitAll'||el.id==='at-roundAll'){
+      const pairId=el.id==='at-limitAll'?'#at-limit':'#at-round';
+      const paired=d.querySelector<HTMLInputElement>(pairId);
+      if(paired)setFieldError(paired,(el as HTMLInputElement).checked?'':validateAtlasField(paired));
+      return;
+    }
+    if(el.id.startsWith('at-prefix-')||(el.id.startsWith('at-')&&Object.hasOwn(parameters,el.id.slice(3)))){
+      setFieldError(el,validateAtlasField(el));
+    }
+  };
+  const onInput=(e:Event)=>checkNode(e.target);
+  const onChange=(e:Event)=>checkNode(e.target);
+  const onBlur=(e:Event)=>checkNode(e.target);
+  d.addEventListener('input',onInput);
+  d.addEventListener('change',onChange);
+  d.addEventListener('blur',onBlur,true);
+  const detach=()=>{
+    d.removeEventListener('input',onInput);
+    d.removeEventListener('change',onChange);
+    d.removeEventListener('blur',onBlur,true);
+    attachedValidation.delete(d);
+  };
+  attachedValidation.set(d,detach);
+  return detach;
+}
 export function readCount(k:Key,e:HTMLInputElement){
   const n=e.valueAsNumber;
-  if(/output/i.test(k)&&e.value===''&&!e.validity.badInput)return 0;
-  if(e.validity.badInput||!Number.isFinite(n)||n<Number(e.min)||k!=='usd'&&!Number.isSafeInteger(n)||k==='retries'&&n>5||k==='timeout'&&n>86400)
+  if(/output/i.test(k)&&e.value===''&&!e.validity.badInput){setFieldError(e,'');return 0;}
+  if(e.validity.badInput||!Number.isFinite(n)||n<Number(e.min)||k!=='usd'&&!Number.isSafeInteger(n)||k==='retries'&&n>5||k==='timeout'&&n>86400){
+    setFieldError(e,validateAtlasField(e)||('请检查「'+parameters[k][0]+'」。'));
     throw Error('请检查「'+parameters[k][0]+'」。'+parameters[k][2]);
+  }
+  setFieldError(e,'');
   return n;
 }
 export function options(d:HTMLDialogElement){
@@ -91,8 +157,13 @@ export function options(d:HTMLDialogElement){
   function preferences():ChannelPrefs{
     const channels={} as Channels;
     for(const k of stages){
-      const prefix=field('prefix-'+k).value.trim();
-      if(/\[redacted\]|\[凭据已隐藏\]/i.test(clean(prefix)))throw Error('前置提示词中疑似含凭据，请移除后再试。');
+      const el=field('prefix-'+k);
+      const prefix=el.value.trim();
+      if(/\[redacted\]|\[凭据已隐藏\]/i.test(clean(prefix))){
+        setFieldError(el,'疑似含密钥或凭据，请先移除。');
+        throw Error('前置提示词中疑似含凭据，请移除后再试。');
+      }
+      setFieldError(el,'');
       channels[k]={effort:field('effort-'+k).value as Effort,prefix,tools:field('tools-'+k).checked,isolated:field('isolate').checked};
     }
     return {channels,fill:field('fill').checked};

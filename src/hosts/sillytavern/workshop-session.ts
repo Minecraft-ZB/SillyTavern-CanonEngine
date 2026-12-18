@@ -5,12 +5,12 @@ import { ctx,type StHost } from './st';
 import { checkpointScope,matches,monitorCenter,syncSavedIndex } from './checkpoint';
 import { defaults,openAI,type ModelChoice } from './workshop-model';
 import { clean, report, type Recording } from './monitor-model';
-import { library, applyDraft, localOptions, type Edit, type Draft } from './workshop-data';
+import { library, applyDraft, localOptions, type Edit, type Draft, type PromptPatch } from './workshop-data';
 import { consult } from './workshop-ai';
 import {assetInquiry,checkAssetProposal,proposedReceipts} from './workshop-assets';
 
 type World=NonNullable<CanonEngine['current']>;
-export type Preview={data:CampaignData;entries:SourceEntry[];world:World;summary:string;changes:string[];edits:Edit[];undo:boolean};
+export type Preview={data:CampaignData;entries:SourceEntry[];world:World;summary:string;changes:string[];edits:Edit[];undo:boolean;promptPatch?:PromptPatch};
 type Saved={scope:string;before:CampaignData;after:string;texts:SourceEntry[];edits:Edit[];at:number};
 export interface Archive {load:()=>Promise<Saved[]>; put:(rows:Saved[])=>Promise<void>}
 export function archive(scope:string):Archive{
@@ -79,7 +79,11 @@ function impact(before:CampaignData,after:CampaignData,entries:SourceEntry[],nex
     return dst.history.filter(v=>!ids.has(v.id)).map(v=>op+' #'+v.floor+' · '+v.people.map(name).join(' → ')+' · '+v.text+(v.note?' · '+v.note:''));
   };
   const assets=[...delta(a,b,'计入'),...delta(b,a,'移出'),...b.issues.filter(v=>!a.issues.includes(v))];
-  const summary=(assets.length?'资产变化 '+assets.length+' 项 · ':'')+'改动原文 '+changed.length+' 层 · 账本变化 '+updates.length+' 条 · 计划失效 '+plans.length+' 项'+
+  const loreBefore=(before.worldSettings?.overrides||[]).filter(o=>o.kind==='lore'&&o.action==='disable').length;
+  const loreAfter=(after.worldSettings?.overrides||[]).filter(o=>o.kind==='lore'&&o.action==='disable').length;
+  const loreNote=loreBefore!==loreAfter?`本局世界书静默屏蔽 ${loreBefore} → ${loreAfter} 条 · `:'';
+  const orderNote=before.originalVersion!==after.originalVersion?'原作顺位已更新 · ':'';
+  const summary=loreNote+orderNote+(assets.length?'资产变化 '+assets.length+' 项 · ':'')+'改动原文 '+changed.length+' 层 · 账本变化 '+updates.length+' 条 · 计划失效 '+plans.length+' 项'+
     (changed.length?'。从 #'+changed[0].index+' 起核对后续 '+(entries.length-changed[0].index-1)+' 层。其他候选回复保持原样。':'')+
     '。保存后重新核对数据库。';
   return {summary,changes:[...assets,...updates]};
@@ -223,10 +227,10 @@ export class Session{
       c.integrity=this.source.integrity;c.uiPreferences=deepClone(this.source.uiPreferences);
       c.configRevisions.push({at:Date.now(),summary:(undo?'撤销工作台改动':'工作台写入')+' · '+edits.length+' 项'});
       this.active=undefined;
-      return {data:c,entries:d.entries,world,...impact(this.source,c,this.entries,d.entries,id=>world.index.entityName(id)||id),edits:deepClone(edits),undo:!!undo};
+      return {data:c,entries:d.entries,world,...impact(this.source,c,this.entries,d.entries,id=>world.index.entityName(id)||id),edits:deepClone(edits),undo:!!undo,...(d.promptPatch?{promptPatch:deepClone(d.promptPatch)}:{})};
     });
   }
-  async commit(plan:Preview,signal:AbortSignal,global:Partial<EngineSettings>,saved?:()=>void){
+  async commit(plan:Preview,signal:AbortSignal,global:Partial<EngineSettings>,saved?:()=>void,applyPromptPatch?:(patch:PromptPatch)=>void){
     return this.watch(plan.undo?'work_undo':'work_save',signal,async rec=>{
       this.verify(true);
       const {host,engine,source}=this;
@@ -273,6 +277,7 @@ export class Session{
           throw e;
         }
         applyLocal(engine,host,global);
+        if(plan.promptPatch&&applyPromptPatch)applyPromptPatch(plan.promptPatch);
       });
       if(host.getCampaign()===data)for(const e of changed){
         try{ctx().updateMessageBlock?.(e.index,ctx().chat[e.index]);}catch{/* refresh can restore the view */}

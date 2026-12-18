@@ -16,6 +16,7 @@ const ticket=/^(extract|review|check|scout|line):[a-f0-9]{64}$/;
 const userField=/^(graph|monitor|atlas\.global|atlas\.card\.[a-f0-9]{64}|studio\.(unbound|[a-f0-9]{64})|(recall|workshop|dates)\.[a-f0-9]{64})$/;
 const part=/^(focus|channels|(cache|scout|failed|doubt|line)\.[a-f0-9]{64})$/;
 const leaseSeconds=90;
+const liveJobPhases=new Set(['running','pausing','cancelling','paused']);
 function requireValue(ok,code='invalid',status=400){
   if(!ok)throw Object.assign(Error(code),{publicCode:code,status});
 }
@@ -91,6 +92,14 @@ export async function syncOperation(db,owner,body,inside){
     const h=(await c.query(`SELECT rev::text,holder,coalesce(holder LIKE 'job:%' OR expires>clock_timestamp(),false) AS busy,
       greatest(0,ceil(extract(epoch from expires-clock_timestamp())))::int AS seconds,pending,progress
       FROM ce.sync_head WHERE owner=$1 AND space=$2 FOR UPDATE`,args)).rows[0];
+    if(h.holder?.startsWith('job:')){
+      const reg=(await c.query(`SELECT to_regclass('ce.atlas_job') AS tbl`)).rows[0]?.tbl;
+      const job=reg?(await c.query('SELECT state FROM ce.atlas_job WHERE owner=$1 AND space=$2',args)).rows[0]:undefined;
+      if(!job||!liveJobPhases.has(job.state?.phase)){
+        await c.query('UPDATE ce.sync_head SET holder=NULL,expires=NULL WHERE owner=$1 AND space=$2',args);
+        h.holder=null;h.busy=false;h.seconds=0;
+      }
+    }
     const active=h.busy&&h.holder===token&&(!h.holder.startsWith('job:')||!!inside);
     const out={version:1,rev:h.rev};
     // Internal hooks are supplied only by the server worker. They run under

@@ -122,6 +122,9 @@ function makeFakeSyncDb() {
       h.expires = Date.now() + 90_000;
       return { rows: [], rowCount: 1 };
     }
+    if (q.includes("to_regclass('ce.atlas_job')")) {
+      return { rows: [{ tbl: 'ce.atlas_job' }], rowCount: 1 };
+    }
     if (q.startsWith('SELECT state') && q.includes('FROM ce.atlas_job')) {
       const [owner, space] = params;
       const j = jobs.get(hKey(owner, space));

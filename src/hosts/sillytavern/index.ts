@@ -16,6 +16,8 @@ import { warnIfMain } from './channel';
 import { installCheckpoint, leaveCheckpoint, matches, prepareCheckpoint, sourceMoved, discoverMemory, memoryBinding, liveBuild, checkpointScope, loadLocalBinding } from './checkpoint';
 import { leaveWorkshop } from './workshop';
 import { applyLocal } from './workshop-session';
+import { leaveCheckup } from './checkup-ui';
+import { leaveLoreManager } from './lore-manager';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -32,6 +34,39 @@ export function globalSettings(): StSettings {
 
 export function getEngine(): CanonEngine | null { return engine; }
 export function getLock(): WriterLock | null { return lock; }
+
+/** Close and remove all chat-scoped modal dialogs and transient state on chat switch. */
+export function closeChatDialogs() {
+  document.querySelector<HTMLDialogElement>('#ce-hub')?.close();
+  document.getElementById('ce-prompts')?.remove();
+  document.querySelector<HTMLDialogElement>('#ce-bridge')?.close();
+  const atlas = document.querySelector<HTMLDialogElement>('#ce-atlas');
+  atlas?.dispatchEvent(new Event('ce-leave'));
+  document.getElementById('ce-atlas-resume')?.remove();
+  atlas?.close?.();
+  atlas?.remove();
+  const studio = document.querySelector<HTMLDialogElement>('#ce-studio');
+  studio?.close?.();
+  studio?.remove();
+  leaveCheckup();
+  const checkup = document.querySelector<HTMLDialogElement>('#ce-checkup');
+  checkup?.dispatchEvent(new Event('ce-leave'));
+  checkup?.close?.();
+  checkup?.remove();
+  leaveLoreManager();
+  const loreMgr = document.querySelector<HTMLDialogElement>('#ce-lore-manager');
+  loreMgr?.dispatchEvent(new Event('ce-leave'));
+  loreMgr?.close?.();
+  loreMgr?.remove();
+  const origOrder = document.querySelector<HTMLDialogElement>('#ce-original-order');
+  origOrder?.close?.();
+  origOrder?.remove();
+  const playerIdentity = document.querySelector<HTMLDialogElement>('#ce-player-identity');
+  playerIdentity?.close?.();
+  playerIdentity?.remove();
+  leaveWorkshop();
+  leaveCheckpoint();
+}
 
 function scheduleReconcile(reason: string) {
   if (!engine) return;
@@ -258,17 +293,7 @@ async function init() {
     reconcileTimer=null;
     forgetPrompts();
     gen.lastDraftPrompt=null;
-    document.querySelector<HTMLDialogElement>('#ce-hub')?.close();
-    document.getElementById('ce-prompts')?.remove();
-    document.querySelector<HTMLDialogElement>('#ce-bridge')?.close();
-    const atlas=document.querySelector<HTMLDialogElement>('#ce-atlas');
-    atlas?.dispatchEvent(new Event('ce-leave'));
-    document.getElementById('ce-atlas-resume')?.remove();
-    atlas?.close();atlas?.remove();
-    const studio=document.querySelector<HTMLDialogElement>('#ce-studio');
-    studio?.close();studio?.remove();
-    leaveWorkshop();
-    leaveCheckpoint();
+    closeChatDialogs();
     if (!engine) return;
     document.getElementById('canon-report')?.remove();
     engine.sourceChanged('chat_changed');

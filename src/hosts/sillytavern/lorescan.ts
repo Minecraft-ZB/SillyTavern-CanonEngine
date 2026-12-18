@@ -13,7 +13,12 @@ export function applyLoreScan(lists: Record<string, any[]> | null | undefined, s
     for (const e of arr) {
       const o = scan.overrides.get(`${e?.world}|${e?.uid}`);
       if (!o) continue;
-      if (textHash(String(e.content || '')) !== o.originalHash) { stale.push(o.title); continue; }
+      const raw = String(e.content || '');
+      const normalized = raw.replace(/\r\n?/g, '\n');
+      if (textHash(raw) !== o.originalHash && (normalized === raw || textHash(normalized) !== o.originalHash)) {
+        stale.push(o.title);
+        continue;
+      }
       if (o.action === 'disable') e.disable = true; else e.content = o.content;
       applied++;
     }

@@ -2,9 +2,11 @@ import {AtlasRun,type Stage,stageName,truncated} from './atlas-run';
 import {ENGINE_RELEASE} from '../../core';
 import type {options} from './atlas-controls';
 import {clean} from './monitor-model';
+import {ensureFeedbackStyle,renderErrorCard,renderPartialBanner} from './ui-feedback';
 type Config=ReturnType<ReturnType<typeof options>['config']>;
 export const panel=`<section id="at-dashboard" hidden>
   <div class="at-live-head"><h3>本轮进度</h3><button data-do="copyLog">复制诊断</button></div>
+  <div id="at-partial"></div>
   <p id="at-caption"></p><progress id="at-meter" value="0" max="1"></progress>
   <div id="at-stages"></div>
   <div class="at-grid"><div><div id="at-workers-live"></div><p id="at-total"></p><small id="at-receipt"></small>
@@ -15,6 +17,7 @@ export const panel=`<section id="at-dashboard" hidden>
   <p id="at-last"></p><pre id="at-log"></pre><small>复制前请核对，报错中可能有剧情片段。只列最近 20 条，复制包含本轮全部错误。</small></div></div>
   </section>`;
 export function dashboard(d:HTMLDialogElement,valid:()=>boolean){
+  ensureFeedbackStyle();
   const find=<T extends HTMLElement=HTMLElement>(s:string)=>d.querySelector<T>(s)!;
   const button=(op:string)=>find<HTMLButtonElement>('[data-do='+op+']');
   const view=find('#at-dashboard');
@@ -27,6 +30,7 @@ export function dashboard(d:HTMLDialogElement,valid:()=>boolean){
   let sizes:number[]=[];
   let timer:ReturnType<typeof setInterval>|undefined,readyCount=0;
   let framePending=false,frameId:number|undefined;
+  let lastPartialHtml='',lastWhyHtml='';
   function scheduleUpdate(){
     if(typeof requestAnimationFrame!=='function'){update();return;}
     if(framePending)return;
@@ -81,6 +85,19 @@ export function dashboard(d:HTMLDialogElement,valid:()=>boolean){
   function update(){
     if(!queue||!d.isConnected)return;
     const q=queue;
+    const partial=d.querySelector<HTMLElement>('#at-partial');
+    if(partial){
+      const nextPartial=renderPartialBanner({
+        label:scouting?'本轮 AI 粗读结果':'本轮解析与终审结果',
+        ok:passed,
+        failed,
+        total,
+        running,
+        retryAttr:!running&&failed>0&&!scouting?'data-do="retryFailed"':undefined,
+        retryLabel:failed>0?`仅重试失败片段（${failed} 段）`:'仅重试失败片段',
+      });
+      if(nextPartial!==lastPartialHtml){partial.innerHTML=nextPartial;lastPartialHtml=nextPartial;}
+    }
     find('#at-caption').textContent=stamp()+'。'+(running?'收起后可留在当前聊天。刷新、关页或切换聊天会中断。':'回到结果页可核对原文、调整设置后继续。');
     meter.value=passed+failed;
     stageBars(q);activity();
@@ -92,10 +109,20 @@ export function dashboard(d:HTMLDialogElement,valid:()=>boolean){
     }).join('');
     const why=find('#at-why');
     const reason=q.reason||(q.log.length?'有请求出错，请核对下方记录。自动补救成功的段落仍计为成功。':'');
-    const tip=reason&&q.log.some(truncated)?(scouting?' 粗读没写完，请核对粗读输出上限。':' '+(q.thinking>q.visible?'内部推理占用较多，请先检查推理开关。':'请检查连接默认输出限制与组大小。')+'保留缓存，先试 1 组。'):'';
+    const tip=reason&&q.log.some(truncated)?(scouting?'粗读没写完，请核对粗读输出上限。':(q.thinking>q.visible?'内部推理占用较多，请先检查推理开关。':'请检查连接默认输出限制与组大小。')+'保留缓存，先试 1 组。'):'';
     find('#at-actions').hidden=!running;
     find('#at-receipt').textContent=q.receipts.length?clean(q.receipts.at(-1)!):'';
-    why.hidden=!reason;why.textContent=clean(reason+tip);
+    why.hidden=!reason;
+    if(reason){
+      const rawSignal=[q.log.at(-1),q.reason,tip,...q.log.slice(-5,-1)].filter(Boolean).join('\n');
+      const nextWhy=renderErrorCard(rawSignal||reason,{
+        titlePrefix:q.reason?'本轮已暂停':failed?`本轮 ${failed} 段失败`:'本轮出现异常',
+        compact:true,
+      });
+      if(nextWhy!==lastWhyHtml){why.innerHTML=nextWhy;lastWhyHtml=nextWhy;}
+    }else if(lastWhyHtml){
+      why.innerHTML='';lastWhyHtml='';
+    }
     find('#at-last').textContent=latest||(q.attempted?'正在等模型返回第一批结果…':'正在准备模型连接…');
     find('#at-log').textContent=clean(q.log.slice(-20).reverse().join('\n'))||'目前没有错误。';
     button('pause').disabled=!!q.reason;
@@ -104,6 +131,7 @@ export function dashboard(d:HTMLDialogElement,valid:()=>boolean){
   function start(c:Config,signal:AbortSignal,batches:number[],scout=false,ready=0){
     sizes=batches;groups=sizes.length;total=sizes.reduce((a,b)=>a+b,0);
     summary=c.summary;outcomes.clear();scouting=scout;passed=failed=skipped=0;extracted=ready;latest=result='';
+    lastPartialHtml='';lastWhyHtml='';
     // Several worker events may fire in one tick. Render one frame, even
     // with a large queue, and flush final states synchronously below.
     cancelScheduled();
@@ -157,6 +185,7 @@ export function dashboard(d:HTMLDialogElement,valid:()=>boolean){
     else if(op==='pause')queue?.pause('已按要求暂停，调整参数后可继续');
     else if(op==='report')show(!!view.hidden);
     else if(op==='copyLog')void copy();
+    else if(op==='retryFailed'){show(false);return false;}
     else return false;
     return true;
   }

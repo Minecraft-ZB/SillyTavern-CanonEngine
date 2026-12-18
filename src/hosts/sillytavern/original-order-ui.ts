@@ -1,13 +1,14 @@
-import { fixedDate, formatTick, newId, sideLineStates, sideLinesFromOptionalRows, storyLabels, type CanonEngine, type OriginalEvent, type OriginalOrder, type SideLine, type SideLineStatus, type StoryClass, type StoryKind } from '../../core';
+import { deepClone, fixedDate, formatTick, newId, sideLineStates, sideLinesFromOptionalRows, storyLabels, type CanonEngine, type OriginalEvent, type OriginalOrder, type SideLine, type SideLineStatus, type StoryClass, type StoryKind } from '../../core';
 import { inspectStories, orderFromBooks } from './original-order-source';
 import { symbol } from './symbol';
+import { ensureFeedbackStyle, renderEmptyState, renderErrorCard } from './ui-feedback';
 
 export const esc = (s: string) => s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const matchKey = (s: string) => s.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
 const pageSize = 14;
 export const sidePageSize = 20;
 export const searchDebounceMs = 180;
-const labels = { next:'下一幕', pending:'待推进', done:'已推进', before:'起点前暂放', extra:'可加入', fixed:'固定日期', reference:'仅供参考' };
+const labels = { next:'下一幕', pending:'待推进', done:'已推进', skipped:'已跳过', before:'起点前暂放', extra:'可加入', fixed:'固定日期', reference:'仅供参考' };
 const lockedKinds = new Set<StoryKind>(['past','fiction','rule','unknown']);
 export const isReferenceOnly = (row: OriginalEvent) => !!row.story && lockedKinds.has(row.story.kind);
 const referenceOnly = isReferenceOnly;
@@ -57,14 +58,21 @@ const explain = '正文里真正发生了这件事，审核又把它对应到本
 export function previewOrder(order: OriginalOrder|null, done: Set<string>) {
   const phases = new Map<string,Phase>();
   const start = order?.ids.indexOf(order.startId) ?? -1;
-  let next: string|undefined, completed = 0, paused = 0;
+  const manualDoneSet = new Set(order?.manualDone || []);
+  const doneAll = new Set(done);
+  for (const id of manualDoneSet) doneAll.add(id);
+  const skippedSet = new Set((order?.manualSkipped || []).filter(id => !doneAll.has(id)));
+  let next: string|undefined, completed = 0, paused = 0, skipped = 0;
   order?.ids.forEach((id,i) => {
     if (i < start) { phases.set(id,'before'); paused++; }
-    else if (!next && done.has(id)) { phases.set(id,'done'); completed++; }
+    else if (!next && doneAll.has(id)) { phases.set(id,'done'); completed++; }
+    else if (!next && skippedSet.has(id)) { phases.set(id,'skipped'); skipped++; }
     else if (!next) { phases.set(id,'next'); next = id; }
+    else if (manualDoneSet.has(id)) { phases.set(id,'done'); completed++; }
+    else if (skippedSet.has(id)) { phases.set(id,'skipped'); skipped++; }
     else phases.set(id,'pending');
   });
-  return { phases, next, completed, paused };
+  return { phases, next, completed, paused, skipped };
 }
 
 /** Add an optional scene just before the next one, keeping the existing prefix and all relative order. */
@@ -132,12 +140,24 @@ function storyCatalogue(pane:HTMLElement, rows:OriginalEvent[], saved:OriginalOr
         <strong>${esc(row.title)}</strong><p>${esc(reason)}</p>
         <small>来源　${esc(row.source||'未注明')}</small>
         <details><summary>原作摘要</summary><p>${esc(row.summary)}</p></details></article>`
-    ).join('') || '<p>没有符合条件的剧情。请调整范围、分类或关键词。</p>';
+    ).join('') || renderEmptyState({
+      title: search.value.trim() ? `未搜索到包含「${search.value.trim()}」的剧情` : '当前分类筛选下暂无剧情',
+      desc: '可以调整查看范围、切换剧情分类，或一键清空筛选条件查看全部条目。',
+      icon: 'inspect',
+      actions: (search.value.trim() || selected !== 'all')
+        ? [{ label: '清空筛选条件', attr: 'data-oo-cat="clearFilter"', primary: true }]
+        : [],
+    });
     list.scrollTop = 0;
     if (pane.scrollTop) pane.scrollTop = Math.min(pane.scrollTop,pane.querySelector('aside')!.offsetHeight);
   }
   let timer: ReturnType<typeof setTimeout> | null = null;
   const clear = () => { if (timer) { clearTimeout(timer); timer = null; } };
+  list.onclick = (ev) => {
+    const btn = (ev.target as Element).closest<HTMLButtonElement>('[data-oo-cat="clearFilter"]');
+    if (!btn) return;
+    clear(); search.value = ''; selected = 'all'; index = 0; render(); search.focus();
+  };
   buttons.forEach((button,i)=>button.onclick = ()=>{ clear(); selected=kinds[i]; index=0; render(); });
   select.onchange = ()=>{ clear(); scope=select.value==='saved'?ordered:all; index=0; render(); };
   search.oninput = ()=>{ clear(); index=0; timer = setTimeout(()=>{ timer=null; render(); }, searchDebounceMs); };
@@ -148,7 +168,7 @@ function storyCatalogue(pane:HTMLElement, rows:OriginalEvent[], saved:OriginalOr
 }
 
 function sideLinesView(pane: HTMLElement, rows: OriginalEvent[], campaign: { sideLines?: SideLine[] },
-  engine: CanonEngine, baseline: OriginalOrder | null, current: () => boolean) {
+  engine: CanonEngine, baseline: OriginalOrder | null, current: () => boolean, onBack?: () => void) {
   const { lines, preview } = resolveSideLines(campaign, rows);
   const doneOriginalIds = (baseline && engine.originalProgress(baseline)?.done) ?? new Set<string>();
   const passedOriginalIds = new Set<string>(doneOriginalIds);
@@ -196,11 +216,32 @@ function sideLinesView(pane: HTMLElement, rows: OriginalEvent[], campaign: { sid
       ${c.line.summary ? `<p>${esc(c.line.summary)}</p>` : ''}
       ${c.reason ? `<small>${esc(c.reason)}</small>` : ''}
       ${c.line.source ? `<small>来源　${esc(c.line.source)}</small>` : ''}
-    </article>`).join('') || (cards.length ? '<p>当前筛选下没有匹配的独立支线。</p>' : '<p>本局原作线暂未拆分出独立支线。若世界书包含同伴任务、活动或支线剧情，可在「世界书解析 → AI 编排原作线」归类为支线后自动汇总到这里。</p>');
+    </article>`).join('') || (cards.length
+      ? renderEmptyState({
+          title: search.value.trim() ? `未找到包含「${search.value.trim()}」的独立支线` : '当前状态下没有独立支线',
+          desc: '可以清空搜索词与状态筛选，重新查看本局全部独立支线。',
+          icon: 'inspect',
+          actions: [{ label: '清空筛选条件', attr: 'data-oo-side="clearFilter"', primary: true }],
+        })
+      : renderEmptyState({
+          title: '本局暂未拆分出独立支线',
+          desc: '若世界书包含同伴任务、活动或支线剧情，可在「世界解析中心 → AI 编排原作线」归类为支线，或回到生效队列将指定幕次移入独立支线。',
+          icon: 'clock',
+          actions: onBack ? [{ label: '返回生效队列', attr: 'data-oo-side="backToQueue"', primary: true }] : [],
+        }));
     list.scrollTop = 0;
   }
   let timer: ReturnType<typeof setTimeout> | null = null;
   const clear = () => { if (timer) { clearTimeout(timer); timer = null; } };
+  list.onclick = (ev) => {
+    const btn = (ev.target as Element).closest<HTMLButtonElement>('[data-oo-side]');
+    if (!btn) return;
+    if (btn.dataset.ooSide === 'clearFilter') {
+      clear(); filter = 'all'; search.value = ''; page = 0; render(); search.focus();
+    } else if (btn.dataset.ooSide === 'backToQueue') {
+      onBack?.();
+    }
+  };
   buttons.forEach((button, i) => button.onclick = () => { clear(); filter = statuses[i] as typeof filter; page = 0; render(); });
   search.oninput = () => { clear(); page = 0; timer = setTimeout(() => { timer = null; render(); }, searchDebounceMs); };
   prev.onclick = () => { clear(); page--; render(); };
@@ -211,6 +252,7 @@ function sideLinesView(pane: HTMLElement, rows: OriginalEvent[], campaign: { sid
 
 export function openOriginalOrder(engine: CanonEngine, openWorldline?: (query?: string) => void) {
   if (document.getElementById('ce-original-order')) return;
+  ensureFeedbackStyle();
   const dialog = document.createElement('dialog');
   dialog.id = 'ce-original-order';
   dialog.className = 'canon-status';
@@ -254,8 +296,14 @@ export function openOriginalOrder(engine: CanonEngine, openWorldline?: (query?: 
     const rows = camp?.originalLine;
     current.textContent = camp?.originalOrder ? '本局 · 按剧情推进' : '本局 · 按日历参考';
     if (!camp?.enabled || !rows?.length) {
-      main.innerHTML = '<section class="oo-review"><h3>本局还没有世界书原作线</h3><p>请先在「世界书解析」中编排或手选原作时间线，核对后加入本局，再来选择剧情起点。聊天记录和历史包不会被改写。</p></section>';
-      action('知道了',()=>dialog.close(),true);
+      main.innerHTML = `<section class="oo-review">${renderEmptyState({
+        title: '本局尚未编排世界书原作线',
+        desc: '请先在「世界解析中心 → 第 4 步应用与入库」中执行「AI 编排原作线」或「手选原作时间线」，核对后应用到本局，再来选择剧情起点。聊天记录和历史包不会被改写。',
+        icon: 'clock',
+        actions: [{ label: '关闭并返回主菜单', attr: 'data-oo-act="close"', primary: true }],
+      })}</section>`;
+      main.querySelector('[data-oo-act="close"]')?.addEventListener('click', () => dialog.close());
+      action('关闭窗口', () => dialog.close());
       return;
     }
     const expected = camp;
@@ -265,25 +313,36 @@ export function openOriginalOrder(engine: CanonEngine, openWorldline?: (query?: 
     const stillCurrent = () => dialog.open && engine.campaign() === expected && engine.host.chatId() === expected.chatId
       && expected.originalLine === rows && signature() === opened;
     const baseline = camp.originalOrder ?? null;
-    let draft:OriginalOrder|null = baseline;
+    let draft:OriginalOrder|null = baseline ? deepClone(baseline) : null;
+    let draftRows:OriginalEvent[] = deepClone(rows);
     if (!baseline) {
-      main.innerHTML = '<section class="oo-review">正在本机核对原作章节，准备顺位建议…</section>';
+      main.innerHTML = '<section class="oo-review"><div class="oo-loading">正在本机核对原作章节，准备顺位建议…</div></section>';
       try {
         draft = await orderFromBooks(rows);
       } catch (error) {
-        message(error instanceof Error ? error.message : String(error),true);
-        main.replaceChildren();
+        message('准备顺位建议时出现异常，详情见上方卡片。',true);
+        main.innerHTML = `<section class="oo-review">${renderErrorCard(error, {
+          titlePrefix: '准备顺位建议失败',
+          actions: [{ label: '重新读取章节', attr: 'data-oo-err="retry"', primary: true }],
+        })}</section>`;
+        main.querySelector('[data-oo-err="retry"]')?.addEventListener('click', () => { void show(); });
         return;
       }
       if (!stillCurrent()) {
-        main.replaceChildren();
+        main.innerHTML = `<section class="oo-review">${renderEmptyState({
+          title: '聊天或原作线已变化',
+          desc: '当前聊天或原作线在读取期间发生了变更，请关闭后重新打开本局的原作顺位。',
+          icon: 'clock',
+          actions: [{ label: '关闭窗口', attr: 'data-oo-act="close"', primary: true }],
+        })}</section>`;
+        main.querySelector('[data-oo-act="close"]')?.addEventListener('click', () => dialog.close());
         message('聊天或原作线已变化，请重新打开本局的原作顺位。',true);
         return;
       }
     }
-    const byId = new Map(rows.map(row=>[row.id,row]));
+    const byId = () => new Map(draftRows.map(row=>[row.id,row]));
     const keys = new Map(rows.map(row=>[row.id,matchKey([row.title,row.summary,row.source].join(' '))]));
-    const suggested = draft;
+    const suggested = draft ? deepClone(draft) : null;
     const restarting = (o:OriginalOrder|null) => !!o?.restart && o.restart !== baseline?.restart;
     // A previous calendar/sequence switch may have left valid evidence outside
     // the saved prefix. Replay the proposed order, not the old progress count.
@@ -292,7 +351,8 @@ export function openOriginalOrder(engine: CanonEngine, openWorldline?: (query?: 
     const date = (row:OriginalEvent) => esc(formatTick(row.tick,expected.binding.originDate)) + (/推定/.test(row.timeNote) ? '（推定）' : '');
     const dateHelp = (row:OriginalEvent) => /时刻\s*·\s*(?:原文|手动修改)(?:\s|$)/.test(row.timeNote)
       ? '日期随剧情推进，保留明确的时刻。' : '日历模式的推定时间，不影响顺位。';
-    const changed = () => JSON.stringify(draft) !== JSON.stringify(baseline);
+    const rowsChanged = () => JSON.stringify(draftRows) !== JSON.stringify(rows);
+    const changed = () => JSON.stringify(draft) !== JSON.stringify(baseline) || rowsChanged();
     let inspection:ReturnType<typeof inspectStories>|undefined;
     let activeOverlay: 'inspect' | 'sides' | null = null;
     const openOverlay = async (mode: 'inspect' | 'sides', trigger: HTMLButtonElement) => {
@@ -340,17 +400,30 @@ export function openOriginalOrder(engine: CanonEngine, openWorldline?: (query?: 
       };
       if (!ensureCurrent()) return;
       if (mode === 'sides') {
-        dispose = sideLinesView(pane, rows, expected, engine, baseline, ensureCurrent);
+        dispose = sideLinesView(pane, rows, expected, engine, baseline, ensureCurrent, () => leavePreview?.());
         return;
       }
-      pane.innerHTML = '<section class="oo-review">正在本机核对剧情来源…</section>';
-      try {
-        const classes = await (inspection ??= inspectStories(rows));
-        if (ensureCurrent()) dispose = storyCatalogue(pane,rows,baseline,classes,ensureCurrent);
-      } catch {
-        inspection = undefined;
-        if (ensureCurrent()) pane.innerHTML = '<section class="oo-review">暂时无法核对剧情来源。请返回生效队列后重试。</section>';
-      }
+      const loadCatalogue = async () => {
+        pane.innerHTML = '<section class="oo-review"><div class="oo-loading">正在本机核对剧情来源…</div></section>';
+        try {
+          const classes = await (inspection ??= inspectStories(rows));
+          if (ensureCurrent()) dispose = storyCatalogue(pane,rows,baseline,classes,ensureCurrent);
+        } catch (err) {
+          inspection = undefined;
+          if (ensureCurrent()) {
+            pane.innerHTML = `<section class="oo-review">${renderErrorCard(err, {
+              titlePrefix: '核对剧情来源失败',
+              actions: [
+                { label: '重新核对来源', attr: 'data-oo-err="retryInspect"', primary: true },
+                { label: '返回生效队列', attr: 'data-oo-err="back"' },
+              ],
+            })}</section>`;
+            pane.querySelector('[data-oo-err="retryInspect"]')?.addEventListener('click', () => { void loadCatalogue(); });
+            pane.querySelector('[data-oo-err="back"]')?.addEventListener('click', () => { leavePreview?.(); });
+          }
+        }
+      };
+      await loadCatalogue();
     };
     inspect.onclick = () => { void openOverlay('inspect', inspect); };
     sideBtn.onclick = () => { void openOverlay('sides', sideBtn); };
@@ -361,30 +434,38 @@ export function openOriginalOrder(engine: CanonEngine, openWorldline?: (query?: 
       inspect.hidden = sideBtn.hidden = true;
       message('');
       footer.replaceChildren();
+      const rowMap = byId();
       const preview = progressFor(order);
-      const first = order && byId.get(order.startId);
-      const next = preview.next ? byId.get(preview.next) : undefined;
+      const first = order && rowMap.get(order.startId);
+      const next = preview.next ? rowMap.get(preview.next) : undefined;
       main.innerHTML = `<section class="oo-review"><h2>${order?'确认按剧情推进':'确认改回按日历参考'}</h2>
-        ${order ? `<p>保存后，从「${esc(first?.title || '')}」开始参考原作。起点前的 ${preview.paused} 幕暂放，不会因此算作已完成。</p>
+        <div class="oo-confirm-error" hidden></div>
+        ${order ? `<p>保存后，从「${esc(first?.title || '')}」开始参考原作。起点前的 ${preview.paused} 幕暂放，不会因此算作已完成。${preview.skipped?`手动跳过 ${preview.skipped} 幕。`:''}${rowsChanged()?'含主线/支线归属调整。':''}</p>
           ${restarting(order)?'<p class="oo-caution">你选择了已推进的剧情作为新起点。保存后会从这里重新计算进度，过去的聊天记录仍会保留。</p>':''}
           <article><b>预计下一幕</b>${next ? detail(next) : '<p>当前顺位已全部推进。</p>'}</article>
           <p>${explain}</p>` : '<p>保存后会清除本局的顺位设置，改为参考游戏日期附近的原作剧情。未保存的起点和选入顺位的调整也将放弃。</p>'}
         <p>仅修改本局的参考方式，保留原作资料、本局事件和游戏时间。这一步不会调用模型。</p></section>`;
       main.scrollTop = 0;
-      const back = action('返回修改',()=>edit());
+      const errSlot = main.querySelector<HTMLElement>('.oo-confirm-error')!;
+      const back = action('返回修改顺位',()=>edit());
       const save = action(order?'确认保存顺位':'确认改回日历',async()=>{
         if (saving) return;
         saving = true;
+        errSlot.hidden = true;
+        errSlot.replaceChildren();
         close.disabled = back.disabled = save.disabled = true;
         message('正在保存…');
         try {
           if (!stillCurrent())
             throw Error('聊天或原作线已变化，请关闭后重新核对。');
-          await engine.setOriginalOrder(order,expected);
+          if (order && rowsChanged()) await engine.setOriginalLine(draftRows,expected,undefined,order);
+          else await engine.setOriginalOrder(order,expected);
           if (engine.campaign() !== expected) { dialog.close(); return; }
           await show(order?'已保存。本局按剧情推进。':'已保存。本局按日历参考。');
         } catch (error) {
-          message(error instanceof Error ? error.message : String(error),true);
+          errSlot.innerHTML = renderErrorCard(error, { titlePrefix: '保存顺位设置失败', compact: true });
+          errSlot.hidden = false;
+          message('保存失败，未改动本局设置，详情见上方错误提示卡。',true);
         } finally {
           saving = false;
           close.disabled = back.disabled = save.disabled = false;
@@ -405,17 +486,27 @@ export function openOriginalOrder(engine: CanonEngine, openWorldline?: (query?: 
       dialog.querySelector('#oo-heading')!.textContent = '生效推进队列（已保存）';
       current.textContent = baseline ? (changed() ? '本局 · 有未写入草稿' : '本局 · 按剧情推进') : '本局 · 尚未启用顺位';
       footer.replaceChildren();
+      const rowMap = byId();
       const preview = progressFor(draft);
       const nextId = preview.next;
-      const first = draft && byId.get(draft.startId);
-      const next = nextId ? byId.get(nextId) : undefined;
-      const ids = [...new Set([...preview.phases.keys(),...byId.keys()])];
+      const first = draft && rowMap.get(draft.startId);
+      const next = nextId ? rowMap.get(nextId) : undefined;
+      const ids = [...new Set([...preview.phases.keys(),...rowMap.keys()])];
       const phaseOf = (row:OriginalEvent):Phase => preview.phases.get(row.id) ?? (referenceOnly(row) ? 'reference' : fixedDate(row) ? 'fixed' : 'extra');
-      const all = ids.map(id=>byId.get(id)).filter((r):r is OriginalEvent=>!!r);
+      const all = ids.map(id=>rowMap.get(id)).filter((r):r is OriginalEvent=>!!r);
+      const pendingCount = Math.max(0, preview.phases.size - preview.completed - preview.skipped - preview.paused);
       main.innerHTML = `<aside>
-        <b>${baseline && !changed() ? '生效推进队列（已保存）' : '草稿预览（未写入）'}</b>
-        <p>按顺位时，剧情跟着你的行动走。只有正文里实际发生并经审核确认，才会进入下一幕。</p>
-        <div class="oo-count">已推进 ${preview.completed} 幕　·　暂放 ${preview.paused} 幕　·　共 ${preview.phases.size} 幕</div>
+        <div class="oo-aside-head">
+          <b>${baseline && !changed() ? '生效推进队列（已保存）' : '草稿预览（未写入）'}</b>
+          <span class="oo-mode-pill${changed() ? ' is-draft' : ''}">${baseline && !changed() ? '已生效' : '待保存'}</span>
+        </div>
+        <p>按顺位时，剧情跟着你的行动走。只有正文里实际发生并经审核确认（或手动标为已完成），才会进入下一幕。</p>
+        <div class="oo-stats-grid" aria-label="推进统计">
+          <div><small>已推进</small><strong>${preview.completed}</strong></div>
+          <div><small>待推进</small><strong>${pendingCount}</strong></div>
+          <div><small>起点前暂放</small><strong>${preview.paused}</strong></div>
+          <div><small>${preview.skipped ? '已跳过' : '队列总幕'}</small><strong>${preview.skipped || preview.phases.size}</strong></div>
+        </div>
         ${first ? '<p class="oo-first">起点　'+esc(first.title)+'</p>' : ''}
         ${restarting(draft)?'<p class="oo-caution">将从所选剧情重新计算进度，旧聊天仍保留。</p>':''}
         <article><b>${baseline && !changed()?'下一幕':'预计下一幕'}</b>
@@ -453,22 +544,99 @@ export function openOriginalOrder(engine: CanonEngine, openWorldline?: (query?: 
             : phase==='fixed' ? (unclassified ? '<span class="oo-unclassified">未分类</span> · ' : '') + date(row)
             : phase==='extra' ? extraRowMeta(row)
             : '第 '+(draft!.ids.indexOf(row.id)+1)+' 幕'+(row.story?.kind==='side'?' · 支线':'');
-          return `<article data-phase="${phase}"${unclassified?' data-unclassified="true"':''}><div><b>${labels[phase]}${origin?' · 起点':''}</b>
+          const inDraftOrder = !!draft && draft.ids.includes(row.id);
+          const isManualDone = !!draft?.manualDone?.includes(row.id);
+          const isManualSkipped = !!draft?.manualSkipped?.includes(row.id);
+          return `<article data-phase="${phase}"${unclassified?' data-unclassified="true"':''}><div><b>${labels[phase]}${origin?' · 起点':''}${isManualDone?' · 手动':''}</b>
             <small>${meta}</small></div><strong>${esc(row.title)}</strong>
             <p>${esc(row.summary)}</p><div>
               ${referenceOnly(row) ? '<small>这条资料不参与主线推进。</small>' : phase==='fixed' ? '<small>固定日期不会随顺位调整。</small>' : origin && phase!=='done' ? '' :
-                `<button type="button" data-start="${i}">${phase==='extra'?'加入并设为起点':phase==='done'?'从此重新推进':'设为起点'}</button>`}
-              ${phase==='extra' && draft ? `<button type="button" data-insert="${i}">${next?'插到下一幕前':'加入顺位末尾'}</button>`:''}
-              ${openWorldline ? `<button type="button" data-wl="${i}">在世界线查看</button>` : ''}
+                `<button type="button" data-start="${i}">${phase==='extra'?'加入并设为起点':phase==='done'?'从此重新推进':'设为剧情起点'}</button>`}
+              ${!referenceOnly(row) && phase==='extra' && draft ? `<button type="button" data-insert="${i}">${next?'插到下一幕前':'加入顺位末尾'}</button>`:''}
+              ${!referenceOnly(row) && (phase==='next' || phase==='pending') && inDraftOrder ? `<button type="button" data-mark-done="${i}">标为已完成</button><button type="button" data-mark-skip="${i}">跳过此幕</button>` : ''}
+              ${!referenceOnly(row) && isManualDone ? `<button type="button" data-unmark="${i}">撤销已完成</button>` : ''}
+              ${!referenceOnly(row) && isManualSkipped ? `<button type="button" data-unmark="${i}">撤销已跳过</button>` : ''}
+              ${!referenceOnly(row) && inDraftOrder && (draft?.ids.length || 0) > 1 ? `<button type="button" data-move-side="${i}">移入独立支线</button>` : ''}
+              ${!referenceOnly(row) && phase==='extra' && row.story?.kind==='side' && draft ? `<button type="button" data-move-main="${i}">移回主线顺位</button>` : ''}
+              ${!referenceOnly(row) && openWorldline ? `<button type="button" data-wl="${i}">在世界线查看</button>` : ''}
             </div></article>`;
-        }).join('') || '<p>没有匹配的剧情。请换个关键词或查看全部剧情。</p>';
+        }).join('') || renderEmptyState({
+          title: query.trim() ? `未搜索到包含「${query.trim()}」的剧情` : '当前进度筛选下暂无幕次',
+          desc: query.trim() || filter !== 'all'
+            ? '可以一键清空搜索词和进度筛选，查看全部原作剧情。'
+            : '当前顺位列表中暂无可显示的幕次。',
+          icon: 'inspect',
+          actions: (query.trim() || filter !== 'all')
+            ? [{ label: '清空筛选条件', attr: 'data-oo-act="clearFilter"', primary: true }]
+            : [],
+        });
         list.scrollTop = 0;
         list.onclick = event => {
           const button = (event.target as Element).closest<HTMLButtonElement>('button');
           if (!button) return;
+          if (button.dataset.ooAct === 'clearFilter') {
+            clearEditTimer();
+            query = search.value = ''; filter = select.value = 'all'; page = 0;
+            results(); search.focus();
+            return;
+          }
           if (button.dataset.wl !== undefined) {
             const target = visible[Number(button.dataset.wl)];
             if (target && openWorldline) { dialog.close(); openWorldline(target.title); }
+            return;
+          }
+          if (button.dataset.markDone !== undefined || button.dataset.markSkip !== undefined || button.dataset.unmark !== undefined) {
+            const idx = Number(button.dataset.markDone ?? button.dataset.markSkip ?? button.dataset.unmark);
+            const target = visible[idx];
+            if (!target || !draft) return;
+            const nextDone = new Set(draft.manualDone || []);
+            const nextSkip = new Set(draft.manualSkipped || []);
+            if (button.dataset.markDone !== undefined) { nextDone.add(target.id); nextSkip.delete(target.id); }
+            else if (button.dataset.markSkip !== undefined) { nextSkip.add(target.id); nextDone.delete(target.id); }
+            else { nextDone.delete(target.id); nextSkip.delete(target.id); }
+            draft = {
+              ...draft,
+              ...(nextDone.size ? { manualDone: [...nextDone] } : { manualDone: undefined }),
+              ...(nextSkip.size ? { manualSkipped: [...nextSkip] } : { manualSkipped: undefined }),
+            };
+            if (!draft.manualDone) delete draft.manualDone;
+            if (!draft.manualSkipped) delete draft.manualSkipped;
+            message('已更新草稿（未写入），点击「核对并保存更改」生效。');
+            edit();
+            return;
+          }
+          if (button.dataset.moveSide !== undefined) {
+            const target = visible[Number(button.dataset.moveSide)];
+            if (!target || !draft || draft.ids.length <= 1) return;
+            const pos = draft.ids.indexOf(target.id);
+            if (pos < 0) return;
+            const nextIds = draft.ids.filter(id => id !== target.id);
+            const nextStart = draft.startId === target.id ? (nextIds[Math.min(pos, nextIds.length - 1)] || nextIds[0]) : draft.startId;
+            const nextDone = (draft.manualDone || []).filter(id => id !== target.id);
+            const nextSkip = (draft.manualSkipped || []).filter(id => id !== target.id);
+            draft = {
+              ...draft,
+              ids: nextIds,
+              startId: nextStart,
+              ...(nextDone.length ? { manualDone: nextDone } : {}),
+              ...(nextSkip.length ? { manualSkipped: nextSkip } : {}),
+            };
+            if (!nextDone.length) delete draft.manualDone;
+            if (!nextSkip.length) delete draft.manualSkipped;
+            const r = draftRows.find(x => x.id === target.id);
+            if (r) r.story = { kind: 'side', manual: true, reason: '在顺位队列中手动移入支线' };
+            message(`已将「${target.title}」移入支线草稿（未写入），核对后再保存。`);
+            edit();
+            return;
+          }
+          if (button.dataset.moveMain !== undefined) {
+            const target = visible[Number(button.dataset.moveMain)];
+            if (!target || !draft) return;
+            const r = draftRows.find(x => x.id === target.id);
+            if (r) r.story = { kind: 'main', manual: true, reason: '从支线手动移回主线' };
+            draft = chooseScene(draft, r || target, nextId, false);
+            message(`已将「${target.title}」移回主线草稿（未写入），核对后再保存。`);
+            edit();
             return;
           }
           const row = visible[Number(button.dataset.start ?? button.dataset.insert)];
@@ -496,8 +664,8 @@ export function openOriginalOrder(engine: CanonEngine, openWorldline?: (query?: 
       prev.onclick = () => {clearEditTimer();page--;results();};
       after.onclick = () => {clearEditTimer();page++;results();};
       results();
-      if (baseline) action('改回日历',()=>confirmation(null));
-      if (changed() && draft !== suggested) action('重置草稿',()=>{draft = suggested; query='';filter='all';page=0;message('已恢复最初的草稿。');edit();});
+      if (baseline) action('改回按日历参考',()=>confirmation(null));
+      if (changed() && (JSON.stringify(draft) !== JSON.stringify(suggested) || rowsChanged())) action('重置未保存草稿',()=>{draft = suggested ? deepClone(suggested) : null; draftRows = deepClone(rows!); query='';filter='all';page=0;message('已恢复最初的草稿。');edit();});
       action(baseline?'核对并保存更改':'核对并启用顺位',()=>confirmation(draft),true).disabled = !draft || !changed();
     }
     edit();

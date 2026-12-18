@@ -18,6 +18,13 @@ const rules = {
     'src/hosts/sillytavern/atlas-chronology.ts',
     'src/hosts/sillytavern/atlas-sequence.ts',
     'src/core/runtime/story-class.ts',
+    'server/canon-memory/index.mjs',
+    'server/canon-memory/sync.mjs',
+    'server/canon-memory/jobs.mjs',
+    'server/canon-memory/job-models.mjs',
+    'server/canon-memory/job-plan.mjs',
+    'server/canon-memory/job-evidence.mjs',
+    'server/canon-memory/job-queue.mjs',
   )),
 };
 let outfile = 'dist/index.js';

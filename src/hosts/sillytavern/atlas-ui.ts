@@ -9,7 +9,8 @@ import {openSync,syncPanel} from './atlas-sync';
 import {parseOriginLabel,gateLabel,unlocked,storyLabels} from '../../core';
 import {ctx} from './st';
 import {routeInfo,presetText} from './atlas-channel';
-import {options,help,limits,safeguards,channelPanel,type ChannelPrefs} from './atlas-controls';
+import {options,help,limits,safeguards,channelPanel,attachInlineValidation,type ChannelPrefs} from './atlas-controls';
+import {ensureFeedbackStyle,classifyError,renderErrorCard,renderEmptyState,renderPartialBanner,setFieldError,clearFieldErrors,type FeedbackAction} from './ui-feedback';
 import {atlasPreferences,preferencePanel} from './atlas-preferences';
 import {dashboard,panel} from './atlas-dashboard';
 import {newId,sha256,type CanonEngine} from '../../core';
@@ -23,7 +24,7 @@ import {modelChoices,openAI} from './workshop-model';
 import {names,loadWorld,encodeWorld,type Draft} from './world-draft';
 import {account,localRecord,timeIndex} from './world-files';
 import {booksForCard,cardKey,scanBooks,lanes,type Scan,type Unit,type Lane} from './atlas-source';
-import {plan,possibleRevisions,execute,needsCheck,crossIndex,peers,kinds,item,problems,requestCount,type Size,type Cache,type Item,type Batch} from './atlas-pipeline';
+import {plan,possibleRevisions,execute,needsCheck,crossIndex,peers,kinds,item,problems,requestCount,type Size,type Cache,type Item,type Batch,type Block} from './atlas-pipeline';
 import {axes,customRange,formatRange,readOutline,periods,chooseDetail,emptyFocus,overviewRows,matches,possible,dateText,type Axis,type Focus,type Range} from './atlas-outline';
 import {atlasDraft,blockingProblems,included} from './atlas-pack';
 import {candidates,hintFor,recommend,scopes,strengths,scoutPlan,scout,type Candidate,type Notebook} from './atlas-triage';
@@ -63,20 +64,174 @@ export function estimateRunCost(modelName:string,chars:number,rounds:number):Run
     :`费用粗估：输入约 ${fmt(inLow)}–${fmt(inHigh)} Token、输出约 ${fmt(outLow)}–${fmt(outHigh)} Token（该模型无内置单价表；${suffix}）。`;
   return {model,inputTokens:[inLow,inHigh],outputTokens:[outLow,outHigh],usd,note};
 }
+export const FAST_MODE_SAFE_CONCURRENCY=12;
+export const FAST_MODE_SAFE_RPM=120;
+export const FAST_MODE_MAX_CONCURRENCY=32;
+export const FAST_MODE_MAX_RPM=300;
+/** Backward-compatible alias for the bounded fast-mode ceiling (never 2500). */
+export const FAST_MODE_FULL_CONCURRENCY=FAST_MODE_MAX_CONCURRENCY;
+export interface FastModePlan {
+  concurrency:number;
+  rpm:number;
+  cappedByNoUsdLimit:boolean;
+  extractModel:string;
+  reviewModel:string;
+  modelSummary:string;
+  statusMessage:string;
+}
+export interface AtlasPackCounts {
+  entities?:number;
+  relations?:number;
+  events?:number;
+  settings?:number;
+  hints?:number;
+  total?:number;
+}
+export interface AtlasDowngradeError extends Error {
+  status:number;
+  code:'atlas_downgrade';
+  serverMessage?:string;
+  current?:AtlasPackCounts;
+  incoming?:AtlasPackCounts;
+  data?:Record<string,unknown>;
+}
+/** Detect structured HTTP 409 atlas_downgrade responses from checkpoint.ts:post(). */
+export function isAtlasDowngradeError(err:unknown):err is AtlasDowngradeError{
+  if(!err||typeof err!=='object')return false;
+  const e=err as Record<string,unknown>;
+  const data=e.data&&typeof e.data==='object'?(e.data as Record<string,unknown>):undefined;
+  const code=e.code??data?.error;
+  return e.status===409&&code==='atlas_downgrade';
+}
+export function formatPackCounts(label:string,c?:AtlasPackCounts):string{
+  if(!c)return `${label}：未知`;
+  const parts:string[]=[];
+  if(typeof c.entities==='number')parts.push(`实体 ${c.entities}`);
+  if(typeof c.relations==='number')parts.push(`关系 ${c.relations}`);
+  if(typeof c.events==='number')parts.push(`事件 ${c.events}`);
+  const settingsCount=typeof c.settings==='number'?c.settings:c.hints;
+  if(typeof settingsCount==='number')parts.push(`设定 ${settingsCount}`);
+  if(typeof c.total==='number')parts.push(`总计 ${c.total}`);
+  return `${label}：${parts.length?parts.join(' · '):'未知'}`;
+}
+/** Compute bounded budget-tiered concurrency & RPM for temporary fast mode (never 2500, never rpm=0). */
+export function computeFastModePlan(opts:{usdLimit:number;extractModel:string;reviewModel:string}):FastModePlan{
+  const usdLimit=Number.isFinite(opts.usdLimit)&&opts.usdLimit>0?opts.usdLimit:0;
+  const hasCap=usdLimit>0;
+  let concurrency=FAST_MODE_SAFE_CONCURRENCY;
+  let rpm=FAST_MODE_SAFE_RPM;
+  if(usdLimit>=5){
+    concurrency=FAST_MODE_MAX_CONCURRENCY;
+    rpm=FAST_MODE_MAX_RPM;
+  }else if(usdLimit>=2){
+    concurrency=24;
+    rpm=240;
+  }else if(usdLimit>0){
+    concurrency=16;
+    rpm=180;
+  }
+  const extractModel=String(opts.extractModel||'').trim()||'未选择';
+  const reviewModel=String(opts.reviewModel||'').trim()||'未选择';
+  const modelSummary=extractModel===reviewModel?`提取/终审「${extractModel}」`:`提取「${extractModel}」 / 终审「${reviewModel}」`;
+  const statusMessage=hasCap
+    ?`已开启临时全速模式（预算分级上限：提取/终审各 ${concurrency} 路 · 限速 ${rpm} 次/分 · 费用暂停线 $${usdLimit} · 当前实际模型：${modelSummary}）。请核对模型与请求量后启动。`
+    :`未设费用暂停线，已按安全并发运行（提取/终审各 ${concurrency} 路 · 限速 ${rpm} 次/分 · 当前实际模型：${modelSummary}）；如需更高并发（最高 ${FAST_MODE_MAX_CONCURRENCY} 路）请先在步骤 5 填写费用暂停线（USD）。`;
+  return {concurrency,rpm,cappedByNoUsdLimit:!hasCap,extractModel,reviewModel,modelSummary,statusMessage};
+}
+/** Truthful protection notice based on actual current USD cap and live concurrency input values. */
+export function describeFastProtectionNotice(opts:{usdLimit:number;parallel:number;audit:number;isOnceScope:boolean}):string{
+  const hasCap=Number.isFinite(opts.usdLimit)&&opts.usdLimit>0;
+  if(hasCap)return '';
+  const maxConc=Math.max(
+    Number.isFinite(opts.parallel)?Math.max(0,opts.parallel):0,
+    Number.isFinite(opts.audit)?Math.max(0,opts.audit):0,
+  );
+  if(maxConc>FAST_MODE_SAFE_CONCURRENCY){
+    return `（警告：未设费用暂停线且当前并发为 ${maxConc} 路，未处于安全并发保护）`;
+  }
+  if(opts.isOnceScope){
+    return `（未设费用上限，已按安全并发保护：≤ ${FAST_MODE_SAFE_CONCURRENCY} 路）`;
+  }
+  return '';
+}
+export interface BulkAutoPlan {
+  clean:Unit[];
+  soft:Unit[];
+  partial:Unit[];
+  emptySkip:Unit[];
+  reviewIssues:Unit[];
+  allBad:Unit[];
+  gated:Unit[];
+  toApprove:Unit[];
+  touched:Unit[];
+  keptItems:number;
+  droppedItems:number;
+  softHistoryFilled:number;
+}
+/** True when independent AI review recorded any non-blank objection in `block.issues`. */
+export function hasReviewIssues(b:Block|undefined):boolean{
+  return !!b?.issues?.some(msg=>typeof msg==='string'&&msg.trim().length>0);
+}
+/**
+ * Partition reviewed fragments for one-click bulk approval.
+ * Fragments with any `b.issues.length > 0` are strictly excluded from both auto-approval and empty-skip omission
+ * and must remain pending for human review.
+ */
+export function planBulkAuto(
+  units:readonly Unit[],
+  cache:Cache,
+  opts:{hasError?:(hash:string)=>boolean;isBlocked?:(hash:string)=>boolean;isFlagged?:(u:Unit)=>boolean}={},
+):BulkAutoPlan{
+  const clean:Unit[]=[],soft:Unit[]=[],partial:Unit[]=[],emptySkip:Unit[]=[],reviewIssues:Unit[]=[],allBad:Unit[]=[],gated:Unit[]=[];
+  let keptItems=0,droppedItems=0,softHistoryFilled=0;
+  for(const u of units){
+    const b=cache[u.hash];
+    if(!b?.reviewed||b.omitted||b.approved)continue;
+    if(opts.hasError?.(u.hash)||opts.isBlocked?.(u.hash))continue;
+    if(u.gate){gated.push(u);continue;}
+    if(hasReviewIssues(b)){reviewIssues.push(u);continue;}
+    const active=b.items.filter(i=>!i.exclude);
+    if(!active.length){if(b.skip)emptySkip.push(u);continue;}
+    let bad=0,unitKept=0,unitSoftHistory=0;
+    for(const i of active){
+      if(blockingProblems(i,u).length)bad++;
+      else{
+        unitKept++;
+        if(i.kind==='history'&&!i.result&&i.text.trim())unitSoftHistory++;
+      }
+    }
+    if(!bad){
+      keptItems+=unitKept;
+      softHistoryFilled+=unitSoftHistory;
+      if(opts.isFlagged?.(u))soft.push(u);else clean.push(u);
+    }else if(bad<active.length){
+      keptItems+=unitKept;
+      softHistoryFilled+=unitSoftHistory;
+      partial.push(u);
+      droppedItems+=bad;
+    }else{
+      allBad.push(u);
+    }
+  }
+  const toApprove=[...clean,...soft,...partial];
+  const touched=[...toApprove,...emptySkip];
+  return {clean,soft,partial,emptySkip,reviewIssues,allBad,gated,toApprove,touched,keptItems,droppedItems,softHistoryFilled};
+}
 const opt=(id:string,title:string,active='')=>`<option value="${esc(id)}"${id===active?' selected':''}>${esc(title)}</option>`;
 const choices=(active='')=>Object.entries(kinds).map(([k,v])=>opt(k,v,active)).join('');
 const selectModel=(label:string,key:string,optional=false)=>`<label>${label}<select id="at-${key}">
 ${optional?opt('','使用提取模型'):''}${modelChoices().map(m=>opt(m.id,m.label)).join('')}</select></label>`;
 const fields=(r:Item,i:number)=>{
-  const control=(key:keyof Item,label:string,area=false)=>{
+  const control=(key:keyof Item,label:string,area=false,required=false)=>{
     const val=r[key];
     const v=esc(Array.isArray(val)?val.join('、'):val);
-    return `<label>${label}${area?`<textarea data-key="${key}" rows="3">${v}</textarea>`:`<input data-key="${key}" value="${v}">`}</label>`;
+    const req=required?'<span class="at-req" aria-hidden="true">*</span>':'';
+    return `<label><span>${label}${req}</span>${area?`<textarea data-key="${key}" rows="3"${required?' required':''}>${v}</textarea>`:`<input data-key="${key}" value="${v}"${required?' required':''}>`}</label>`;
   };
   return `<div class="at-entry" data-index="${i}">
   <div class="ws-row"><strong>资料 ${i+1}</strong><label class="at-tick"><input type="checkbox" data-key="exclude" ${r.exclude?'checked':''}>排除这项</label></div>
   <label>分类<select data-key="kind">${choices(r.kind)}</select></label>
-  ${control('name','名称或标题')}${control('text','具体内容',true)}${control('quote','逐字引文 · 最多 120 字',true)}
+  ${control('name','名称或标题',false,true)}${control('text','具体内容',true,true)}${control('quote','逐字引文 · 最多 120 字',true,true)}
   ${control('people','人物 · 关系填双方，秘密只填知情人')}
   ${control('keys','触发词 · 顿号分隔')}${control('condition','触发条件 · 历史填此项将转为条件事件')}
   <details ${r.kind==='history'?'open':''}><summary>历史事件的结果、地点和时间</summary>
@@ -105,99 +260,104 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   const existing=included(supplement?.base);
   let expand=supplement?.hash;
   if(owner!==account()||chat!==host.chatId()||set.card!==cardKey())return;
+  ensureFeedbackStyle();
   const dialog=document.createElement('dialog');
   dialog.id='ce-atlas';dialog.setAttribute('aria-label','世界解析中心');
+  const noBooksHtml=renderEmptyState({
+    title:'没有找到可读取的世界书',
+    desc:'请先在角色卡绑定世界书，或从资料库载入后重新扫描。',
+    icon:'recall',
+  });
   dialog.innerHTML=`<header><b>${symbol('graph')} 世界解析中心</b>
   <span id="at-scope-label">${esc(set.title)}</span><button data-do="help" aria-pressed="false">用法说明</button>
   <button data-do="close" aria-label="关闭">${symbol('close')}</button></header>
   <div id="at-rules-mismatch" class="ws-audit ws-error" role="alert"${serverRulesMismatch()?'':' hidden'}>提示：后台解析插件与当前网页插件版本不一致，请同步重新打包后台插件并重启酒馆后再运行后台任务。</div>
   <div id="at-help-text" hidden role="status"></div>
-  <nav aria-label="解析步骤"><button data-pane="0">1　配置</button><button data-step="run">2　执行</button><button data-pane="1">3　审核</button><button data-step="apply">4　应用</button><button class="at-proof-tab" data-pane="2">原文</button></nav>
+  <nav aria-label="解析步骤">
+    <button data-pane="0"><span class="at-nav-num">1</span><span>配置</span></button>
+    <button data-step="run"><span class="at-nav-num">2</span><span>执行</span></button>
+    <button data-pane="1"><span class="at-nav-num">3</span><span>审核<span class="at-nav-long">与批量</span></span></button>
+    <button data-step="apply"><span class="at-nav-num">4</span><span>应用<span class="at-nav-long">与入库</span></span></button>
+    <button data-step="advanced"><span class="at-nav-num">5</span><span>高级<span class="at-nav-long">设置</span></span></button>
+    <button class="at-proof-tab" data-pane="2">原文</button>
+  </nav>
+  <div id="at-error-banner" hidden></div>
   <main><section class="ws-input">
-  <h3>来源与模型</h3>
-  <div id="at-glance"></div>
-  <details class="at-books"><summary id="at-books-summary">选择来源与扫描详情</summary>
-  <small>只在本机扫描。额外勾选的来源也会进入本次解析。</small>
-  <details><summary>第一次用大世界卡？按这三步试读</summary>
-    <p>① 先点下方「粗读世界书」。选一个想玩的时间段，再点「加入精读范围」。如果没有合适日期，切回「全书精读」，先别点「解析并终审」。</p>
-    <p>② 在「解析结果」里选一段剧情，打开「核对原文」，点「仅处理此段」。看清发送内容、模型和请求次数再确认。这一步可能收费。</p>
-    <p>③ 对照引文，点「保存并确认本段」。满意后再逐组处理。所选范围处理完后，点「生成世界线草稿」，返回工作台检查并导出。</p>
-  </details>
-  ${set.books.map((b,i)=>`<label class="at-tick"><input type="checkbox" data-book="${i}" ${b.selected?'checked':''}><span>${esc(b.name)}<small>${esc(b.role)}</small></span></label>`).join('')||'<p>没有找到可读取的世界书。请先在角色卡绑定世界书，或从资料库载入。</p>'}
-  <button data-do="scan">重新扫描所选来源</button><div id="at-stats" class="ws-audit"></div>
-  <details id="at-isolated" hidden><summary></summary>
-    <small>只在本机显示。不会执行原卡脚本，也不会把这里暂存的片段发给模型或写入资料包。请对照原书检查条件。</small>
-    <div id="at-warnings"></div><div id="at-held"></div>
-  </details>
-  <details><summary>世界设定存在哪？原世界书要关吗？</summary>
-    <p>建议先保持原书开启。人设、地点和组织收进实体档案，世界法则归入规则，条件剧情和秘密单独保存。核对后生成草稿或手动保存到数据库，启用资料包后才参与本局检索。规则依赖触发词和可用篇幅，必守规则请保留原卡常驻条目。</p>
-    <p>带 MVU 的卡请保留变量初始化、更新规则、脚本和状态栏正则。可在「变量桥接中心」读取选定的变量，并把原卡已管理的资产交给原卡维护，避免重复记账。只有在副本验证过后，再考虑停用重复的纯剧情条目。</p>
-    <small>在「有解锁条件」检查动态设定。未识别的条件请到「本机核对」逐条查看。原卡自己的世界书注入仍由原卡控制。</small>
-  </details>
-  </details>
-  <div id="at-chat-books-hint" class="ws-audit" hidden></div>
-  <div class="at-models">
-  ${selectModel('提取模型','model')}
-  ${selectModel('独立终审模型','review')}
-  <button id="at-fast" data-do="fast" data-hint="临时设置提取和终审各最多 2500 路，逐段提取、逐段终审，开启补查。不会改动已保存的模型和设置。">DeepSeek Flash · 全速精读</button>
-  <small id="at-speed"></small>
-  </div>
-  <details class="at-config"><summary>分组、并发和输出</summary>
-  <label>每组处理量<select id="at-size">
-  <option value="quality" selected>逐段精读 · 每次 1 段</option><option value="small">小组 · 最多 5 段</option><option value="balanced">均衡 · 最多 14 段</option><option value="wide">大组 · 最多 20 段</option></select></label>
-  <small>单段最多 7600 字符。不同解锁条件分开读，旧分段沿用缓存。</small>
-  ${limits()}
-  ${safeguards}
-  </details>
-  <details class="at-config"><summary>专项模型、工具与偏好</summary>
-  ${preferencePanel}
-  <details><summary>按专项指定模型</summary>${lanes.map((l,i)=>selectModel(l,'lane'+i,true)).join('')}</details>
-  ${channelPanel}</details>
-  <div class="ws-pair"><button data-do="full">全书精读</button><button data-do="rough">粗读世界书</button></div>
-  <div id="at-range" hidden>
-    <small>本机按原文时间整理简线，跨期片段命中任一日期就整段精读。下方可另选 AI 粗读。</small>
-    <label>按原文选时段<select id="at-period"></select></label>
-    <button data-do="period">加入精读范围</button>
-    <details><summary>自定起止范围</summary>
-      <label>时间类型<select id="at-axis">${Object.entries(axes).filter(([a])=>a!=='unknown').map(([a,t])=>opt(a,t)).join('')}</select></label>
-      <label>开始<input id="at-start" placeholder="2020-08-01"></label><label>结束 · 可留空<input id="at-end" placeholder="2020-08-31"></label>
-      <button data-do="custom">加入自定范围</button>
+  <section id="at-setup" class="at-step-card">
+    <div class="at-step-head"><span class="at-step-num">1</span><div><h3>来源与模型</h3><small>选好书源、阅读范围和模型，即可开始解析</small></div></div>
+    <div id="at-glance"></div>
+    <details class="at-books"><summary id="at-books-summary">选择来源与扫描详情</summary>
+    <small>只在本机扫描。额外勾选的来源也会进入本次解析。</small>
+    <details><summary>第一次用大世界卡？按这三步试读</summary>
+      <p>① 先点下方「粗读世界书」。选一个想玩的时间段，再点「加入精读范围」。如果没有合适日期，切回「全书精读」，先别点「开始解析并终审」。</p>
+      <p>② 在「审核与批量」里选一段剧情，打开「核对原文」，点「仅处理此段」。看清发送内容、模型和请求次数再确认。这一步可能收费。</p>
+      <p>③ 对照引文，点「保存并确认本段」。满意后再逐组处理。所选范围处理完后，点「生成世界线草稿」，返回工作台检查并导出。</p>
     </details>
-    <div id="at-ranges"></div>
-    <label class="at-tick"><input id="at-uncertain" type="checkbox">补查同期只写月日的线索</label>
-    <label class="at-tick"><input id="at-important" type="checkbox">一起精读无日期的常驻与关键设定</label>
-    <label class="at-tick"><input id="at-linked" type="checkbox">带上原文直接提及的无日期资料</label>
-    <label class="at-tick"><input id="at-brief" type="checkbox" checked>成品附带范围外简线短摘</label>
-    <div id="at-map" class="ws-audit"></div>
-    <div class="ws-pair"><button data-do="outside">看简略时间线</button><button data-do="unknown">看未定时间</button></div>
-    <div id="at-scout" class="ws-audit">
-      <strong>AI 粗读未定资料 · 可选</strong>
-      <small>只查尚未进入精读的无日期资料，结合书内剧情短摘推测关联。建议仅供核对，采纳后才加入精读。</small>
-      ${limits(true)}
-      ${selectModel('粗读模型','scout-model')}
-      <button data-do="scout">AI 粗读未定资料</button>
-      <div class="ws-pair"><button data-do="suggest">看精读建议</button><button data-do="doubt">看存疑资料</button></div>
-      <button data-do="core">核对未入选的关键资料</button>
-      <button data-do="adopt" class="ws-primary">采纳精读建议</button>
+    ${set.books.map((b,i)=>`<label class="at-tick"><input type="checkbox" data-book="${i}" ${b.selected?'checked':''}><span>${esc(b.name)}<small>${esc(b.role)}</small></span></label>`).join('')||noBooksHtml}
+    <label class="at-tick"><input type="checkbox" id="at-include-disabled"><span>扫描时临时包含已停用条目<small>只读原书内容，不改原世界书开关</small></span></label>
+    <button data-do="scan">扫描所选世界书</button><div id="at-stats" class="ws-audit"></div>
+    <details id="at-isolated" hidden><summary></summary>
+      <small>只在本机显示。不会执行原卡脚本，也不会把这里暂存的片段发给模型或写入资料包。请对照原书检查条件。</small>
+      <div id="at-warnings"></div><div id="at-held"></div>
+    </details>
+    <details><summary>世界设定存在哪？原世界书要关吗？</summary>
+      <p>建议先保持原书开启。人设、地点和组织收进实体档案，世界法则归入规则，条件剧情和秘密单独保存。核对后生成草稿或手动保存到数据库，启用资料包后才参与本局检索。规则依赖触发词和可用篇幅，必守规则请保留原卡常驻条目。</p>
+      <p>带 MVU 的卡请保留变量初始化、更新规则、脚本和状态栏正则。可在「变量桥接中心」读取选定的变量，并把原卡已管理的资产交给原卡维护，避免重复记账。只有在副本验证过后，再考虑停用重复的纯剧情条目。</p>
+      <small>在「有解锁条件」检查动态设定。未识别的条件请到「本机核对」逐条查看。原卡自己的世界书注入仍由原卡控制。</small>
+    </details>
+    </details>
+    <div id="at-chat-books-hint" class="ws-audit" hidden></div>
+    <div class="at-subblock">
+      <span class="at-sub-label">阅读范围</span>
+      <div class="ws-pair"><button data-do="full">全书精读</button><button data-do="rough">粗读世界书</button></div>
     </div>
-  </div>
-  <section id="at-execute"><h3>执行与进度</h3>
-  <div id="at-estimate" class="ws-audit"></div>
-  <button class="ws-primary" data-do="run">解析并终审</button>
-  ${sync?.card.manifest?.jobs?`<button data-do="refreshRead" data-hint="逐段重新提取未确认的旧结果，已有的待终审片段直接核对。旧结果在新终审成功前保留。">逐段重读未确认资料</button>`:""}
-  ${sync?.card.manifest?.jobs?'<button data-do="recoverRead" class="at-rescue" hidden></button>':""}
-  ${sync?.card.manifest?.jobs?jobPanel:""}
-  ${sync?syncPanel:""}
-  ${sync?.card.manifest?.jobs?'<button data-do="fixProof" hidden></button>':""}
-  <details class="at-config"><summary>补审与重试</summary>
-  <div class="at-recover">
-    <button data-do="reviewOnly" data-hint="只发已有提取结果、尚未终审的片段。不重新提取，也不补查。">仅补做终审</button>
-    <button data-do="auditFailed" data-hint="只补审终审失败且已有提取结果的片段。小组单独送审，不重提、不补查、不合并。会在发送前显示预计请求数。">只补失败终审</button>
-    <button data-do="failedOnly" data-hint="只重试精读范围内失败的片段。已有提取结果的直接补审。未开始或已有核对意见的不会重跑。">仅重试失败片段</button>
-  </div>
-  <small id="at-recovery"></small>
-  <button data-do="clear">清除此卡解析缓存</button></details></section>
-  <section id="at-apply"><h3>写入与应用</h3>
+    <div id="at-range" hidden>
+      <small>本机按原文时间整理简线，跨期片段命中任一日期就整段精读。下方可另选 AI 粗读。</small>
+      <label>按原文选时段<select id="at-period"></select></label>
+      <button data-do="period">加入精读范围</button>
+      <details><summary>自定起止范围</summary>
+        <label>时间类型<select id="at-axis">${Object.entries(axes).filter(([a])=>a!=='unknown').map(([a,t])=>opt(a,t)).join('')}</select></label>
+        <label>开始<input id="at-start" placeholder="2020-08-01"></label><label>结束 · 可留空<input id="at-end" placeholder="2020-08-31"></label>
+        <button data-do="custom">加入自定范围</button>
+      </details>
+      <div id="at-ranges"></div>
+      <label class="at-tick"><input id="at-uncertain" type="checkbox">补查同期只写月日的线索</label>
+      <label class="at-tick"><input id="at-important" type="checkbox">一起精读无日期的常驻与关键设定</label>
+      <label class="at-tick"><input id="at-linked" type="checkbox">带上原文直接提及的无日期资料</label>
+      <label class="at-tick"><input id="at-brief" type="checkbox" checked>成品附带范围外简线短摘</label>
+      <div id="at-map" class="ws-audit"></div>
+      <div class="ws-pair"><button data-do="outside">查看简略时间线</button><button data-do="unknown">查看未定时间</button></div>
+      <div id="at-scout" class="ws-audit">
+        <strong>AI 粗读未定资料 · 可选</strong>
+        <small>只查尚未进入精读的无日期资料，结合书内剧情短摘推测关联。建议仅供核对，采纳后才加入精读。</small>
+        ${limits(true)}
+        ${selectModel('粗读模型','scout-model')}
+        <button data-do="scout">开始 AI 粗读</button>
+        <div class="ws-pair"><button data-do="suggest">查看精读建议</button><button data-do="doubt">查看存疑资料</button></div>
+        <button data-do="core">核对未入选的关键资料</button>
+        <button data-do="adopt" class="ws-primary">采纳精读建议</button>
+      </div>
+    </div>
+    <div class="at-models">
+      ${selectModel('提取模型','model')}
+      ${selectModel('独立终审模型','review')}
+      <button id="at-fast" data-do="fast" data-hint="临时启用本轮提速/全速配置，直接使用当前所选提取与终审模型（不会切换模型）。按费用暂停线分级设定有界并发与 RPM 限速（未设上限按 12 路 / 120 RPM 安全并发，最高封顶 32 路 / 300 RPM）；不会改动已保存的模型和设置。">临时全速模式（使用当前所选模型）</button>
+      <small id="at-speed"></small>
+    </div>
+  </section>
+  <section id="at-execute" class="at-step-card">
+    <div class="at-step-head"><span class="at-step-num">2</span><div><h3>执行与容错</h3><small>核对费用估算后启动；有失败片段时可单独重跑</small></div></div>
+    <button class="ws-primary at-btn-main" data-do="run">开始解析并终审</button>
+    <div id="at-fail-callout" hidden></div>
+    <div id="at-estimate" class="ws-audit"></div>
+    ${sync?.card.manifest?.jobs?`<button data-do="refreshRead" data-hint="逐段重新提取未确认的旧结果，已有的待终审片段直接核对。旧结果在新终审成功前保留。">逐段重读未确认资料</button>`:""}
+    ${sync?.card.manifest?.jobs?'<button data-do="recoverRead" class="at-rescue" hidden></button>':""}
+    ${sync?.card.manifest?.jobs?jobPanel:""}
+    ${sync?syncPanel:""}
+    ${sync?.card.manifest?.jobs?'<button data-do="fixProof" hidden></button>':""}
+  </section>
+  <section id="at-apply" class="at-step-card">
+    <div class="at-step-head"><span class="at-step-num">4</span><div><h3>应用与入库</h3><small>审核完毕后编排原作线、保存到数据库或导出草稿</small></div></div>
     <small>资料库保存已核对的版本。本局原作线单独确认，不会改变已发生的剧情。</small>
     ${sync?.card.manifest?.jobs?`<label>原作剧情怎么推进<select id="at-story-mode" ${host.getCampaign()?'':'disabled'}>
       <option value="calendar">按日期 · 跟随本局时间</option>
@@ -206,23 +366,48 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     <small>${host.getCampaign()?'顺位适合没写日期的主线。明示日期仍按日历走，离开主线不会自动跳章。可在编排预览里选起点，确认后只对本局生效。':'独立草稿只保存日历时间。在聊天里启用世界织机后，可用原作线编排选择顺位和起点。'}</small>`:''}
     <button class="ws-primary" data-do="sequence" title="按全书目录梳理时间和前因，查看及修改草稿后再应用。">AI 编排原作线</button>
     <button data-do="original">手选原作时间线</button>
-    <button data-do="partialDraft" hidden>只用已确认片段生成草稿</button>
-    <button data-do="partialSave" hidden>只保存已确认片段到资料库</button>
-    <button data-do="save">保存到数据库</button><button data-do="draft">生成世界线草稿</button>
-    <button data-do="read">载入资料库</button>
+    <button data-do="partialSave" hidden>仅保存已确认片段到 SQL 数据库</button>
+    <button data-do="partialDraft" hidden>仅用已确认片段生成草稿</button>
+    <button class="${sync?.card.manifest?.jobs?'at-accent-btn':'ws-primary'}" data-do="save">保存到 SQL 数据库</button>
+    <button data-do="draft">生成世界线草稿</button>
+    <button data-do="read">载入已有资料库</button>
+  </section>
+  <section id="at-advanced" class="at-step-card at-step-advanced">
+    <div class="at-step-head"><span class="at-step-num">5</span><div><h3>高级设置（通常保持默认即可）</h3><small>按需调整分组并发、专项模型、限速策略或清理缓存</small></div></div>
+    <details class="at-config"><summary>分组、并发、输出与限速</summary>
+      <label>每组处理量<select id="at-size">
+      <option value="quality" selected>逐段精读 · 每次 1 段</option><option value="small">小组 · 最多 5 段</option><option value="balanced">均衡 · 最多 14 段</option><option value="wide">大组 · 最多 20 段</option></select></label>
+      <small>单段最多 7600 字符。不同解锁条件分开读，旧分段沿用缓存。</small>
+      ${limits()}
+      ${safeguards}
+    </details>
+    <details class="at-config"><summary>专项模型、工具与偏好</summary>
+      ${preferencePanel}
+      <details><summary>按专项指定模型</summary>${lanes.map((l,i)=>selectModel(l,'lane'+i,true)).join('')}</details>
+      ${channelPanel}
+    </details>
+    <details class="at-config"><summary>补审、重试与清除缓存</summary>
+      <div class="at-recover">
+        <button data-do="reviewOnly" data-hint="只发已有提取结果、尚未终审的片段。不重新提取，也不补查。">仅补做终审</button>
+        <button data-do="auditFailed" data-hint="只补审终审失败且已有提取结果的片段。小组单独送审，不重提、不补查、不合并。会在发送前显示预计请求数。">只补失败终审</button>
+        <button data-do="failedOnly" data-hint="只重试精读范围内失败的片段。已有提取结果的直接补审。未开始或已有核对意见的不会重跑。">仅重试失败片段</button>
+      </div>
+      <small id="at-recovery"></small>
+      <button class="ws-danger" data-do="clear">清除本卡解析缓存</button>
+    </details>
   </section></section>
   <section class="ws-timeline">
-  <div class="ws-row"><h3 id="at-heading">解析结果</h3><button data-do="bulk">确认无疑点片段</button><button data-do="bulkAuto" class="ws-primary" data-hint="一次通过全部已终审且有有效资料的片段：保留带润色提示或同名提醒的片段，自动排除纯指令空段和少数缺引文/缺必填项的单项（可随时恢复），跳过锁定条件和失败片段。">一键通过已终审</button></div>
-  <div class="ws-row"><input id="at-find" aria-label="搜索资料" placeholder="搜索人物、条目或原文"><select id="at-filter" aria-label="筛选资料">
+  <div class="ws-row at-timeline-head"><div class="at-step-inline"><span class="at-step-num">3</span><h3 id="at-heading">审核与批量</h3></div><div class="at-bulk-btns"><button data-do="bulk">确认无疑点片段</button><button data-do="bulkAuto" class="ws-primary" data-hint="一次通过全部已终审且无终审异议的有效片段：允许同名提醒与历史结果自动补全，自动排除无异议的纯指令空段和少数缺引文/缺必填项的单项（可随时恢复），严格跳过含 AI 终审异议、锁定条件和失败的片段。">一键通过已终审</button></div></div>
+  <div class="ws-row at-search-row"><input id="at-find" type="search" aria-label="搜索资料" placeholder="搜索人物、条目或原文"><select id="at-filter" aria-label="筛选资料">
   <option value="">精读片段</option><option value="outside">简略时间线</option><option value="unknown">时间未明</option>
   <option value="suggest">AI 建议精读</option><option value="doubt">AI 存疑或失败</option><option value="core">未入选的关键资料</option>
   <option value="read">全部粗读结果</option><option value="pending">待粗读</option><option value="all">整本资料</option>
   <option value="valid">可批量通过</option><option value="invalid">引文或必填项不符</option><option value="removed">已删除</option><option value="failed">失败</option><option value="gated">有解锁条件</option><option value="issue">需要核对</option><option value="todo">尚未确认</option><option value="done">已确认</option>${choices()}</select></div>
   <small id="at-result"></small>
-  <div id="at-batch"><div class="at-batch-row"><button data-do="selectAll">全选</button><button data-do="reverse">反选</button><button data-do="selectNone">清空选择</button><span id="at-picked" role="status"></span></div>
+  <div id="at-batch"><div class="at-batch-row"><button data-do="selectAll">全选筛选结果</button><button data-do="reverse">反选</button><button data-do="selectNone">清空选择</button><span id="at-picked" role="status"></span></div>
   <div class="at-batch-row" id="at-batch-actions" hidden>
-  <button data-do="acceptMany" class="ws-primary">批量通过</button><button data-do="writeMany">批量写入</button>
-  <button data-do="deleteMany">批量删除</button><button data-do="restoreMany" hidden>恢复选中</button></div></div>
+  <button data-do="acceptMany" class="ws-primary">批量通过所选</button><button data-do="writeMany">批量写入数据库</button>
+  <button data-do="restoreMany" hidden>恢复所选片段</button><button data-do="deleteMany" class="ws-danger">批量删除所选</button></div></div>
   <div id="at-list"></div>
   <div class="ws-row at-pages"><button data-do="prev">上一页</button><small id="at-page"></small><button data-do="next">下一页</button></div>
   </section><section class="ws-edit"></section></main>
@@ -234,10 +419,11 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   const find=<T extends HTMLElement=HTMLElement>(sel:string)=>dialog.querySelector<T>(sel)!;
   const value=(name:string)=>find<HTMLInputElement>('#at-'+name).value;
   const btn=(name:string)=>find<HTMLButtonElement>('[data-do="'+name+'"]');
-  const layer=find('.ws-layer'),editor=find('.ws-edit'),list=find('#at-list'),bar=find<HTMLProgressElement>('footer progress');
+  const layer=find('.ws-layer'),editor=find('.ws-edit'),list=find('#at-list'),bar=find<HTMLProgressElement>('footer progress'),errBanner=find('#at-error-banner');
   const config=options(dialog);
   const preset=atlasPreferences(dialog,set.card,channels,prefs?.size);
   help(dialog);
+  attachInlineValidation(dialog);
   let scan:Scan|undefined,units:Unit[]=[],index=crossIndex([],cache),page=0,selected:Unit|undefined;
   let outline=readOutline([]),groups=periods(outline),reasons=new Map<string,string>(),brief=overviewRows([],outline,reasons,cache);
   let origin:number|undefined;
@@ -301,20 +487,111 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     if(n===0)find('.ws-input').scrollTop=0;
     else if(n===1)find('.ws-timeline').scrollTop=0;
   }
+  function clearErrorBanner(){
+    errBanner.hidden=true;
+    errBanner.replaceChildren();
+  }
+  function showErrorBanner(err:unknown,titlePrefix='操作失败',extraActions:FeedbackAction[]=[]){
+    const fe=classifyError(err);
+    const listActions:FeedbackAction[]=[...extraActions];
+    if(!listActions.length&&fe.actionHint==='check_model'){
+      listActions.push({label:'去第 1 步检查模型',attr:'data-do="gotoStep1"',primary:true});
+    }
+    listActions.push({label:'关闭提示',attr:'data-do="dismissError"'});
+    errBanner.innerHTML=renderErrorCard(err,{titlePrefix,actions:listActions,compact:true});
+    errBanner.hidden=false;
+  }
+  function formatFooterError(err:unknown){
+    const raw=clean((err as Error)?.message||String(err||'操作失败')).trim();
+    const fe=classifyError(err);
+    const looksTechnical=/^[\[{]|HTTP\s*[45]\d\d|failed to fetch|networkerror|timeout|timed out|ECONN|ETIMEDOUT|rate[\s_-]*limit|too many requests|insufficient[_\s-]*(?:quota|balance)|invalid[_\s-]*api[_\s-]*key|unauthorized|bad gateway|service unavailable/i.test(raw);
+    if(looksTechnical&&fe.kind!=='generic'&&fe.kind!=='validation')return fe.title+' · '+fe.reason.replace(/。$/,'')+'（详情见上方提示卡）';
+    return raw.length>150?raw.slice(0,150)+'…':raw;
+  }
+  function friendlyStageSummary(rawMsg:string){
+    const fe=classifyError(rawMsg);
+    if(fe.kind!=='generic'&&fe.kind!=='validation')return fe.title+'（详情见上方报错卡）';
+    return clean(rawMsg).replace(/[。！]+$/,'');
+  }
+  function validateEditorEntry(el:HTMLElement,u:Unit,fullCheck=false):{ok:boolean;firstBad?:HTMLElement}{
+    const excluded=!!el.querySelector<HTMLInputElement>('[data-key=exclude]')?.checked;
+    if(excluded){clearFieldErrors(el);return {ok:true};}
+    let firstBad:HTMLElement|undefined;
+    const mark=(node:HTMLElement|null,msg:string)=>{
+      if(!node)return;
+      setFieldError(node,msg);
+      if(msg&&!firstBad)firstBad=node;
+    };
+    const nameEl=el.querySelector<HTMLInputElement>('[data-key=name]');
+    const textEl=el.querySelector<HTMLTextAreaElement>('[data-key=text]');
+    const quoteEl=el.querySelector<HTMLTextAreaElement>('[data-key=quote]');
+    const nameVal=(nameEl?.value||'').trim();
+    const textVal=(textEl?.value||'').trim();
+    const quoteVal=(quoteEl?.value||'').trim();
+    mark(nameEl,nameVal?'':'请填写名称或标题（必填）。');
+    mark(textEl,textVal?'':'请填写具体内容，说明人物、设定或事件经过（必填）。');
+    if(!quoteVal){
+      mark(quoteEl,'请从上方原文复制连续片段作为逐字引文（必填）。');
+    }else if(quoteVal.length>120){
+      mark(quoteEl,'逐字引文不能超过 120 字，请精简为最关键的原句。');
+    }else{
+      const probe=problems(item({kind:'person',name:nameVal||'占位',text:textVal||'占位',quote:quoteVal}),u);
+      const quoteBad=probe.find(p=>/引文/.test(p));
+      mark(quoteEl,quoteBad?'逐字引文须与上方原文逐字一致，请直接从原文复制。':'');
+    }
+    if(fullCheck){
+      const raw:Record<string,unknown>={};
+      for(const f of el.querySelectorAll<HTMLInputElement>('[data-key]')){
+        const k=f.dataset.key!;
+        raw[k]=k==='day'?f.value.trim()?Number(f.value):null:k==='keys'||k==='people'?names(f.value):f.value;
+      }
+      const r=item(raw),allIssues=problems(r,u);
+      const dayEl=el.querySelector<HTMLInputElement>('[data-key=day]');
+      const timeEl=el.querySelector<HTMLInputElement>('[data-key=time]');
+      const resultEl=el.querySelector<HTMLInputElement>('[data-key=result]');
+      const dayMsg=allIssues.find(p=>/相对日|天数|整数/.test(p))||'';
+      const timeMsg=allIssues.find(p=>/时间|HH:MM/.test(p))||'';
+      const resultMsg=allIssues.find(p=>/结果/.test(p))||'';
+      mark(dayEl,dayMsg);
+      mark(timeEl,timeMsg);
+      mark(resultEl,resultMsg);
+    }
+    return {ok:!firstBad,firstBad};
+  }
   function step(where:string){
     pane(0);
-    const box=find('.ws-input'),target=find(where==='run'?'#at-execute':'#at-apply');
+    const box=find('.ws-input'),target=find(where==='run'?'#at-execute':where==='advanced'?'#at-advanced':'#at-apply');
+    if(where==='advanced'){
+      const configs=[...target.querySelectorAll<HTMLDetailsElement>(':scope > details.at-config')];
+      if(configs.length&&!configs.some(d=>d.open))configs[0].open=true;
+    }
     box.scrollTop+=target.getBoundingClientRect().top-box.getBoundingClientRect().top-12;
     dialog.querySelectorAll<HTMLElement>('nav button').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.step===where)));
   }
+  const selectedModelLabel=(k:string)=>{
+    const el=find<HTMLSelectElement>('#at-'+k);
+    const v=el?.value||'';
+    return modelChoices().find(o=>o.id===v)?.label||el?.selectedOptions?.[0]?.textContent?.trim()||'未选择';
+  };
+  const currentModelSummary=()=>{
+    const em=selectedModelLabel('model'),rm=selectedModelLabel('review');
+    return em===rm?`提取/终审「${em}」`:`提取「${em}」 / 终审「${rm}」`;
+  };
   function fast(){
     tick('pref-scope').value='once';preset.changeScope();
-    for(const [id,v] of Object.entries({size:'quality',parallel:2500,audit:2500,workers:2500,merge:1,reviewChars:128000,
-      output:0,reviewOutput:0,rpm:0,calls:0,retries:3,timeout:Math.max(600,Number(value('timeout'))||0)}))tick(id).value=String(v);
+    const fastPlan=computeFastModePlan({
+      usdLimit:Number(value('usd')),
+      extractModel:selectedModelLabel('model'),
+      reviewModel:selectedModelLabel('review'),
+    });
+    const conc=fastPlan.concurrency;
+    for(const [id,v] of Object.entries({size:'quality',parallel:conc,audit:conc,workers:conc,merge:1,reviewChars:128000,
+      output:0,reviewOutput:0,rpm:fastPlan.rpm,calls:0,retries:3,timeout:Math.max(600,Number(value('timeout'))||0)}))tick(id).value=String(v);
     for(const id of ['limitAll','roundAll','fill','split'])tick(id).checked=true;
     tick('limit').disabled=tick('round').disabled=true;
-    const noCap=!(Number(value('usd'))>0);
-    schedule();coverage();step('run');status('已临时开启全速精读，仍使用已选模型。请确认请求量后启动。'+(noCap?' 提示：当前费用暂停线为 0，建议先在「费用、重试与限速」中填写费用上限。':''));
+    clearFieldErrors(find('#at-advanced'));
+    schedule();coverage();step('run');
+    status(fastPlan.statusMessage,fastPlan.cappedByNoUsdLimit);
   }
   function ask(title:string,message:string,label:string,fn:()=>unknown){
     action=fn;layer.hidden=false;find('article h3').textContent=title;find('.ws-message').textContent=message;
@@ -330,7 +607,13 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     try{
       ac=new AbortController();lock();await fn();
     }catch(e){
-      status(ac?.signal.aborted?'已停止 · 已完成的进度保留，可继续解析。':clean((e as Error)?.message||'操作失败'),true);
+      if(ac?.signal.aborted){
+        clearErrorBanner();
+        status('已停止 · 已完成的进度保留，可继续解析。',true);
+      }else{
+        showErrorBanner(e,'操作未能完成');
+        status(formatFooterError(e),true);
+      }
     }finally{
       const ran=task.running;
       if(sync)await sync.end();
@@ -353,7 +636,14 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     const merge=config.merge(),total=requestCount(pending,merge),current=pending.slice(0,config.limit('limit')),now=requestCount(current,merge);
     const fresh=current.filter(b=>!b.reviewOnly).length;
     find('#at-cost').textContent='剩余约 '+total+' 次请求 · 本轮 '+current.length+' 组\n提取 '+fresh+' 次 + 终审约 '+(now-fresh)+' 批，预计 '+now+' 次。按每批装满估算，长资料、拆分和重试会增加次数。'+(tick('fill').checked?'缺失剧情、长段无结果和写满后的补查另计。':'')+(pending.some(b=>b.units.some(u=>errors.has(u.hash)))?'失败片段会改用小组。':'');
-    find('#at-speed').textContent=preset.label()+' · '+find<HTMLSelectElement>('#at-size').selectedOptions?.[0]?.textContent+' · 提取 '+value('parallel')+' 路 · 终审 '+value('audit')+' 路';
+    const speedEl=find('#at-speed');
+    const curUsd=Number(value('usd'));
+    const curParallel=Number(value('parallel'))||0;
+    const curAudit=Number(value('audit'))||0;
+    const curRpm=Number(value('rpm'))||0;
+    const speedBase=preset.label()+' · '+(find<HTMLSelectElement>('#at-size').selectedOptions?.[0]?.textContent||'')+' · 提取 '+value('parallel')+' 路 · 终审 '+value('audit')+' 路'+(curRpm>0?' · 限速 '+curRpm+' 次/分':'');
+    const protectNotice=describeFastProtectionNotice({usdLimit:curUsd,parallel:curParallel,audit:curAudit,isOnceScope:preset.label()==='仅本轮'});
+    speedEl.innerHTML=`<span>${esc(speedBase)}</span> · <strong class="at-model-badge">当前模型：${esc(currentModelSummary())}</strong>`+(protectNotice?` <span class="ws-error">${esc(protectNotice)}</span>`:'');
     find('#at-estimate').textContent=(current.length?'常规续跑 · '+find('#at-cost').textContent:'常规解析已完成。可以审核结果或应用到本局。')+
       (job?'\n重读另计 · 最多 '+Math.min(units.filter(refreshable).length,config.limit('limit'))+' 段。未确认的旧结果会重新提取。':'');
     return pending;
@@ -420,7 +710,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   }
   function annotations(u:Unit){
     const h=note(u),c=pool?.get(u.hash);
-    if(!h||!c)return scoutErrors.has(u.hash)?`<div class="ws-error">粗读失败 · ${esc(scoutErrors.get(u.hash))}</div>`:'';
+    if(!h||!c)return scoutErrors.has(u.hash)?renderErrorCard(scoutErrors.get(u.hash),{titlePrefix:'粗读本段失败',compact:true}):'';
     return `<div class="ws-audit"><strong>${esc(summary(u))}</strong>
       <span>${esc(h.why)}</span><small>本段引文「${esc(h.quote)}」</small>
       ${h.links.map(l=>{
@@ -461,7 +751,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   const flagged=(u:Unit)=>heldBack(u)||!!errors.get(u.hash)||!!cache[u.hash]?.reviewed&&!cache[u.hash].approved&&!!issues(u).length;
   // Selection spans pages, never a hidden filter or a different reading scope.
   const picked=new Set<string>();
-  let filtered:Unit[]=[];
+  let filtered:Unit[]=[],lastShownCount=0;
   const proofFailed=(u:Unit)=>errors.get(u.hash)?.startsWith('原文修订');
   const retryable=(u:Unit)=>refreshable(u)&&errors.has(u.hash)&&!proofFailed(u);
   const evidenceIssue=(u:Unit)=>{
@@ -470,15 +760,24 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   };
   const canPass=(u:Unit)=>{
     const b=cache[u.hash];
-    return !!b?.reviewed&&!b.omitted&&!b.approved&&!errors.has(u.hash)&&!sync?.blocked(u.hash)&&
+    return !!b?.reviewed&&!b.omitted&&!b.approved&&!errors.has(u.hash)&&!sync?.blocked(u.hash)&&!hasReviewIssues(b)&&
       b.items.some(i=>!i.exclude)&&b.items.every(i=>i.exclude||!blockingProblems(i,u).length);
   };
+  function bulkAutoCount(){
+    return planBulkAuto(units,cache,{
+      hasError:h=>errors.has(h),
+      isBlocked:h=>!!sync?.blocked(h),
+      isFlagged:flagged,
+    }).touched.length;
+  }
   function tally(){
     const chosen=filtered.filter(u=>picked.has(u.hash));
     const n=chosen.length;
     const hasTrash=n&&chosen.every(u=>cache[u.hash]?.deleted);
     btn('acceptMany').hidden=!!hasTrash;
-    find('#at-picked').textContent='已选 '+n+' / '+filtered.length+' 段 · 跨页';
+    find('#at-picked').textContent=!filtered.length&&lastShownCount>0
+      ?'解析后可批量选择（当前 '+lastShownCount+' 段）'
+      :'已选 '+n+' / '+filtered.length+' 段 · 跨页';
     find('#at-batch-actions').hidden=!n;
     btn('selectAll').disabled=n===filtered.length;
     btn('reverse').disabled=!filtered.length;
@@ -532,14 +831,23 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     flushFind();
     const chosen=filtered.filter(u=>picked.has(u.hash));
     const affected=chosen.filter(u=>op==='accept'?canPass(u):op==='restore'?cache[u.hash]?.deleted:!cache[u.hash]?.omitted);
+    const skippedReviewIssues=op==='accept'
+      ?chosen.filter(u=>!canPass(u)&&!!cache[u.hash]?.reviewed&&!cache[u.hash]?.omitted&&!cache[u.hash]?.approved&&hasReviewIssues(cache[u.hash])).length
+      :0;
     const title=op==='accept'?'批量通过':op==='restore'?'恢复选中':'批量删除';
     const warn=affected.filter(flagged).length;
-    if(!affected.length)throw Error('没有适用的片段。通过前须完成终审、引文与格式检查。');
+    if(!affected.length){
+      throw Error(
+        skippedReviewIssues
+          ?`所选片段含 ${skippedReviewIssues} 段「待复核终审异议」，批量通过已自动跳过，请在右侧核对原文后逐段人工确认。`
+          :'没有适用的片段。通过前须完成终审、引文与格式检查。',
+      );
+    }
     ask(title+' '+affected.length+' 段',[
-      '已选 '+chosen.length+' 段，本次处理 '+affected.length+' 段，跳过 '+(chosen.length-affected.length)+' 段。',
+      '已选 '+chosen.length+' 段，本次处理 '+affected.length+' 段，跳过 '+(chosen.length-affected.length)+' 段'+(skippedReviewIssues?'（其中 '+skippedReviewIssues+' 段含「待复核终审异议」，已跳过留待人工复核）':'')+'。',
       op==='delete'?'移至「已删除」。会排除这些解析结果，保留原文、已有资料包和本局，可批量恢复。':
       op==='restore'?'恢复原来的结果及确认状态。不会调用模型。':
-      '只通过有资料且引文和格式有效的终审结果。保留原有解锁条件，不直接写入剧情。'+(warn?'其中 '+warn+' 段含核对提示，请确认能接受这些疑点。':''),
+      '只通过无终审异议、有资料且引文和格式有效的终审结果。保留原有解锁条件，不直接写入剧情。'+(warn?'其中 '+warn+' 段含纯程序软提醒，请确认能接受。':''),
       '操作覆盖筛选结果的所有页。'
     ].join('\n'),'确认'+title,async()=>{
       const ids=affected.map(u=>u.hash);
@@ -560,14 +868,14 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
         tick('filter').value='done';page=0;
       }
       selected=affected[0];pool=undefined;showRange();draw();
-      status('已'+title+' '+ids.length+' 段。'+(op==='delete'?'可在「已删除」筛选中恢复。':''));
+      status('已'+title+' '+ids.length+' 段'+(skippedReviewIssues?'（跳过 '+skippedReviewIssues+' 段待复核终审异议）':'')+'。'+(op==='delete'?'可在「已删除」筛选中恢复。':''));
     });
   }
   function drawList(){
     const q=value('find').trim().toLowerCase(),filter=value('filter');
     const scoutFilter=scoutFilters.includes(filter);
     find('#at-result').textContent=scoutFilter?'仅供选段 · '+suggested.size+' 段建议精读 · '+doubt.size+' 段存疑或失败 · '+queue.length+' 段待查':detailStatus;
-    find('#at-heading').textContent=scoutFilter?'AI 粗读':filter==='outside'?'简略时间线':filter==='unknown'?'时间未明':'解析结果';
+    find('#at-heading').textContent=scoutFilter?'AI 粗读':filter==='outside'?'简略时间线':filter==='unknown'?'时间未明':'审核与批量';
     btn('bulk').hidden=btn('bulkAuto').hidden=scoutFilter||filter==='outside'||filter==='unknown';
     const all=scan?.units||[];
     const source=filter==='pending'?queue.map(c=>c.unit):scoutFilter||filter==='all'||filter==='unknown'?all:units;
@@ -577,6 +885,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
         (filter==='removed'?!!b?.deleted:filter==='valid'?canPass(u):filter==='invalid'?evidenceIssue(u):filter==='failed'?!b?.omitted&&errors.has(u.hash):!b?.deleted&&(!filter||filter==='all'||(filter==='gated'?!!u.gate:filter==='unknown'?!outline.get(u.hash)?.length:filter==='issue'?flagged(u):filter==='todo'?!b?.approved:filter==='done'?b?.approved:b?.items.some(r=>r.kind===filter))));
       return match&&(!q||[u.refs[0].title,u.body,summary(u),note(u)?.why,...(b?.items||[]).map(r=>r.name+r.text)].join(' ').toLowerCase().includes(q));
     }).map(u=>({u,m:undefined}));
+    lastShownCount=shown.length;
     filtered=scoutFilter||filter==='outside'?[]:shown.map(s=>s.u).filter(u=>inside(u)&&!sync?.blocked(u.hash)&&!heldBack(u)&&!!cache[u.hash]&&(!cache[u.hash].omitted||cache[u.hash].deleted));
     const choices=new Set(filtered.map(u=>u.hash));
     for(const id of picked)if(!choices.has(id))picked.delete(id);
@@ -585,6 +894,60 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     const pages=Math.max(1,Math.ceil(shown.length/50));page=Math.max(0,Math.min(pages-1,page));
     find('#at-page').textContent=(page+1)+' / '+pages+' 页 · '+shown.length+(filter==='outside'?' 条':' 段');
     btn('prev').disabled=!page;btn('next').disabled=page+1>=pages;
+    const renderListEmpty=()=>{
+      if(!scan||!all.length){
+        return renderEmptyState({
+          title:set.books.length?'尚未扫描到世界书片段':'没有找到可读取的世界书',
+          desc:set.books.length?'请在第 1 步勾选要解析的世界书（如需读停用条目可勾选对应开关），再点击扫描世界书。':'请先为角色卡绑定世界书，或勾选本聊天附带的世界书后重新扫描。',
+          icon:'recall',
+          actions:set.books.some(b=>b.selected)
+            ?[{label:'立即扫描所选世界书',attr:'data-do="rescanQuick"',primary:true},{label:'去第 1 步配置书源',attr:'data-do="gotoStep1"'}]
+            :[{label:'去第 1 步勾选世界书',attr:'data-do="gotoStep1"',primary:true}],
+        });
+      }
+      if(focus.enabled&&!units.length&&!scoutFilter&&filter!=='outside'&&filter!=='unknown'&&filter!=='all'){
+        return renderEmptyState({
+          title:'精读范围尚未加入片段',
+          desc:'当前处于「粗读世界书」模式，请在第 1 步选择时间段加入精读范围，或直接切回全书精读。',
+          icon:'clock',
+          actions:[{label:'切回全书精读',attr:'data-do="fullQuick"',primary:true},{label:'查看简略时间线',attr:'data-do="outside"'}],
+        });
+      }
+      const allDone=units.length>0&&units.every(u=>cache[u.hash]?.approved||cache[u.hash]?.omitted);
+      if(!q&&allDone&&(filter==='todo'||filter==='issue'||filter==='valid')){
+        return renderEmptyState({
+          title:'全部片段已审核完毕',
+          desc:'当前精读范围共 '+units.length+' 段均已确认或排除。现在可以跳到第 4 步编排原作线、保存到 SQL 数据库或生成世界线草稿。',
+          icon:'graph',
+          actions:[
+            {label:'跳到第 4 步应用入库',attr:'data-do="gotoApply"',primary:true},
+            {label:'查看已确认片段',attr:'data-do="showDone"'},
+          ],
+        });
+      }
+      if(!q&&filter==='failed'){
+        return renderEmptyState({
+          title:'没有失败片段',
+          desc:'当前精读范围内暂无失败记录。可以清空筛选条件浏览全部片段。',
+          icon:'inspect',
+          actions:[{label:'清空筛选条件',attr:'data-do="clearFilter"',primary:true}],
+        });
+      }
+      if(!q&&filter==='removed'){
+        return renderEmptyState({
+          title:'已删除列表为空',
+          desc:'目前没有被批量删除的片段。',
+          icon:'inspect',
+          actions:[{label:'清空筛选条件',attr:'data-do="clearFilter"',primary:true}],
+        });
+      }
+      return renderEmptyState({
+        title:q?'未搜索到匹配的片段':'当前筛选下没有匹配片段',
+        desc:q?'搜索词「'+q+'」与当前筛选条件没有命中结果。可以清空筛选条件重新查看。':'可以切换其他筛选条件，或一键清空筛选条件查看全部片段。',
+        icon:'inspect',
+        actions:[{label:'清空筛选条件',attr:'data-do="clearFilter"',primary:true}],
+      });
+    };
     list.innerHTML=shown.slice(page*50,page*50+50).map(({u,m})=>{
       const b=cache[u.hash],ref=u.refs[0],bad=flagged(u);
       if(m)return `<button data-unit="${u.hash}" aria-pressed="${selected===u}"><small>${esc(m.label)}<em>简线 · 可补全</em></small>
@@ -593,11 +956,18 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       return `<div class="at-select"><label><input type="checkbox" data-pick="${u.hash}" aria-label="选择 #${esc(ref.uid)} 第 ${ref.part} 段" ${choices.has(u.hash)?'':'disabled'} ${picked.has(u.hash)?'checked':''}></label><button data-unit="${u.hash}" aria-pressed="${selected===u}"><small>${esc(reasons.get(u.hash)||u.lane)}  · #${esc(ref.uid)} / ${ref.part}<em class="${bad?'ws-error':''}">${state}</em></small>
       <strong>${esc(ref.title||ref.book)}</strong>${u.gate?`<small class="at-gate">解锁条件 · ${esc(gateLabel(u.gate))}</small>`:""}${note(u)?`<small>${esc(summary(u))}</small>`:scoutErrors.has(u.hash)?'<small class="ws-error">粗读失败 · 可重试</small>':''}
       <span>${esc((scoutFilter&&note(u)?.why)||b?.items.map(r=>(r.exclude?'已排除 · ':'')+kinds[r.kind]+' '+r.name).join(' / ')||b?.skip||u.body.slice(0,90))}</span></button></div>`;
-    }).join('')||'<div class="ws-empty"><strong>没有匹配的片段</strong><p>请检查来源和筛选条件。</p></div>';
+    }).join('')||renderListEmpty();
   }
   function drawEditor(){
     dirty=false;editor.scrollTop=0;
-    if(!selected){editor.innerHTML='<h3>核对原文</h3><p>选择一个片段，检查提取依据和终审意见。资料确认后才可保存或生成草稿。</p>';return;}
+    if(!selected){
+      editor.innerHTML=`<h3>核对原文</h3>${renderEmptyState({
+        title:'选择一段资料开始核对',
+        desc:'在中栏点击任意片段，即可对照原文查看提取依据和终审意见。确认后才可保存到数据库或生成草稿。',
+        icon:'inspect',
+      })}`;
+      return;
+    }
     const u=selected,b=cache[u.hash];
     let open=false;
     if(u.gate)try{open=unlocked(u.gate,host.cardBridge?.()?.sharedMvu);}catch{/* Missing or invalid mapping remains locked. */}
@@ -609,13 +979,13 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     ${annotations(u)}
     ${heldBack(u)?'<div class="ws-audit">多条引文与旧缓存相同，但本段标识已变化。批量解析会跳过此段。请先核对原文，确需重做时点「仅处理此段」，会重新计费。旧缓存保留。</div>':''}
     <div class="at-source">${esc(u.body)}</div>
-    ${errors.has(u.hash)?`<div class="ws-error">${esc(errors.get(u.hash))}</div>`:''}
+    ${errors.has(u.hash)?renderErrorCard(errors.get(u.hash),{titlePrefix:'本段解析异常',compact:true,actions:inside(u)&&!scan?.errors.length?[{label:'重新解析本段',attr:'data-do="singleRetry"',primary:true}]:[]}):''}
     ${!inside(u)?'<small>本段未进入精读，可单独加入后继续。</small>':b?`<small>提取 · ${esc(b.model)}<br>终审 · ${esc(b.reviewer||'未完成')}</small>
     ${b.omitted?'<p>已排除此段，不会写入资料。</p>':b.reviewed?`${b.approved?`<details class="ws-audit-fold"><summary>展开查看终审意见（本段已确认${issues(u).length?' · '+issues(u).length+' 条说明':''}）</summary><div class="ws-audit">${issues(u).map(esc).join('<br>')||'引文与格式通过检查，终审未报告疑点。'}</div></details>`:`<div class="ws-audit">${issues(u).map(esc).join('<br>')||'引文与格式通过检查，终审未报告疑点。'}</div>`}
     <div id="at-items">${b.items.map(fields).join('')}</div>
     <button data-do="add">＋ 手动补充资料</button>
     <button class="ws-primary" data-do="approve">保存并确认本段</button>`:'<p>请继续解析，补做终审。</p>'}
-    <button data-do="retry">清除此段结果，重新排队</button>`:'<p>请先在来源栏确认模型，再开始解析。</p>'}
+    <button data-do="retry">清除此段结果，重新排队</button>`:errors.has(u.hash)?'':'<p>尚未解析本段。请在第 1 步确认模型后启动解析，或点击下方单独处理此段。</p>'}
     ${inside(u)&&!b?.reviewed&&!scan?.errors.length?'<button data-do="single">仅处理此段</button><button data-do="omit">本段不纳入资料</button>':''}`;
   }
 
@@ -624,6 +994,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     coverage();
     index=crossIndex(units,cache);
     const blocks=units.map(u=>cache[u.hash]),pending=schedule(),ok=blocks.filter(b=>b?.approved&&!b.omitted).length;
+    const reviewedCount=blocks.filter(b=>b?.reviewed&&!b.omitted).length;
     const ready=!!units.length&&!scan?.errors.length&&!expand;
     btn('run').disabled=!ready||!pending.length;
     const todo=pending.flatMap(b=>b.units),bad=todo.filter(u=>errors.has(u.hash)).length;
@@ -632,10 +1003,29 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     btn('reviewOnly').disabled=!ready||!readyForReview;
     const failedReviews=todo.filter(u=>cache[u.hash]&&errors.has(u.hash)).length;
     btn('auditFailed').disabled=!ready||!failedReviews;
-    btn('auditFailed').textContent='只补失败终审 · '+failedReviews+' 段';
+    btn('auditFailed').textContent='只补失败终审（'+failedReviews+' 段）';
     btn('failedOnly').disabled=!ready||!bad;
+    btn('failedOnly').textContent=bad?'仅重试失败片段（'+bad+' 段）':'仅重试失败片段';
+    const failCallout=find('#at-fail-callout');
+    if(ready&&(bad>0||failedReviews>0||failures>0)){
+      failCallout.hidden=false;
+      failCallout.innerHTML=renderPartialBanner({
+        label:'检测到失败片段，可单独补跑',
+        ok:reviewedCount,
+        failed:Math.max(failures,bad),
+        total:units.length,
+        retryAttr:bad>0?'data-do="retryFailedQuick"':undefined,
+        retryLabel:'仅重试失败片段（'+bad+' 段）',
+      })+(failedReviews>0?`<button type="button" class="at-warn-btn" data-do="auditFailedQuick">只补失败终审（${failedReviews} 段）</button>`:'');
+    }else{
+      failCallout.hidden=true;
+      failCallout.replaceChildren();
+    }
     find('#at-recovery').textContent='待终审 '+readyForReview+' 段，含终审失败。仅重试可选 '+bad+' 段，含提取失败。都按本轮组数上限处理。';
     btn('bulk').disabled=!blocks.some(b=>b?.reviewed&&!b.approved);
+    const autoReady=ready?bulkAutoCount():0;
+    btn('bulkAuto').disabled=!autoReady;
+    btn('bulkAuto').textContent=autoReady?'一键通过已终审（'+autoReady+' 段）':'一键通过已终审';
     const count=ready?originalCandidates(units,cache,host.getCampaign()?.binding.originDate??null,id=>!!sync?.blocked(id)).list.length:0;
     btn('sequence').hidden=!job;
     const candidates=ready&&job?sequenceCandidates(units,cache,host.getCampaign()?.binding.originDate??null,id=>!!sync?.blocked(id)).list.length:0;
@@ -654,16 +1044,15 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     syncBookSummary();
     const glance=find('#at-glance');
     if(scan){
-      const reviewedCount=blocks.filter(b=>b?.reviewed&&!b.omitted).length;
       const pct=scan.total?Math.round(scan.accepted/scan.total*100):0;
-      glance.innerHTML='<span>'+esc('总条目 '+scan.total+' → 纳入 '+scan.accepted+'（'+pct+'%） → 终审 '+reviewedCount+' → 确认 '+ok)+'</span> <button type="button" data-do="coverageCheck">覆盖检查</button>';
+      glance.innerHTML='<span>'+esc('总 '+scan.total+' → 纳入 '+scan.accepted+'（'+pct+'%）→ 终审 '+reviewedCount+' → 确认 '+ok)+'</span> <button type="button" data-do="coverageCheck">覆盖检查</button>';
     }else{
-      glance.textContent='请扫描世界书';
+      glance.textContent='请先扫描所选世界书';
     }
     if(job)btn('refreshRead').disabled=!ready||!job.enabled()||!units.some(refreshable);
     btn('partialDraft').hidden=!canExport||full;
     btn('partialSave').hidden=!canExport||full||!!supplement;
-    btn('partialDraft').textContent='只用已确认的 '+accepted.length+' 段'+(supplement?'补入原草稿':'生成草稿');
+    btn('partialDraft').textContent='仅用已确认的 '+accepted.length+' 段'+(supplement?'补入原草稿':'生成草稿');
     find('#at-stats').textContent=scan?[
       '原书 '+scan.total+' 条 − 停用 '+scan.disabled+' − 跳过 '+scan.skipped+' ＝ 纳入 '+scan.accepted+' 条',
       '跳过中含机制 '+scan.mechanisms+' 条、纯排版 '+scan.format+' 条。已分离动态内容 '+scan.mixed+' 条。',
@@ -671,9 +1060,9 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       '本次选中 '+units.length+' 段 · 精读剩余 '+pending.length+' 组 · 范围外缓存 '+(Object.keys(cache).length-blocks.filter(Boolean).length)+' 段',
       units.some(heldBack)?'疑似改版 '+units.filter(heldBack).length+' 段，批量跳过以免重复付费。可在「需要核对」查看。':'',
       scan.errors.length?'未读到 '+scan.errors.join('、')+'。请重试或取消勾选后再扫描。':''
-    ].filter(Boolean).join('\n'):'请勾选来源后重新扫描。';
+    ].filter(Boolean).join('\n'):'请勾选来源后扫描世界书。';
     const repeats=[...index.values()].filter(matches=>matches.some(v=>v.hash!==matches[0].hash)).length;
-    detailStatus='终审 '+blocks.filter(b=>b?.reviewed&&!b.omitted).length+' / '+units.length+' · 排除 '+blocks.filter(b=>b?.omitted).length+' 段 · 待核对 '+units.filter(u=>!errors.has(u.hash)&&flagged(u)).length+' 段 · 失败 '+failures+' 段 · 已确认 '+ok+' · 保留 '+blocks.reduce((n,b)=>n+(b&&!b.omitted?b.items.filter(r=>!r.exclude).length:0),0)+' 项'+(repeats?' · 本机查到 '+repeats+' 处跨段同名或同一关系，请核对':'');
+    detailStatus='终审 '+reviewedCount+' / '+units.length+' · 排除 '+blocks.filter(b=>b?.omitted).length+' 段 · 待核对 '+units.filter(u=>!errors.has(u.hash)&&flagged(u)).length+' 段 · 失败 '+failures+' 段 · 已确认 '+ok+' · 保留 '+blocks.reduce((n,b)=>n+(b&&!b.omitted?b.items.filter(r=>!r.exclude).length:0),0)+' 项'+(repeats?' · 本机查到 '+repeats+' 处跨段同名或同一关系，请核对':'');
     drawList();drawEditor();
   }
   function reset(){
@@ -685,7 +1074,8 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   }
   async function rescan(){
     reset();status('正在本机扫描所选世界书…');
-    scan=await scanBooks(set,ac!.signal,new Set([...Object.keys(cache),...Object.keys(notes),...focus.pins,...(focus.adopted||[])]));check();
+    const includeDisabled=!!dialog.querySelector<HTMLInputElement>('#at-include-disabled')?.checked;
+    scan=await scanBooks(set,ac!.signal,new Set([...Object.keys(cache),...Object.keys(notes),...focus.pins,...(focus.adopted||[])]),undefined,{includeDisabled});check();
     revised=possibleRevisions(scan.units,cache);
     const isolated=find<HTMLDetailsElement>('#at-isolated');
     isolated.hidden=!scan.warnings.length&&!scan.held.length;
@@ -708,7 +1098,15 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     }
     showRange();selected=target||units[0];
     if(focus.enabled&&!units.length)find<HTMLSelectElement>('#at-filter').value=brief.length?'outside':'unknown';
-    draw();status(scan.errors.length?'有来源读取失败，详见来源栏。':sync?'本机扫描完成 · 未请求模型，跨设备进度见同步栏。':'本机扫描完成 · 未请求模型或写入数据库。',!!scan.errors.length);
+    if(scan.errors.length){
+      showErrorBanner('未读到世界书：'+scan.errors.join('、')+'。请检查书源或取消勾选后重新扫描。','世界书扫描失败',[
+        {label:'重新扫描世界书',attr:'data-do="rescanQuick"',primary:true},
+        {label:'去第 1 步检查书源',attr:'data-do="gotoStep1"'},
+      ]);
+    }else{
+      clearErrorBanner();
+    }
+    draw();status(scan.errors.length?'有来源读取失败，详见上方提示卡与来源栏。':sync?'本机扫描完成 · 未请求模型，跨设备进度见同步栏。':'本机扫描完成 · 未请求模型或写入数据库。',!!scan.errors.length);
     if(target){pane(2);status('已定位并加入精读。请核对原文，再按需解析。');}
     else if(expand)status('未找到原片段。请检查所选来源或原文版本，重新扫描。',true);
   }
@@ -790,6 +1188,13 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
         });
         check();
         rec?.finish({outcome:failed?'failed':'committed',where:failed?'atlas_check':undefined,reason:reason||undefined,notes:['AI 粗读 · 未改动本局'],revision});
+        if(failed){
+          showErrorBanner(reason||'AI 粗读部分失败（'+failed+' 段）','AI 粗读部分失败（'+failed+' 段）',[
+            {label:'查看存疑或失败资料',attr:'data-do="doubtQuick"',primary:true},
+          ]);
+        }else{
+          clearErrorBanner();
+        }
         status('AI 粗读成功 '+(rows.length-failed)+' 段'+(failed?' · 失败 '+failed+' 段，可重试 · '+reason:' · 请核对建议，尚未加入精读。'),!!failed);
       }catch(e){
         rec?.finish({outcome:signal.aborted?'cancelled':'failed',where:'atlas_scout',reason:clean((e as Error).message),notes:[],revision});throw e;
@@ -840,9 +1245,15 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       ...Object.fromEntries([...routes].map(([l,m])=>[l,jobRoute(m,settings.channels.extract)])),
       review:jobRoute(review,settings.channels.review)
     }:undefined;
+    const extractNames=[...new Set([...routes.values()].map(m=>models.get(m)||''))].filter(Boolean);
+    const reviewName=models.get(review)||'';
+    const activeModelLine=extractNames.length
+      ?`实际使用模型 · 提取「${extractNames.join('、')}」 / 终审「${reviewName}」`
+      :`实际使用模型 · 终审「${reviewName}」`;
     ask(remote?'确认交给服务器解析与终审':'确认发送给所选模型',[
       ...(remote?[backgroundNotice]:[]),
       '使用设置 · '+preset.label(),
+      activeModelLine,
       ...(one&&heldBack(one)?['本段与旧缓存引文重复，仍将重新提取并计费。']:[]),
       ...(purpose?[purpose]:[]),
       focus.enabled?'本轮只发精读范围内的片段。范围外简线不会提供给模型。':'全书精读 · 按本轮组数上限发送。',
@@ -907,7 +1318,15 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
         }
       });
       rec?.finish({outcome:failed?'failed':'committed',where:failed?'atlas_check':undefined,reason:first||undefined,notes:['世界书解析 · 未改动聊天'],revision});
-      status(failed?'失败 '+failed+' 组 · '+clean(first).replace(/[。！]+$/,'')+'。可选「仅重试失败片段」。':'本轮终审完成 · 请查看解析结果并确认。',!!failed);
+      if(failed){
+        showErrorBanner(first||'有 '+failed+' 组解析失败','本轮解析部分失败（'+failed+' 组）',[
+          {label:'仅重试失败片段',attr:'data-do="retryFailedQuick"',primary:true},
+          {label:'查看本轮报告',attr:'data-do="reportQuick"'},
+        ]);
+      }else{
+        clearErrorBanner();
+      }
+      status(failed?'失败 '+failed+' 组 · '+friendlyStageSummary(first)+'。可选「仅重试失败片段」。':'本轮终审完成 · 请查看解析结果并确认。',!!failed);
     }catch(e){
       rec?.finish({outcome:signal.aborted?'cancelled':'failed',where:'atlas_check',reason:clean((e as Error).message),notes:[],revision});throw e;
     }finally{
@@ -924,7 +1343,21 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     if(!selected)return;
     const u=selected,b=cache[u.hash];
     if(!b?.reviewed||b.omitted)return;
-    const rows=[...editor.querySelectorAll<HTMLElement>('.at-entry')].map(el=>{
+    clearFieldErrors(editor);
+    const entryEls=[...editor.querySelectorAll<HTMLElement>('.at-entry')];
+    let firstInvalid:HTMLElement|undefined;
+    for(const el of entryEls){
+      const res=validateEditorEntry(el,u,true);
+      if(!res.ok&&!firstInvalid)firstInvalid=res.firstBad;
+    }
+    if(firstInvalid){
+      clearErrorBanner();
+      firstInvalid.scrollIntoView({block:'center',behavior:'smooth'});
+      firstInvalid.focus();
+      status('请先修正右侧标红的必填项或逐字引文后再保存确认。',true);
+      return;
+    }
+    const rows=entryEls.map(el=>{
       const raw:Record<string,unknown>={};
       for(const f of el.querySelectorAll<HTMLInputElement>('[data-key]')){
         const k=f.dataset.key!;
@@ -942,6 +1375,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     try{await persist([u.hash]);}catch(e){
       cache[u.hash]=before;if(failure)errors.set(u.hash,failure);await localRecord(owner,key,'write',cache);throw e;
     }
+    clearErrorBanner();
     draw();status('已在本机确认 · 保留 '+rows.filter(r=>!r.exclude).length+' 项。');pane(1);
   }
   function bulk(){
@@ -958,39 +1392,28 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     });
   }
   function bulkAuto(){
-    const readyUnits=units.filter(u=>{
-      const b=cache[u.hash];
-      return !!b?.reviewed&&!b.omitted&&!b.approved&&!errors.has(u.hash)&&!sync?.blocked(u.hash)&&!u.gate;
+    const autoPlan=planBulkAuto(units,cache,{
+      hasError:h=>errors.has(h),
+      isBlocked:h=>!!sync?.blocked(h),
+      isFlagged:flagged,
     });
-    const clean:Unit[]=[],soft:Unit[]=[],partial:Unit[]=[],emptySkip:Unit[]=[],allBad:Unit[]=[];
-    let keptItems=0,droppedItems=0,softHistoryFilled=0;
-    for(const u of readyUnits){
-      const b=cache[u.hash],active=b.items.filter(i=>!i.exclude);
-      if(!active.length){if(b.skip)emptySkip.push(u);continue;}
-      let bad=0;
-      for(const i of active){
-        if(blockingProblems(i,u).length)bad++;
-        else{
-          keptItems++;
-          if(i.kind==='history'&&!i.result&&i.text.trim())softHistoryFilled++;
-        }
-      }
-      if(!bad){if(flagged(u))soft.push(u);else clean.push(u);}
-      else if(bad<active.length){partial.push(u);droppedItems+=bad;}
-      else allBad.push(u);
+    const {clean,soft,partial,emptySkip,reviewIssues,allBad,gated,toApprove,touched,keptItems,droppedItems,softHistoryFilled}=autoPlan;
+    if(!touched.length){
+      const skipNotes:string[]=[];
+      if(reviewIssues.length)skipNotes.push(reviewIssues.length+' 段含待复核终审异议');
+      if(allBad.length)skipNotes.push(allBad.length+' 段全部条目均缺引文或必填项');
+      if(gated.length)skipNotes.push(gated.length+' 段带解锁条件');
+      throw Error('没有可一键通过的已终审片段'+(skipNotes.length?'（另有 '+skipNotes.join('、')+'，请人工核对）。':'。'));
     }
-    const toApprove=[...clean,...soft,...partial];
-    const touched=[...toApprove,...emptySkip];
-    if(!touched.length)throw Error('没有可一键通过的已终审片段'+(allBad.length?'（另有 '+allBad.length+' 段全部条目均缺引文或必填项，请单独核对）。':'。'));
-    const gatedCount=units.filter(u=>u.gate&&cache[u.hash]?.reviewed&&!cache[u.hash]?.omitted&&!cache[u.hash]?.approved).length;
     ask('一键通过 '+toApprove.length+' 段'+(emptySkip.length?' · 排除 '+emptySkip.length+' 段空段':''),[
-      '将自动通过 '+toApprove.length+' 段已终审片段，保留 '+keptItems+' 条有效资料：',
+      '将自动通过 '+toApprove.length+' 段无终审异议的已终审片段，保留 '+keptItems+' 条有效资料：',
       '· 无硬伤直接通过：'+clean.length+' 段',
-      ...(soft.length?['· 含软提示通过（条数上限、同名提醒或润色建议）：'+soft.length+' 段']:[]),
+      ...(soft.length?['· 含纯程序软提醒通过（同名/同关系提醒或历史结果自动补全）：'+soft.length+' 段']:[]),
       ...(partial.length?['· 部分剔除后通过：'+partial.length+' 段（仅勾选排除 '+droppedItems+' 条缺引文/缺必填项的单项，其余好资料全部保留）']:[]),
       ...(softHistoryFilled?['· 其中 '+softHistoryFilled+' 条历史资料原文未单列结果栏，入库时会自动复用其经过描述，不改动缓存。']:[]),
-      ...(emptySkip.length?['· 自动排除纯指令空段：'+emptySkip.length+' 段']:[]),
-      ...(gatedCount?['· 跳过 '+gatedCount+' 段带解锁条件的片段（保留待单独确认）。']:[]),
+      ...(emptySkip.length?['· 自动排除无终审异议的纯指令空段：'+emptySkip.length+' 段']:[]),
+      ...(reviewIssues.length?['· 跳过 '+reviewIssues.length+' 段「待复核终审异议」（终审报告了错漏或疑点，严禁一键放行或自动排除，请人工复核）。']:[]),
+      ...(gated.length?['· 跳过 '+gated.length+' 段带解锁条件的片段（保留待单独确认）。']:[]),
       ...(allBad.length?['· 跳过 '+allBad.length+' 段全部条目均缺引文/缺必填项的片段。']:[]),
       '以上改动均可随时在「核对原文」里撤销或恢复，不会调用模型。'
     ].join('\n'),'确认一键通过',async()=>{
@@ -1013,7 +1436,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
         ids.forEach((id,i)=>{cache[id]=old[i];});await localRecord(owner,key,'write',cache);throw e;
       }
       picked.clear();pool=undefined;showRange();draw();
-      status('已一键通过 '+toApprove.length+' 段（保留 '+keptItems+' 条'+(droppedItems?'，排除 '+droppedItems+' 条缺陷单项':'')+(emptySkip.length?'，排除 '+emptySkip.length+' 段空段':'')+'）。');
+      status('已一键通过 '+toApprove.length+' 段（保留 '+keptItems+' 条'+(droppedItems?'，排除 '+droppedItems+' 条缺陷单项':'')+(emptySkip.length?'，排除 '+emptySkip.length+' 段空段':'')+(reviewIssues.length?'，跳过 '+reviewIssues.length+' 段待复核终审异议':'')+'）。');
     });
   }
   function close(){if(findTimer!==undefined){clearTimeout(findTimer);findTimer=undefined;}job?.stop();sync?.destroy();dialog.close();dialog.remove();}
@@ -1021,12 +1444,15 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     const selectedNames=new Set(set.books.filter(b=>b.selected).map(b=>b.name));
     close();await openAtlas(host,engine,receive,supplement,selectedNames,onSavedToDb);
   }
-  async function database(body:{action:'read'|'save';text?:string}){
+  async function database(body:{action:'read'|'save';text?:string;force?:boolean}){
     check();status('正在连接本机资料库…');
     try{
       const result=await post('plugins/canon-memory/atlas',ac!.signal,{...body,card:set.card});
       check();return result;
-    }catch(e){throw Error('资料库请求失败 · '+(e as Error).message+'。请检查本机服务端版本和账户授权，仍可直接生成草稿。');}
+    }catch(e){
+      if(isAtlasDowngradeError(e))throw e;
+      throw Error('资料库请求失败 · '+(e as Error).message+'。请检查本机服务端版本和账户授权，仍可直接生成草稿。');
+    }
   }
   function approvedUnits(){
     return units.filter(u=>!sync?.blocked(u.hash)&&cache[u.hash]?.approved&&cache[u.hash]?.reviewed&&!cache[u.hash].omitted);
@@ -1325,6 +1751,41 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     const selectedUnits=subset||approvedUnits();
     if(!selectedUnits.length)throw Error('请先确认要使用的片段。');
     const d=atlasDraft(set.title,selectedUnits,cache,include,origin,supplement?.base),w=d.world,text=encodeWorld(d);
+    const performSave=async(force=false)=>{
+      await sync?.beforeEdit(selectedUnits.map(u=>u.hash));check();
+      if(new Blob([text]).size>64*1024*1024)throw Error('资料包超过 64 MiB，请缩小来源后再保存。');
+      let res;
+      try{
+        res=await database(force?{action:'save',text,force:true}:{action:'save',text});
+      }catch(e){
+        if(!force&&isAtlasDowngradeError(e)){
+          const cur:AtlasPackCounts|undefined=e.current??(e.data?.current as AtlasPackCounts|undefined);
+          const inc:AtlasPackCounts|undefined=e.incoming??(e.data?.incoming as AtlasPackCounts|undefined);
+          const reasonText=e.serverMessage||(typeof e.data?.message==='string'&&e.data.message)||'新资料包比当前数据库版本明显更小，已触发防降级保护。';
+          status('保存已暂停：检测到资料库降级风险，请核对新旧条数后确认是否强制覆盖。',true);
+          ask('检测到资料库降级风险 · 确认覆盖？',[
+            reasonText,
+            formatPackCounts('当前数据库版本',cur),
+            formatPackCounts('本次准备写入',inc),
+            '如确系有意精简世界书或仅保留所选内容，可点击下方按钮强制覆盖；否则请返回取消，数据库保持原完整版本。'
+          ].join('\n'),'确认强制覆盖数据库',()=>performSave(true));
+          return;
+        }
+        showErrorBanner(e,'保存到数据库失败',[{label:'改为生成本地草稿',attr:'data-do="draftQuick"',primary:true}]);
+        status(formatFooterError(e),true);return;
+      }
+      if(res.digest!==sha256(JSON.stringify(text)))throw Error('数据库返回的校验值不一致，请重新载入核对。');
+      try{await timeIndex(owner,text,d.checks);}catch{status('资料已入库，本机未能保存时间来源标记。',true);return;}
+      clearErrorBanner();
+      status('资料已保存到数据库 · 可在本角色卡点击「载入已有资料库」，或同步到当前聊天。');
+      if(host.getCampaign()?.enabled&&onSavedToDb){
+        ask('已保存到数据库 · 是否同步到当前聊天？',[
+          '本次共保存 '+(w.entities.length-1)+' 个实体、'+(w.relations?.length||0)+' 组关系、'+w.events.length+' 个历史事件到 PostgreSQL 资料库。',
+          '当前聊天绑定的仍是旧历史包，所以世界线里的原作人物/关系和查库结果还看不到新保存的设定。',
+          '点击「同步设定与人物到当前聊天」将打开安全差异预览并先导出备份，不会覆盖已游玩的聊天记录或原作顺位。不点则仅保留在数据库中。'
+        ].join('\n'),'同步设定与人物到当前聊天',()=>{close();onSavedToDb(text);});
+      }
+    };
     ask(save?'保存此卡资料到 PostgreSQL':'送入世界线工作台',[
       ...(subset?['仅写入选中且已通过的片段，跳过 '+(picked.size-selectedUnits.length)+' 段。将成为此卡最新资料包。']:[]),
       '仅采用已确认的 '+selectedUnits.length+' / '+units.length+' 段，未选入 '+(units.length-selectedUnits.length)+' 段。'+(!w.events.length?'本包没有定时事件，启用后原作线将为空。':''),
@@ -1337,19 +1798,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       '不会替换当前聊天、改写角色卡或原世界书。'
     ].join('\n'),supplement?'确认补入':include.length?(save?'确认含简线保存':'生成含简线草稿'):save?'确认保存':'生成草稿',async()=>{
       if(!save){close();receive(d);return;}
-      await sync?.beforeEdit(selectedUnits.map(u=>u.hash));check();
-      if(new Blob([text]).size>64*1024*1024)throw Error('资料包超过 64 MiB，请缩小来源后再保存。');
-      const res=await database({action:'save',text});
-      if(res.digest!==sha256(JSON.stringify(text)))throw Error('数据库返回的校验值不一致，请重新载入核对。');
-      try{await timeIndex(owner,text,d.checks);}catch{status('资料已入库，本机未能保存时间来源标记。',true);return;}
-      status('资料已保存到数据库 · 可在本角色卡点击「载入资料库」，或同步到当前聊天。');
-      if(host.getCampaign()?.enabled&&onSavedToDb){
-        ask('已保存到数据库 · 是否同步到当前聊天？',[
-          '本次共保存 '+(w.entities.length-1)+' 个实体、'+(w.relations?.length||0)+' 组关系、'+w.events.length+' 个历史事件到 PostgreSQL 资料库。',
-          '当前聊天绑定的仍是旧历史包，所以世界线里的原作人物/关系和查库结果还看不到新保存的设定。',
-          '点击「同步设定与人物到当前聊天」将打开安全差异预览并先导出备份，不会覆盖已游玩的聊天记录或原作顺位。不点则仅保留在数据库中。'
-        ].join('\n'),'同步设定与人物到当前聊天',()=>{close();onSavedToDb(text);});
-      }
+      await performSave(false);
     });
   }
   function resolveConflict(local:boolean){
@@ -1404,7 +1853,25 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       });
       if(!changed)return;
       syncBookSummary();reset();await rescan();
-    }),fixProof:()=>prepare(undefined,'evidence'),recoverRead:()=>prepare(undefined,'recover'),refreshRead:()=>prepare(undefined,'refresh'),sequence,original,close,scan:rescan,run:prepare,reviewOnly:()=>prepare(undefined,'review'),failedOnly:()=>prepare(undefined,'failed'),auditFailed:()=>prepare(undefined,'auditFailed'),single:()=>prepare(selected),bulk,bulkAuto,approve,partialDraft:()=>compile(false),partialSave:()=>compile(true),draft:()=>compile(false),save:()=>compile(true),
+    }),fixProof:()=>prepare(undefined,'evidence'),recoverRead:()=>prepare(undefined,'recover'),refreshRead:()=>prepare(undefined,'refresh'),sequence,original,close,scan:rescan,rescanQuick:rescan,run:prepare,reviewOnly:()=>prepare(undefined,'review'),failedOnly:()=>prepare(undefined,'failed'),retryFailed:()=>prepare(undefined,'failed'),retryFailedQuick:()=>prepare(undefined,'failed'),auditFailed:()=>prepare(undefined,'auditFailed'),auditFailedQuick:()=>prepare(undefined,'auditFailed'),single:()=>prepare(selected),singleRetry:()=>prepare(selected),bulk,bulkAuto,approve,partialDraft:()=>compile(false),partialSave:()=>compile(true),draft:()=>compile(false),draftQuick:()=>compile(false),save:()=>compile(true),
+    dismissError:clearErrorBanner,
+    doubtQuick:()=>showFilter('doubt'),
+    reportQuick:()=>{task.handle('report');},
+    readQuick:()=>actions.read(),
+    clearFilter:()=>{
+      if(findTimer!==undefined){clearTimeout(findTimer);findTimer=undefined;}
+      tick('find').value='';find<HTMLSelectElement>('#at-filter').value='';
+      picked.clear();page=0;drawList();list.scrollTop=0;tick('find').focus();
+    },
+    gotoApply:()=>step('apply'),
+    gotoStep1:()=>{
+      pane(0);
+      const books=dialog.querySelector<HTMLDetailsElement>('.at-books');
+      if(books)books.open=true;
+      find('.ws-input').scrollTop=0;
+    },
+    showDone:()=>showFilter('done'),
+    fullQuick:()=>{focus.enabled=false;return applyFocus();},
     omit:()=>ask('排除当前片段','本段不会参加后续提取或终审，也不会写入资料包。可清除此段结果重新排队。','排除此段',async()=>{
       await sync?.beforeEdit([selected!.hash]);check();
       const hash=selected!.hash;
@@ -1437,7 +1904,12 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       await applyFocus();status('本机解析缓存已清除。');
     }),
     read:async()=>{
-      const {text}=await database({action:'read'});
+      let data;
+      try{data=await database({action:'read'});}catch(e){
+        showErrorBanner(e,'载入资料库失败',[{label:'重试载入资料库',attr:'data-do="readQuick"',primary:true}]);
+        status(formatFooterError(e),true);return;
+      }
+      const {text}=data;
       if(!text)throw Error('当前账户在这张卡下没有已保存的资料。');
       const d=loadWorld(text);
       if(!d.world.sandbox)throw Error('资料库返回的内容不属于沙盒世界。');
@@ -1451,8 +1923,15 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   }
   dialog.oninput=e=>{
     const el=e.target as HTMLElement;
-    if(live())rememberField(el);
-    if(editor.contains(el))dirty=true;
+    if(live()){
+      rememberField(el);
+      if(['at-parallel','at-audit','at-usd','at-rpm'].includes(el.id))schedule();
+    }
+    if(editor.contains(el)){
+      dirty=true;
+      const entryEl=el.closest<HTMLElement>('.at-entry');
+      if(entryEl&&selected)validateEditorEntry(entryEl,selected,false);
+    }
     if(el.id==='at-find'){
       if(findTimer!==undefined)clearTimeout(findTimer);
       findTimer=setTimeout(flushFind,180);
@@ -1464,6 +1943,10 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   dialog.onchange=e=>{
     const el=e.target as HTMLInputElement;
     if(!live())return;
+    if(editor.contains(el)){
+      const entryEl=el.closest<HTMLElement>('.at-entry');
+      if(entryEl&&selected)validateEditorEntry(entryEl,selected,false);
+    }
     if(el.dataset.pick){
       if(el.checked)picked.add(el.dataset.pick);else picked.delete(el.dataset.pick);
       tally();return;
@@ -1505,12 +1988,15 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       if(name==='limit')schedule();else coverage();return;
     }
     if(el.id==='at-round'){coverage();return;}
-    if(['at-merge','at-fill','at-parallel','at-audit'].includes(el.id)){schedule();return;}
+    if(['at-merge','at-fill','at-parallel','at-audit','at-model','at-review','at-usd','at-rpm'].includes(el.id)||el.id.startsWith('at-lane')){schedule();return;}
     if(el.id==='at-size'||el.id==='at-limit'){schedule();return;}
     if(el.id==='at-important'||el.id==='at-linked'||el.id==='at-uncertain'){
       const k=el.id==='at-linked'?'linked':el.id==='at-important'?'important':'uncertain',checked=el.checked;
       el.checked=focus[k];
       void run(()=>guard(()=>{focus[k]=checked;return applyFocus();}));return;
+    }
+    if(el.id==='at-include-disabled'){
+      void run(()=>guard(async()=>{reset();await rescan();}));return;
     }
     if(!el.hasAttribute('data-book'))return;
     const b=set.books[Number(el.dataset.book)],checked=el.checked;el.checked=b.selected;
@@ -1522,6 +2008,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     const {do:op,pane:n,unit}=el.dataset;
     if(el.dataset.job){void run(()=>job?.command(el.dataset.job!));return;}
     if(op==='stop'){ac?.abort();status('正在停止，等待已完成的结果保存…');return;}
+    if(op==='dismissError'){clearErrorBanner();return;}
     if(op==='help'||task.handle(op))return;
     if(op==='back'){dismiss();return;}
     if(op==='yes'){
@@ -1531,8 +2018,8 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
           try{await fn();dismiss();}
           catch(err){
             let notice=layer.querySelector<HTMLElement>('.ws-options [role=alert]');
-            if(!notice){notice=document.createElement('small');notice.setAttribute('role','alert');find('.ws-options').prepend(notice);}
-            notice.textContent=clean((err as Error)?.message||'保存失败，修改仍保留');
+            if(!notice){notice=document.createElement('div');notice.className='at-layer-err';notice.setAttribute('role','alert');find('.ws-options').prepend(notice);}
+            notice.innerHTML=renderErrorCard(err,{titlePrefix:'应用原作线失败',compact:true});
           }
         });return;
       }
@@ -1542,7 +2029,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     if(n!==undefined){pane(+n);return;}
     if(el.dataset.drop!==undefined){void run(()=>guard(()=>{focus.ranges.splice(Number(el.dataset.drop),1);return applyFocus();}));return;}
     if(unit){void run(()=>guard(()=>{selected=scan?.units.find(u=>u.hash===unit);drawList();drawEditor();pane(2);}));return;}
-    if(op&&actions[op])void run(()=>['approve','add','next','prev','saveChannel','exportPrefs','resetPrefs','coverageCheck'].includes(op)?actions[op]():guard(actions[op]));
+    if(op&&actions[op])void run(()=>['approve','add','next','prev','saveChannel','exportPrefs','resetPrefs','coverageCheck','dismissError','clearFilter','gotoApply','gotoStep1','showDone','reportQuick'].includes(op)?actions[op]():guard(actions[op]));
   };
   dialog.oncancel=e=>{e.preventDefault();if(task.running)task.fold();else if(ac)ac.abort();else if(!layer.hidden)dismiss();else void run(()=>guard(close));};
   dialog.onclose=()=>{if(!task.folded&&!dialog.open)ac?.abort();};

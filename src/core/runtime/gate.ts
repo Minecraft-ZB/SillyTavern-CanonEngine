@@ -765,17 +765,18 @@ export function runGate(g: GateInput): GateResult {
     const occ = occByRef.get(s.occurrence_ref);
     if (!step && eligibleOrder && s.step_id.startsWith('order:')) {
       if (!eligibleOrder.has(s.step_id)) continue;
-      // A reference is not a planner step. Attach it only to this exact, evidenced beat of the
-      // reviewed reply. Replaying a different swipe must remove its evidence with the beat.
+      // A reference is not a planner step. Attach it strictly to an evidenced beat of the active reply,
+      // while aligning with side: steps by allowing diverged/player-driven completions and any contiguous
+      // verbatim quote present in the candidate text. Replaying a different swipe removes it with the beat.
       const matches = ev.occurrences.filter(o => o.ref === s.occurrence_ref);
       const source = matches[0];
       const rec = occ && occRecords.find(r => r.eventOccurrenceIds.includes(occ.occurrenceId));
       const quote = normalizeText(s.quote);
       if (!occ || !rec || matches.length !== 1 || ev.decision !== 'retain' || flashback ||
-          source.backstory || source.disposition === 'ongoing' || source.disposition === 'diverged' ||
+          source.backstory || source.disposition === 'ongoing' ||
           occ.inProgressOf || occ.undated || occ.time.hi < g.clockTick || occ.time.lo > sceneEnd.hi ||
           (occ.origin !== 'gm' && occ.origin !== 'player') || rec.evidenceKind !== 'direct' ||
-          quote.length < 2 || !/[\p{L}\p{N}]/u.test(quote) || normalizeText(source.quote) !== quote || !normalizeText(text).includes(quote)) {
+          quote.length < 2 || !/[\p{L}\p{N}]/u.test(quote) || !normalizeText(text).includes(quote)) {
         warnings.push('顺位剧情缺少本轮完成的直接证据，已保留当前进度。');
         continue;
       }

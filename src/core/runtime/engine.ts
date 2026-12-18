@@ -155,6 +155,8 @@ export interface ReplyStats { chars: number; finish?: string; outputTokens?: num
 /** $0.0352 / $1.24: four decimals below 10 cents, so a cheap turn does not read as $0.00. */
 export const formatUsd = (v: number) => `$${v < 0.1 ? v.toFixed(4) : v < 10 ? v.toFixed(3) : v.toFixed(2)}`;
 export const replyChars = (text: string) => String(text || '').replace(/\s+/g, '').length;
+/** Reason tag for user-triggered per-chat silent lorebook mutes (preserved across recheckWorld). */
+export const LOCAL_LORE_MUTE_REASON = '本局世界书批量屏蔽';
 
 export const DEFAULT_SETTINGS: Required<EngineSettings> = {
   copilotPrompt: '',
@@ -1600,9 +1602,10 @@ export class CanonEngine {
     for (const r of records) {
       const occ = r.occurrences?.[0];
       const evidence=r.orderStepIds?.length?review.evaluation.step_enactments?.find(s=>r.orderStepIds?.includes(s.step_id)&&
-        review.evaluation.occurrences.some(o=>o.ref===s.occurrence_ref&&o.title===occ?.title&&o.quote===s.quote)):undefined;
+        review.evaluation.occurrences.some(o=>o.ref===s.occurrence_ref&&o.title===occ?.title)):undefined;
       const evo = occ ? review.evaluation.occurrences.find((o) => evidence?o.ref===evidence.occurrence_ref:o.title===occ.title) : undefined;
-      if (evo?.quote) r.sourceRefs[0].spans = [{ quote: evo.quote.slice(0, 300) }];
+      const spanQuote = evo?.quote || evidence?.quote;
+      if (spanQuote) r.sourceRefs[0].spans = [{ quote: spanQuote.slice(0, 300) }];
     }
     return {
       key: `${messageId}:${variantId}:${contentHash}`, messageId, variantId, contentHash, role: 'gm', commitId, createdAt: this.host.now(), origin,
@@ -1722,7 +1725,17 @@ export class CanonEngine {
     const groups = prof ? recognitionGroups(index, prof.profile) : [];
     const orderSteps = a.orderSteps?.length ? a.orderSteps : a.orderStep ? [a.orderStep] : [];
     const sideSteps = a.sideSteps || [];
-    const evalPrompt = [analysisPrompt(this.host.promptPolicy?.(),'evaluate'), pack.frames.frames.size ? EVAL_FRAMES_NOTE : '', groups.length ? EVAL_GROUPS_NOTE : '', EVAL_CHANCE_NOTE, a.leapTo ? EVAL_LEAP_NOTE : '', orderSteps.length ? EVAL_ORDER_NOTE : '', sideSteps.length ? EVAL_SIDE_NOTE : ''].filter(Boolean).join('\n');
+    // Keep system prompt prefix ordered from invariant -> pack/campaign-stable -> per-turn conditional
+    // so upstream KV / Prompt Caching preserves the longest shared prefix across turns.
+    const evalPrompt = [
+      analysisPrompt(this.host.promptPolicy?.(), 'evaluate'),
+      EVAL_CHANCE_NOTE,
+      pack.frames.frames.size ? EVAL_FRAMES_NOTE : '',
+      groups.length ? EVAL_GROUPS_NOTE : '',
+      orderSteps.length ? EVAL_ORDER_NOTE : '',
+      sideSteps.length ? EVAL_SIDE_NOTE : '',
+      a.leapTo ? EVAL_LEAP_NOTE : '',
+    ].filter(Boolean).join('\n');
     const jumpTo = a.jumpTo ?? this.jumpOf(a.userEntry, tick);
     const origin = this.campaign()?.binding.originDate || null;
     const evalInput = {
@@ -2419,8 +2432,6 @@ export class CanonEngine {
             packet = buildPacket(packetArgs);
             this.rejects.push(`repair: kept after a fix: the records the rejected draft added did not fit the context budget; repaired with the draft's context`);
           }
-          const repairCtx = this.gmContext(packet.text, userEntry?.text, !!leapTo) + recallNote;
-          trace.prompts.push({ kind: hardStuck ? 'repair_hard_last_resort' : `repair_${attempt + 1}`, text: repairCtx });
           const replyEnd = Math.max(review.gate.sceneEnd?.hi ?? clock, clock);
           const hardReqs = hardStuck ? pendingHard(pack, rIndex.state)
             .filter((h) => h.lo <= replyEnd || violations.some((v) => v.includes(h.event.title)))
@@ -2438,8 +2449,18 @@ export class CanonEngine {
             packetArgs.plan = plan; packetArgs.forced = planInfo.forced;
             route = (plan?.steps || []).filter((s) => s.status !== 'invalidated' && (!s.serves_anchor || anchors.includes(s.serves_anchor)))
               .map((s) => `${formatTick(s.earliest)}–${formatTick(s.latest)} ${s.actors.map((a) => index.entityName(a)).join(', ')}: ${s.action} (${s.means})`).slice(0, 6);
-            packet = buildPacket(packetArgs);
+            try {
+              packet = buildPacket(packetArgs);
+            } catch (e) {
+              if (!(e instanceof EngineError && e.kind === 'capacity')) throw e;
+              packetArgs.retrieval = prevRetrieval;
+              try { packet = buildPacket(packetArgs); } catch (e2) {
+                if (!(e2 instanceof EngineError && e2.kind === 'capacity')) throw e2;
+              }
+            }
           }
+          const repairCtx = this.gmContext(packet.text, userEntry?.text, !!leapTo) + recallNote;
+          trace.prompts.push({ kind: hardStuck ? 'repair_hard_last_resort' : `repair_${attempt + 1}`, text: repairCtx });
           const repairInstruction = applyPrompt(this.host.promptPolicy?.(),'repair',hardStuck ? HARD_LAST_RESORT_INSTRUCTION(violations.slice(0, 8), hardReqs, facts.slice(0, 6000), route) : REPAIR_INSTRUCTION(violations.slice(0, 8), facts.slice(0, 6000)));
           draft = await this.timeStep('repair', this.withTimeout(this.host.model.generateDraft({ engineContext: repairCtx, requiredEvidence:recallNote, loreNames: uniq([...loreNames, ...this.loreNames(index, retrieval, plan)]).slice(0, 16), lengthNote: continuing ? '' : this.lengthNote(!!leapTo), instruction: (continuing ? CONTINUE_INSTRUCTION + '\n' : '') + repairInstruction + (continuing ? `\nExisting part of the reply (keep it unchanged; output only the continuation):\n${continuedEntry!.text}` : ''), excludeLastAssistant: excludeLast, signal: abort.signal }), this.settings.draftTimeoutMs, abort.signal, this.draftTimeoutMessage()));
           this.checkFences(fences, excludeLast);
@@ -2994,8 +3015,9 @@ export class CanonEngine {
     const res = worldResults(items, [known, ...outs]);
     // the user's own edits stay while their original is still found as it was
     const same = (a: WorldOverride, b: WorldOverride) => a.kind === b.kind && a.book === b.book && String(a.uid) === String(b.uid) && a.target === b.target;
-    const overrides = res.overrides.filter((o) => !prev?.overrides.some((p) => p.edited && same(p, o)));
-    for (const p of prev?.overrides || []) if (p.edited && items.some((it) => it.kind === p.kind && it.book === p.book && String(it.uid) === String(p.uid) && it.target === p.target && textHash(it.text) === p.originalHash)) overrides.push(p);
+    const isLocalMute = (o: WorldOverride) => o.kind === 'lore' && o.action === 'disable' && o.reason === LOCAL_LORE_MUTE_REASON;
+    const overrides = res.overrides.filter((o) => !prev?.overrides.some((p) => (p.edited || isLocalMute(p)) && same(p, o)));
+    for (const p of prev?.overrides || []) if (isLocalMute(p) || (p.edited && items.some((it) => it.kind === p.kind && it.book === p.book && String(it.uid) === String(p.uid) && it.target === p.target && textHash(it.text) === p.originalHash))) overrides.push(p);
     const additions = [...res.additions.filter((a) => !prev?.additions.some((p) => p.edited && p.id === a.id)), ...(prev?.additions || []).filter((a) => a.edited)];
     c.worldSettings = {
       basis: hashObject(changes.map((x) => [x.text, x.terms])), at: this.host.now(), changes, overrides, additions,
@@ -3044,6 +3066,83 @@ export class CanonEngine {
     if (!c) return;
     c.worldManual = texts.map((t) => t.trim()).filter(Boolean).map((text) => ({ id: `wm_${textHash(text)}`, text, terms: [], source: 'manual' as const }));
     await this.host.save();
+  }
+
+  /** Batch-set per-chat silent lorebook disables without touching original worldbook files on disk. */
+  async setLocalLoreDisables(items: { book: string; uid: string | number; title: string; content: string; disable: boolean; reason?: string }[]): Promise<{ added: number; removed: number; total: number }> {
+    return this.change(async () => {
+      const c = this.campaign();
+      if (!c) throw new EngineError('invalid_input', '当前聊天未绑定世界织机。');
+      const hostMeta = this.host as HostPort & { loreAppliesOverrides?: boolean };
+      const loreMuteUnsupported = hostMeta.loreAppliesOverrides === false || this.host.lore?.appliesOverrides === false;
+      if (loreMuteUnsupported && items.some((it) => it.disable)) {
+        throw new EngineError('invalid_input', '当前酒馆版本过旧，不支持本局静默屏蔽，请更新至最新版酒馆。');
+      }
+      const prevWorldSettings = c.worldSettings ? deepClone(c.worldSettings) : undefined;
+      const prevConfigRevisions = c.configRevisions.slice();
+      const ws = c.worldSettings ? deepClone(c.worldSettings) : {
+        basis: '', at: this.host.now(), changes: [], overrides: [], additions: [],
+        checked: { lore: 0, entities: 0, events: 0, generic: [] },
+      };
+      let added = 0, removed = 0;
+      const match = (o: WorldOverride, book: string, uid: string | number) =>
+        o.kind === 'lore' && o.book === book && String(o.uid) === String(uid);
+      for (const item of items) {
+        const idx = ws.overrides.findIndex((o) => match(o, item.book, item.uid));
+        if (item.disable) {
+          const hash = textHash(item.content);
+          const next: WorldOverride = {
+            id: idx >= 0 ? ws.overrides[idx].id : `lm_${textHash(`${item.book}|${item.uid}`)}`,
+            kind: 'lore',
+            book: item.book,
+            uid: item.uid,
+            title: item.title || `#${item.uid}`,
+            action: 'disable',
+            content: '',
+            original: item.content.slice(0, 160),
+            originalHash: hash,
+            reason: item.reason || LOCAL_LORE_MUTE_REASON,
+            edited: true,
+          };
+          if (idx >= 0) {
+            const cur = ws.overrides[idx];
+            if (cur.action !== 'disable' || cur.originalHash !== hash || cur.reason !== next.reason) {
+              ws.overrides[idx] = next;
+              added++;
+            }
+          } else {
+            ws.overrides.push(next);
+            added++;
+          }
+        } else if (idx >= 0 && ws.overrides[idx].action === 'disable') {
+          ws.overrides.splice(idx, 1);
+          removed++;
+        }
+      }
+      ws.at = this.host.now();
+      const empty = !ws.overrides.length && !ws.additions.length && !ws.changes.length && !ws.rejected?.length && !ws.unchecked?.length;
+      c.worldSettings = empty ? undefined : ws;
+      this.overlayCache = null;
+      if (added || removed) {
+        c.configRevisions = [...prevConfigRevisions, {
+          at: this.host.now(),
+          summary: this.tr(`本局世界书静默屏蔽已更新：新增屏蔽 ${added} 条，恢复 ${removed} 条（不改原世界书文件）`,
+            `Per-chat lorebook mute updated: +${added} disabled, -${removed} restored (source files untouched)`),
+        }];
+      }
+      try {
+        await this.host.save();
+      } catch (err) {
+        if (prevWorldSettings) c.worldSettings = prevWorldSettings;
+        else delete c.worldSettings;
+        c.configRevisions = prevConfigRevisions;
+        this.overlayCache = null;
+        throw err;
+      }
+      await this.reconcileInner('world_settings', { allowModel: false });
+      const total = (c.worldSettings?.overrides || []).filter((o) => o.kind === 'lore' && o.action === 'disable').length;
+      return { added, removed, total };
+    });
   }
 
   /** Edit (content; empty disables) or remove (null) one override or addition by hand. */
@@ -3101,7 +3200,7 @@ export class CanonEngine {
   private loreHook(): boolean { return !!this.host.lore?.appliesOverrides; }
   private worldLoreSection(): string | undefined {
     const ws = this.campaign()?.worldSettings;
-    const lore = (ws?.overrides || []).filter((o) => o.kind === 'lore');
+    const lore = (ws?.overrides || []).filter((o) => o.kind === 'lore' && !(o.action === 'disable' && o.reason === LOCAL_LORE_MUTE_REASON));
     if (this.loreHook() || (!lore.length && !ws?.additions.length)) return undefined;
     const lines = [...lore.map((o) => `- ${o.title}: ${o.action === 'disable' ? '(does not apply in this game)' : o.content}`), ...(ws?.additions || []).map((a) => `- ${a.title}: ${a.content}`)];
     return `LOREBOOK IN THIS GAME (these lorebook entries read as follows in this game; where the lorebook says otherwise, this holds):\n${lines.join('\n')}`;
@@ -3879,7 +3978,16 @@ export class CanonEngine {
     // Old editing paths must neither switch modes nor quietly rewind the story.
     const chosen=order===undefined?previousOrder:order;
     if(chosen)validateOrder(rows,chosen);
-    const nextOrder=deepClone(chosen)??undefined,nextLine=rows.length?deepClone(rows):undefined,nextVersion=(version||0)+1;
+    const nextOrder=deepClone(chosen)??undefined;
+    if(nextOrder){
+      const idSet=new Set(nextOrder.ids);
+      const doneList=uniq((nextOrder.manualDone||[]).filter(id=>idSet.has(id)));
+      const doneSet=new Set(doneList);
+      const skipList=uniq((nextOrder.manualSkipped||[]).filter(id=>idSet.has(id)&&!doneSet.has(id)));
+      if(doneList.length)nextOrder.manualDone=doneList;else delete nextOrder.manualDone;
+      if(skipList.length)nextOrder.manualSkipped=skipList;else delete nextOrder.manualSkipped;
+    }
+    const nextLine=rows.length?deepClone(rows):undefined,nextVersion=(version||0)+1;
     const nextOmissions=omissions?.length?[...new Set(omissions)]:undefined;
     // An identical confirmation must not invalidate paid alignment decisions.
     const samePlan=JSON.stringify(previousOrder)===JSON.stringify(nextOrder)&&

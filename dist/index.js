@@ -755,6 +755,12 @@ function orderProgress(rows, order, applied, lookahead = 0) {
   const span = 1 + Math.max(0, Math.floor(lookahead || 0));
   let at = start2;
   const done = /* @__PURE__ */ new Set();
+  const manualSkipped = /* @__PURE__ */ new Set();
+  const activeIds = new Set(order.ids.slice(start2));
+  for (const id2 of order.manualDone || []) if (activeIds.has(id2)) done.add(id2);
+  for (const id2 of order.manualSkipped || []) if (activeIds.has(id2) && !done.has(id2)) manualSkipped.add(id2);
+  const passed = (id2) => done.has(id2) || manualSkipped.has(id2);
+  while (at < order.ids.length && passed(order.ids[at])) at++;
   const keys4 = /* @__PURE__ */ new Map();
   const keyOf = (row2) => {
     let k = keys4.get(row2.id);
@@ -768,7 +774,7 @@ function orderProgress(rows, order, applied, lookahead = 0) {
     const list2 = [];
     for (let i = from; i < order.ids.length && list2.length < span; i++) {
       const id2 = order.ids[i];
-      if (done.has(id2)) continue;
+      if (passed(id2)) continue;
       const row2 = byId.get(id2);
       if (!row2) {
         if (span === 1) break;
@@ -792,7 +798,7 @@ function orderProgress(rows, order, applied, lookahead = 0) {
       }
     }
     if (!hit2) continue;
-    while (at < order.ids.length && done.has(order.ids[at])) at++;
+    while (at < order.ids.length && passed(order.ids[at])) at++;
     win = collect3(at);
   }
   const next = at >= 0 ? byId.get(order.ids[at]) : void 0;
@@ -803,7 +809,7 @@ function orderProgress(rows, order, applied, lookahead = 0) {
       break;
     }
   }
-  const skipped = /* @__PURE__ */ new Set();
+  const skipped = new Set(manualSkipped);
   for (let i = at; i < maxDone; i++) {
     if (!done.has(order.ids[i])) skipped.add(order.ids[i]);
   }
@@ -1019,20 +1025,31 @@ function orderCue(rows, order, progress, scene) {
   const la = Math.max(0, Math.floor(scene.lookahead || 0));
   const span = 1 + la;
   const byId = new Map(rows.map((x) => [x.id, x]));
+  const idxOf = new Map(order.ids.map((id2, i) => [id2, i]));
+  const manualSkipped = new Set(order.manualSkipped || []);
+  let maxDone = -1;
+  if (progress.skipped?.size) {
+    for (let i = order.ids.length - 1; i >= Math.max(0, progress.start); i--) {
+      if (progress.done.has(order.ids[i])) {
+        maxDone = i;
+        break;
+      }
+    }
+  }
+  const skippedOut = (id2, idx) => progress.done.has(id2) || manualSkipped.has(id2) || !!progress.skipped?.has(id2) && !(idx >= progress.at && idx < maxDone);
   let candidates3 = [];
   if (la > 0) {
-    const idxOf = new Map(order.ids.map((id2, i) => [id2, i]));
     if (progress.window && (progress.window.length >= span || progress.at < 0)) {
-      candidates3 = progress.window.filter((x) => !progress.done.has(x.id)).slice(0, span).map((row2) => ({ row: row2, idx: idxOf.get(row2.id) ?? progress.at }));
+      candidates3 = progress.window.filter((x) => !skippedOut(x.id, idxOf.get(x.id) ?? progress.at)).slice(0, span).map((row2) => ({ row: row2, idx: idxOf.get(row2.id) ?? progress.at }));
     } else if (progress.at >= 0) {
       for (let i = progress.at; i < order.ids.length && candidates3.length < span; i++) {
         const id2 = order.ids[i];
-        if (progress.done.has(id2)) continue;
+        if (skippedOut(id2, i)) continue;
         const row2 = byId.get(id2);
         if (row2) candidates3.push({ row: row2, idx: i });
       }
     }
-  } else if (progress.next) {
+  } else if (progress.next && !skippedOut(progress.next.id, progress.at)) {
     candidates3 = [{ row: progress.next, idx: progress.at }];
   }
   if (!candidates3.length) return { note: "", reason: "\u672C\u6BB5\u987A\u4F4D\u5DF2\u8D70\u5B8C" };
@@ -35369,7 +35386,7 @@ function projectPlayerIdentity(index, c) {
 
 // src/core/runtime/types.ts
 var STORAGE_VERSION = 1;
-var ENGINE_RELEASE = "1.90.0";
+var ENGINE_RELEASE = "1.91.0";
 
 // src/core/runtime/lore.ts
 var norm = (s) => s.normalize("NFKC").trim().toLowerCase();
@@ -47023,7 +47040,7 @@ var SCHEMAS = {
   world_changes: world_changes_schema_default,
   world_confirm: world_confirm_schema_default
 };
-var EVAL_ORDER_NOTE = `ORDERED STORY. Entries in plan_steps with a step_id starting "order:" are optional reference outcomes. Never require them, alter the clock for them, flag their absence, or treat them as pack_event_ids. Return a step_enactments item only if this candidate actually completes that outcome in the present scene, including a completed player action shown by the narrator. Use its exact step_id, the unique occurrence_ref of that completed occurrence, and copy the SAME contiguous verbatim evidence quote as that occurrence. Exclude plans, wishes, speech about events, mere mentions, attempts, interrupted actions, flashbacks, backstory, and predictions. Omit uncertain matches.`;
+var EVAL_ORDER_NOTE = `ORDERED STORY. Entries in plan_steps with a step_id starting "order:" are optional reference outcomes. Never require them, alter the clock for them, flag their absence, or treat them as pack_event_ids. Return a step_enactments item only if this candidate actually resolves or completes that outcome in the present scene (including a diverged or player-driven completion shown by the narrator). Use its exact step_id, the unique occurrence_ref of that completed occurrence, and a contiguous verbatim evidence quote from the candidate text. Exclude plans, wishes, speech about events, mere mentions, attempts, interrupted actions, flashbacks, backstory, and predictions. Omit uncertain matches.`;
 var EVAL_SIDE_NOTE = `OPTIONAL SIDE LINES. Entries in plan_steps with a step_id starting "side:" are optional side-line objectives (independent of the main order). Never require them, alter the clock for them, flag their absence, or treat them as pack_event_ids. Return a step_enactments item only if this candidate actually resolves that objective in the present scene (including a diverged or player-driven completion shown by the narrator). Use its exact step_id, the unique occurrence_ref of that completed occurrence, and a contiguous verbatim evidence quote from the candidate text. Exclude plans, wishes, speech about events, attempts, interrupted actions, flashbacks, backstory, and predictions.`;
 var EVAL_FRAMES_NOTE = `7. TIME FRAMES (this pack has them; see time_frames): also return "scene_frame" in the reply object: the id of the frame the scene is in at the END of the reply \u2014 where the player character is \u2014 when the reply shows them arriving in another frame or coming back (time travel, crossing into another world, entering or waking from a dream); "main" for the main frame; null when they stay in scene_frame_now. A frame is entered only when the reply shows them there, not when it is talked about, watched from afar or planned. scene_end stays on the main clock: a local time stated in the text converts with its frame's conversion; a move between frames takes the main-clock time the text shows (never the gap between local dates).`;
 var PROMPTS = Object.fromEntries(Object.entries(RAW_PROMPTS).map(([k, v]) => [k, annotateShape(v, SCHEMAS[k])]));
@@ -48075,12 +48092,12 @@ function extractJson(text2) {
   for (const c of candidates3) {
     const start2 = c.indexOf("{");
     if (start2 < 0) continue;
-    let depth = 0, inStr = false, esc19 = false;
+    let depth = 0, inStr = false, esc22 = false;
     for (let i = start2; i < c.length; i++) {
       const ch = c[i];
       if (inStr) {
-        if (esc19) esc19 = false;
-        else if (ch === "\\") esc19 = true;
+        if (esc22) esc22 = false;
+        else if (ch === "\\") esc22 = true;
         else if (ch === '"') inStr = false;
         continue;
       }
@@ -48105,13 +48122,13 @@ function salvageTruncatedJson(text2) {
   const start2 = s.indexOf("{");
   if (start2 < 0) return null;
   const stack = [];
-  let inStr = false, esc19 = false;
+  let inStr = false, esc22 = false;
   let cut = null;
   for (let i = start2; i < s.length; i++) {
     const ch = s[i];
     if (inStr) {
-      if (esc19) esc19 = false;
-      else if (ch === "\\") esc19 = true;
+      if (esc22) esc22 = false;
+      else if (ch === "\\") esc22 = true;
       else if (ch === '"') inStr = false;
       continue;
     }
@@ -48368,12 +48385,12 @@ var taskDefaults = { callTimeoutMs: 0, observer: null, onDone: null, onReject: n
 function looksTruncated(text2) {
   const start2 = text2.indexOf("{");
   if (start2 < 0) return false;
-  let depth = 0, inStr = false, esc19 = false;
+  let depth = 0, inStr = false, esc22 = false;
   for (let i = start2; i < text2.length; i++) {
     const ch = text2[i];
     if (inStr) {
-      if (esc19) esc19 = false;
-      else if (ch === "\\") esc19 = true;
+      if (esc22) esc22 = false;
+      else if (ch === "\\") esc22 = true;
       else if (ch === '"') inStr = false;
       continue;
     }
@@ -49377,10 +49394,6 @@ function buildPacket(inp, compact = false) {
   const cpLabel = formatTick(checkpointTick, inp.origin);
   const required = [];
   const optional = [];
-  required.push(`[CANON ENGINE CONTEXT \u2014 persisted engine data for this request. Categories are distinct; do not print them.]`);
-  required.push(`CLOCK & SCENE: committed story time ${formatStoryTime(index.state.clock, inp.origin)}. ${inp.sceneLabel}`);
-  if (inp.leap && !inp.review) required.push(inp.leap);
-  if (checkpointTick > pack2.coverage.end && pack2.events.size > 0 && !inp.hasOriginalLine) required.push(`PACK COVERAGE ENDED at ${formatTick(pack2.coverage.end, inp.origin)}: there is no further scheduled canon. Do not invent canonical events; continue only from actual history and the user's choices.`);
   const occIds = [...retrieval.occurrences.keys()].filter((id2) => index.state.occurrences.has(id2));
   occIds.sort((a, b) => index.state.occurrences.get(a).time.lo - index.state.occurrences.get(b).time.lo);
   const groups3 = /* @__PURE__ */ new Map();
@@ -49391,6 +49404,23 @@ function buildPacket(inp, compact = false) {
   const hist = [...groups3.values()].map((ids) => ids.length === 1 ? histLine(index.historyView(ids[0], inp.origin), retrieval.occurrences.get(ids[0]), compact) : sceneHistLine(ids.map((id2) => index.historyView(id2, inp.origin)), ids.map((id2) => retrieval.occurrences.get(id2)), compact));
   const projected = inp.historyPlan && !compact ? projectHistory(inp, groups3, hist) : void 0;
   const historySection = "ACTUAL HISTORY (retrieved because causally relevant OR mentioned; actually happened in this branch):\n" + (hist.length ? (projected?.lines ?? hist).join("\n") : "- (no matching actual occurrences)");
+  required.push(`[CANON ENGINE CONTEXT \u2014 persisted engine data for this request. Categories are distinct; do not print them.]`);
+  if (checkpointTick > pack2.coverage.end && pack2.events.size > 0 && !inp.hasOriginalLine) required.push(`PACK COVERAGE ENDED at ${formatTick(pack2.coverage.end, inp.origin)}: there is no further scheduled canon. Do not invent canonical events; continue only from actual history and the user's choices.`);
+  if (inp.worldLore && !inp.review) required.push(inp.worldLore);
+  if (inp.presence) required.push(inp.presence);
+  const nature = natureSection(index, retrieval, inp.perception);
+  if (nature) required.push(nature);
+  const relations = relationSection(index, retrieval, inp.origin, inp.perception?.player, inp.playerScope.join(" "), inp.present);
+  if (relations) required.push(relations);
+  const mind2 = inp.review ? "" : mindSection(index, retrieval);
+  if (mind2) required.push(mind2);
+  if (inp.recognition) required.push(inp.recognition);
+  if (inp.decisions) required.push(projected?.decisions ?? inp.decisions);
+  const devs = [...index.state.dispositions].filter(([, d]) => d.disposition !== "occurred").map(([id2, d]) => `- ${pack2.events.get(id2)?.title} [${id2}] (${pack2.events.get(id2)?.classification}): ${d.disposition} \u2014 ${d.reason || ""}`);
+  if (devs.length) required.push("DEVIATIONS (original outcomes superseded by actual play; do not restore them):\n" + devs.join("\n"));
+  const clockSection = `CLOCK & SCENE: committed story time ${formatStoryTime(index.state.clock, inp.origin)}. ${inp.sceneLabel}`;
+  required.push(clockSection);
+  if (inp.leap && !inp.review) required.push(inp.leap);
   required.push(historySection);
   const ents = [...retrieval.entities.keys()].filter((id2) => index.entityExists(id2));
   const views3 = ents.map((id2) => index.entityState(id2, { tick: checkpointTick }));
@@ -49400,19 +49430,10 @@ function buildPacket(inp, compact = false) {
   if (bare.length) states2.push(`- no established facts: ${bare.map((v) => `${v.name} [${v.entityId}]`).join(", ")}`);
   required.push(`ENTITY / SCENE STATE at checkpoint ${cpLabel} (applies to every depicted entity, including incidental route stops; no other supported change through ${cpLabel}; a property not listed for an entity is UNKNOWN \u2014 not established, do not assume normality):
 ` + (states2.length ? states2.join("\n") : "- (no referenced entities)"));
-  const nature = natureSection(index, retrieval, inp.perception);
-  if (nature) required.push(nature);
-  const relations = relationSection(index, retrieval, inp.origin, inp.perception?.player, inp.playerScope.join(" "), inp.present);
-  if (relations) required.push(relations);
-  const mind2 = inp.review ? "" : mindSection(index, retrieval);
-  if (mind2) required.push(mind2);
   if (inp.minds && !inp.review) required.push(inp.minds);
   if (inp.combat) required.push(inp.combat);
   if (inp.states) required.push(inp.states);
-  if (inp.presence) required.push(inp.presence);
-  if (inp.recognition) required.push(inp.recognition);
   if (inp.companions && !inp.review) required.push(inp.companions);
-  if (inp.decisions) required.push(projected?.decisions ?? inp.decisions);
   const canon = [...retrieval.canonEvents].map((id2) => index.canonStatus(id2, checkpointTick)).filter(Boolean);
   if (canon.length) required.push("REFERENCED CANON EVENTS \u2014 status in THIS branch (pending/future/omitted are NOT accomplished):\n" + canon.map(canonLine).join("\n"));
   const jump = Math.max(0, (inp.timeJumpTo ?? checkpointTick) - checkpointTick);
@@ -49424,8 +49445,6 @@ function buildPacket(inp, compact = false) {
   }
   const underWay = underWayEvents2(index, checkpointTick);
   if (underWay.length) required.push("CANON EVENTS UNDER WAY in this branch (started in the story, result NOT settled yet; continue from where they stand; how far the original route binds depends on the class \u2014 rule below):\n" + underWay.map((u) => `- ${u.title} [${u.id}] (${u.cls}; window ${formatTick(u.lo, inp.origin)} \u2013 ${formatTick(u.hi, inp.origin)}${eventFrameTag(pack2, u.id, checkpointTick)}): so far \u2014 ${u.beats.join(" \u2192 ")}. ${routeLabel(u.cls)}:${routeText(index.pack.events.get(u.id), u.summary, presentAt(index, u.id, checkpointTick), /^zh/i.test(index.pack.pack.language))}${whyLine(index.pack.events.get(u.id), index)}${castLine(index.pack.events.get(u.id), index, checkpointTick, inp.origin)}`).join("\n"));
-  const devs = [...index.state.dispositions].filter(([, d]) => d.disposition !== "occurred").map(([id2, d]) => `- ${pack2.events.get(id2)?.title} [${id2}] (${pack2.events.get(id2)?.classification}): ${d.disposition} \u2014 ${d.reason || ""}`);
-  if (devs.length) required.push("DEVIATIONS (original outcomes superseded by actual play; do not restore them):\n" + devs.join("\n"));
   const hard = pendingHard(pack2, index.state);
   const horizonEnd = checkpointTick + inp.horizon;
   const dueSoon = hard.filter((h) => h.lo <= horizonEnd);
@@ -49445,7 +49464,6 @@ function buildPacket(inp, compact = false) {
   if (inp.requiredContacts && !inp.review) required.push(inp.requiredContacts);
   if (inp.hostile && !inp.review) required.push(inp.hostile);
   if (inp.privateScene && !inp.review) required.push(inp.privateScene);
-  if (inp.worldLore && !inp.review) required.push(inp.worldLore);
   if (inp.reaction && !inp.review) required.push(inp.reaction);
   if (!inp.review) required.push("PLAYER SCOPE (exact current player input; do not add actions/consent/dialogue beyond it):\n" + (inp.playerScope.length ? inp.playerScope.map((s) => "- " + s).join("\n") : "- (no new player input in this operation)"));
   if (inp.focus?.length) optional.push('PLAYER WANTS TO EXPERIENCE (\u5173\u6CE8; for these events only this overrides "do not steer"): give the player character natural in-world chances to be present or involved when each one starts \u2014 an invitation, a rumor or news that reaches them, an errand or a chance meeting that brings them there, characters who would plausibly involve them. Lead up to it plausibly; do not force its course or result, do not act or decide for the player, and accept a decline:\n' + inp.focus.join("\n"));
@@ -49474,7 +49492,8 @@ function buildPacket(inp, compact = false) {
     required.push(CAST_RULE + (due.length ? "\nAT THE EVENT UNDER WAY:\n" + due.join("\n") : ""));
   }
   const frames = framesSection(pack2, index.state, checkpointTick, inp.origin, [...starting.map((u) => u.event.id), ...underWay.map((u) => u.id), ...dueSoon.map((h) => h.event.id), ...openEvents.map((t2) => t2.id), ...canon.map((c) => c.packEventId)]);
-  if (frames) required.splice(2, 0, frames);
+  const clockIdx = required.indexOf(clockSection);
+  if (frames && clockIdx >= 0) required.splice(clockIdx + 1, 0, frames);
   if (inp.review && inp.verifiedAssets) required.push(inp.verifiedAssets);
   optional.unshift(...sandboxHints(inp));
   if (inp.review) optional.length = 0;
@@ -51103,7 +51122,7 @@ function runGate(g) {
       const source = matches3[0];
       const rec2 = occ && occRecords.find((r) => r.eventOccurrenceIds.includes(occ.occurrenceId));
       const quote2 = normalizeText(s.quote);
-      if (!occ || !rec2 || matches3.length !== 1 || ev.decision !== "retain" || flashback || source.backstory || source.disposition === "ongoing" || source.disposition === "diverged" || occ.inProgressOf || occ.undated || occ.time.hi < g.clockTick || occ.time.lo > sceneEnd.hi || occ.origin !== "gm" && occ.origin !== "player" || rec2.evidenceKind !== "direct" || quote2.length < 2 || !/[\p{L}\p{N}]/u.test(quote2) || normalizeText(source.quote) !== quote2 || !normalizeText(text2).includes(quote2)) {
+      if (!occ || !rec2 || matches3.length !== 1 || ev.decision !== "retain" || flashback || source.backstory || source.disposition === "ongoing" || occ.inProgressOf || occ.undated || occ.time.hi < g.clockTick || occ.time.lo > sceneEnd.hi || occ.origin !== "gm" && occ.origin !== "player" || rec2.evidenceKind !== "direct" || quote2.length < 2 || !/[\p{L}\p{N}]/u.test(quote2) || !normalizeText(text2).includes(quote2)) {
         warnings.push("\u987A\u4F4D\u5267\u60C5\u7F3A\u5C11\u672C\u8F6E\u5B8C\u6210\u7684\u76F4\u63A5\u8BC1\u636E\uFF0C\u5DF2\u4FDD\u7559\u5F53\u524D\u8FDB\u5EA6\u3002");
         continue;
       }
@@ -52466,6 +52485,7 @@ function candidateId(index, x) {
 var TASK_LABEL = { extract_user: "reading the player message", discover: "finding references", evaluate: "checking consistency", plan: "planning", adjudicate: "offscreen events", impact: "impact check", profile: "reading the Persona", integrate: "how the world reacts to the player", foreknow: "what the people with you have planned", leap: "planning the time leap", world_check: "checking the lorebook against this game", mind: "what the people here think and plan", relate: "how the relations change", combat: "judging the fight", combat_fill: "what the fighters are", combat_who: "who the fighters are", persona_abilities: "reading what your character can do", world_changes: "reading this game world changes", world_confirm: "a second look at a rewrite of this game world" };
 var formatUsd = (v) => `$${v < 0.1 ? v.toFixed(4) : v < 10 ? v.toFixed(3) : v.toFixed(2)}`;
 var replyChars = (text2) => String(text2 || "").replace(/\s+/g, "").length;
+var LOCAL_LORE_MUTE_REASON = "\u672C\u5C40\u4E16\u754C\u4E66\u6279\u91CF\u5C4F\u853D";
 var DEFAULT_SETTINGS = {
   copilotPrompt: "",
   maxOrdinaryPlanner: 2,
@@ -53988,9 +54008,10 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
     const records = gate.records.map((r) => ({ ...r, sourceRefs: [{ ...src, spans: (r.occurrences || []).map(() => ({ quote: "" })).slice(0, 0) }] }));
     for (const r of records) {
       const occ = r.occurrences?.[0];
-      const evidence3 = r.orderStepIds?.length ? review.evaluation.step_enactments?.find((s) => r.orderStepIds?.includes(s.step_id) && review.evaluation.occurrences.some((o) => o.ref === s.occurrence_ref && o.title === occ?.title && o.quote === s.quote)) : void 0;
+      const evidence3 = r.orderStepIds?.length ? review.evaluation.step_enactments?.find((s) => r.orderStepIds?.includes(s.step_id) && review.evaluation.occurrences.some((o) => o.ref === s.occurrence_ref && o.title === occ?.title)) : void 0;
       const evo = occ ? review.evaluation.occurrences.find((o) => evidence3 ? o.ref === evidence3.occurrence_ref : o.title === occ.title) : void 0;
-      if (evo?.quote) r.sourceRefs[0].spans = [{ quote: evo.quote.slice(0, 300) }];
+      const spanQuote = evo?.quote || evidence3?.quote;
+      if (spanQuote) r.sourceRefs[0].spans = [{ quote: spanQuote.slice(0, 300) }];
     }
     return {
       key: `${messageId}:${variantId}:${contentHash}`,
@@ -54102,7 +54123,15 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
     const groups3 = prof ? recognitionGroups(index, prof.profile) : [];
     const orderSteps = a.orderSteps?.length ? a.orderSteps : a.orderStep ? [a.orderStep] : [];
     const sideSteps = a.sideSteps || [];
-    const evalPrompt = [analysisPrompt(this.host.promptPolicy?.(), "evaluate"), pack2.frames.frames.size ? EVAL_FRAMES_NOTE : "", groups3.length ? EVAL_GROUPS_NOTE : "", EVAL_CHANCE_NOTE, a.leapTo ? EVAL_LEAP_NOTE : "", orderSteps.length ? EVAL_ORDER_NOTE : "", sideSteps.length ? EVAL_SIDE_NOTE : ""].filter(Boolean).join("\n");
+    const evalPrompt = [
+      analysisPrompt(this.host.promptPolicy?.(), "evaluate"),
+      EVAL_CHANCE_NOTE,
+      pack2.frames.frames.size ? EVAL_FRAMES_NOTE : "",
+      groups3.length ? EVAL_GROUPS_NOTE : "",
+      orderSteps.length ? EVAL_ORDER_NOTE : "",
+      sideSteps.length ? EVAL_SIDE_NOTE : "",
+      a.leapTo ? EVAL_LEAP_NOTE : ""
+    ].filter(Boolean).join("\n");
     const jumpTo = a.jumpTo ?? this.jumpOf(a.userEntry, tick2);
     const origin = this.campaign()?.binding.originDate || null;
     const evalInput = {
@@ -54918,8 +54947,6 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
             packet = buildPacket(packetArgs);
             this.rejects.push(`repair: kept after a fix: the records the rejected draft added did not fit the context budget; repaired with the draft's context`);
           }
-          const repairCtx = this.gmContext(packet.text, userEntry?.text, !!leapTo) + recallNote;
-          trace.prompts.push({ kind: hardStuck ? "repair_hard_last_resort" : `repair_${attempt + 1}`, text: repairCtx });
           const replyEnd = Math.max(review.gate.sceneEnd?.hi ?? clock, clock);
           const hardReqs = hardStuck ? pendingHard(pack2, rIndex.state).filter((h) => h.lo <= replyEnd || violations.some((v) => v.includes(h.event.title))).map((h) => `${h.event.title} (${formatTick(h.lo)}${h.hi !== h.lo ? `\u2013${formatTick(h.hi)}` : ""}): ${h.event.required_description}`) : [];
           let route = [];
@@ -54939,8 +54966,20 @@ Why the drafts were rejected: ${violations.slice(0, 4).join(" | ")}`;
             packetArgs.plan = plan3;
             packetArgs.forced = planInfo.forced;
             route = (plan3?.steps || []).filter((s) => s.status !== "invalidated" && (!s.serves_anchor || anchors.includes(s.serves_anchor))).map((s) => `${formatTick(s.earliest)}\u2013${formatTick(s.latest)} ${s.actors.map((a) => index.entityName(a)).join(", ")}: ${s.action} (${s.means})`).slice(0, 6);
-            packet = buildPacket(packetArgs);
+            try {
+              packet = buildPacket(packetArgs);
+            } catch (e) {
+              if (!(e instanceof EngineError && e.kind === "capacity")) throw e;
+              packetArgs.retrieval = prevRetrieval;
+              try {
+                packet = buildPacket(packetArgs);
+              } catch (e2) {
+                if (!(e2 instanceof EngineError && e2.kind === "capacity")) throw e2;
+              }
+            }
           }
+          const repairCtx = this.gmContext(packet.text, userEntry?.text, !!leapTo) + recallNote;
+          trace.prompts.push({ kind: hardStuck ? "repair_hard_last_resort" : `repair_${attempt + 1}`, text: repairCtx });
           const repairInstruction = applyPrompt(this.host.promptPolicy?.(), "repair", hardStuck ? HARD_LAST_RESORT_INSTRUCTION(violations.slice(0, 8), hardReqs, facts.slice(0, 6e3), route) : REPAIR_INSTRUCTION(violations.slice(0, 8), facts.slice(0, 6e3)));
           draft = await this.timeStep("repair", this.withTimeout(this.host.model.generateDraft({ engineContext: repairCtx, requiredEvidence: recallNote, loreNames: uniq([...loreNames, ...this.loreNames(index, retrieval, plan3)]).slice(0, 16), lengthNote: continuing ? "" : this.lengthNote(!!leapTo), instruction: (continuing ? CONTINUE_INSTRUCTION + "\n" : "") + repairInstruction + (continuing ? `
 Existing part of the reply (keep it unchanged; output only the continuation):
@@ -55551,8 +55590,9 @@ ${persona.description}`, pack2).map((l) => `${l.title}${l.via === "related" ? " 
     await this.flushMemo();
     const res = worldResults(items3, [known2, ...outs]);
     const same = (a, b) => a.kind === b.kind && a.book === b.book && String(a.uid) === String(b.uid) && a.target === b.target;
-    const overrides = res.overrides.filter((o) => !prev?.overrides.some((p) => p.edited && same(p, o)));
-    for (const p of prev?.overrides || []) if (p.edited && items3.some((it) => it.kind === p.kind && it.book === p.book && String(it.uid) === String(p.uid) && it.target === p.target && textHash(it.text) === p.originalHash)) overrides.push(p);
+    const isLocalMute = (o) => o.kind === "lore" && o.action === "disable" && o.reason === LOCAL_LORE_MUTE_REASON;
+    const overrides = res.overrides.filter((o) => !prev?.overrides.some((p) => (p.edited || isLocalMute(p)) && same(p, o)));
+    for (const p of prev?.overrides || []) if (isLocalMute(p) || p.edited && items3.some((it) => it.kind === p.kind && it.book === p.book && String(it.uid) === String(p.uid) && it.target === p.target && textHash(it.text) === p.originalHash)) overrides.push(p);
     const additions = [...res.additions.filter((a) => !prev?.additions.some((p) => p.edited && p.id === a.id)), ...(prev?.additions || []).filter((a) => a.edited)];
     c.worldSettings = {
       basis: hashObject(changes.map((x) => [x.text, x.terms])),
@@ -55614,6 +55654,87 @@ ${persona.description}`, pack2).map((l) => `${l.title}${l.via === "related" ? " 
     c.worldManual = texts.map((t2) => t2.trim()).filter(Boolean).map((text2) => ({ id: `wm_${textHash(text2)}`, text: text2, terms: [], source: "manual" }));
     await this.host.save();
   }
+  /** Batch-set per-chat silent lorebook disables without touching original worldbook files on disk. */
+  async setLocalLoreDisables(items3) {
+    return this.change(async () => {
+      const c = this.campaign();
+      if (!c) throw new EngineError("invalid_input", "\u5F53\u524D\u804A\u5929\u672A\u7ED1\u5B9A\u4E16\u754C\u7EC7\u673A\u3002");
+      const hostMeta = this.host;
+      const loreMuteUnsupported = hostMeta.loreAppliesOverrides === false || this.host.lore?.appliesOverrides === false;
+      if (loreMuteUnsupported && items3.some((it) => it.disable)) {
+        throw new EngineError("invalid_input", "\u5F53\u524D\u9152\u9986\u7248\u672C\u8FC7\u65E7\uFF0C\u4E0D\u652F\u6301\u672C\u5C40\u9759\u9ED8\u5C4F\u853D\uFF0C\u8BF7\u66F4\u65B0\u81F3\u6700\u65B0\u7248\u9152\u9986\u3002");
+      }
+      const prevWorldSettings = c.worldSettings ? deepClone(c.worldSettings) : void 0;
+      const prevConfigRevisions = c.configRevisions.slice();
+      const ws = c.worldSettings ? deepClone(c.worldSettings) : {
+        basis: "",
+        at: this.host.now(),
+        changes: [],
+        overrides: [],
+        additions: [],
+        checked: { lore: 0, entities: 0, events: 0, generic: [] }
+      };
+      let added = 0, removed = 0;
+      const match = (o, book, uid) => o.kind === "lore" && o.book === book && String(o.uid) === String(uid);
+      for (const item3 of items3) {
+        const idx = ws.overrides.findIndex((o) => match(o, item3.book, item3.uid));
+        if (item3.disable) {
+          const hash = textHash(item3.content);
+          const next = {
+            id: idx >= 0 ? ws.overrides[idx].id : `lm_${textHash(`${item3.book}|${item3.uid}`)}`,
+            kind: "lore",
+            book: item3.book,
+            uid: item3.uid,
+            title: item3.title || `#${item3.uid}`,
+            action: "disable",
+            content: "",
+            original: item3.content.slice(0, 160),
+            originalHash: hash,
+            reason: item3.reason || LOCAL_LORE_MUTE_REASON,
+            edited: true
+          };
+          if (idx >= 0) {
+            const cur = ws.overrides[idx];
+            if (cur.action !== "disable" || cur.originalHash !== hash || cur.reason !== next.reason) {
+              ws.overrides[idx] = next;
+              added++;
+            }
+          } else {
+            ws.overrides.push(next);
+            added++;
+          }
+        } else if (idx >= 0 && ws.overrides[idx].action === "disable") {
+          ws.overrides.splice(idx, 1);
+          removed++;
+        }
+      }
+      ws.at = this.host.now();
+      const empty3 = !ws.overrides.length && !ws.additions.length && !ws.changes.length && !ws.rejected?.length && !ws.unchecked?.length;
+      c.worldSettings = empty3 ? void 0 : ws;
+      this.overlayCache = null;
+      if (added || removed) {
+        c.configRevisions = [...prevConfigRevisions, {
+          at: this.host.now(),
+          summary: this.tr(
+            `\u672C\u5C40\u4E16\u754C\u4E66\u9759\u9ED8\u5C4F\u853D\u5DF2\u66F4\u65B0\uFF1A\u65B0\u589E\u5C4F\u853D ${added} \u6761\uFF0C\u6062\u590D ${removed} \u6761\uFF08\u4E0D\u6539\u539F\u4E16\u754C\u4E66\u6587\u4EF6\uFF09`,
+            `Per-chat lorebook mute updated: +${added} disabled, -${removed} restored (source files untouched)`
+          )
+        }];
+      }
+      try {
+        await this.host.save();
+      } catch (err) {
+        if (prevWorldSettings) c.worldSettings = prevWorldSettings;
+        else delete c.worldSettings;
+        c.configRevisions = prevConfigRevisions;
+        this.overlayCache = null;
+        throw err;
+      }
+      await this.reconcileInner("world_settings", { allowModel: false });
+      const total = (c.worldSettings?.overrides || []).filter((o) => o.kind === "lore" && o.action === "disable").length;
+      return { added, removed, total };
+    });
+  }
   /** Edit (content; empty disables) or remove (null) one override or addition by hand. */
   async editWorld(id2, content) {
     return this.change(() => this.editWorldNow(id2, content));
@@ -55672,7 +55793,7 @@ ${persona.description}`, pack2).map((l) => `${l.title}${l.via === "related" ? " 
   }
   worldLoreSection() {
     const ws = this.campaign()?.worldSettings;
-    const lore = (ws?.overrides || []).filter((o) => o.kind === "lore");
+    const lore = (ws?.overrides || []).filter((o) => o.kind === "lore" && !(o.action === "disable" && o.reason === LOCAL_LORE_MUTE_REASON));
     if (this.loreHook() || !lore.length && !ws?.additions.length) return void 0;
     const lines2 = [...lore.map((o) => `- ${o.title}: ${o.action === "disable" ? "(does not apply in this game)" : o.content}`), ...(ws?.additions || []).map((a) => `- ${a.title}: ${a.content}`)];
     return `LOREBOOK IN THIS GAME (these lorebook entries read as follows in this game; where the lorebook says otherwise, this holds):
@@ -56463,7 +56584,18 @@ ${lines2.join("\n")}`;
     const previous = c.originalLine, excluded = c.originalOmissions, version = c.originalVersion, previousOrder = c.originalOrder;
     const chosen = order === void 0 ? previousOrder : order;
     if (chosen) validateOrder(rows, chosen);
-    const nextOrder = deepClone(chosen) ?? void 0, nextLine = rows.length ? deepClone(rows) : void 0, nextVersion = (version || 0) + 1;
+    const nextOrder = deepClone(chosen) ?? void 0;
+    if (nextOrder) {
+      const idSet = new Set(nextOrder.ids);
+      const doneList = uniq((nextOrder.manualDone || []).filter((id2) => idSet.has(id2)));
+      const doneSet = new Set(doneList);
+      const skipList = uniq((nextOrder.manualSkipped || []).filter((id2) => idSet.has(id2) && !doneSet.has(id2)));
+      if (doneList.length) nextOrder.manualDone = doneList;
+      else delete nextOrder.manualDone;
+      if (skipList.length) nextOrder.manualSkipped = skipList;
+      else delete nextOrder.manualSkipped;
+    }
+    const nextLine = rows.length ? deepClone(rows) : void 0, nextVersion = (version || 0) + 1;
     const nextOmissions = omissions?.length ? [...new Set(omissions)] : void 0;
     const samePlan = JSON.stringify(previousOrder) === JSON.stringify(nextOrder) && (!omissions || JSON.stringify(excluded) === JSON.stringify(nextOmissions));
     if (samePlan && JSON.stringify(previous) === JSON.stringify(nextLine)) return;
@@ -62586,7 +62718,7 @@ function memoryServerRules() {
   return serverRules;
 }
 function serverRulesMismatch() {
-  const local = true ? "4c9d033f5f9f2f5b624a054f5a5ee3ada42ab69da082d7efbb1aa5c445444a14" : "";
+  const local = true ? "b5ddd6740c748a733c62b8b9da3dcdb930ad39295a1b8d4274708ae7660645c3" : "";
   const remote2 = memoryServerRules();
   return Boolean(local && remote2 && local !== remote2);
 }
@@ -62726,8 +62858,8 @@ var AssetIndexError = class extends Error {
 function dbError(e) {
   const reason = e?.message || "";
   if (e instanceof AssetIndexError) return reason;
-  if (reason === "HTTP 409") return "\u8D44\u4EA7\u89C4\u5219\u7248\u672C\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u540C\u6B65\u66F4\u65B0\u5DE5\u4F5C\u53F0\u548C\u9152\u9986\u670D\u52A1\u7AEF\u63D2\u4EF6\u5E76\u91CD\u542F\u9152\u9986\uFF08HTTP 409\uFF09";
-  return reason === "stale" ? "\u5206\u652F\u3001\u5B58\u6863\u7248\u672C\u3001\u8BB0\u5F55\u6821\u9A8C\u6216\u547D\u4E2D\u96C6\u5408\u4E0D\u4E00\u81F4" : e?.name === "AbortError" ? "\u7B49\u5F85\u6570\u636E\u5E93\u8D85\u8FC7 4 \u79D2\u6216\u64CD\u4F5C\u88AB\u53D6\u6D88" : /^HTTP \d+$/.test(reason) ? reason : "\u6570\u636E\u5E93\u8FDE\u63A5\u6216\u6838\u5BF9\u5931\u8D25";
+  if (e?.status === 409 || /^HTTP 409\b/.test(reason)) return "\u8D44\u4EA7\u89C4\u5219\u7248\u672C\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u540C\u6B65\u66F4\u65B0\u5DE5\u4F5C\u53F0\u548C\u9152\u9986\u670D\u52A1\u7AEF\u63D2\u4EF6\u5E76\u91CD\u542F\u9152\u9986\uFF08HTTP 409\uFF09";
+  return reason === "stale" ? "\u5206\u652F\u3001\u5B58\u6863\u7248\u672C\u3001\u8BB0\u5F55\u6821\u9A8C\u6216\u547D\u4E2D\u96C6\u5408\u4E0D\u4E00\u81F4" : e?.name === "AbortError" ? "\u7B49\u5F85\u6570\u636E\u5E93\u8D85\u8FC7 4 \u79D2\u6216\u64CD\u4F5C\u88AB\u53D6\u6D88" : /^HTTP \d+\b/.test(reason) ? reason : "\u6570\u636E\u5E93\u8FDE\u63A5\u6216\u6838\u5BF9\u5931\u8D25";
 }
 function matches(host2) {
   return !!checkpointScope(host2);
@@ -62836,7 +62968,28 @@ async function post(path2, signal, body2, rawTools = false) {
     headers: ctx().getRequestHeaders({ omitContentType: body2 === void 0 }),
     body: body2 === void 0 ? void 0 : JSON.stringify(body2)
   });
-  if (!response.ok) throw Error("HTTP " + response.status);
+  if (!response.ok) {
+    let parsed;
+    try {
+      const raw2 = await response.text();
+      if (raw2) {
+        const v = JSON.parse(raw2);
+        if (v && typeof v === "object" && !Array.isArray(v)) parsed = v;
+      }
+    } catch {
+    }
+    const code = typeof parsed?.error === "string" && parsed.error.trim() ? parsed.error.trim() : void 0;
+    const serverMessage = typeof parsed?.message === "string" && parsed.message.trim() ? parsed.message.trim() : void 0;
+    const isCounts = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+    const err = new Error("HTTP " + response.status + (serverMessage ? " \xB7 " + serverMessage : ""));
+    err.status = response.status;
+    if (code) err.code = code;
+    if (serverMessage) err.serverMessage = serverMessage;
+    if (isCounts(parsed?.current)) err.current = parsed.current;
+    if (isCounts(parsed?.incoming)) err.incoming = parsed.incoming;
+    if (parsed) err.data = parsed;
+    throw err;
+  }
   const data = rawTools ? JSON.parse(await response.text()) : await response.json();
   if (!data || data.error) throw Error("\u63D0\u4F9B\u65B9\u62D2\u7EDD\u8BF7\u6C42");
   return data;
@@ -62945,7 +63098,7 @@ async function recall2(host2, engine2, input2, mode) {
     if (mode === "live" && db && !run2.error && !run2.lanes.some((l) => l.error || l.skipped)) {
       const keep = new Set(run2.lanes.flatMap((l) => l.selected.map((r) => r.id)));
       for (const e of run2.parents || []) keep.add(e.id);
-      for (const lane2 of lanes3) for (const r of lane2.rows) keep.add(r.id);
+      for (const lane2 of deferred) for (const r of lane2.rows) keep.add(r.id);
       const newest = [...input2.index.state.occurrences.values()].sort((a, b) => b.seq - a.seq).slice(0, 10);
       for (const e of newest) keep.add(e.occurrenceId);
       run2.savings = /* @__PURE__ */ new Map();
@@ -62959,7 +63112,7 @@ async function recall2(host2, engine2, input2, mode) {
     return mode === "live" ? run2.note : "";
   } catch (e) {
     run2.note = "";
-    run2.error = ac.signal.aborted ? "\u53D6\u6D88\u6216\u8D85\u8FC7 35 \u79D2" : e instanceof Error && e.message === "stale" ? "\u5BF9\u8BDD\u5DF2\u53D8\u5316\uFF0C\u7ED3\u679C\u4F5C\u5E9F" : run2.phase + "\u5931\u8D25" + (e instanceof Error && /^HTTP \d+$/.test(e.message) ? " \xB7 " + e.message : "");
+    run2.error = ac.signal.aborted ? "\u53D6\u6D88\u6216\u8D85\u8FC7 35 \u79D2" : e instanceof Error && e.message === "stale" ? "\u5BF9\u8BDD\u5DF2\u53D8\u5316\uFF0C\u7ED3\u679C\u4F5C\u5E9F" : run2.phase + "\u5931\u8D25" + (e instanceof Error && /^HTTP \d+\b/.test(e.message) ? " \xB7 " + e.message : "");
     if (pending2) pending2("fallback", run2.error);
     else record?.add("recall", "fallback", run2.error);
     return "";
@@ -63651,7 +63804,7 @@ var skipDetails = {
   mechanism: "\u8BC6\u522B\u4E3A\u673A\u5236\u3001\u6307\u4EE4\u6216\u72B6\u6001\u680F\u6761\u76EE",
   format: "\u4EC5\u542B\u6392\u7248\u6216\u5360\u4F4D\u6807\u7B7E"
 };
-async function scanBooks(set, signal, preserve = /* @__PURE__ */ new Set(), options2) {
+async function scanBooks(set, signal, preserve = /* @__PURE__ */ new Set(), options2, scanOpts) {
   const map = /* @__PURE__ */ new Map();
   const scan = { held: [], accepted: 0, mixed: 0, gated: 0, expanded: 0, format: 0, warnings: [], units: [], total: 0, skipped: 0, mechanisms: 0, disabled: 0, duplicates: 0, errors: [], dropped: [], unsafe: 0, empty: 0, heldAll: 0 };
   const dropped = scan.dropped;
@@ -63675,7 +63828,7 @@ async function scanBooks(set, signal, preserve = /* @__PURE__ */ new Set(), opti
       const e = v;
       const uid = String(e?.uid ?? e?.id ?? key2);
       const title3 = String(e?.comment || e?.name || "").slice(0, 100);
-      if (e?.disable || e?.enabled === false) {
+      if (!scanOpts?.includeDisabled && (e?.disable || e?.enabled === false)) {
         scan.disabled++;
         dropped.push({ stage: "scan", code: "disabled", book: book.name, uid, title: title3, detail: "\u6761\u76EE\u5DF2\u505C\u7528" });
         continue;
@@ -65279,6 +65432,1697 @@ async function reviewBooks(data, resolve = booksForCard) {
   }
 }
 
+// src/hosts/sillytavern/ui-feedback.ts
+var STYLE_ID = "ce-feedback-style";
+var FEEDBACK_CSS = `
+.ce-err-card,
+.ce-empty-state,
+.ce-partial-bar {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  font-family: var(--ce-font, system-ui, "Segoe UI", "Microsoft YaHei", sans-serif);
+  color: var(--ce-ink, #f4f5fa);
+  text-shadow: none;
+}
+#ce-atlas #at-why:has(.ce-err-card) {
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  white-space: normal;
+}
+.ce-err-card *,
+.ce-empty-state *,
+.ce-partial-bar * {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  text-shadow: none;
+}
+
+.ce-err-card {
+  display: grid;
+  gap: 8px;
+  padding: 13px 14px;
+  margin: 8px 0;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 170, 169, 0.42);
+  border-left: 3px solid var(--ce-bad, #ffaaa9);
+  background: linear-gradient(180deg, rgba(64, 36, 46, 0.94), rgba(42, 23, 32, 0.96));
+  font-size: 13.5px;
+  line-height: 1.55;
+  text-align: left;
+}
+.ce-err-card.ce-err-compact {
+  padding: 10px 12px;
+  gap: 6px;
+  font-size: 13px;
+}
+.ce-err-card[data-err-kind="rate_limit"],
+.ce-err-card[data-err-kind="timeout"] {
+  border-color: rgba(255, 209, 125, 0.42);
+  border-left-color: var(--ce-caution, #ffd17d);
+  background: linear-gradient(180deg, rgba(62, 46, 26, 0.92), rgba(42, 31, 18, 0.95));
+}
+.ce-err-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ce-err-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: rgba(255, 170, 169, 0.18);
+  color: var(--ce-bad, #ffaaa9);
+  border: 1px solid rgba(255, 170, 169, 0.35);
+  white-space: nowrap;
+}
+.ce-err-card[data-err-kind="rate_limit"] .ce-err-badge,
+.ce-err-card[data-err-kind="timeout"] .ce-err-badge {
+  background: rgba(255, 209, 125, 0.16);
+  color: var(--ce-caution, #ffd17d);
+  border-color: rgba(255, 209, 125, 0.35);
+}
+.ce-err-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ce-ink, #f4f5fa);
+  line-height: 1.4;
+}
+.ce-err-reason {
+  margin: 0;
+  color: #f3dce0;
+}
+.ce-err-card[data-err-kind="rate_limit"] .ce-err-reason,
+.ce-err-card[data-err-kind="timeout"] .ce-err-reason {
+  color: #f7e9cf;
+}
+.ce-err-suggestion {
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(16, 17, 22, 0.48);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #dce0f2;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.ce-err-actions,
+.ce-empty-actions,
+.ce-partial-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ce-err-actions {
+  margin-top: 2px;
+}
+.ce-err-btn,
+.ce-empty-btn,
+.ce-partial-btn {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: auto !important;
+  max-width: 100%;
+  min-height: 36px !important;
+  padding: 6px 12px !important;
+  margin: 0;
+  border-radius: 8px;
+  border: 1px solid var(--ce-border, #484c60) !important;
+  background: var(--ce-raised, #282b39) !important;
+  color: var(--ce-ink, #f4f5fa) !important;
+  font: 600 13px/1.35 var(--ce-font, system-ui, sans-serif) !important;
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  box-shadow: none;
+  text-decoration: none;
+}
+.ce-err-btn:hover:not(:disabled),
+.ce-empty-btn:hover:not(:disabled),
+.ce-partial-btn:hover:not(:disabled) {
+  border-color: var(--ce-accent, #b8b5ff) !important;
+  filter: brightness(1.12);
+}
+.ce-err-btn.ce-btn-primary,
+.ce-empty-btn.ce-btn-primary,
+.ce-partial-btn.ce-btn-primary {
+  background: var(--ce-accent, #b8b5ff) !important;
+  border-color: var(--ce-accent, #b8b5ff) !important;
+  color: var(--ce-on, #201b46) !important;
+  font-weight: 700 !important;
+}
+.ce-partial-bar.is-warn .ce-partial-btn.ce-btn-primary {
+  background: var(--ce-caution, #ffd17d) !important;
+  border-color: var(--ce-caution, #ffd17d) !important;
+  color: #261b08 !important;
+}
+.ce-err-raw {
+  margin: 2px 0 0 !important;
+  padding: 0 !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  border-radius: 8px !important;
+  background: rgba(16, 17, 22, 0.52) !important;
+}
+.ce-err-raw > summary {
+  padding: 7px 10px !important;
+  cursor: pointer;
+  color: var(--ce-muted, #b0b5c9) !important;
+  font-size: 12px;
+  font-weight: 600;
+  list-style: disclosure-closed inside;
+  user-select: none;
+}
+.ce-err-raw[open] > summary {
+  list-style: disclosure-open inside;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--ce-ink, #f4f5fa) !important;
+}
+.ce-err-raw > pre {
+  margin: 0 !important;
+  padding: 9px 10px !important;
+  border: 0 !important;
+  border-radius: 0 0 8px 8px !important;
+  background: var(--ce-control, #13151d) !important;
+  color: #c8cde0 !important;
+  font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+  white-space: pre-wrap !important;
+  overflow-wrap: anywhere !important;
+  word-break: break-word !important;
+  max-height: 220px !important;
+  overflow: auto !important;
+  user-select: text;
+}
+
+.ce-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 8px;
+  padding: 24px 16px;
+  margin: 10px 0;
+  border-radius: 12px;
+  border: 1px dashed var(--ce-border, #484c60);
+  background: rgba(29, 32, 43, 0.72);
+}
+.ce-empty-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background: rgba(184, 181, 255, 0.14);
+  border: 1px solid rgba(184, 181, 255, 0.28);
+  color: var(--ce-accent, #b8b5ff);
+}
+.ce-empty-icon .ce-symbol {
+  width: 20px;
+  height: 20px;
+}
+.ce-empty-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ce-ink, #f4f5fa);
+}
+.ce-empty-desc {
+  margin: 0;
+  max-width: 44ch;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ce-muted, #b0b5c9);
+}
+.ce-empty-actions {
+  justify-content: center;
+  margin-top: 4px;
+}
+
+.ce-partial-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 12px 14px;
+  margin: 8px 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--ce-line, #353947);
+  background: var(--ce-card, #1d202b);
+}
+.ce-partial-bar.is-ok {
+  border-color: rgba(118, 224, 187, 0.42);
+  background: linear-gradient(180deg, rgba(25, 53, 47, 0.85), rgba(20, 41, 38, 0.9));
+}
+.ce-partial-bar.is-warn {
+  border-color: rgba(255, 170, 169, 0.55);
+  border-left: 3px solid var(--ce-bad, #ffaaa9);
+  background: linear-gradient(180deg, rgba(64, 36, 46, 0.92), rgba(45, 25, 34, 0.95));
+}
+.ce-partial-bar.is-running {
+  border-color: rgba(184, 181, 255, 0.48);
+  border-left: 3px solid var(--ce-accent, #b8b5ff);
+  background: linear-gradient(180deg, rgba(40, 43, 57, 0.94), rgba(29, 32, 43, 0.96));
+}
+.ce-partial-main {
+  display: grid;
+  gap: 5px;
+  flex: 1 1 220px;
+}
+.ce-partial-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ce-partial-label {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ce-ink, #f4f5fa);
+}
+.ce-partial-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: rgba(184, 181, 255, 0.16);
+  color: var(--ce-accent, #b8b5ff);
+}
+.ce-partial-bar.is-ok .ce-partial-status {
+  background: rgba(118, 224, 187, 0.18);
+  color: var(--ce-good, #76e0bb);
+}
+.ce-partial-bar.is-warn .ce-partial-status {
+  background: rgba(255, 170, 169, 0.22);
+  color: var(--ce-bad, #ffaaa9);
+}
+.ce-partial-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ce-muted, #b0b5c9);
+  font-variant-numeric: tabular-nums;
+}
+.ce-partial-ok {
+  color: var(--ce-good, #76e0bb);
+  font-weight: 700;
+}
+.ce-partial-fail {
+  color: var(--ce-bad, #ffaaa9);
+  font-weight: 700;
+}
+.ce-partial-total {
+  color: var(--ce-ink, #f4f5fa);
+  font-weight: 600;
+}
+
+.ce-field-invalid {
+  border-color: var(--ce-bad, #ffaaa9) !important;
+  box-shadow: 0 0 0 2px rgba(255, 170, 169, 0.24) !important;
+  background-color: rgba(64, 36, 46, 0.38) !important;
+}
+.ce-field-err {
+  display: block;
+  flex: 1 0 100%;
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: 4px 0 2px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  border-left: 3px solid var(--ce-bad, #ffaaa9);
+  background: rgba(64, 36, 46, 0.78);
+  color: #ffd4d3;
+  font: 500 12.5px/1.45 var(--ce-font, system-ui, "Segoe UI", "Microsoft YaHei", sans-serif);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  text-align: left;
+  white-space: normal;
+}
+
+@media (max-width: 480px) {
+  .ce-err-card,
+  .ce-partial-bar {
+    padding: 10px 11px;
+  }
+  .ce-empty-state {
+    padding: 18px 12px;
+  }
+  .ce-err-actions,
+  .ce-empty-actions,
+  .ce-partial-actions {
+    width: 100%;
+  }
+  .ce-err-btn,
+  .ce-empty-btn,
+  .ce-partial-btn {
+    min-height: 40px !important;
+  }
+}
+`;
+var KIND_BADGE = {
+  api_key: "\u8EAB\u4EFD\u9274\u6743",
+  quota: "\u4F59\u989D\u4E0D\u8DB3",
+  rate_limit: "\u63A5\u53E3\u9650\u6D41",
+  timeout: "\u8BF7\u6C42\u8D85\u65F6",
+  offline: "\u7F51\u7EDC\u4E2D\u65AD",
+  server_5xx: "\u670D\u52A1\u7AEF\u6545\u969C",
+  validation: "\u683C\u5F0F\u6821\u9A8C",
+  generic: "\u6267\u884C\u5F02\u5E38"
+};
+function esc9(value) {
+  return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+}
+var SAFE_ATTR_NAME = /^(?:data-[a-z0-9_-]+|aria-[a-z0-9_-]+|id|name|value|title|disabled)$/i;
+function safeAttr(rawAttr) {
+  const input2 = String(rawAttr ?? "").trim();
+  if (!input2) return "";
+  const parts2 = [];
+  const tokenRe = /([a-zA-Z][a-zA-Z0-9_-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+  for (const match of input2.matchAll(tokenRe)) {
+    const name4 = match[1];
+    if (!SAFE_ATTR_NAME.test(name4)) continue;
+    const val = match[2] ?? match[3] ?? match[4];
+    if (name4.toLowerCase() === "disabled") {
+      parts2.push("disabled");
+    } else if (val !== void 0) {
+      parts2.push(`${name4}="${esc9(val)}"`);
+    } else {
+      parts2.push(`${name4}=""`);
+    }
+  }
+  return parts2.join(" ");
+}
+function extractRawText(raw2) {
+  if (raw2 == null) return "";
+  if (typeof raw2 === "string") return raw2;
+  if (raw2 instanceof Error) {
+    const parts2 = [raw2.message || raw2.name];
+    const extra = raw2;
+    if (extra.status != null && !parts2[0].includes(String(extra.status))) parts2.unshift(`HTTP ${extra.status}`);
+    if (extra.code != null && !parts2[0].includes(String(extra.code))) parts2.push(`code=${extra.code}`);
+    if (extra.cause != null) {
+      const causeText = extractRawText(extra.cause);
+      if (causeText && !parts2.join(" ").includes(causeText)) parts2.push(causeText);
+    }
+    return parts2.filter(Boolean).join(" \xB7 ");
+  }
+  if (typeof raw2 === "object") {
+    const obj = raw2;
+    const pieces = [];
+    if (obj.status != null) pieces.push(`HTTP ${obj.status}`);
+    if (obj.code != null) pieces.push(String(obj.code));
+    if (typeof obj.message === "string" && obj.message) pieces.push(obj.message);
+    if (typeof obj.detail === "string" && obj.detail) pieces.push(obj.detail);
+    if (typeof obj.reason === "string" && obj.reason) pieces.push(obj.reason);
+    if (obj.error && typeof obj.error === "object") {
+      const nested = extractRawText(obj.error);
+      if (nested) pieces.push(nested);
+    } else if (typeof obj.error === "string" && obj.error) {
+      pieces.push(obj.error);
+    }
+    if (pieces.length) return pieces.join(" \xB7 ");
+    try {
+      return JSON.stringify(raw2);
+    } catch {
+      return String(raw2);
+    }
+  }
+  return String(raw2);
+}
+function sanitizeRaw(text2) {
+  const redacted = clean(text2).replace(/\b(?:sk[-_][a-zA-Z0-9_-]{8,}|pk[-_][a-zA-Z0-9_-]{8,})\b/g, "[redacted]").trim();
+  return redacted.length > 2400 ? `${redacted.slice(0, 2400)}
+\u2026\uFF08\u5DF2\u622A\u65AD\uFF09` : redacted;
+}
+function ensureFeedbackStyle() {
+  if (typeof document === "undefined" || !document.head) return;
+  if (typeof document.getElementById === "function" && document.getElementById(STYLE_ID)) return;
+  const style2 = document.createElement("style");
+  style2.id = STYLE_ID;
+  style2.textContent = FEEDBACK_CSS;
+  document.head.appendChild(style2);
+}
+function classifyError(raw2) {
+  const source = extractRawText(raw2);
+  const safeRaw = sanitizeRaw(source);
+  const probe = source;
+  if (/(?:^|[\s(:：\[])(?:HTTP\s*)?(?:401|403)(?:\b|[^\d])|invalid[_\s-]*api[_\s-]*key|incorrect[_\s-]*api[_\s-]*key|unauthorized|forbidden|authentication[_\s-]*(?:failed|error|required)|(?:no|missing|empty|expired)[_\s-]*(?:api[_\s-]*)?key|api[_\s-]*key\s*(?:is\s*)?(?:missing|invalid|required|empty|expired|wrong)|凭据缺失|缺少凭据|密钥无效|密钥缺失|未配置密钥|鉴权失败|身份验证失败|未授权|无权访问/i.test(
+    probe
+  )) {
+    return {
+      kind: "api_key",
+      title: "API \u5BC6\u94A5\u7F3A\u5931\u6216\u65E0\u6548",
+      reason: "\u6A21\u578B\u63A5\u53E3\u62D2\u7EDD\u4E86\u5F53\u524D\u8EAB\u4EFD\u8BA4\u8BC1\uFF08\u5E38\u89C1\u4E3A 401/403\uFF09\uFF0C\u901A\u5E38\u662F\u672A\u586B\u5199 API Key\u3001\u5BC6\u94A5\u586B\u9519\u3001\u5DF2\u8FC7\u671F\u6216\u6CA1\u6709\u8BE5\u6A21\u578B\u7684\u8C03\u7528\u6743\u9650\u3002",
+      suggestion: "\u8BF7\u524D\u5F80\u9152\u9986\u300CAPI \u8FDE\u63A5\u300D\u6216\u8FDE\u63A5\u9884\u8BBE\u4E2D\u91CD\u65B0\u68C0\u67E5 API Key \u548C\u6A21\u578B\u6743\u9650\uFF0C\u786E\u8BA4\u914D\u7F6E\u65E0\u8BEF\u540E\u518D\u91CD\u8BD5\u3002",
+      raw: safeRaw,
+      retryable: false,
+      actionHint: "check_model"
+    };
+  }
+  const isPerMinuteRateLimit = /quota\s*exceeded\s*per\s*minute|per[-_\s]*minute\s*(?:quota|limit)|requests?\s*per\s*minute|\b(?:rpm|tpm)\b|rate[\s_-]*limit|too\s+many\s+requests|限流|请求过于频繁|并发超限/i.test(
+    probe
+  );
+  if (!isPerMinuteRateLimit && /(?:^|[\s(:：\[])(?:HTTP\s*)?402(?:\b|[^\d])|payment\s+required|insufficient[_\s-]*quota|insufficient[_\s-]*balance|billing|out\s+of\s+credits?|credits?\s*(?:exhausted|insufficient|depleted|required|limit)|no\s+credits?|credit\s+balance|余额不足|余额|欠费|额度不足|配额已用尽|账户额度/i.test(
+    probe
+  )) {
+    return {
+      kind: "quota",
+      title: "\u63A5\u53E3\u4F59\u989D\u6216\u989D\u5EA6\u4E0D\u8DB3",
+      reason: "\u670D\u52A1\u5546\u8FD4\u56DE\u4F59\u989D\u4E0D\u8DB3\u6216\u8D26\u5355\u989D\u5EA6\u5DF2\u8017\u5C3D\uFF08\u5982 HTTP 402 / insufficient_quota\uFF09\uFF0C\u5F53\u524D\u8D26\u6237\u65E0\u6CD5\u7EE7\u7EED\u6263\u8D39\u8C03\u7528\u3002",
+      suggestion: "\u8BF7\u524D\u5F80\u6A21\u578B\u670D\u52A1\u5546\u63A7\u5236\u53F0\u6838\u5BF9\u8D26\u6237\u4F59\u989D\u4E0E\u8D26\u5355\u9650\u989D\uFF0C\u5145\u503C\u6216\u5207\u6362\u5230\u5176\u4ED6\u53EF\u7528\u6A21\u578B\u8FDE\u63A5\u540E\u518D\u91CD\u8BD5\u3002",
+      raw: safeRaw,
+      retryable: false,
+      actionHint: "check_model"
+    };
+  }
+  if (/(?:^|[\s(:：\[])(?:HTTP\s*)?429(?:\b|[^\d])|rate[\s_-]*limit|too\s+many\s+requests|quota\s*exceeded\s*per\s*minute|per[-_\s]*minute\s*(?:quota|limit)|requests?\s*per\s*minute|\b(?:rpm|tpm)\b|限流|请求过于频繁|并发超限|触发限速/i.test(
+    probe
+  )) {
+    return {
+      kind: "rate_limit",
+      title: "\u89E6\u53D1\u63A5\u53E3\u9650\u6D41",
+      reason: "\u77ED\u65F6\u95F4\u5185\u53D1\u9001\u7684\u8BF7\u6C42\u8FC7\u591A\uFF08\u5E38\u89C1\u4E3A HTTP 429\uFF09\uFF0C\u8D85\u51FA\u4E86\u6A21\u578B\u670D\u52A1\u5546\u5141\u8BB8\u7684\u6BCF\u5206\u949F\u8BF7\u6C42\u6B21\u6570\u6216\u5E76\u53D1\u4E0A\u9650\u3002",
+      suggestion: "\u8BF7\u7A0D\u7B49 10\uFF5E30 \u79D2\u540E\u91CD\u8BD5\uFF1B\u82E5\u6B63\u5728\u6279\u91CF\u89E3\u6790\uFF0C\u53EF\u8C03\u4F4E\u300C\u540C\u65F6\u51E0\u7EC4\u300D\u6216\u5728\u9AD8\u7EA7\u8BBE\u7F6E\u4E2D\u586B\u5199\u300C\u6BCF\u5206\u949F\u6700\u591A\u8BF7\u6C42\u300D\u3002",
+      raw: safeRaw,
+      retryable: true,
+      actionHint: "retry"
+    };
+  }
+  if (/(?:^|[\s(:：\[])(?:HTTP\s*)?(?:504|408)(?:\b|[^\d])|timed[\s_-]*out|timeout|etimedout|esockettimedout|deadline[\s_-]*exceeded|gateway\s+timeout|超时/i.test(
+    probe
+  )) {
+    return {
+      kind: "timeout",
+      title: "\u8BF7\u6C42\u7B49\u5F85\u8D85\u65F6",
+      reason: "\u5728\u8BBE\u5B9A\u7684\u7B49\u5F85\u65F6\u95F4\u5185\u672A\u80FD\u6536\u5230\u5B8C\u6574\u54CD\u5E94\uFF0C\u8BF7\u6C42\u5DF2\u8D85\u65F6\u4E2D\u65AD\uFF08\u5DF2\u53D1\u51FA\u7684\u8BF7\u6C42\u4ECD\u53EF\u80FD\u6309\u670D\u52A1\u5546\u89C4\u5219\u8BA1\u8D39\uFF09\u3002",
+      suggestion: "\u8BF7\u7A0D\u5019\u91CD\u8BD5\uFF1B\u82E5\u5355\u6B21\u5185\u5BB9\u8F83\u957F\u6216\u6A21\u578B\u601D\u8003\u8017\u65F6\u4E45\uFF0C\u53EF\u9002\u5F53\u8C03\u5927\u300C\u7B49\u5F85\u79D2\u6570\u300D\u6216\u7F29\u5C0F\u5355\u6279\u5904\u7406\u91CF\u3002",
+      raw: safeRaw,
+      retryable: true,
+      actionHint: "retry"
+    };
+  }
+  if (/failed\s+to\s+fetch|networkerror|network[\s_-]*error|econnrefused|econnreset|enotfound|ehostunreach|err_network|err_internet_disconnected|err_connection|load\s+failed|socket\s+hang\s+up|\boffline\b|断网|网络中断|网络异常|网络连接失败|无法连接|连接被拒绝|服务不可达/i.test(
+    probe
+  )) {
+    return {
+      kind: "offline",
+      title: "\u7F51\u7EDC\u4E2D\u65AD\u6216\u670D\u52A1\u4E0D\u53EF\u8FBE",
+      reason: "\u5F53\u524D\u65E0\u6CD5\u8FDE\u63A5\u5230\u9152\u9986\u540E\u7AEF\u6216\u6A21\u578B\u63A5\u53E3\u5730\u5740\uFF0C\u53EF\u80FD\u662F\u672C\u5730\u65AD\u7F51\u3001\u4EE3\u7406\u5F02\u5E38\u3001\u57DF\u540D\u4E0D\u53EF\u8FBE\u6216\u670D\u52A1\u5C1A\u672A\u542F\u52A8\u3002",
+      suggestion: "\u8BF7\u68C0\u67E5\u7F51\u7EDC\u4E0E\u4EE3\u7406\u8BBE\u7F6E\uFF0C\u786E\u8BA4\u9152\u9986\u548C\u4E2D\u8F6C\u670D\u52A1\u5747\u5904\u4E8E\u8FD0\u884C\u72B6\u6001\u540E\u518D\u70B9\u51FB\u91CD\u8BD5\u3002",
+      raw: safeRaw,
+      retryable: true,
+      actionHint: "retry"
+    };
+  }
+  if (/(?:^|[\s(:：\[])(?:HTTP\s*)?(?:500|502|503|52[0-9]|5\d\d)(?:\b|[^\d])|bad\s+gateway|service\s+unavailable|internal\s+server\s+error|overloaded|server[_\s-]*error|upstream[\s_-]*error|服务端错误|服务器错误|网关错误|服务暂不可用|服务过载/i.test(
+    probe
+  )) {
+    return {
+      kind: "server_5xx",
+      title: "\u670D\u52A1\u7AEF\u4E34\u65F6\u6545\u969C\uFF085xx\uFF09",
+      reason: "\u6A21\u578B\u670D\u52A1\u5546\u6216\u7F51\u5173\u8FD4\u56DE\u4E86\u4E0A\u6E38\u670D\u52A1\u7AEF\u5F02\u5E38\uFF08\u5982 500/502/503 \u6216\u670D\u52A1\u8FC7\u8F7D\uFF09\uFF0C\u5C5E\u4E8E\u8FDC\u7AEF\u4E34\u65F6\u6CE2\u52A8\u3002",
+      suggestion: "\u901A\u5E38\u65E0\u9700\u6539\u52A8\u672C\u5730\u914D\u7F6E\uFF0C\u8BF7\u7B49\u5F85\u7247\u523B\u540E\u91CD\u8BD5\uFF1B\u82E5\u6301\u7EED\u62A5\u9519\uFF0C\u53EF\u4E34\u65F6\u5207\u6362\u5230\u5176\u4ED6\u6A21\u578B\u6216\u5907\u7528\u8FDE\u63A5\u3002",
+      raw: safeRaw,
+      retryable: true,
+      actionHint: "retry"
+    };
+  }
+  if (/validation|invalid[\s_-]*(?:input|format|json|schema|param|argument|value|field|tag)|json\.parse|unexpected\s+token|syntaxerror|非法|必填|不能为空|不能超过|不能大于|不能小于|格式(?:错误|不符|不正确|无效)|校验失败|验证失败|请检查「|超出范围|必须是正整数|疑似含凭据|禁用宏|别名应为|无效项|标签/i.test(
+    probe
+  )) {
+    return {
+      kind: "validation",
+      title: "\u8F93\u5165\u683C\u5F0F\u6216\u6821\u9A8C\u672A\u901A\u8FC7",
+      reason: "\u5F53\u524D\u586B\u5199\u7684\u53C2\u6570\u3001\u6807\u7B7E\u3001JSON \u7ED3\u6784\u6216\u6A21\u578B\u8F93\u51FA\u672A\u901A\u8FC7\u683C\u5F0F\u6821\u9A8C\uFF0C\u63D2\u4EF6\u5DF2\u62E6\u622A\u63D0\u4EA4\u4EE5\u4FDD\u62A4\u73B0\u6709\u6570\u636E\u3002",
+      suggestion: "\u8BF7\u68C0\u67E5\u6807\u7EA2\u63D0\u793A\u7684\u8F93\u5165\u9879\u6216\u5C55\u5F00\u4E0B\u65B9\u539F\u59CB\u62A5\u9519\u8BE6\u60C5\u6838\u5BF9\u5177\u4F53\u5B57\u6BB5\uFF0C\u4FEE\u6B63\u540E\u518D\u7EE7\u7EED\u3002",
+      raw: safeRaw,
+      retryable: false,
+      actionHint: "check_prompts"
+    };
+  }
+  return {
+    kind: "generic",
+    title: "\u64CD\u4F5C\u672A\u80FD\u5B8C\u6210",
+    reason: "\u6267\u884C\u8FC7\u7A0B\u4E2D\u9047\u5230\u672A\u5F52\u7C7B\u7684\u5F02\u5E38\uFF0C\u63D2\u4EF6\u5DF2\u4FDD\u62A4\u539F\u6709\u8FDB\u5EA6\u548C\u5B58\u6863\uFF0C\u672A\u5199\u5165\u635F\u574F\u6570\u636E\u3002",
+    suggestion: "\u53EF\u5C55\u5F00\u4E0B\u65B9\u539F\u59CB\u62A5\u9519\u8BE6\u60C5\u67E5\u770B\u8131\u654F\u7EBF\u7D22\u540E\u91CD\u8BD5\uFF1B\u82E5\u591A\u6B21\u51FA\u73B0\uFF0C\u8BF7\u5728\u8FD0\u884C\u76D1\u63A7\u4E2D\u590D\u5236\u8BCA\u65AD\u8BB0\u5F55\u6392\u67E5\u3002",
+    raw: safeRaw,
+    retryable: true,
+    actionHint: "open_monitor"
+  };
+}
+function renderActions(actions, containerClass, btnClass) {
+  if (!actions?.length) return "";
+  const buttons = actions.filter((a) => a && a.label).map((a) => {
+    const attrs = safeAttr(a.attr);
+    const cls = `${btnClass}${a.primary ? " ce-btn-primary" : ""}`;
+    return `<button type="button" class="${cls}"${attrs ? " " + attrs : ""}>${esc9(a.label)}</button>`;
+  }).join("");
+  return buttons ? `<div class="${containerClass}">${buttons}</div>` : "";
+}
+function renderErrorCard(err, opts) {
+  ensureFeedbackStyle();
+  const info = classifyError(err);
+  const prefix3 = opts?.titlePrefix?.trim() ? `${opts.titlePrefix.trim()} \xB7 ` : "";
+  const actionsHtml = renderActions(opts?.actions, "ce-err-actions", "ce-err-btn");
+  const rawContent = info.raw || "\u65E0\u9644\u52A0\u539F\u59CB\u62A5\u9519\u4FE1\u606F\u3002";
+  return `<div class="ce-err-card${opts?.compact ? " ce-err-compact" : ""}" data-err-kind="${esc9(info.kind)}" role="alert">
+  <div class="ce-err-head">
+    <span class="ce-err-badge">${esc9(KIND_BADGE[info.kind])}</span>
+    <strong class="ce-err-title">${esc9(prefix3 + info.title)}</strong>
+  </div>
+  <p class="ce-err-reason">${esc9(info.reason)}</p>
+  <p class="ce-err-suggestion">\u5904\u7406\u5EFA\u8BAE\uFF1A${esc9(info.suggestion)}</p>
+  ${actionsHtml}
+  <details class="ce-err-raw"><summary>\u67E5\u770B\u539F\u59CB\u62A5\u9519\u8BE6\u60C5</summary><pre>${esc9(rawContent)}</pre></details>
+</div>`;
+}
+function renderEmptyState(opts) {
+  ensureFeedbackStyle();
+  const iconName = opts.icon ?? "inspect";
+  const actionsHtml = renderActions(opts.actions, "ce-empty-actions", "ce-empty-btn");
+  return `<div class="ce-empty-state" role="status">
+  <div class="ce-empty-icon">${symbol(iconName)}</div>
+  <strong class="ce-empty-title">${esc9(opts.title)}</strong>
+  <p class="ce-empty-desc">${esc9(opts.desc)}</p>
+  ${actionsHtml}
+</div>`;
+}
+function renderPartialBanner(opts) {
+  ensureFeedbackStyle();
+  const ok = Math.max(0, Math.floor(Number(opts.ok) || 0));
+  const failed = Math.max(0, Math.floor(Number(opts.failed) || 0));
+  const total = Math.max(0, Math.floor(Number(opts.total) || 0));
+  const running2 = !!opts.running;
+  const tone = running2 ? "is-running" : failed > 0 ? "is-warn" : "is-ok";
+  const statusText = running2 ? failed > 0 ? `\u8FDB\u884C\u4E2D \xB7 \u5DF2\u53D1\u73B0 ${failed} \u6BB5\u5931\u8D25` : "\u8FDB\u884C\u4E2D" : failed > 0 ? `\u6709 ${failed} \u6BB5\u5931\u8D25\u5F85\u5904\u7406` : total > 0 && ok >= total ? "\u5168\u90E8\u5B8C\u6210" : "\u672C\u8F6E\u5DF2\u7ED3\u675F";
+  const retryAttrs = !running2 && failed > 0 && opts.retryAttr ? safeAttr(opts.retryAttr) : "";
+  const retryBtn = retryAttrs ? `<div class="ce-partial-actions"><button type="button" class="ce-partial-btn ce-btn-primary" ${retryAttrs}>${esc9(
+    opts.retryLabel || `\u4EC5\u91CD\u8BD5\u5931\u8D25\u7247\u6BB5\uFF08${failed} \u6BB5\uFF09`
+  )}</button></div>` : "";
+  return `<div class="ce-partial-bar ${tone}" role="status" data-partial-failed="${failed}">
+  <div class="ce-partial-main">
+    <div class="ce-partial-head">
+      <strong class="ce-partial-label">${esc9(opts.label)}</strong>
+      <span class="ce-partial-status">${esc9(statusText)}</span>
+    </div>
+    <div class="ce-partial-stats">
+      <span>\u6210\u529F <b class="ce-partial-ok">${ok}</b> \u6BB5</span>
+      <span aria-hidden="true">\xB7</span>
+      <span>\u5931\u8D25 <b class="ce-partial-fail">${failed}</b> \u6BB5</span>
+      <span aria-hidden="true">\xB7</span>
+      <span>\u603B\u8BA1 <b class="ce-partial-total">${total}</b> \u6BB5</span>
+    </div>
+  </div>
+  ${retryBtn}
+</div>`;
+}
+function findFieldErrorNode(input2) {
+  const next = input2.nextElementSibling;
+  if (next && next.classList?.contains("ce-field-err")) return next;
+  if (input2.id && input2.parentElement && typeof input2.parentElement.querySelector === "function") {
+    const escapedId = typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(input2.id) : input2.id.replace(/["\\]/g, "\\$&");
+    const byAttr = input2.parentElement.querySelector(`.ce-field-err[data-field-err-for="${escapedId}"]`);
+    if (byAttr) return byAttr;
+  }
+  return null;
+}
+function setFieldError(input2, message) {
+  if (!input2 || !input2.classList) return;
+  ensureFeedbackStyle();
+  const text2 = String(message ?? "").trim();
+  const existing = findFieldErrorNode(input2);
+  const errId = input2.id ? `${input2.id}-ce-err` : "";
+  if (!text2) {
+    input2.classList.remove("ce-field-invalid");
+    input2.removeAttribute("aria-invalid");
+    if (errId && input2.getAttribute("aria-describedby") === errId) {
+      input2.removeAttribute("aria-describedby");
+    }
+    existing?.remove();
+    return;
+  }
+  input2.classList.add("ce-field-invalid");
+  input2.setAttribute("aria-invalid", "true");
+  let note2 = existing;
+  if (!note2 && typeof document !== "undefined") {
+    note2 = document.createElement("span");
+    note2.className = "ce-field-err";
+    note2.setAttribute("role", "alert");
+    if (input2.id) {
+      note2.id = errId;
+      note2.dataset.fieldErrFor = input2.id;
+    }
+    if (typeof input2.insertAdjacentElement === "function") {
+      input2.insertAdjacentElement("afterend", note2);
+    } else if (input2.parentElement) {
+      input2.parentElement.insertBefore(note2, input2.nextSibling);
+    }
+  }
+  if (note2) {
+    note2.textContent = text2;
+    if (errId) {
+      if (!note2.id) note2.id = errId;
+      input2.setAttribute("aria-describedby", note2.id);
+    }
+  }
+}
+function clearFieldErrors(root) {
+  if (!root) return;
+  if (typeof root.classList?.remove === "function") {
+    const el = root;
+    if (el.classList.contains("ce-field-invalid")) {
+      el.classList.remove("ce-field-invalid");
+      el.removeAttribute("aria-invalid");
+    }
+  }
+  if (typeof root.querySelectorAll !== "function") return;
+  for (const el of Array.from(root.querySelectorAll(".ce-field-invalid"))) {
+    el.classList.remove("ce-field-invalid");
+    el.removeAttribute("aria-invalid");
+    const described = el.getAttribute("aria-describedby") || "";
+    if (described.endsWith("-ce-err")) el.removeAttribute("aria-describedby");
+  }
+  for (const err of Array.from(root.querySelectorAll(".ce-field-err"))) {
+    err.remove();
+  }
+}
+
+// src/hosts/sillytavern/lore-manager.ts
+var LORE_CATEGORY_LABELS = {
+  mechanism: "\u673A\u5236/\u53D8\u91CF/\u6587\u98CE\uFF08\u5EFA\u8BAE\u4FDD\u7559\uFF09",
+  story_in_order: "\u5DF2\u5165\u539F\u4F5C\u987A\u4F4D\u5267\u60C5\uFF08\u5EFA\u8BAE\u672C\u5C40\u5C4F\u853D\uFF09",
+  tracker_conflict: "\u51B2\u7A81\u8282\u70B9/\u601D\u8DEF\u8FFD\u8E2A\u6307\u4EE4\uFF08\u5EFA\u8BAE\u672C\u5C40\u5C4F\u853D\uFF09",
+  in_pack: "\u5DF2\u5165\u8D44\u6599\u5E93\u8BBE\u5B9A\uFF08\u6309\u9700\u53EF\u5C4F\u853D\uFF09",
+  setting: "\u5E38\u89C4\u8BBE\u5B9A/\u80CC\u666F\u8D44\u6599"
+};
+var EMBEDDED_BOOK_NAME = "\u3014\u5361\u5185\u4E16\u754C\u4E66\u3015";
+function supportsLocalMute(item3) {
+  return !(item3.embedded || item3.role === "\u5185\u5D4C" || item3.book === EMBEDDED_BOOK_NAME);
+}
+function computeSourceBookTogglePlan(rows, draftMuted, editableBooks) {
+  const byBook = /* @__PURE__ */ new Map();
+  let disableCount = 0;
+  const enableCount = 0;
+  for (const r of rows) {
+    if (!r.editableSource) continue;
+    if (editableBooks && !editableBooks.has(r.book)) continue;
+    if (r.sourceDisabled) continue;
+    const wantOff = !!draftMuted.get(r.key);
+    if (wantOff) {
+      if (!byBook.has(r.book)) byBook.set(r.book, /* @__PURE__ */ new Map());
+      byBook.get(r.book).set(String(r.uid), true);
+      disableCount++;
+    }
+  }
+  return {
+    affectedBooks: [...byBook.keys()],
+    byBook,
+    disableCount,
+    enableCount
+  };
+}
+var esc10 = (v) => String(v ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+var MVU_PROTECT_RE = /\[InitVar\]|\bstat_data\b|\bgetMvuData\b|\bsetMvuData\b|<\s*\/?\s*(?:UpdateVariable|JSONPatch|StatusPlaceHolder|StatusBar|status_current_variable)\b/i;
+var MECHANISM_TITLE_RE = /initvar|mvu[_ -]?(?:update|plot|init)|变量更新|变量列表|变量初始化|变量结构|变量格式|状态栏|行动选项|文风|写作风格|叙事风格|排版规则|格式规范|\b(?:status[ _-]?(?:bar|panel|hud|window|box|display|block|widget|format|template|tag|var|variable|update|schema|ui|placeholder)|player[ _-]?status|hud[ _-]?status|(?:action|choice|option|reply)[ _-]?selection|selection[ _-]?(?:bar|panel|menu|box|list|options?|choices?|prompt|format|rules?|tag|ui)|writing[ _-]?style|narrative[ _-]?style|prose[ _-]?style|output[ _-]?format|format(?:ting)?[ _-]?rules?)\b/i;
+var MECHANISM_BARE_TITLE_RE = /^\s*(?:[\[【<])?\s*(?:status|selection|options|choices|hud)\s*(?:[\]】>])?\s*$/i;
+var MECHANISM_STRUCT_BODY_RE = /<\s*\/?\s*(?:status|player_status|selection|options|choices|hud|UpdateVariable|JSONPatch|StatusPlaceHolder|StatusBar)\b|(?:每次回复|每轮回复|输出格式|附带.{0,12}(?:状态栏|选项)|at the end of (?:each|every) (?:reply|response|message)|output format|always (?:include|append|output)\b.{0,30}(?:status|selection|options|choices))/i;
+var TRACKER_CONFLICT_TITLE_RE = /思路(?:与|和)位置|位置(?:与|和)思路|剧情节点(?:运行|推进|追踪|状态)|剧情进度追踪|节点追踪|story[ _-]?tracker|plot[ _-]?tracker|node[ _-]?tracker/i;
+var TRACKER_CONFLICT_BODY_RE = /(?:剧情节点(?:运行)?状态|节点(?:完成|推进|跳过)指令|当前所处(?:剧情)?节点|剧情路线追踪|每次回复.*(?:必须|务必|请)?(?:在|于)?.*(?:输出|附带|包裹).{0,40}<(?:silu|weizhi|plot_node|story_node|node_state|route_state|tracker)\b)/i;
+var NON_STD_TRACKER_TAG_RE = /<(?:silu|weizhi|plot_node|story_node|node_state|route_state|tracker)\b/i;
+function extractOriginalSources(originalLine) {
+  const out = /* @__PURE__ */ new Set();
+  for (const row2 of originalLine || []) {
+    const raw2 = String(row2?.source || "").trim();
+    if (!raw2) continue;
+    for (const part of raw2.split(/[;\n；|]+/)) {
+      const m = part.trim().match(/^(.+?)\s*·\s*#([^\s·]+)/);
+      if (m) out.add(`${m[1].trim()}|${m[2].trim()}`);
+    }
+  }
+  return out;
+}
+function extractPackSources(sources2) {
+  const out = /* @__PURE__ */ new Set();
+  for (const s of sources2 || []) {
+    const raw2 = String(s?.title || "").trim();
+    if (!raw2) continue;
+    const m = raw2.match(/^(.+?)\s*·\s*#([^\s·]+)/);
+    if (m) out.add(`${m[1].trim()}|${m[2].trim()}`);
+  }
+  return out;
+}
+function isTrackerConflictEntry(title3, content) {
+  const t2 = String(title3 || "").trim();
+  const c = String(content || "");
+  if (MVU_PROTECT_RE.test(c) || MVU_PROTECT_RE.test(t2)) return false;
+  if (TRACKER_CONFLICT_TITLE_RE.test(t2)) return true;
+  if (TRACKER_CONFLICT_BODY_RE.test(c)) return true;
+  if (NON_STD_TRACKER_TAG_RE.test(c) && /(?:输出|包裹|格式|标签|思路|位置|节点|追踪|规则|指令)/.test(t2 + " " + c.slice(0, 600))) {
+    return true;
+  }
+  return false;
+}
+function isMechanismEntry(title3, content) {
+  const t2 = String(title3 || "").trim();
+  const c = String(content || "");
+  if (MVU_PROTECT_RE.test(c) || MVU_PROTECT_RE.test(t2)) return true;
+  if (isTrackerConflictEntry(t2, c)) return false;
+  if (MECHANISM_TITLE_RE.test(t2)) return true;
+  if (MECHANISM_BARE_TITLE_RE.test(t2) && MECHANISM_STRUCT_BODY_RE.test(c)) return true;
+  const pre = preprocess(t2, c);
+  return pre.reason === "mechanism" || pre.reason === "format";
+}
+function classifyLoreEntries(items3, info = {}) {
+  const orig = info.originalSources || /* @__PURE__ */ new Set();
+  const pack2 = info.packSources || /* @__PURE__ */ new Set();
+  const overrideMap = /* @__PURE__ */ new Map();
+  for (const o of info.localOverrides || []) {
+    if (o.kind === "lore" && o.book !== void 0 && o.uid !== void 0) {
+      overrideMap.set(`${o.book}|${o.uid}`, o);
+    }
+  }
+  return items3.map((item3) => {
+    const key2 = `${item3.book}|${item3.uid}`;
+    const ov = overrideMap.get(key2);
+    const locallyMuted = !!ov && ov.action === "disable";
+    const otherOverride = !!ov && ov.action !== "disable";
+    let category = "setting";
+    let reason = "\u666E\u901A\u4E16\u754C\u89C2\u80CC\u666F\u6216\u4EBA\u7269/\u5730\u70B9\u8BBE\u5B9A";
+    if (isTrackerConflictEntry(item3.title, item3.content)) {
+      category = "tracker_conflict";
+      reason = "\u68C0\u6D4B\u5230\u4E0E\u4E16\u754C\u7EC7\u673A\u51B2\u7A81\u7684\u5267\u60C5\u8282\u70B9/\u601D\u8DEF\u4F4D\u7F6E\u8F93\u51FA\u6307\u4EE4\uFF0C\u672C\u5C40\u5C4F\u853D\u53EF\u51CF\u5C11\u8BEF\u5224\u548C\u65E0\u7528\u6807\u7B7E";
+    } else if (isMechanismEntry(item3.title, item3.content)) {
+      category = "mechanism";
+      reason = "\u8BC6\u522B\u4E3A\u53D8\u91CF/MVU/\u72B6\u6001\u680F/\u6587\u98CE\u7B49\u6838\u5FC3\u673A\u5236\u6761\u76EE\uFF0C\u5EFA\u8BAE\u4FDD\u7559\u5F00\u542F";
+    } else if (orig.has(key2)) {
+      category = "story_in_order";
+      reason = "\u5DF2\u8FDB\u5165\u672C\u5C40\u539F\u4F5C\u987A\u4F4D/\u53C2\u8003\u7EBF\uFF0C\u53EF\u5728\u672C\u5C40\u9759\u9ED8\u5C4F\u853D\u4EE5\u8282\u7701\u4E0A\u4E0B\u6587\u5E76\u907F\u514D\u63D0\u524D\u5267\u900F";
+    } else if (pack2.has(key2)) {
+      category = "in_pack";
+      reason = "\u5DF2\u63D0\u53D6\u5E76\u4FDD\u5B58\u5728\u8D44\u6599\u5E93\u4E2D\uFF0C\u5982\u6B63\u6587\u91CD\u590D\u5360\u7528\u4E0A\u4E0B\u6587\u53EF\u6309\u9700\u672C\u5C40\u5C4F\u853D";
+    }
+    return {
+      ...item3,
+      key: key2,
+      category,
+      categoryLabel: LORE_CATEGORY_LABELS[category],
+      reason,
+      locallyMuted,
+      otherOverride,
+      localMuteSupported: supportsLocalMute(item3),
+      chars: item3.content.length,
+      tokens: estimate(item3.content)
+    };
+  });
+}
+function buildLoreMutePreset(rows, preset) {
+  const out = [];
+  for (const r of rows) {
+    if (preset === "restore_all") {
+      if (r.locallyMuted) {
+        out.push({ book: r.book, uid: r.uid, title: r.title, content: r.content, disable: false });
+      }
+      continue;
+    }
+    if (r.sourceDisabled || r.localMuteSupported === false) continue;
+    const match = preset === "story_in_order" ? r.category === "story_in_order" : preset === "tracker_conflict" ? r.category === "tracker_conflict" : preset === "story_and_conflict" ? r.category === "story_in_order" || r.category === "tracker_conflict" : r.category === "story_in_order" || r.category === "tracker_conflict" || r.category === "in_pack";
+    if (match && !r.locallyMuted) {
+      out.push({
+        book: r.book,
+        uid: r.uid,
+        title: r.title,
+        content: r.content,
+        disable: true,
+        reason: LOCAL_LORE_MUTE_REASON
+      });
+    }
+  }
+  return out;
+}
+function buildLoreReadError(details) {
+  const first = details[0]?.error;
+  const firstMsg = first instanceof Error ? first.message : String(first ?? "");
+  const lines2 = details.map((d) => {
+    const msg = d.error instanceof Error ? d.error.message : String(d.error ?? "\u8BFB\u53D6\u5931\u8D25");
+    return `\u300C${d.book}\u300D\uFF1A${msg}`;
+  });
+  const header = firstMsg ? `${firstMsg}
+` : "";
+  const err = new Error(`${header}\u53D7\u5F71\u54CD\u4E16\u754C\u4E66\uFF08${details.length} \u672C\uFF09\uFF1A
+${lines2.join("\n")}`);
+  if (first instanceof Error) {
+    const extra = first;
+    if (extra.status != null) err.status = extra.status;
+    if (extra.code != null) err.code = extra.code;
+  }
+  return err;
+}
+async function loadMountedLoreEntries() {
+  const set = await booksForCard();
+  const books = [];
+  const items3 = [];
+  const errors2 = [];
+  const errorDetails = [];
+  for (const book of set.books) {
+    if (book.role === "\u89D2\u8272\u5361") continue;
+    if (book.embedded && !book.selected) continue;
+    const editable = !book.embedded;
+    books.push({ name: book.name, role: book.role, editable });
+    let entries;
+    try {
+      entries = book.embedded ?? (await set.load(book.name))?.entries;
+      if (!entries || typeof entries !== "object") {
+        throw new Error(`\u4E16\u754C\u4E66\u300C${book.name}\u300D\u8FD4\u56DE\u6570\u636E\u4E3A\u7A7A\u6216\u683C\u5F0F\u65E0\u6548`);
+      }
+    } catch (err) {
+      errors2.push(book.name);
+      errorDetails.push({ book: book.name, error: err });
+      continue;
+    }
+    for (const [k, raw2] of Object.entries(entries)) {
+      const e = raw2;
+      if (!e || typeof e !== "object") continue;
+      const uid = e.uid ?? e.id ?? k;
+      const title3 = String(e.comment || e.name || `#${uid}`).slice(0, 120);
+      const content = typeof e.content === "string" ? e.content.replace(/\r\n?/g, "\n") : "";
+      const keys4 = Array.isArray(e.key) ? e.key.filter((x) => typeof x === "string" && !!x.trim()) : Array.isArray(e.keys) ? e.keys.filter((x) => typeof x === "string" && !!x.trim()) : [];
+      items3.push({
+        book: book.name,
+        role: book.role,
+        uid,
+        title: title3,
+        content,
+        keys: keys4,
+        constant: !!e.constant,
+        sourceDisabled: !!(e.disable || e.enabled === false),
+        editableSource: editable,
+        embedded: !!book.embedded
+      });
+    }
+  }
+  return { card: set.card, title: set.title, books, items: items3, errors: errors2, errorDetails };
+}
+async function applySourceBookToggles(bookName, changes) {
+  const c = ctx();
+  let wi = {};
+  try {
+    const url = "/scripts/world-info.js";
+    wi = await import(
+      /* @vite-ignore */
+      url
+    );
+  } catch {
+  }
+  const load = c.loadWorldInfo || wi.loadWorldInfo;
+  const save = c.saveWorldInfo || wi.saveWorldInfo;
+  if (!load || !save) throw Error("\u5F53\u524D\u9152\u9986\u672A\u63D0\u4F9B\u4E16\u754C\u4E66\u5199\u5165\u63A5\u53E3\uFF08saveWorldInfo\uFF09\uFF0C\u65E0\u6CD5\u76F4\u63A5\u4FEE\u6539\u539F\u4E16\u754C\u4E66\u3002");
+  const data = await load(bookName);
+  if (!data || typeof data !== "object" || !data.entries) throw Error(`\u65E0\u6CD5\u8BFB\u53D6\u4E16\u754C\u4E66\u300C${bookName}\u300D\u3002`);
+  const backupJson = JSON.stringify(data, null, 2);
+  let updated = 0;
+  for (const [k, raw2] of Object.entries(data.entries)) {
+    const e = raw2;
+    if (!e || typeof e !== "object") continue;
+    const uid = String(e.uid ?? e.id ?? k);
+    if (!changes.has(uid)) continue;
+    const wantDisable = !!changes.get(uid);
+    const curDisabled = !!(e.disable || e.enabled === false);
+    if (curDisabled !== wantDisable) {
+      e.disable = wantDisable;
+      if ("enabled" in e) e.enabled = !wantDisable;
+      updated++;
+    }
+  }
+  if (updated > 0) {
+    await save(bookName, data, true);
+  }
+  return { updated, backupJson };
+}
+function downloadJson(filename, text2) {
+  const blob = new Blob([text2], { type: "application/json;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2e3);
+}
+function ensureLoreManagerStyle() {
+  if (typeof document === "undefined" || document.getElementById("ce-lm-extra-style")) return;
+  const st = document.createElement("style");
+  st.id = "ce-lm-extra-style";
+  st.textContent = `
+#ce-lore-manager .ce-lm-body{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+#ce-lore-manager .ce-lm-feedback:empty,#ce-lore-manager .ce-lm-danger-err:empty{display:none}
+#ce-lore-manager .ce-lm-feedback{padding:10px 18px 0}
+#ce-lore-manager .ce-lm-danger-err{margin-top:8px}
+#ce-lore-manager .ce-lm-filters select{max-width:100%}
+#ce-lore-manager .ce-lm-loading{display:flex;flex-direction:column;gap:10px;padding:8px 0}
+#ce-lore-manager .ce-lm-loading-note{color:var(--ce-muted);font-size:13px;padding:4px 2px}
+#ce-lore-manager .ce-lm-skel{height:68px;border-radius:11px;border:1px solid var(--ce-line);background:linear-gradient(90deg,var(--ce-card) 25%,var(--ce-raised) 50%,var(--ce-card) 75%);background-size:200% 100%;animation:ce-lm-shimmer 1.4s ease infinite}
+@keyframes ce-lm-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+#ce-lore-manager .ce-lm-confirm-layer{position:absolute;inset:0;z-index:20;background:#070b14dc;backdrop-filter:blur(4px);display:grid;place-items:center;padding:14px}
+#ce-lore-manager .ce-lm-confirm-layer[hidden]{display:none!important}
+#ce-lore-manager .ce-lm-confirm-card{width:min(540px,100%);max-height:calc(100% - 16px);overflow:auto;display:flex;flex-direction:column;gap:12px;background:var(--ce-panel);border:1px solid #8a4a3a;border-radius:14px;padding:18px;box-shadow:0 20px 60px #0009}
+#ce-lore-manager .ce-lm-confirm-card h3{margin:0;font-size:17px;color:var(--ce-bad)}
+#ce-lore-manager .ce-lm-confirm-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+#ce-lore-manager .ce-lm-confirm-stat{background:var(--ce-card);border:1px solid var(--ce-line);border-radius:10px;padding:8px 10px;font-size:12px;color:var(--ce-muted)}
+#ce-lore-manager .ce-lm-confirm-stat b{display:block;font-size:16px;color:var(--ce-ink);margin-top:2px;font-variant-numeric:tabular-nums}
+#ce-lore-manager .ce-lm-confirm-books{padding:9px 12px;background:var(--ce-control);border:1px solid var(--ce-line);border-radius:9px;font-size:13px;color:var(--ce-ink);max-height:130px;overflow:auto;white-space:pre-wrap}
+#ce-lore-manager .ce-lm-confirm-warn{padding:10px 12px;border-radius:9px;background:#36221b;border:1px solid #7a4533;color:#ffd9be;font-size:13px;line-height:1.55}
+#ce-lore-manager .ce-lm-confirm-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:4px}
+#ce-lore-manager button.ce-lm-danger-confirm{background:var(--ce-error);color:var(--ce-bad);border-color:#9e4b5a;font-weight:700}
+#ce-lore-manager button.ce-lm-danger-confirm:hover:not(:disabled){background:#572b38;border-color:var(--ce-bad)}
+@media(max-width:720px){
+  #ce-lore-manager header,#ce-lore-manager .ce-lm-banner,#ce-lore-manager .ce-lm-summary,#ce-lore-manager .ce-lm-presets,#ce-lore-manager .ce-lm-filters,#ce-lore-manager .ce-lm-list,#ce-lore-manager .ce-lm-pager,#ce-lore-manager .ce-lm-danger,#ce-lore-manager footer,#ce-lore-manager .ce-lm-feedback{padding-inline:12px}
+  #ce-lore-manager header{padding-block:8px}
+  #ce-lore-manager .ce-lm-banner,#ce-lore-manager .ce-lm-summary{padding-block:6px;font-size:12px;gap:3px 10px}
+  #ce-lore-manager .ce-lm-body{display:block;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch}
+  #ce-lore-manager .ce-lm-list{flex:none;overflow:visible;min-height:280px}
+  #ce-lore-manager .ce-lm-presets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding-block:8px}
+  #ce-lore-manager .ce-lm-presets button{font-size:12px;min-height:36px;padding:5px 8px}
+  #ce-lore-manager .ce-lm-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding-block:8px}
+  #ce-lore-manager .ce-lm-filters select,#ce-lore-manager .ce-lm-filters input{width:100%;min-height:36px;padding:6px 8px;font-size:13px}
+  #ce-lore-manager footer{padding-block:8px;gap:6px}
+  #ce-lore-manager .ce-lm-confirm-actions button{flex:1 1 140px}
+}`;
+  document.head.appendChild(st);
+}
+var activeLeaveLoreManager;
+function leaveLoreManager() {
+  activeLeaveLoreManager?.();
+  activeLeaveLoreManager = void 0;
+}
+async function openLoreManager(host2, engine2, opts) {
+  if (document.getElementById("ce-lore-manager")) return;
+  ensureFeedbackStyle();
+  ensureLoreManagerStyle();
+  const chatId = host2.chatId();
+  const hostSupportsLocalMute = () => host2.loreAppliesOverrides !== false && host2.lore?.appliesOverrides !== false;
+  const d = document.createElement("dialog");
+  d.id = "ce-lore-manager";
+  d.setAttribute("aria-label", "\u4E16\u754C\u4E66\u6279\u91CF\u7BA1\u7406");
+  const bannerHtml = hostSupportsLocalMute() ? "<strong>\u5B89\u5168\u9ED8\u8BA4\uFF1A\u4EC5\u5728\u672C\u5C40\u9759\u9ED8\u5C4F\u853D</strong> \u2014\u2014 \u4E0D\u4F1A\u6539\u5199\u78C1\u76D8\u4E0A\u7684\u539F\u4E16\u754C\u4E66\u6587\u4EF6\uFF0C\u4E0D\u5F71\u54CD\u5176\u4ED6\u804A\u5929\u3001\u5206\u652F\u6216\u4E16\u754C\u89E3\u6790\u4E2D\u5FC3\uFF08\u89E3\u6790\u4E2D\u5FC3\u53EF\u52FE\u9009\u300C\u4E34\u65F6\u5305\u542B\u5DF2\u505C\u7528\u6761\u76EE\u300D\uFF09\u3002" : "<strong>\u5F53\u524D\u9152\u9986\u7248\u672C\u8FC7\u65E7\uFF0C\u4E0D\u652F\u6301\u672C\u5C40\u9759\u9ED8\u5C4F\u853D\uFF0C\u8BF7\u66F4\u65B0\u81F3\u6700\u65B0\u7248\u9152\u9986\u3002</strong>\u4EC5\u53EF\u67E5\u770B\u6761\u76EE\u5206\u7C7B\u6216\u8C28\u614E\u4F7F\u7528\u4E0B\u65B9\u9AD8\u7EA7\u539F\u4E66\u5F00\u5173\u3002";
+  d.innerHTML = `<header>
+    <div class="ce-lm-brand">${symbol("recall")} \u4E16\u754C\u4E66\u6279\u91CF\u7BA1\u7406 <small id="ce-lm-sub"></small></div>
+    <button type="button" data-lm="close" aria-label="\u5173\u95ED">${symbol("close")}</button>
+  </header>
+  <div class="ce-lm-body">
+  <div class="ce-lm-banner${hostSupportsLocalMute() ? "" : " ce-lm-err"}" role="note">
+    ${bannerHtml}
+  </div>
+  <div class="ce-lm-summary" id="ce-lm-summary">\u6B63\u5728\u626B\u63CF\u5F53\u524D\u89D2\u8272\u6302\u8F7D\u7684\u4E16\u754C\u4E66\u2026</div>
+  <div class="ce-lm-presets">
+    <button type="button" data-preset="story_in_order">\u5C4F\u853D\u5DF2\u5165\u987A\u4F4D\u5267\u60C5</button>
+    <button type="button" data-preset="tracker_conflict">\u5C4F\u853D\u51B2\u7A81\u8282\u70B9\u6307\u4EE4</button>
+    <button type="button" data-preset="non_mechanism" title="\u4EC5\u52FE\u9009\u5DF2\u5165\u987A\u4F4D\u5267\u60C5\u3001\u51B2\u7A81\u8282\u70B9\u6307\u4EE4\u4E0E\u5DF2\u5165\u8D44\u6599\u5E93\u8BBE\u5B9A\uFF0C\u81EA\u52A8\u4FDD\u7559\u5E38\u89C4\u8BBE\u5B9A\u4E0E MVU/\u6587\u98CE\u6761\u76EE">\u5C4F\u853D\u5DF2\u5165\u5E93\u4E0E\u51B2\u7A81\uFF08\u4FDD\u8BBE\u5B9A/MVU\uFF09</button>
+    <button type="button" data-preset="restore_all">\u6062\u590D\u5168\u90E8\u672C\u5C40\u5C4F\u853D</button>
+  </div>
+  <div class="ce-lm-filters">
+    <select id="ce-lm-book" aria-label="\u7B5B\u9009\u4E16\u754C\u4E66"><option value="">\u5168\u90E8\u4E16\u754C\u4E66</option></select>
+    <select id="ce-lm-cat" aria-label="\u7B5B\u9009\u5206\u7C7B">
+      <option value="">\u5168\u90E8\u5206\u7C7B</option>
+      <option value="story_in_order">\u5DF2\u5165\u987A\u4F4D\u5267\u60C5</option>
+      <option value="tracker_conflict">\u51B2\u7A81\u8282\u70B9/\u601D\u8DEF\u6307\u4EE4</option>
+      <option value="mechanism">\u673A\u5236/\u53D8\u91CF/\u6587\u98CE</option>
+      <option value="in_pack">\u5DF2\u5165\u8D44\u6599\u5E93\u8BBE\u5B9A</option>
+      <option value="setting">\u5E38\u89C4\u8BBE\u5B9A/\u80CC\u666F</option>
+    </select>
+    <select id="ce-lm-state" aria-label="\u7B5B\u9009\u72B6\u6001">
+      <option value="">\u5168\u90E8\u72B6\u6001</option>
+      <option value="active">\u672C\u5C40\u751F\u6548\u4E2D</option>
+      <option value="muted">\u672C\u5C40\u5DF2\u9759\u9ED8\u5C4F\u853D</option>
+      <option value="source_off">\u539F\u4E66\u5DF2\u505C\u7528</option>
+    </select>
+    <input type="search" id="ce-lm-q" aria-label="\u641C\u7D22\u6761\u76EE" placeholder="\u641C\u7D22\u6807\u9898\u3001\u5173\u952E\u8BCD\u6216\u6B63\u6587\u2026">
+  </div>
+  <div class="ce-lm-feedback" id="ce-lm-feedback"></div>
+  <main class="ce-lm-list" id="ce-lm-list"></main>
+  <div class="ce-lm-pager">
+    <button type="button" data-lm="prev">\u4E0A\u4E00\u9875</button>
+    <small id="ce-lm-page"></small>
+    <button type="button" data-lm="next">\u4E0B\u4E00\u9875</button>
+  </div>
+  <details class="ce-lm-danger">
+    <summary>\u9AD8\u7EA7\uFF1A\u6539\u5199\u539F\u4E16\u754C\u4E66\u6587\u4EF6\u5F00\u5173\uFF08\u8C28\u614E \xB7 \u4F1A\u5F71\u54CD\u6240\u6709\u4F7F\u7528\u8BE5\u4E66\u7684\u804A\u5929\uFF09</summary>
+    <p>\u4E0A\u65B9\u52FE\u9009\u9ED8\u8BA4\u4EC5\u7528\u4E8E\u300C\u672C\u5C40\u9759\u9ED8\u5C4F\u853D\u300D\uFF08\u4E0D\u6539\u78C1\u76D8\u6587\u4EF6\uFF09\u3002\u82E5\u6267\u884C\u4E0B\u65B9\u300C\u5199\u5165\u539F\u4E16\u754C\u4E66\u5F00\u5173\u300D\uFF0C\u4EC5\u4F1A\u628A\u5F53\u524D\u5DF2\u52FE\u9009\u7684\u539F\u4E66\u5F00\u542F\u6761\u76EE\u6C38\u4E45\u8BBE\u4E3A\u505C\u7528\uFF0C\u4E0D\u4F1A\u5F00\u542F\u4EFB\u4F55\u539F\u4E66\u539F\u672C\u5DF2\u505C\u7528\u7684\u6761\u76EE\u3002\u6539\u5199\u539F\u4E66\u524D\u5FC5\u987B\u5148\u5BFC\u51FA JSON \u5907\u4EFD\u3002</p>
+    <div class="ce-lm-danger-row">
+      <button type="button" data-lm="backup-source">1. \u5BFC\u51FA\u53D7\u5F71\u54CD\u539F\u4E66\u5907\u4EFD</button>
+      <button type="button" data-lm="write-source" disabled>2. \u5199\u5165\u539F\u4E16\u754C\u4E66\u5F00\u5173</button>
+    </div>
+    <small id="ce-lm-danger-status"></small>
+    <div class="ce-lm-danger-err" id="ce-lm-danger-err"></div>
+  </details>
+  </div>
+  <footer>
+    <span id="ce-lm-status" role="status"></span>
+    <div class="ce-lm-actions">
+      <button type="button" data-lm="close">\u5173\u95ED</button>
+      <button type="button" class="ce-lm-primary" data-lm="save" ${hostSupportsLocalMute() && host2.getCampaign()?.enabled ? "" : "disabled"}>\u4FDD\u5B58\u672C\u5C40\u5C4F\u853D\u8BBE\u7F6E</button>
+    </div>
+  </footer>
+  <div class="ce-lm-confirm-layer" id="ce-lm-confirm" role="alertdialog" aria-modal="true" aria-labelledby="ce-lm-confirm-title" hidden>
+    <div class="ce-lm-confirm-card">
+      <h3 id="ce-lm-confirm-title">\u786E\u8BA4\u6539\u5199\u539F\u4E16\u754C\u4E66\u5F00\u5173</h3>
+      <div class="ce-lm-confirm-stats" id="ce-lm-confirm-stats"></div>
+      <div>
+        <small style="color:var(--ce-muted)">\u53D7\u5F71\u54CD\u4E16\u754C\u4E66\uFF1A</small>
+        <div class="ce-lm-confirm-books" id="ce-lm-confirm-books"></div>
+      </div>
+      <div class="ce-lm-confirm-warn" id="ce-lm-confirm-warn"></div>
+      <div class="ce-lm-confirm-actions">
+        <button type="button" data-lm="confirm-cancel">\u53D6\u6D88</button>
+        <button type="button" class="ce-lm-danger-confirm" data-lm="confirm-write">\u786E\u8BA4\u6539\u5199\u539F\u4E66\u5F00\u5173</button>
+      </div>
+    </div>
+  </div>`;
+  const find = (sel) => d.querySelector(sel);
+  const listEl = find("#ce-lm-list");
+  const statusEl = find("#ce-lm-status");
+  const summaryEl = find("#ce-lm-summary");
+  const feedbackEl = find("#ce-lm-feedback");
+  const bookSel = find("#ce-lm-book");
+  const catSel = find("#ce-lm-cat");
+  const stateSel = find("#ce-lm-state");
+  const qInput = find("#ce-lm-q");
+  const saveBtn = find('[data-lm="save"]');
+  const backupSourceBtn = find('[data-lm="backup-source"]');
+  const writeSourceBtn = find('[data-lm="write-source"]');
+  const dangerStatus = find("#ce-lm-danger-status");
+  const dangerErrEl = find("#ce-lm-danger-err");
+  const confirmLayer = find("#ce-lm-confirm");
+  const confirmStatsEl = find("#ce-lm-confirm-stats");
+  const confirmBooksEl = find("#ce-lm-confirm-books");
+  const confirmWarnEl = find("#ce-lm-confirm-warn");
+  const confirmCancelBtn = find('[data-lm="confirm-cancel"]');
+  const confirmWriteBtn = find('[data-lm="confirm-write"]');
+  let rows = [];
+  let bookMeta = [];
+  const draftMuted = /* @__PURE__ */ new Map();
+  let backedUp = false;
+  let backedUpBooks = [];
+  let pendingWrite = null;
+  let loadError = null;
+  let partialBookErrors = [];
+  let page = 0;
+  let busy = false;
+  let busyKind = "";
+  let disposed = false;
+  const PAGE_SIZE = 80;
+  const cleanup = () => {
+    if (disposed) return;
+    disposed = true;
+    pendingWrite = null;
+    if (activeLeaveLoreManager === cleanup) activeLeaveLoreManager = void 0;
+    try {
+      d.close?.();
+    } catch {
+    }
+    d.remove();
+  };
+  activeLeaveLoreManager = cleanup;
+  d.addEventListener("ce-leave", cleanup);
+  const setStatus = (msg, bad = false) => {
+    statusEl.textContent = msg;
+    statusEl.classList.toggle("ce-lm-err", bad);
+  };
+  const diffCounts = () => {
+    let add2 = 0, remove = 0;
+    for (const r of rows) {
+      if (!r.localMuteSupported && !r.locallyMuted) continue;
+      const want = !!draftMuted.get(r.key);
+      if (want && !r.locallyMuted) add2++;
+      else if (!want && r.locallyMuted) remove++;
+    }
+    return { add: add2, remove };
+  };
+  function setConfirmOpen(open) {
+    confirmLayer.hidden = !open;
+    for (const child of Array.from(d.children)) {
+      if (child !== confirmLayer) child.inert = open;
+    }
+    if (!open) pendingWrite = null;
+    else confirmCancelBtn.focus();
+  }
+  function syncControls() {
+    const allButtons = d.querySelectorAll("button");
+    const allInputs = d.querySelectorAll("select, input");
+    if (busy) {
+      allButtons.forEach((b) => {
+        b.disabled = true;
+      });
+      allInputs.forEach((el) => {
+        el.disabled = true;
+      });
+      if (busyKind === "save") saveBtn.textContent = "\u6B63\u5728\u4FDD\u5B58\u672C\u5C40\u5C4F\u853D\u2026";
+      if (busyKind === "backup") backupSourceBtn.textContent = "\u6B63\u5728\u5BFC\u51FA\u539F\u4E66\u5907\u4EFD\u2026";
+      if (busyKind === "write") {
+        writeSourceBtn.textContent = "\u6B63\u5728\u5199\u5165\u539F\u4E16\u754C\u4E66\u2026";
+        confirmWriteBtn.textContent = "\u6B63\u5728\u5199\u5165\u539F\u4E16\u754C\u4E66\u2026";
+      }
+      return;
+    }
+    allButtons.forEach((b) => {
+      b.disabled = false;
+    });
+    allInputs.forEach((el) => {
+      el.disabled = false;
+    });
+    backupSourceBtn.textContent = "1. \u5BFC\u51FA\u53D7\u5F71\u54CD\u539F\u4E66\u5907\u4EFD";
+    writeSourceBtn.textContent = "2. \u5199\u5165\u539F\u4E16\u754C\u4E66\u5F00\u5173";
+    confirmWriteBtn.textContent = "\u786E\u8BA4\u6539\u5199\u539F\u4E66\u5F00\u5173";
+    writeSourceBtn.disabled = !backedUp;
+    for (const cb of listEl.querySelectorAll('input[type="checkbox"][data-key]')) {
+      const row2 = rows.find((r) => r.key === cb.dataset.key);
+      if (row2) cb.disabled = (row2.sourceDisabled || !row2.localMuteSupported) && !cb.checked;
+    }
+    const listLen = filteredRows().length;
+    const pages = Math.max(1, Math.ceil(listLen / PAGE_SIZE));
+    find('[data-lm="prev"]').disabled = page <= 0 || listLen === 0;
+    find('[data-lm="next"]').disabled = page + 1 >= pages || listLen === 0;
+    renderSummary2();
+  }
+  function setBusy(next, kind = "") {
+    busy = next;
+    busyKind = next ? kind : "";
+    syncControls();
+  }
+  function renderSummary2() {
+    const curCamp = host2.getCampaign();
+    const activeCount = rows.filter((r) => !r.sourceDisabled).length;
+    const sourceOffCount = rows.length - activeCount;
+    const embeddedCount = rows.filter((r) => !r.localMuteSupported).length;
+    let mutedCount = 0, savedChars = 0, savedTokens = 0;
+    const catCounts = {
+      story_in_order: 0,
+      tracker_conflict: 0,
+      mechanism: 0,
+      in_pack: 0,
+      setting: 0
+    };
+    for (const r of rows) {
+      catCounts[r.category]++;
+      if (!r.sourceDisabled && r.localMuteSupported && draftMuted.get(r.key)) {
+        mutedCount++;
+        savedChars += r.chars;
+        savedTokens += r.tokens;
+      }
+    }
+    const { add: add2, remove } = diffCounts();
+    summaryEl.innerHTML = [
+      `<span>\u5171 <b>${rows.length}</b> \u6761\uFF08\u539F\u4E66\u5F00\u542F ${activeCount} \xB7 \u539F\u4E66\u505C\u7528 ${sourceOffCount}\uFF09</span>`,
+      `<span>\u672C\u5C40\u9759\u9ED8\u5C4F\u853D <b>${mutedCount}</b> \u6761 \xB7 \u9884\u8BA1\u6BCF\u8F6E\u7701\u7EA6 <b>${savedTokens.toLocaleString("en-US")}</b> Token\uFF08${savedChars.toLocaleString("en-US")} \u5B57\uFF09</span>`,
+      `<span>\u987A\u4F4D\u5267\u60C5 ${catCounts.story_in_order} \xB7 \u51B2\u7A81\u6307\u4EE4 ${catCounts.tracker_conflict} \xB7 \u673A\u5236\u4FDD\u62A4 ${catCounts.mechanism}</span>`,
+      ...embeddedCount ? [`<span>\u542B <b>${embeddedCount}</b> \u6761\u5361\u5185\u5D4C\u4E66\uFF08\u6682\u4E0D\u652F\u6301\u9759\u9ED8\u5C4F\u853D\uFF0C\u9700\u5148\u5728\u9152\u9986\u5BFC\u5165\u4E3A\u72EC\u7ACB\u4E16\u754C\u4E66\uFF09</span>`] : []
+    ].join("");
+    if (busy && busyKind === "save") {
+      saveBtn.disabled = true;
+      saveBtn.textContent = "\u6B63\u5728\u4FDD\u5B58\u672C\u5C40\u5C4F\u853D\u2026";
+      return;
+    }
+    if (!hostSupportsLocalMute()) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = "\u5F53\u524D\u9152\u9986\u7248\u672C\u8FC7\u65E7\uFF0C\u4E0D\u652F\u6301\u672C\u5C40\u9759\u9ED8\u5C4F\u853D";
+    } else if (!curCamp?.enabled) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = "\u8BF7\u5148\u5728\u804A\u5929\u4E2D\u542F\u7528\u4E16\u754C\u7EC7\u673A";
+    } else {
+      saveBtn.disabled = busy || add2 === 0 && remove === 0;
+      saveBtn.textContent = add2 || remove ? `\u4FDD\u5B58\u672C\u5C40\u5C4F\u853D\u8BBE\u7F6E\uFF08+${add2} / -${remove}\uFF09` : "\u672C\u5C40\u5C4F\u853D\u5DF2\u540C\u6B65\uFF08\u65E0\u672A\u4FDD\u5B58\u66F4\u6539\uFF09";
+    }
+  }
+  function hasActiveFilters() {
+    return !!(bookSel.value || catSel.value || stateSel.value || qInput.value.trim());
+  }
+  function filteredRows() {
+    const b = bookSel.value;
+    const cat = catSel.value;
+    const st = stateSel.value;
+    const q = qInput.value.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (b && r.book !== b) return false;
+      if (cat && r.category !== cat) return false;
+      const muted2 = !!draftMuted.get(r.key);
+      if (st === "active" && (r.sourceDisabled || muted2)) return false;
+      if (st === "muted" && !muted2) return false;
+      if (st === "source_off" && !r.sourceDisabled) return false;
+      if (q && !`${r.title} ${r.book} #${r.uid} ${r.keys.join(" ")} ${r.content.slice(0, 600)}`.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }
+  function renderList() {
+    renderSummary2();
+    if (loadError) {
+      find("#ce-lm-page").textContent = "\u626B\u63CF\u5931\u8D25";
+      find('[data-lm="prev"]').disabled = true;
+      find('[data-lm="next"]').disabled = true;
+      listEl.innerHTML = renderErrorCard(loadError, {
+        titlePrefix: "\u4E16\u754C\u4E66\u8BFB\u53D6\u5931\u8D25",
+        actions: [{ label: "\u91CD\u65B0\u626B\u63CF\u4E16\u754C\u4E66", attr: 'data-lm="reload"', primary: true }]
+      });
+      return;
+    }
+    const list2 = filteredRows();
+    const pages = Math.max(1, Math.ceil(list2.length / PAGE_SIZE));
+    page = Math.max(0, Math.min(page, pages - 1));
+    find("#ce-lm-page").textContent = `\u7B2C ${page + 1} / ${pages} \u9875 \xB7 \u5F53\u524D\u7B5B\u9009 ${list2.length} \u6761`;
+    find('[data-lm="prev"]').disabled = busy || page <= 0 || list2.length === 0;
+    find('[data-lm="next"]').disabled = busy || page + 1 >= pages || list2.length === 0;
+    const slice = list2.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+    if (!slice.length) {
+      if (rows.length === 0) {
+        listEl.innerHTML = renderEmptyState({
+          title: "\u5F53\u524D\u89D2\u8272\u672A\u6302\u8F7D\u53EF\u7528\u4E16\u754C\u4E66\u6761\u76EE",
+          desc: "\u672A\u68C0\u6D4B\u5230\u7ED1\u5B9A\u5230\u5F53\u524D\u89D2\u8272\u6216\u804A\u5929\u7684\u4E16\u754C\u4E66\u6761\u76EE\u3002\u5982\u679C\u521A\u5207\u6362\u4E86\u89D2\u8272\u6216\u7ED1\u5B9A\u4E86\u65B0\u4E16\u754C\u4E66\uFF0C\u53EF\u91CD\u65B0\u626B\u63CF\u3002",
+          icon: "recall",
+          actions: [{ label: "\u91CD\u65B0\u626B\u63CF\u4E16\u754C\u4E66", attr: 'data-lm="reload"', primary: true }]
+        });
+      } else {
+        listEl.innerHTML = renderEmptyState({
+          title: "\u6CA1\u6709\u7B26\u5408\u7B5B\u9009\u6761\u4EF6\u7684\u4E16\u754C\u4E66\u6761\u76EE",
+          desc: hasActiveFilters() ? "\u5F53\u524D\u4E16\u754C\u4E66\u3001\u5206\u7C7B\u3001\u72B6\u6001\u6216\u641C\u7D22\u5173\u952E\u8BCD\u7EC4\u5408\u4E0B\u6682\u65E0\u5339\u914D\u6761\u76EE\uFF0C\u53EF\u4E00\u952E\u6E05\u7A7A\u7B5B\u9009\u6062\u590D\u5B8C\u6574\u5217\u8868\u3002" : "\u5F53\u524D\u5217\u8868\u4E2D\u6CA1\u6709\u53EF\u5C55\u793A\u7684\u4E16\u754C\u4E66\u6761\u76EE\u3002",
+          icon: "recall",
+          actions: [{ label: "\u6E05\u7A7A\u7B5B\u9009\u6761\u4EF6", attr: 'data-lm="clear-filters"', primary: true }]
+        });
+      }
+      return;
+    }
+    const partialHtml = partialBookErrors.length ? renderErrorCard(buildLoreReadError(partialBookErrors), {
+      titlePrefix: `\u90E8\u5206\u4E16\u754C\u4E66\u8BFB\u53D6\u5931\u8D25\uFF08\u5DF2\u6210\u529F ${Math.max(0, bookMeta.length - partialBookErrors.length)} / ${bookMeta.length} \u672C\uFF09`,
+      compact: true,
+      actions: [{ label: "\u91CD\u65B0\u626B\u63CF\u4E16\u754C\u4E66", attr: 'data-lm="reload"', primary: true }]
+    }) : "";
+    listEl.innerHTML = partialHtml + slice.map((r) => {
+      const checked = !!draftMuted.get(r.key);
+      const badgeClass = `ce-lm-tag ce-lm-tag-${r.category}`;
+      const stateBadge = !r.localMuteSupported ? `<span class="ce-lm-state ce-lm-off">${r.sourceDisabled ? "\u539F\u4E66\u5DF2\u505C\u7528 \xB7 \u5361\u5185\u5D4C\u4E66" : "\u5361\u5185\u5D4C\u4E66\u6682\u4E0D\u652F\u6301\u9759\u9ED8\u5C4F\u853D"}</span>` : r.sourceDisabled ? '<span class="ce-lm-state ce-lm-off">\u539F\u4E66\u5DF2\u505C\u7528</span>' : checked ? '<span class="ce-lm-state ce-lm-muted">\u672C\u5C40\u5DF2\u5C4F\u853D</span>' : '<span class="ce-lm-state ce-lm-on">\u672C\u5C40\u751F\u6548\u4E2D</span>';
+      const snippet = r.content.slice(0, 260) + (r.content.length > 260 ? "\u2026" : "");
+      const lockCheck = busy || (r.sourceDisabled || !r.localMuteSupported) && !checked;
+      return `<article class="ce-lm-item ${checked ? "is-muted" : ""} ${r.sourceDisabled || !r.localMuteSupported ? "is-off" : ""}">
+          <label class="ce-lm-check">
+            <input type="checkbox" data-key="${esc10(r.key)}" ${checked ? "checked" : ""} ${lockCheck ? "disabled" : ""}>
+            <span class="ce-lm-title"><b>${esc10(r.title)}</b> <small>${esc10(r.book)} \xB7 #${esc10(r.uid)}${r.constant ? " \xB7 \u5E38\u9A7B" : ""}</small></span>
+          </label>
+          <div class="ce-lm-meta">
+            <span class="${badgeClass}">${esc10(r.categoryLabel)}</span>
+            ${stateBadge}
+            <small>${r.chars} \u5B57 \xB7 \u7EA6 ${r.tokens} Token</small>
+          </div>
+          <details class="ce-lm-preview"><summary>\u67E5\u770B\u6B63\u6587\u6458\u5F55\u4E0E\u5224\u65AD\u7406\u7531</summary>
+            <small>${esc10(r.reason)}${r.keys.length ? " \xB7 \u89E6\u53D1\u8BCD\uFF1A" + esc10(r.keys.slice(0, 8).join("\u3001")) : ""}</small>
+            <pre>${esc10(snippet || "\uFF08\u7A7A\u6761\u76EE\uFF09")}</pre>
+          </details>
+        </article>`;
+    }).join("");
+  }
+  async function loadData() {
+    loadError = null;
+    partialBookErrors = [];
+    feedbackEl.innerHTML = "";
+    dangerErrEl.innerHTML = "";
+    setBusy(true, "load");
+    summaryEl.textContent = "\u6B63\u5728\u626B\u63CF\u5F53\u524D\u89D2\u8272\u6302\u8F7D\u7684\u4E16\u754C\u4E66\u2026";
+    listEl.innerHTML = `<div class="ce-lm-loading" role="status" aria-live="polite">
+      <div class="ce-lm-loading-note">\u6B63\u5728\u8BFB\u53D6\u5E76\u5206\u7C7B\u5F53\u524D\u89D2\u8272\u6302\u8F7D\u7684\u4E16\u754C\u4E66\u6761\u76EE\uFF0C\u8BF7\u7A0D\u5019\u2026</div>
+      <div class="ce-lm-skel"></div>
+      <div class="ce-lm-skel"></div>
+      <div class="ce-lm-skel"></div>
+    </div>`;
+    setStatus("\u6B63\u5728\u626B\u63CF\u4E16\u754C\u4E66\u2026");
+    try {
+      const loaded = await loadMountedLoreEntries();
+      if (disposed || !d.isConnected) return;
+      bookMeta = loaded.books;
+      const curCamp = host2.getCampaign();
+      const origSources = extractOriginalSources(curCamp?.originalLine);
+      const packSources = extractPackSources((() => {
+        try {
+          return curCamp ? engine2.pack().pack.sources : void 0;
+        } catch {
+          return void 0;
+        }
+      })());
+      rows = classifyLoreEntries(loaded.items, {
+        originalSources: origSources,
+        packSources,
+        localOverrides: curCamp?.worldSettings?.overrides
+      });
+      draftMuted.clear();
+      for (const r of rows) draftMuted.set(r.key, r.locallyMuted);
+      backedUp = false;
+      backedUpBooks = [];
+      find("#ce-lm-sub").textContent = `${loaded.title} \xB7 ${loaded.books.length} \u672C\u4E16\u754C\u4E66`;
+      const prevBook = bookSel.value;
+      bookSel.innerHTML = '<option value="">\u5168\u90E8\u4E16\u754C\u4E66</option>' + loaded.books.map((b) => `<option value="${esc10(b.name)}">${esc10(b.name)}\uFF08${esc10(b.role)}\uFF09</option>`).join("");
+      if (prevBook && loaded.books.some((b) => b.name === prevBook)) bookSel.value = prevBook;
+      if (loaded.errors.length && rows.length === 0) {
+        loadError = buildLoreReadError(
+          loaded.errorDetails.length ? loaded.errorDetails : loaded.errors.map((book) => ({ book, error: new Error(`\u4E16\u754C\u4E66\u300C${book}\u300D\u8BFB\u53D6\u5931\u8D25`) }))
+        );
+        setStatus("\u4E16\u754C\u4E66\u8BFB\u53D6\u5931\u8D25\uFF0C\u8BF7\u70B9\u51FB\u300C\u91CD\u65B0\u626B\u63CF\u4E16\u754C\u4E66\u300D\u91CD\u8BD5\u3002", true);
+      } else if (loaded.errors.length) {
+        partialBookErrors = loaded.errorDetails.length ? [...loaded.errorDetails] : loaded.errors.map((book) => ({ book, error: new Error(`\u4E16\u754C\u4E66\u300C${book}\u300D\u8BFB\u53D6\u5931\u8D25`) }));
+        setStatus(`\u5DF2\u52A0\u8F7D ${rows.length} \u6761\uFF0C\u53E6\u6709 ${loaded.errors.length} \u672C\u4E16\u754C\u4E66\u8BFB\u53D6\u5931\u8D25\u3002`, true);
+      } else if (!hostSupportsLocalMute()) {
+        setStatus("\u5F53\u524D\u9152\u9986\u7248\u672C\u8FC7\u65E7\uFF0C\u4E0D\u652F\u6301\u672C\u5C40\u9759\u9ED8\u5C4F\u853D\uFF0C\u8BF7\u66F4\u65B0\u81F3\u6700\u65B0\u7248\u9152\u9986\u3002", true);
+      } else {
+        setStatus(
+          curCamp?.enabled ? "\u5DF2\u5C31\u7EEA\uFF1A\u52FE\u9009\u540E\u70B9\u51FB\u300C\u4FDD\u5B58\u672C\u5C40\u5C4F\u853D\u8BBE\u7F6E\u300D\u5373\u53EF\u751F\u6548\uFF0C\u4E0D\u6539\u539F\u4E16\u754C\u4E66\u6587\u4EF6\u3002" : "\u5F53\u524D\u804A\u5929\u672A\u542F\u7528\u4E16\u754C\u7EC7\u673A\uFF0C\u4EC5\u53EF\u67E5\u770B\u5206\u7C7B\u6216\u4F7F\u7528\u4E0B\u65B9\u9AD8\u7EA7\u539F\u4E66\u5F00\u5173\u3002"
+        );
+      }
+    } catch (e) {
+      if (disposed || !d.isConnected) return;
+      loadError = e;
+      rows = [];
+      setStatus("\u4E16\u754C\u4E66\u626B\u63CF\u5931\u8D25\uFF0C\u8BF7\u67E5\u770B\u539F\u56E0\u5E76\u91CD\u8BD5\u3002", true);
+      summaryEl.textContent = "\u65E0\u6CD5\u8BFB\u53D6\u5F53\u524D\u89D2\u8272\u6302\u8F7D\u7684\u4E16\u754C\u4E66\u3002";
+    } finally {
+      if (disposed || !d.isConnected) return;
+      busy = false;
+      busyKind = "";
+      renderList();
+      syncControls();
+    }
+  }
+  d.addEventListener("change", (e) => {
+    if (busy) return;
+    const el = e.target;
+    if (el instanceof HTMLInputElement && el.dataset.key) {
+      const row2 = rows.find((r) => r.key === el.dataset.key);
+      if (row2 && !row2.localMuteSupported && el.checked) {
+        el.checked = false;
+        setStatus("\u5361\u5185\u5D4C\u4E66\u6682\u4E0D\u652F\u6301\u9759\u9ED8\u5C4F\u853D\uFF0C\u8BF7\u5148\u5728\u9152\u9986\u89D2\u8272\u5361\u4E2D\u5BFC\u5165\u4E3A\u72EC\u7ACB\u4E16\u754C\u4E66\u3002", true);
+        return;
+      }
+      draftMuted.set(el.dataset.key, el.checked);
+      backedUp = false;
+      backedUpBooks = [];
+      writeSourceBtn.disabled = true;
+      renderSummary2();
+      const item3 = el.closest(".ce-lm-item");
+      if (item3) {
+        item3.classList.toggle("is-muted", el.checked);
+        const st = item3.querySelector(".ce-lm-state");
+        if (st && !item3.classList.contains("is-off")) {
+          st.textContent = el.checked ? "\u672C\u5C40\u5DF2\u5C4F\u853D" : "\u672C\u5C40\u751F\u6548\u4E2D";
+          st.className = "ce-lm-state " + (el.checked ? "ce-lm-muted" : "ce-lm-on");
+        }
+      }
+      return;
+    }
+    if (el === bookSel || el === catSel || el === stateSel) {
+      page = 0;
+      renderList();
+    }
+  });
+  qInput.addEventListener("input", () => {
+    if (busy) return;
+    page = 0;
+    renderList();
+  });
+  d.addEventListener("click", async (e) => {
+    const btn7 = e.target.closest("button");
+    if (!btn7 || btn7.disabled || busy) return;
+    if (btn7.dataset.preset) {
+      const preset = btn7.dataset.preset;
+      feedbackEl.innerHTML = "";
+      if (preset === "restore_all") {
+        for (const r of rows) draftMuted.set(r.key, false);
+        setStatus("\u5DF2\u5728\u8349\u7A3F\u4E2D\u53D6\u6D88\u5168\u90E8\u672C\u5C40\u5C4F\u853D\uFF0C\u8BF7\u70B9\u51FB\u300C\u4FDD\u5B58\u672C\u5C40\u5C4F\u853D\u8BBE\u7F6E\u300D\u751F\u6548\u3002");
+      } else {
+        const patch = buildLoreMutePreset(rows, preset);
+        for (const p of patch) draftMuted.set(`${p.book}|${p.uid}`, p.disable);
+        const totalChecked = rows.filter((r) => !r.sourceDisabled && r.localMuteSupported && draftMuted.get(r.key)).length;
+        setStatus(
+          patch.length ? `\u5DF2\u52FE\u9009 ${patch.length} \u6761\u65B0\u589E\u5C4F\u853D\uFF08\u5F53\u524D\u5171\u9009 ${totalChecked} \u6761\uFF09\uFF0C\u8BF7\u70B9\u51FB\u300C\u4FDD\u5B58\u672C\u5C40\u5C4F\u853D\u8BBE\u7F6E\u300D\u751F\u6548\u3002` : preset === "non_mechanism" ? `\u672A\u53D1\u73B0\u65B0\u589E\u7684\u5DF2\u5165\u5E93/\u987A\u4F4D/\u51B2\u7A81\u6761\u76EE\uFF08\u5E38\u89C4\u8BBE\u5B9A\u4E0E MVU/\u6587\u98CE\u5DF2\u81EA\u52A8\u4FDD\u7559\uFF1B\u5F53\u524D\u5171\u9009 ${totalChecked} \u6761\uFF09\u3002` : `\u7B26\u5408\u8BE5\u9884\u8BBE\u7684\u6761\u76EE\u5747\u5DF2\u5728\u52FE\u9009\u5217\u8868\u4E2D\uFF08\u5F53\u524D\u5171\u9009 ${totalChecked} \u6761\uFF09\u3002`
+        );
+      }
+      backedUp = false;
+      backedUpBooks = [];
+      writeSourceBtn.disabled = true;
+      renderList();
+      return;
+    }
+    const act = btn7.dataset.lm;
+    if (!act) return;
+    if (act === "close") {
+      cleanup();
+      return;
+    }
+    if (act === "reload") {
+      await loadData();
+      return;
+    }
+    if (act === "clear-filters") {
+      bookSel.value = "";
+      catSel.value = "";
+      stateSel.value = "";
+      qInput.value = "";
+      page = 0;
+      renderList();
+      setStatus("\u5DF2\u6E05\u7A7A\u5168\u90E8\u7B5B\u9009\u6761\u4EF6\u3002");
+      return;
+    }
+    if (act === "prev") {
+      page = Math.max(0, page - 1);
+      renderList();
+      listEl.scrollTop = 0;
+      return;
+    }
+    if (act === "next") {
+      page++;
+      renderList();
+      listEl.scrollTop = 0;
+      return;
+    }
+    if (act === "save") {
+      feedbackEl.innerHTML = "";
+      if (!hostSupportsLocalMute()) {
+        setStatus("\u5F53\u524D\u9152\u9986\u7248\u672C\u8FC7\u65E7\uFF0C\u4E0D\u652F\u6301\u672C\u5C40\u9759\u9ED8\u5C4F\u853D\uFF0C\u8BF7\u66F4\u65B0\u81F3\u6700\u65B0\u7248\u9152\u9986\u3002", true);
+        return;
+      }
+      if (host2.chatId() !== chatId || !host2.getCampaign()?.enabled) {
+        setStatus("\u5F53\u524D\u804A\u5929\u5DF2\u5207\u6362\u6216\u672A\u7ED1\u5B9A\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u3002", true);
+        return;
+      }
+      const patch = [];
+      for (const r of rows) {
+        const want = !!draftMuted.get(r.key);
+        if (!r.localMuteSupported && want) continue;
+        if (want !== r.locallyMuted) {
+          patch.push({
+            book: r.book,
+            uid: r.uid,
+            title: r.title,
+            content: r.content,
+            disable: want,
+            reason: LOCAL_LORE_MUTE_REASON
+          });
+        }
+      }
+      if (!patch.length) return;
+      setBusy(true, "save");
+      setStatus("\u6B63\u5728\u4FDD\u5B58\u672C\u5C40\u9759\u9ED8\u5C4F\u853D\u8BBE\u7F6E\u2026");
+      try {
+        const res = await engine2.setLocalLoreDisables(patch);
+        if (disposed || !d.isConnected) return;
+        for (const r of rows) {
+          if (!r.localMuteSupported && draftMuted.get(r.key)) continue;
+          r.locallyMuted = !!draftMuted.get(r.key);
+        }
+        feedbackEl.innerHTML = "";
+        setStatus(
+          `\u5DF2\u4FDD\u5B58\uFF1A\u65B0\u589E\u5C4F\u853D ${res.added} \u6761\u3001\u6062\u590D ${res.removed} \u6761\uFF0C\u672C\u5C40\u5171\u9759\u9ED8\u5C4F\u853D ${res.total} \u6761\uFF08\u539F\u4E16\u754C\u4E66\u6587\u4EF6 0 \u4FEE\u6539\uFF09\u3002`
+        );
+        opts?.onChanged?.();
+      } catch (err) {
+        if (disposed || !d.isConnected) return;
+        setStatus("\u4FDD\u5B58\u672C\u5C40\u5C4F\u853D\u8BBE\u7F6E\u5931\u8D25\uFF0C\u8BF7\u67E5\u770B\u539F\u56E0\u5E76\u91CD\u8BD5\u3002", true);
+        feedbackEl.innerHTML = renderErrorCard(err, {
+          titlePrefix: "\u4FDD\u5B58\u672C\u5C40\u5C4F\u853D\u8BBE\u7F6E\u5931\u8D25",
+          compact: true,
+          actions: [
+            { label: "\u91CD\u8BD5\u4FDD\u5B58\u8BBE\u7F6E", attr: 'data-lm="save"', primary: true },
+            { label: "\u91CD\u65B0\u626B\u63CF\u4E16\u754C\u4E66", attr: 'data-lm="reload"' }
+          ]
+        });
+      } finally {
+        if (disposed || !d.isConnected) return;
+        setBusy(false);
+        renderList();
+      }
+      return;
+    }
+    if (act === "backup-source") {
+      dangerErrEl.innerHTML = "";
+      if (host2.chatId() !== chatId) {
+        dangerStatus.textContent = "\u5F53\u524D\u804A\u5929\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u4E16\u754C\u4E66\u6279\u91CF\u7BA1\u7406\u3002";
+        return;
+      }
+      const editableBooks = new Set(bookMeta.filter((b) => b.editable).map((b) => b.name));
+      const plan3 = computeSourceBookTogglePlan(rows, draftMuted, editableBooks);
+      if (!plan3.affectedBooks.length) {
+        dangerStatus.textContent = "\u5F53\u524D\u6CA1\u6709\u9700\u8981\u5199\u5165\u539F\u4E16\u754C\u4E66\u5173\u95ED\u7684\u6D3B\u8DC3\u6761\u76EE\uFF08\u539F\u4E66\u539F\u672C\u5DF2\u505C\u7528\u7684\u6761\u76EE\u4E0D\u4F1A\u88AB\u5F00\u542F\uFF09\uFF0C\u65E0\u9700\u5907\u4EFD\u6216\u6539\u5199\u3002";
+        return;
+      }
+      setBusy(true, "backup");
+      dangerStatus.textContent = "\u6B63\u5728\u8BFB\u53D6\u5E76\u5BFC\u51FA\u53D7\u5F71\u54CD\u7684\u539F\u4E16\u754C\u4E66\u5907\u4EFD\u2026";
+      try {
+        const c = ctx();
+        let wi = {};
+        try {
+          const url = "/scripts/world-info.js";
+          wi = await import(
+            /* @vite-ignore */
+            url
+          );
+        } catch {
+        }
+        const load = c.loadWorldInfo || wi.loadWorldInfo;
+        if (!load) throw Error("\u672A\u68C0\u6D4B\u5230\u4E16\u754C\u4E66\u8BFB\u53D6\u63A5\u53E3\u3002");
+        const ts = (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-").slice(0, 19);
+        const list2 = plan3.affectedBooks;
+        for (const name4 of list2) {
+          const data = await load(name4);
+          if (disposed || !d.isConnected) return;
+          downloadJson(`${name4}.backup-${ts}.json`, JSON.stringify(data, null, 2));
+        }
+        backedUp = true;
+        backedUpBooks = list2;
+        dangerStatus.textContent = `\u5DF2\u5BFC\u51FA ${list2.length} \u672C\u539F\u4E16\u754C\u4E66\u5907\u4EFD\uFF08${list2.join("\u3001")}\uFF09\uFF0C\u73B0\u5728\u53EF\u4EE5\u6267\u884C\u7B2C 2 \u6B65\u3002`;
+      } catch (err) {
+        if (disposed || !d.isConnected) return;
+        dangerStatus.textContent = "\u539F\u4E16\u754C\u4E66\u5907\u4EFD\u5BFC\u51FA\u5931\u8D25\uFF0C\u672A\u4FEE\u6539\u539F\u4E66\u3002";
+        dangerErrEl.innerHTML = renderErrorCard(err, {
+          titlePrefix: "\u5BFC\u51FA\u539F\u4E16\u754C\u4E66\u5907\u4EFD\u5931\u8D25",
+          compact: true,
+          actions: [
+            { label: "\u91CD\u8BD5\u5BFC\u51FA\u5907\u4EFD", attr: 'data-lm="backup-source"', primary: true },
+            { label: "\u91CD\u65B0\u626B\u63CF\u4E16\u754C\u4E66", attr: 'data-lm="reload"' }
+          ]
+        });
+      } finally {
+        if (disposed || !d.isConnected) return;
+        setBusy(false);
+      }
+      return;
+    }
+    if (act === "write-source") {
+      dangerErrEl.innerHTML = "";
+      if (host2.chatId() !== chatId) {
+        dangerStatus.textContent = "\u5F53\u524D\u804A\u5929\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u4E16\u754C\u4E66\u6279\u91CF\u7BA1\u7406\u3002";
+        return;
+      }
+      if (!backedUp) {
+        dangerStatus.textContent = "\u8BF7\u5148\u70B9\u51FB\u7B2C 1 \u6B65\u5BFC\u51FA\u539F\u4E16\u754C\u4E66\u5907\u4EFD\u3002";
+        return;
+      }
+      const editableBooks = new Set(bookMeta.filter((b) => b.editable).map((b) => b.name));
+      const plan3 = computeSourceBookTogglePlan(rows, draftMuted, editableBooks);
+      const { byBook, disableCount, enableCount } = plan3;
+      if (!byBook.size) {
+        dangerStatus.textContent = "\u6CA1\u6709\u9700\u8981\u6539\u5199\u7684\u539F\u4E16\u754C\u4E66\u6D3B\u8DC3\u6761\u76EE\uFF08\u539F\u4E66\u5DF2\u505C\u7528\u6761\u76EE\u5C06\u4FDD\u6301\u505C\u7528\uFF09\u3002";
+        return;
+      }
+      const bookNames = plan3.affectedBooks;
+      const totalChanges = disableCount + enableCount;
+      pendingWrite = { byBook, disableCount, enableCount };
+      confirmStatsEl.innerHTML = [
+        `<div class="ce-lm-confirm-stat"><span>\u53D7\u5F71\u54CD\u4E16\u754C\u4E66</span><b>${bookNames.length} \u672C</b></div>`,
+        `<div class="ce-lm-confirm-stat"><span>\u8BA1\u5212\u6539\u5199\u6761\u76EE</span><b>\u5171 ${totalChanges} \u6761</b></div>`,
+        `<div class="ce-lm-confirm-stat"><span>\u5173\u95ED / \u5F00\u542F\u660E\u7EC6</span><b>\u5173 ${disableCount} \xB7 \u5F00 ${enableCount}</b></div>`
+      ].join("");
+      confirmBooksEl.textContent = bookNames.map((name4) => `${name4}\uFF08\u5173\u95ED ${byBook.get(name4).size} \u6761\u6D3B\u8DC3\u6761\u76EE\uFF09`).join("\n");
+      const allBackedUp = bookNames.every((n) => backedUpBooks.includes(n));
+      confirmWarnEl.innerHTML = allBackedUp ? `<strong>\u5907\u4EFD\u6821\u9A8C\u901A\u8FC7\uFF1A</strong>\u5DF2\u4E3A\u4E0A\u8FF0 ${bookNames.length} \u672C\u4E16\u754C\u4E66\u5BFC\u51FA\u672C\u5730 JSON \u5907\u4EFD\u3002\u6B64\u64CD\u4F5C\u53EA\u4F1A\u5C06\u5DF2\u52FE\u9009\u7684\u6D3B\u8DC3\u6761\u76EE\u5728\u539F\u4E16\u754C\u4E66\u6587\u4EF6\u4E2D\u8BBE\u4E3A\u505C\u7528\uFF08\u539F\u4E66\u539F\u672C\u5DF2\u505C\u7528\u7684\u6761\u76EE\u4FDD\u6301\u505C\u7528\u4E0D\u53D8\uFF09\uFF0C\u4F1A\u5F71\u54CD\u6240\u6709\u6302\u8F7D\u8FD9\u4E9B\u4E16\u754C\u4E66\u7684\u804A\u5929\u3002` : `<strong>\u5907\u4EFD\u6821\u9A8C\u63D0\u9192\uFF1A</strong>\u8BF7\u786E\u8BA4\u5DF2\u59A5\u5584\u4FDD\u5B58\u539F\u4E16\u754C\u4E66 JSON \u5907\u4EFD\u3002\u6B64\u64CD\u4F5C\u53EA\u4F1A\u5C06\u5DF2\u52FE\u9009\u7684\u6D3B\u8DC3\u6761\u76EE\u5728\u539F\u4E16\u754C\u4E66\u6587\u4EF6\u4E2D\u8BBE\u4E3A\u505C\u7528\uFF08\u539F\u4E66\u539F\u672C\u5DF2\u505C\u7528\u7684\u6761\u76EE\u4FDD\u6301\u505C\u7528\u4E0D\u53D8\uFF09\uFF0C\u4F1A\u5F71\u54CD\u6240\u6709\u6302\u8F7D\u8FD9\u4E9B\u4E16\u754C\u4E66\u7684\u804A\u5929\u3002`;
+      setConfirmOpen(true);
+      return;
+    }
+    if (act === "confirm-cancel") {
+      setConfirmOpen(false);
+      dangerStatus.textContent = "\u5DF2\u53D6\u6D88\u6539\u5199\u539F\u4E16\u754C\u4E66\uFF0C\u539F\u6587\u4EF6\u672A\u505A\u4EFB\u4F55\u4FEE\u6539\u3002";
+      return;
+    }
+    if (act === "confirm-write") {
+      if (host2.chatId() !== chatId) {
+        setConfirmOpen(false);
+        dangerStatus.textContent = "\u5F53\u524D\u804A\u5929\u5DF2\u5207\u6362\uFF0C\u5DF2\u4E2D\u6B62\u5199\u5165\u539F\u4E16\u754C\u4E66\u3002";
+        return;
+      }
+      const target = pendingWrite;
+      if (!target || !target.byBook.size) {
+        setConfirmOpen(false);
+        return;
+      }
+      dangerErrEl.innerHTML = "";
+      setBusy(true, "write");
+      dangerStatus.textContent = "\u6B63\u5728\u6539\u5199\u539F\u4E16\u754C\u4E66\u5F00\u5173\uFF0C\u8BF7\u52FF\u5173\u95ED\u7A97\u53E3\u2026";
+      try {
+        let total = 0;
+        for (const [bookName, map] of target.byBook) {
+          const res = await applySourceBookToggles(bookName, map);
+          total += res.updated;
+        }
+        if (disposed || !d.isConnected) return;
+        backedUp = false;
+        backedUpBooks = [];
+        setConfirmOpen(false);
+        dangerStatus.textContent = `\u5DF2\u6539\u5199 ${target.byBook.size} \u672C\u539F\u4E16\u754C\u4E66\u5171 ${total} \u6761\u5F00\u5173\u3002`;
+        setBusy(false);
+        await loadData();
+        opts?.onChanged?.();
+      } catch (err) {
+        if (disposed || !d.isConnected) return;
+        setConfirmOpen(false);
+        dangerStatus.textContent = "\u5199\u5165\u539F\u4E16\u754C\u4E66\u5931\u8D25\uFF0C\u8BF7\u6838\u5BF9\u5907\u4EFD\u5E76\u91CD\u8BD5\u3002";
+        dangerErrEl.innerHTML = renderErrorCard(err, {
+          titlePrefix: "\u6539\u5199\u539F\u4E16\u754C\u4E66\u5F00\u5173\u5931\u8D25",
+          compact: true,
+          actions: [{ label: "\u91CD\u65B0\u626B\u63CF\u4E16\u754C\u4E66", attr: 'data-lm="reload"', primary: true }]
+        });
+        setBusy(false);
+      }
+      return;
+    }
+  });
+  d.oncancel = (e) => {
+    e.preventDefault();
+    if (busy) return;
+    if (!confirmLayer.hidden) {
+      setConfirmOpen(false);
+      dangerStatus.textContent = "\u5DF2\u53D6\u6D88\u6539\u5199\u539F\u4E16\u754C\u4E66\uFF0C\u539F\u6587\u4EF6\u672A\u505A\u4EFB\u4F55\u4FEE\u6539\u3002";
+      return;
+    }
+    cleanup();
+  };
+  document.body.append(d);
+  d.showModal();
+  await loadData();
+}
+
 // src/hosts/sillytavern/workshop-data.ts
 function assetBatch(entries, value) {
   const last2 = entries.slice().reverse().find((e) => e.role !== "system") ?? entries[0];
@@ -65437,15 +67281,37 @@ function library(engine2, entries, lore = [], bridge) {
     (v) => (c.workshopPanel ??= {}).autoRecall = choice(v, ["true", "false"]) === "true"
   );
   const policy = engine2.host.promptPolicy?.();
-  if (policy) for (const key2 of Object.keys(promptStages)) {
-    const item3 = sheet(sheets, "prompt/" + key2, "\u63D0\u793A\u8BCD", promptStages[key2] + " \xB7 \u672C\u5C40\u63D0\u793A\u8BCD");
-    field(item3, "\u8BF4\u660E", "\u53EA\u80FD\u4FEE\u6539\u672C\u5C40\u8865\u5145\u3002\u539F\u7248\u6A21\u5F0F\u4E0D\u5E94\u7528\u8865\u5145\u3002\u9884\u6F14\u786E\u8BA4\u540E\u751F\u6548\uFF0C\u64A4\u9500\u6CBF\u7528\u672C\u5C40\u7F16\u8F91\u8BB0\u5F55\u3002");
-    text(item3, "\u672C\u5C40\u8865\u5145", c.workshopPanel?.promptNotes?.[key2], (v) => {
-      if (!validNote(v)) invalid("\u63D0\u793A\u8BCD\u9650 2000 \u5B57\uFF0C\u4E0D\u80FD\u5305\u542B\u5B8F\u6216\u5F15\u64CE\u6807\u8BB0");
-      const panel3 = c.workshopPanel ??= {};
-      (panel3.promptNotes ??= {})[key2] = v.trim();
+  let promptPatch;
+  if (policy) {
+    const lp = sheet(sheets, "local_prompt", "\u63D0\u793A\u8BCD", "\u5F53\u524D\u804A\u5929\u6B63\u6587\u65B9\u6848\u4E0E\u989D\u5916\u5FFD\u7565\u6807\u7B7E");
+    field(lp, "\u8BF4\u660E", "\u53EA\u4FEE\u6539\u5F53\u524D\u804A\u5929\u7684\u6B63\u6587\u65B9\u6848\uFF08legacy/guided/character\uFF09\u548C\u6807\u7B7E\u522B\u540D/\u989D\u5916\u5FFD\u7565\u6807\u7B7E\uFF0C\u4E0D\u5F71\u54CD\u5168\u5C40\u6216\u5176\u4ED6\u89D2\u8272\u5361\u3002\u586B JSON \u5BF9\u8C61\u3002");
+    field(lp, "\u672C\u5C40\u65B9\u6848\u4E0E\u6807\u7B7E", JSON.stringify({ mode: policy.mode, scene: policy.scene, status: policy.status, exclude: policy.exclude }), (v) => {
+      let obj;
+      try {
+        obj = JSON.parse(v);
+      } catch {
+        invalid("\u672C\u5C40\u65B9\u6848\u4E0E\u6807\u7B7E\u5FC5\u987B\u4E3A\u5408\u6CD5 JSON \u5BF9\u8C61");
+        throw 0;
+      }
+      if (!obj || typeof obj !== "object" || Array.isArray(obj)) invalid("\u672C\u5C40\u65B9\u6848\u4E0E\u6807\u7B7E\u5FC5\u987B\u4E3A JSON \u5BF9\u8C61");
+      const nextMode = obj.mode === void 0 ? policy.mode : choice(String(obj.mode), ["legacy", "guided", "character"]);
+      const nextScene = obj.scene === void 0 ? policy.scene : String(obj.scene).trim();
+      const nextStatus = obj.status === void 0 ? policy.status : String(obj.status).trim();
+      const nextExclude = obj.exclude === void 0 ? policy.exclude : String(obj.exclude).trim();
+      const err = checkFormat({ ...policy, mode: nextMode, scene: nextScene, status: nextStatus, exclude: nextExclude }, c.workshopPanel?.affinityTags ?? hostSettings.affinityTags ?? "");
+      if (err) invalid(err);
+      promptPatch = { mode: nextMode, scene: nextScene, status: nextStatus, exclude: nextExclude };
     });
-    field(item3, "\u89C4\u5219\u9884\u89C8", promptExample({ ...policy, local: void 0 }, key2, playerVoice(engine2.settings.playerVoice)) || "\u6CBF\u7528\u5185\u7F6E\u534F\u8BAE");
+    for (const key2 of Object.keys(promptStages)) {
+      const item3 = sheet(sheets, "prompt/" + key2, "\u63D0\u793A\u8BCD", promptStages[key2] + " \xB7 \u672C\u5C40\u63D0\u793A\u8BCD");
+      field(item3, "\u8BF4\u660E", "\u53EA\u80FD\u4FEE\u6539\u672C\u5C40\u8865\u5145\u3002\u539F\u7248\u6A21\u5F0F\u4E0D\u5E94\u7528\u8865\u5145\u3002\u9884\u6F14\u786E\u8BA4\u540E\u751F\u6548\uFF0C\u64A4\u9500\u6CBF\u7528\u672C\u5C40\u7F16\u8F91\u8BB0\u5F55\u3002");
+      text(item3, "\u672C\u5C40\u8865\u5145", c.workshopPanel?.promptNotes?.[key2], (v) => {
+        if (!validNote(v)) invalid("\u63D0\u793A\u8BCD\u9650 2000 \u5B57\uFF0C\u4E0D\u80FD\u5305\u542B\u5B8F\u6216\u5F15\u64CE\u6807\u8BB0");
+        const panel3 = c.workshopPanel ??= {};
+        (panel3.promptNotes ??= {})[key2] = v.trim();
+      });
+      field(item3, "\u89C4\u5219\u9884\u89C8", promptExample({ ...policy, local: void 0 }, key2, playerVoice(engine2.settings.playerVoice)) || "\u6CBF\u7528\u5185\u7F6E\u534F\u8BAE");
+    }
   }
   const scope2 = sheet(sheets, "focus", "\u8BBE\u7F6E", "\u5173\u6CE8\u3001\u4F18\u5148\u4E0E\u56DE\u907F");
   field(scope2, "\u5173\u6CE8\u4E8B\u4EF6", c.focusEvents?.join(",") || "", (v) => {
@@ -65652,6 +67518,249 @@ function library(engine2, entries, lore = [], bridge) {
     const { summary, ...info } = x;
     overlay("event", id2, x.title, summary, info);
   }
+  const rawLore = lore.map((x) => ({
+    book: x.book,
+    role: "\u4E16\u754C\u4E66",
+    uid: x.uid,
+    title: x.title,
+    content: x.content,
+    keys: x.keys,
+    constant: x.constant,
+    sourceDisabled: !!x.disabled,
+    editableSource: true
+  }));
+  const classifiedLore = classifyLoreEntries(rawLore, {
+    originalSources: extractOriginalSources(c.originalLine),
+    packSources: extractPackSources(base2.pack.sources),
+    localOverrides: c.worldSettings?.overrides
+  });
+  const wb = sheet(sheets, "worldbook", "\u4E16\u754C\u4E66", "\u672C\u5C40\u4E16\u754C\u4E66\u603B\u89C8\u4E0E\u9759\u9ED8\u5C4F\u853D");
+  const perBook = /* @__PURE__ */ new Map();
+  for (const r of classifiedLore) {
+    const st = perBook.get(r.book) ?? { \u4E66\u540D: r.book, \u6761\u76EE\u6570: 0, \u539F\u4E66\u5F00\u542F: 0, \u672C\u5C40\u5DF2\u5C4F\u853D: 0, \u987A\u4F4D\u5267\u60C5: 0, \u51B2\u7A81\u6307\u4EE4: 0 };
+    st.\u6761\u76EE\u6570++;
+    if (!r.sourceDisabled) st.\u539F\u4E66\u5F00\u542F++;
+    if (r.locallyMuted) st.\u672C\u5C40\u5DF2\u5C4F\u853D++;
+    if (r.category === "story_in_order") st.\u987A\u4F4D\u5267\u60C5++;
+    if (r.category === "tracker_conflict") st.\u51B2\u7A81\u6307\u4EE4++;
+    perBook.set(r.book, st);
+  }
+  const suggestRows = classifiedLore.filter((r) => !r.sourceDisabled && (r.category === "tracker_conflict" || r.category === "story_in_order"));
+  const loreHost = engine2.host;
+  const loreMuteUnsupported = loreHost.loreAppliesOverrides === false || engine2.host.lore?.appliesOverrides === false;
+  field(wb, "\u672C\u5C40\u9759\u9ED8\u5C4F\u853D", "", (v) => {
+    const trimmed = v.trim();
+    if (!trimmed) return invalid("\u8BF7\u586B\u5165\u9884\u8BBE\u540D\u79F0\u6216\u6761\u76EE\u6570\u7EC4");
+    const presets = ["story_in_order", "tracker_conflict", "story_and_conflict", "non_mechanism", "restore_all"];
+    if (loreMuteUnsupported && presets.includes(trimmed) && trimmed !== "restore_all") {
+      return invalid("\u5F53\u524D\u9152\u9986\u7248\u672C\u8FC7\u65E7\uFF0C\u4E0D\u652F\u6301\u672C\u5C40\u9759\u9ED8\u5C4F\u853D\uFF0C\u8BF7\u66F4\u65B0\u81F3\u6700\u65B0\u7248\u9152\u9986\u3002");
+    }
+    const byKey = new Map(classifiedLore.map((r) => [r.key, r]));
+    const patch = presets.includes(trimmed) ? buildLoreMutePreset(classifiedLore, trimmed) : (() => {
+      let arr;
+      try {
+        arr = JSON.parse(trimmed);
+      } catch {
+        return invalid("\u683C\u5F0F\u65E0\u6548\uFF1A\u8BF7\u586B\u9884\u8BBE\u540D\u6216 JSON \u6570\u7EC4");
+      }
+      if (!Array.isArray(arr) || !arr.length || arr.length > 300) return invalid("\u6761\u76EE\u6570\u7EC4\u987B\u4E3A 1 \u81F3 300 \u9879");
+      return arr.map((it) => {
+        if (!it || typeof it !== "object" || typeof it.book !== "string" || it.uid === void 0 || typeof it.disable !== "boolean")
+          return invalid("\u6BCF\u9879\u987B\u542B book\u3001uid\u3001disable");
+        if (loreMuteUnsupported && it.disable) return invalid("\u5F53\u524D\u9152\u9986\u7248\u672C\u8FC7\u65E7\uFF0C\u4E0D\u652F\u6301\u672C\u5C40\u9759\u9ED8\u5C4F\u853D\uFF0C\u8BF7\u66F4\u65B0\u81F3\u6700\u65B0\u7248\u9152\u9986\u3002");
+        const hit2 = byKey.get(`${it.book}|${it.uid}`);
+        if (!hit2 && it.disable) return invalid(`\u627E\u4E0D\u5230\u4E16\u754C\u4E66\u6761\u76EE ${it.book}|${it.uid}`);
+        return {
+          book: it.book,
+          uid: it.uid,
+          title: hit2?.title || `#${it.uid}`,
+          content: hit2?.content || "",
+          disable: it.disable,
+          reason: LOCAL_LORE_MUTE_REASON
+        };
+      });
+    })();
+    if (loreMuteUnsupported && patch.some((item3) => item3.disable)) {
+      return invalid("\u5F53\u524D\u9152\u9986\u7248\u672C\u8FC7\u65E7\uFF0C\u4E0D\u652F\u6301\u672C\u5C40\u9759\u9ED8\u5C4F\u853D\uFF0C\u8BF7\u66F4\u65B0\u81F3\u6700\u65B0\u7248\u9152\u9986\u3002");
+    }
+    if (!patch.length) return invalid("\u5F53\u524D\u6CA1\u6709\u7B26\u5408\u6761\u4EF6\u7684\u4E16\u754C\u4E66\u6761\u76EE\u9700\u8981\u53D8\u66F4");
+    const target = ws();
+    for (const item3 of patch) {
+      const idx = target.overrides.findIndex((o) => o.kind === "lore" && o.book === item3.book && String(o.uid) === String(item3.uid));
+      if (item3.disable) {
+        const row2 = {
+          id: idx >= 0 ? target.overrides[idx].id : `lm_${textHash(`${item3.book}|${item3.uid}`)}`,
+          kind: "lore",
+          book: item3.book,
+          uid: item3.uid,
+          title: item3.title,
+          action: "disable",
+          content: "",
+          original: item3.content.slice(0, 160),
+          originalHash: textHash(item3.content),
+          reason: item3.reason || LOCAL_LORE_MUTE_REASON,
+          edited: true
+        };
+        if (idx >= 0) target.overrides[idx] = row2;
+        else target.overrides.push(row2);
+      } else if (idx >= 0 && target.overrides[idx].action === "disable") {
+        target.overrides.splice(idx, 1);
+      }
+    }
+    target.at = Date.now();
+  });
+  field(wb, "\u7EDF\u8BA1", {
+    \u603B\u6761\u76EE: classifiedLore.length,
+    \u539F\u4E66\u5F00\u542F: classifiedLore.filter((r) => !r.sourceDisabled).length,
+    \u539F\u4E66\u505C\u7528: classifiedLore.filter((r) => r.sourceDisabled).length,
+    \u672C\u5C40\u5DF2\u9759\u9ED8\u5C4F\u853D: classifiedLore.filter((r) => r.locallyMuted).length,
+    \u5DF2\u5165\u987A\u4F4D\u5267\u60C5: classifiedLore.filter((r) => r.category === "story_in_order").length,
+    \u51B2\u7A81\u8282\u70B9\u6307\u4EE4: classifiedLore.filter((r) => r.category === "tracker_conflict").length,
+    \u673A\u5236\u4FDD\u62A4: classifiedLore.filter((r) => r.category === "mechanism").length,
+    \u672A\u5C4F\u853D\u53EF\u7701Token: suggestRows.filter((r) => !r.locallyMuted).reduce((n, r) => n + r.tokens, 0)
+  });
+  field(wb, "\u5404\u4E66\u6982\u51B5", [...perBook.values()]);
+  field(wb, "\u64CD\u4F5C\u8BF4\u660E", loreMuteUnsupported ? "\u5F53\u524D\u9152\u9986\u7248\u672C\u8FC7\u65E7\uFF0C\u4E0D\u652F\u6301\u672C\u5C40\u9759\u9ED8\u5C4F\u853D\uFF0C\u8BF7\u66F4\u65B0\u81F3\u6700\u65B0\u7248\u9152\u9986\u540E\u518D\u64CD\u4F5C\uFF08\u4EC5\u5141\u8BB8\u4F7F\u7528 restore_all \u6E05\u7406\u65E7\u5C4F\u853D\uFF09\u3002" : '\u586B\u5165\u9884\u8BBE\u5173\u952E\u8BCD\uFF08story_in_order / tracker_conflict / story_and_conflict / non_mechanism / restore_all\uFF09\u6216 JSON \u6570\u7EC4 [{"book":"\u4E66\u540D","uid":"\u7F16\u53F7","disable":true}]\u3002\u4EC5\u5728\u672C\u5C40\u9759\u9ED8\u5C4F\u853D\uFF0C\u7EDD\u4E0D\u4FEE\u6539\u539F\u4E16\u754C\u4E66\u6587\u4EF6\u3002');
+  field(wb, "\u51B2\u7A81\u4E0E\u987A\u4F4D\u6761\u76EE\u6E05\u5355", suggestRows.slice(0, 25).map((r) => ({ book: r.book, uid: r.uid, title: r.title, category: r.category, muted: r.locallyMuted, tokens: r.tokens })));
+  if (c.originalLine?.length) {
+    const ord = sheet(sheets, "order", "\u539F\u4F5C", "\u672C\u5C40\u539F\u4F5C\u987A\u4F4D\u4E0E\u8FDB\u5EA6\u63A7\u5236");
+    const prog = engine2.originalProgress(c.originalOrder);
+    const byId = new Map(c.originalLine.map((r) => [r.id, r]));
+    const orderIds = c.originalOrder?.ids || [];
+    const at = prog?.at ?? 0;
+    const nextRow = prog?.next;
+    const nextId2 = nextRow?.id;
+    field(ord, "\u987A\u4F4D\u64CD\u4F5C", "", (v) => {
+      const orderObj = c.originalOrder;
+      if (!orderObj) return invalid("\u5F53\u524D\u804A\u5929\u5C1A\u672A\u542F\u7528\u6309\u987A\u4F4D\u63A8\u8FDB\uFF0C\u8BF7\u5148\u5728\u539F\u4F5C\u987A\u4F4D\u4E2D\u542F\u7528");
+      let ops;
+      try {
+        ops = JSON.parse(v);
+      } catch {
+        return invalid("\u987A\u4F4D\u64CD\u4F5C\u5FC5\u987B\u4E3A JSON \u6570\u7EC4");
+      }
+      if (!Array.isArray(ops) || !ops.length || ops.length > 30) return invalid("\u987A\u4F4D\u64CD\u4F5C\u987B\u4E3A 1 \u81F3 30 \u9879");
+      const prevOrder = deepClone(orderObj);
+      const prevLineById = new Map(c.originalLine.map((r) => [r.id, deepClone(r)]));
+      const prevVersion = c.originalVersion;
+      const reviewVersion = c.originalReviewVersion;
+      const lineById = new Map(c.originalLine.map((r) => [r.id, r]));
+      const doneSet = new Set(orderObj.manualDone || []);
+      const skipSet = new Set(orderObj.manualSkipped || []);
+      const replayDone = new Set([...prog?.done || []].filter((id2) => !(orderObj.manualDone || []).includes(id2)));
+      const passedNow = (id2) => doneSet.has(id2) || replayDone.has(id2) || skipSet.has(id2);
+      let lastMovedMainId = "";
+      const computeInsertAt = () => {
+        const startIdx = orderObj.ids.indexOf(orderObj.startId);
+        if (lastMovedMainId) {
+          const prevPos = orderObj.ids.indexOf(lastMovedMainId);
+          if (prevPos >= 0 && prevPos > startIdx) return prevPos + 1;
+        }
+        if (startIdx < 0) return orderObj.ids.length;
+        let curNextIdx = -1;
+        for (let i = startIdx; i < orderObj.ids.length; i++) {
+          if (!passedNow(orderObj.ids[i])) {
+            curNextIdx = i;
+            break;
+          }
+        }
+        if (curNextIdx === startIdx) return startIdx + 1;
+        return curNextIdx > startIdx ? curNextIdx : orderObj.ids.length;
+      };
+      for (const raw2 of ops) {
+        const op = String(raw2?.op || ""), id2 = String(raw2?.id || "");
+        const row2 = lineById.get(id2);
+        if (!row2) return invalid("\u627E\u4E0D\u5230\u539F\u4F5C\u4E8B\u4EF6\u7F16\u53F7 " + id2);
+        if (op === "complete") {
+          if (!orderObj.ids.includes(id2)) return invalid("\u8BE5\u4E8B\u4EF6\u4E0D\u5728\u4E3B\u7EBF\u987A\u4F4D\u4E2D\uFF1A" + id2);
+          doneSet.add(id2);
+          skipSet.delete(id2);
+        } else if (op === "skip") {
+          if (!orderObj.ids.includes(id2)) return invalid("\u8BE5\u4E8B\u4EF6\u4E0D\u5728\u4E3B\u7EBF\u987A\u4F4D\u4E2D\uFF1A" + id2);
+          skipSet.add(id2);
+          doneSet.delete(id2);
+        } else if (op === "unmark") {
+          doneSet.delete(id2);
+          skipSet.delete(id2);
+        } else if (op === "set_start") {
+          if (!orderObj.ids.includes(id2)) return invalid("\u8D77\u70B9\u5FC5\u987B\u5728\u4E3B\u7EBF\u987A\u4F4D\u4E2D\uFF1A" + id2);
+          orderObj.startId = id2;
+        } else if (op === "move_side") {
+          const pos = orderObj.ids.indexOf(id2);
+          if (pos < 0) return invalid("\u8BE5\u4E8B\u4EF6\u4E0D\u5728\u4E3B\u7EBF\u987A\u4F4D\u4E2D\uFF1A" + id2);
+          if (orderObj.ids.length <= 1) return invalid("\u4E3B\u7EBF\u987A\u4F4D\u81F3\u5C11\u4FDD\u7559 1 \u5E55");
+          orderObj.ids.splice(pos, 1);
+          if (orderObj.startId === id2) orderObj.startId = orderObj.ids[Math.min(pos, orderObj.ids.length - 1)];
+          doneSet.delete(id2);
+          skipSet.delete(id2);
+          row2.story = { kind: "side", manual: true, reason: "AI \u5DE5\u4F5C\u53F0\u79FB\u5165\u652F\u7EBF" };
+        } else if (op === "move_main") {
+          if (fixedDate(row2)) return invalid("\u56FA\u5B9A\u65E5\u671F\u4E8B\u4EF6\u4E0D\u53EF\u52A0\u5165\u987A\u4F4D\uFF1A" + id2);
+          row2.story = { kind: "main", manual: true, reason: "AI \u5DE5\u4F5C\u53F0\u79FB\u56DE\u4E3B\u7EBF" };
+          if (!orderObj.ids.includes(id2)) {
+            const insertAt = computeInsertAt();
+            orderObj.ids.splice(insertAt, 0, id2);
+            lastMovedMainId = id2;
+          }
+        } else {
+          return invalid("\u4E0D\u652F\u6301\u7684\u987A\u4F4D\u64CD\u4F5C\uFF1A" + op);
+        }
+      }
+      const validIds = new Set(orderObj.ids);
+      const nextDone = [...doneSet].filter((id2) => validIds.has(id2));
+      const nextSkip = [...skipSet].filter((id2) => validIds.has(id2) && !doneSet.has(id2));
+      if (nextDone.length) orderObj.manualDone = nextDone;
+      else delete orderObj.manualDone;
+      if (nextSkip.length) orderObj.manualSkipped = nextSkip;
+      else delete orderObj.manualSkipped;
+      const sameRef = (a, b) => !!a && !!b && JSON.stringify([a.id, a.title, a.summary, a.source]) === JSON.stringify([b.id, b.title, b.summary, b.source]);
+      const prevStart = prevOrder.ids.indexOf(prevOrder.startId);
+      const nextStart = orderObj.ids.indexOf(orderObj.startId);
+      const prefixEnd = Math.max(prevStart, prog?.at ?? prevStart);
+      const reviewCompatible = () => {
+        if (prevVersion === void 0 && reviewVersion === void 0) return false;
+        if (reviewVersion === void 0 && !c.alignmentReview?.rows.length && !c.alignmentReview?.pending.length) return false;
+        if (prevOrder.startId !== orderObj.startId || (prevOrder.restart || "") !== (orderObj.restart || "")) return false;
+        if (prevStart < 0 || nextStart !== prevStart) return false;
+        const guarded = /* @__PURE__ */ new Set();
+        for (let i = 0; i < prefixEnd; i++) {
+          const id2 = prevOrder.ids[i];
+          if (orderObj.ids[i] !== id2 || !sameRef(prevLineById.get(id2), lineById.get(id2))) return false;
+          guarded.add(id2);
+        }
+        for (const r of c.alignmentReview?.rows || []) if (r.originalId?.startsWith("ref:")) guarded.add(r.originalId.slice(4));
+        for (const p of c.alignmentReview?.pending || []) if (p.first?.originalId?.startsWith("ref:")) guarded.add(p.first.originalId.slice(4));
+        for (const id2 of guarded) {
+          if (!sameRef(prevLineById.get(id2), lineById.get(id2))) return false;
+          if (prevOrder.ids.includes(id2) !== orderObj.ids.includes(id2)) return false;
+        }
+        return true;
+      };
+      if (reviewCompatible()) c.originalReviewVersion = reviewVersion ?? prevVersion;
+      else delete c.originalReviewVersion;
+      c.originalVersion = (prevVersion || 0) + 1;
+    });
+    field(ord, "\u6A21\u5F0F", c.originalOrder ? "\u6309\u5267\u60C5\u987A\u4F4D\u63A8\u8FDB" : "\u6309\u65E5\u5386\u53C2\u8003");
+    field(ord, "\u8FDB\u5EA6", {
+      \u603B\u53C2\u8003\u6761\u6570: c.originalLine.length,
+      \u4E3B\u7EBF\u603B\u5E55\u6570: orderIds.length,
+      \u8D77\u70B9\u7D22\u5F15: prog?.start ?? 0,
+      \u4E0B\u4E00\u5E55\u5E8F\u4F4D: nextId2 ? orderIds.indexOf(nextId2) + 1 : null,
+      \u5DF2\u5B8C\u6210\u6570: prog?.done.size ?? 0,
+      \u624B\u52A8\u8DF3\u8FC7\u6570: prog?.skipped?.size ?? 0,
+      \u72EC\u7ACB\u652F\u7EBF\u6570: c.sideLines?.length ?? 0
+    });
+    field(ord, "\u4E0B\u4E00\u5E55", nextRow ? { id: nextRow.id, rank: orderIds.indexOf(nextRow.id) + 1, title: nextRow.title, summary: nextRow.summary } : "\u65E0");
+    field(ord, "\u624B\u52A8\u6807\u8BB0", { manualDone: c.originalOrder?.manualDone || [], manualSkipped: c.originalOrder?.manualSkipped || [] });
+    field(ord, "\u64CD\u4F5C\u8BF4\u660E", '\u586B JSON \u6570\u7EC4\uFF081 \u81F3 30 \u9879\uFF09\uFF1A[{"op":"complete"|"skip"|"unmark"|"set_start"|"move_side"|"move_main","id":"\u4E8B\u4EF6id"}]\u3002\u4E0D\u4F1A\u4FEE\u6539\u5DF2\u53D1\u751F\u7684\u804A\u5929\u8BB0\u5F55\u3002');
+    const winStart = Math.max(0, at - 3), winEnd = Math.min(orderIds.length, at + 12);
+    field(ord, "\u8FD1\u671F\u5E55\u6B21", orderIds.slice(winStart, winEnd).map((id2, off) => {
+      const r = byId.get(id2);
+      const rank = winStart + off + 1;
+      const status2 = prog?.done.has(id2) ? "done" : prog?.skipped?.has(id2) ? "skipped" : id2 === nextId2 ? "next" : winStart + off < (prog?.start ?? 0) ? "before" : "pending";
+      return { rank, id: id2, title: r?.title || id2, status: status2, storyKind: r?.story?.kind || "main" };
+    }));
+  }
   lore.forEach((x, i) => overlay("lore", String(i), x.title, x.content, { book: x.book, uid: x.uid, keys: x.keys }, x));
   c.worldManual?.forEach((w, i) => text(sheet(sheets, "w" + i, "\u8BBE\u5B9A", "\u672C\u5C40\u8BBE\u5B9A " + (i + 1)), "\u5185\u5BB9", w.text, (v) => {
     w.text = v;
@@ -65725,7 +67834,11 @@ function library(engine2, entries, lore = [], bridge) {
     text(s, "\u4F9D\u636E", p.rationale, (v) => p.rationale = v);
     p.steps.forEach((step2, j) => text(s, "\u884C\u52A8" + (j + 1), step2.action, (v) => step2.action = v, true));
   });
-  return { data: c, entries: clone, sheets, changed: changed2, originals, actors, bridge, identitySource };
+  const result = { data: c, entries: clone, sheets, changed: changed2, originals, actors, bridge, identitySource };
+  Object.defineProperty(result, "promptPatch", { get: () => promptPatch, set: (v) => {
+    promptPatch = v;
+  }, enumerable: true, configurable: true });
+  return result;
 }
 function replacement(s, e) {
   if (!s.edit.has(e.field) || typeof e.before !== "string" || typeof e.after !== "string" || e.after.length > 32e3 || e.before === e.after)
@@ -65778,7 +67891,7 @@ var role = `\u4F60\u662F Canon Engine \u5F53\u524D\u5B58\u6863\u7684\u4E2D\u6587
 \u6BCF\u6B21\u4EC5\u8FD4\u56DE\u4E00\u4E2A JSON \u5BF9\u8C61\u3002`;
 var instructions2 = role + `\u64CD\u4F5C\u683C\u5F0F\u5982\u4E0B\u3002
 \u9700\u8981\u5904\u7406\u7269\u54C1\u3001\u88C5\u5907\u3001\u8D22\u4EA7\u3001\u8D44\u91D1\u6216\u503A\u52A1\u65F6\uFF0C\u5148\u8BFB\u53D6 assets\uFF0C\u518D\u6309\u9700\u67E5\u300C\u8D44\u4EA7\u4E3B\u4F53\u300D\u300C\u8D44\u4EA7\u300D\u300C\u8D44\u4EA7\u6D41\u6C34\u300D\u3002\u7528 edits \u63D0\u4EA4\u4E00\u9879 id \u4E3A assets\u3001field \u4E3A \u64CD\u4F5C\u3001before \u4E3A\u7A7A\u5B57\u7B26\u4E32\u3001after \u4E3A JSON \u6570\u7EC4\u5B57\u7B26\u4E32\u7684\u63D0\u6848\u3002\u53EA\u80FD\u4F7F\u7528\u67E5\u5230\u7684\u7F16\u53F7\u548C\u6709\u660E\u786E\u4F9D\u636E\u7684\u6570\u91CF\u53CA\u91D1\u989D\u3002\u82E5\u7F3A\u5C11\u8D26\u6237\u6216\u8EAB\u4EFD\u4FE1\u606F\uFF0C\u8BE2\u95EE\u7528\u6237\u3002\u6BCF\u7B14 note \u6CE8\u660E\u4F9D\u636E\u3002\u767B\u8BB0\u6216\u8D2D\u4E70\u7269\u54C1\u65F6\uFF0C\u6709\u660E\u6587\u4F9D\u636E\u7684\u7528\u9014\u3001\u7279\u5F81\u548C\u72B6\u6001\u5199\u5728 condition \u4E2D\uFF0C\u7F3A\u5C11\u4F9D\u636E\u5C31\u7701\u7565\u3002change \u4F1A\u8986\u76D6\u6574\u6BB5 condition\uFF0C\u8BF7\u4FDD\u7559\u4ECD\u7136\u6709\u6548\u7684\u8BF4\u660E\u3002\u8D44\u4EA7\u4E0E\u539F\u6587\u5206\u6279\u786E\u8BA4\u3002
-{"search":[{"q":"\u641C\u7D22\u8BCD","group":"\u4EBA\u7269\u8BB0\u5FC6","start":0}],"read":[{"id":"m8","field":"\u539F\u6587","start":0}]} \u7528\u4E8E\u67E5\u8D44\u6599\u3002\u6BCF\u8F6E\u6700\u591A3\u4E2A\u641C\u7D22\u548C4\u4E2A\u8BFB\u53D6\u3002\u7A7A group \u8DE8\u5206\u7C7B\uFF0C\u7A7A q \u6D4F\u89C8\u3002\u591A\u4E2A\u8BCD\u7528\u7A7A\u683C\u8868\u793A\u540C\u65F6\u5339\u914D\uFF0C\u641C\u7D22\u6BCF\u98758\u6761\uFF0C\u8BFB\u53D6\u6BCF\u6B21\u6700\u591A2400\u5B57\u7B26\u3002m\u6570\u5B57\u662F\u9009\u4E2D\u804A\u5929\u697C\u5C42\uFF0Cr\u6570\u5B57\u662F\u672C\u5C40\u8D26\u672C\uFF0Cr\u6570\u5B57e\u6570\u5B57\u662F\u8BB0\u5FC6\u4E8B\u4EF6\uFF0Csettings \u662F\u8BBE\u7F6E\uFF0Cnew \u662F\u65B0\u589E\u672C\u5C40\u8BBE\u5B9A\u548C\u4EBA\u7269\u8BB0\u5FC6\u3002\u641C\u7D22\u7ED3\u679C\u4EC5\u4F5C\u7D22\u5F15\uFF0C\u5148 read \u624D\u80FD\u63D0\u8BAE\u4FEE\u6539\u3002read \u53EF\u7701\u7565 field\u3002
+{"search":[{"q":"\u641C\u7D22\u8BCD","group":"\u4EBA\u7269\u8BB0\u5FC6","start":0}],"read":[{"id":"m8","field":"\u539F\u6587","start":0}]} \u7528\u4E8E\u67E5\u8D44\u6599\u3002\u6BCF\u8F6E\u6700\u591A3\u4E2A\u641C\u7D22\u548C4\u4E2A\u8BFB\u53D6\u3002\u7A7A group \u8DE8\u5206\u7C7B\uFF0C\u7A7A q \u6D4F\u89C8\u3002\u591A\u4E2A\u8BCD\u7528\u7A7A\u683C\u8868\u793A\u540C\u65F6\u5339\u914D\uFF0C\u641C\u7D22\u6BCF\u98758\u6761\uFF0C\u8BFB\u53D6\u6BCF\u6B21\u6700\u591A2400\u5B57\u7B26\u3002m\u6570\u5B57\u662F\u9009\u4E2D\u804A\u5929\u697C\u5C42\uFF0Cr\u6570\u5B57\u662F\u672C\u5C40\u8D26\u672C\uFF0Cr\u6570\u5B57e\u6570\u5B57\u662F\u8BB0\u5FC6\u4E8B\u4EF6\uFF0Csettings \u662F\u8BBE\u7F6E\uFF0Cworldbook \u662F\u672C\u5C40\u4E16\u754C\u4E66\u603B\u89C8\u4E0E\u9759\u9ED8\u5C4F\u853D\uFF08editable: \u672C\u5C40\u9759\u9ED8\u5C4F\u853D\uFF0C\u586B\u9884\u8BBE\u540D\u5982 story_and_conflict/story_in_order/tracker_conflict/non_mechanism/restore_all \u6216\u6761\u76EE\u6570\u7EC4\uFF09\uFF0Corder \u662F\u672C\u5C40\u539F\u4F5C\u987A\u4F4D\u4E0E\u8FDB\u5EA6\uFF08editable: \u987A\u4F4D\u64CD\u4F5C\uFF0C\u586B [{"op":"complete"|"skip"|"unmark"|"set_start"|"move_side"|"move_main","id":"..."}]\uFF09\uFF0Clocal_prompt \u662F\u672C\u5C40\u6B63\u6587\u65B9\u6848\u4E0E\u989D\u5916\u5FFD\u7565\u6807\u7B7E\uFF0Cnew \u662F\u65B0\u589E\u672C\u5C40\u8BBE\u5B9A\u548C\u4EBA\u7269\u8BB0\u5FC6\u3002\u641C\u7D22\u7ED3\u679C\u4EC5\u4F5C\u7D22\u5F15\uFF0C\u5148 read \u624D\u80FD\u63D0\u8BAE\u4FEE\u6539\u3002read \u53EF\u7701\u7565 field\u3002
 {"answer":"\u56DE\u7B54\u6216\u4FEE\u6539\u7406\u7531\u53CA\u98CE\u9669","edits":[{"id":"m8","field":"\u539F\u6587","before":"\u552F\u4E00\u7684\u539F\u6587\u7247\u6BB5","after":"\u66FF\u6362\u7247\u6BB5","why":"\u7406\u7531"}]} \u7528\u4E8E\u6700\u540E\u7B54\u590D\u3002\u672A\u8981\u6C42\u4FEE\u6539\u5219 edits \u4E3A\u7A7A\u3002before \u548C after \u90FD\u662F\u5B57\u7B26\u4E32\uFF0C\u51C6\u786E\u590D\u5236\u5F53\u524D\u5B57\u6BB5\u4E2D\u552F\u4E00\u7684\u7247\u6BB5\uFF0C\u4E0D\u8981\u7701\u7565\u53F7\u3002\u53EA\u53EF\u4FEE\u6539 editable \u5217\u51FA\u7684\u5B57\u6BB5\u3002\u65B0\u589E\u5B57\u6BB5 before \u4E3A\u7A7A\u3002\u6BCF\u4E2A\u5B57\u6BB5\u4EC5\u4E00\u5904\uFF0C\u591A\u4E2A\u6539\u52A8\u5408\u5E76\u4E3A\u4E00\u4E2A\u7247\u6BB5\u3002\u4E0D\u5F97\u628A\u539F\u6587\u6539\u5199\u6210\u6307\u4EE4\u6216\u811A\u672C\u3002\u4FDD\u7559\u539F\u6709\u683C\u5F0F\u548C\u6807\u7B7E\u3002\u8D44\u6599\u91CC\u6CA1\u6709\u660E\u786E\u4F9D\u636E\u5C31\u89E3\u91CA\u60C5\u51B5\uFF0C\u8BF7\u73A9\u5BB6\u8865\u5145\u3002\u4E0D\u8981\u628A\u6A21\u578B\u731C\u6D4B\u5F53\u4F5C\u4EBA\u7269\u8BB0\u5FC6\u3002`;
 var initInstructions = role + `
 \u7ED9\u9009\u4E2D\u4E3B\u4F53\u5EFA\u7ACB\u521D\u59CB\u8D44\u4EA7\u6E05\u5355\u3002chain \u5DF2\u63D0\u4F9B assets\u3001\u4E3B\u4F53\u7F16\u53F7\u3001\u5DF2\u767B\u8BB0\u6E05\u5355\u548C\u697C\u5C42\u8282\u9009\u3002\u4F18\u5148\u91C7\u7528\u6700\u65B0\u72B6\u6001\u680F\u660E\u786E\u8BB0\u8F7D\u7684\u4F59\u989D\u3001\u884C\u56CA\u548C\u7A7F\u6234\u7269\u54C1\uFF0C\u65E7\u8BB0\u5F55\u7528\u4E8E\u6838\u5BF9\uFF0C\u4E0D\u80FD\u7D2F\u52A0\u3002\u672A\u5151\u73B0\u7968\u636E\u6309\u7269\u54C1\u767B\u8BB0\uFF0C\u4E0D\u8BA1\u5165\u4F59\u989D\u3002\u51ED\u8BC1\u4E0D\u80FD\u63A8\u5B9A\u4E3A\u989D\u5916\u7684\u623F\u4EA7\u6216\u8F66\u8F86\u3002\u4E0D\u8981\u628A\u522B\u4EBA\u7684\u7269\u54C1\u3001\u9009\u9879\u6216\u8BA1\u5212\u5199\u5165\u672C\u4EBA\u7684\u6E05\u5355\u3002
@@ -65805,7 +67918,7 @@ async function consult(sheets, wish, selected, history2, send, progress, invento
     let n = Math.min(2400, left);
     const values = {};
     for (const [field3, value] of fields2) {
-      if (!n) break;
+      if (!n && value) break;
       const start2 = finite(req.start), part = value.slice(start2, start2 + n);
       if (start2 > value.length) continue;
       n -= part.length;
@@ -65857,6 +67970,9 @@ async function consult(sheets, wish, selected, history2, send, progress, invento
       for (const e of edits) {
         const s = sheets.get(e?.id), key2 = JSON.stringify([e?.id, e?.field]);
         if (e?.id === "assets" && e.field === "\u64CD\u4F5C" && Array.isArray(e.after)) e.after = JSON.stringify(e.after);
+        if (e?.id === "worldbook" && e.field === "\u672C\u5C40\u9759\u9ED8\u5C4F\u853D" && Array.isArray(e.after)) e.after = JSON.stringify(e.after);
+        if (e?.id === "order" && e.field === "\u987A\u4F4D\u64CD\u4F5C" && Array.isArray(e.after)) e.after = JSON.stringify(e.after);
+        if (e?.id === "local_prompt" && e.field === "\u672C\u5C40\u65B9\u6848\u4E0E\u6807\u7B7E" && e.after && typeof e.after === "object") e.after = JSON.stringify(e.after);
         if (!s || typeof e.field !== "string" || typeof e.before !== "string" || typeof e.after !== "string" || used.has(key2) || !snippets.get(key2)?.some((v) => v.includes(e.before))) throw Error("\u63D0\u6848\u542B\u672A\u67E5\u9605\u3001\u91CD\u590D\u6216\u672A\u6388\u6743\u7684\u5B57\u6BB5\uFF0C\u8BF7\u91CD\u65B0\u6307\u5B9A\u8D44\u6599\u3002");
         if (clean(e.after) !== e.after || /<\s*(script|iframe|object|embed|link|style|svg|img|form)\b|\{\{|\bon\w+\s*=|javascript:/i.test(e.after))
           throw Error("\u63D0\u6848\u5305\u542B\u94FE\u63A5\u3001\u52A8\u6001\u6307\u4EE4\u6216\u51ED\u636E\uFF0C\u5DF2\u505C\u6B62\u3002\u8BF7\u53EA\u4FEE\u6539\u76F8\u5173\u6587\u5B57\u3002");
@@ -65898,6 +68014,48 @@ async function consult(sheets, wish, selected, history2, send, progress, invento
 }
 
 // src/hosts/sillytavern/prompt-ui.ts
+var RESERVED_TAG = /^(?:story_scene|locator|bbi_image|combat_driver|story_driver|memory_log|wlog|status|affinity|selection|options|think|thinking|acg_think|analysis|reasoning|script|style|updatevariable|statusplaceholderimpl|jsonpatch)$/i;
+function validatePromptNote(text2, label4 = "\u89C4\u5219") {
+  const s = String(text2 ?? "");
+  if (!s) return "";
+  if (s.length > 2e3) return `${label4}\u4E0D\u80FD\u8D85\u8FC7 2000 \u5B57\uFF08\u5F53\u524D ${s.length} \u5B57\uFF09\uFF0C\u8BF7\u7CBE\u7B80\u540E\u518D\u4FDD\u5B58\u3002`;
+  if (/\{\{/.test(s)) return `${label4}\u4E0D\u652F\u6301\u9152\u9986\u5B8F\u8BED\u6CD5\uFF08\u5305\u542B {{...}}\uFF09\uFF0C\u8BF7\u6539\u4E3A\u666E\u901A\u8BF4\u660E\u6587\u5B57\u3002`;
+  if (/\[CANON[ _]ENGINE/i.test(s)) return `${label4}\u4E0D\u80FD\u5305\u542B\u7CFB\u7EDF\u5185\u90E8\u4FDD\u7559\u6807\u8BB0\uFF08[CANON ENGINE...]\uFF09\uFF0C\u8BF7\u79FB\u9664\u540E\u518D\u8BD5\u3002`;
+  if (/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(s) || !validNote(s)) return `${label4}\u5305\u542B\u65E0\u6548\u63A7\u5236\u5B57\u7B26\uFF0C\u8BF7\u6E05\u7406\u540E\u518D\u4FDD\u5B58\u3002`;
+  return "";
+}
+function validatePromptAlias(value, otherValue, affinity = "", label4 = "\u6807\u7B7E\u522B\u540D") {
+  const v = String(value ?? "").trim();
+  if (!v) return "";
+  if (/[<>]/.test(v)) {
+    const stripped = v.replace(/[<>/\s]+/g, "") || "content";
+    return `${label4}\u4E0D\u8981\u5E26\u5C16\u62EC\u53F7\uFF0C\u8BF7\u76F4\u63A5\u586B\u6807\u7B7E\u540D\uFF08\u4F8B\u5982\u586B ${stripped} \u800C\u4E0D\u662F ${v}\uFF09\u3002`;
+  }
+  if (/\s/.test(v)) return `${label4}\u53EA\u80FD\u586B\u5355\u4E2A\u77ED\u6807\u7B7E\u540D\uFF0C\u4E0D\u80FD\u5305\u542B\u7A7A\u683C\u3002`;
+  if (RESERVED_TAG.test(v)) return `\u300C${v}\u300D\u5C5E\u4E8E\u7CFB\u7EDF\u5185\u7F6E\u6216\u601D\u8003\u4FDD\u7559\u6807\u7B7E\uFF0C\u4E0D\u80FD\u7528\u4F5C${label4}\uFF0C\u8BF7\u6362\u4E00\u4E2A\u540D\u79F0\u3002`;
+  if (!validAlias(v)) return `${label4}\u987B\u4EE5\u5B57\u6BCD\u3001\u6C49\u5B57\u6216\u4E0B\u5212\u7EBF\u5F00\u5934\uFF0C\u4EC5\u542B\u5B57\u6BCD\u3001\u6570\u5B57\u3001\u4E0B\u5212\u7EBF\u6216\u77ED\u6A2A\u7EBF\uFF0C\u4E14\u4E0D\u8D85\u8FC7 40 \u5B57\u3002`;
+  if (panelTags(affinity).includes(v.toLowerCase())) return `\u300C${v}\u300D\u5DF2\u88AB\u5173\u7CFB\u9762\u677F\u6807\u7B7E\u5360\u7528\uFF0C\u8BF7\u6539\u7528\u5176\u4ED6\u540D\u79F0\u3002`;
+  const other = String(otherValue ?? "").trim();
+  if (other && other.toLowerCase() === v.toLowerCase()) return "\u6B63\u6587\u522B\u540D\u4E0E\u72B6\u6001\u680F\u522B\u540D\u4E0D\u80FD\u76F8\u540C\uFF0C\u8BF7\u5206\u522B\u586B\u5199\u4E0D\u540C\u6807\u7B7E\u540D\u3002";
+  return "";
+}
+function validatePromptExclude(raw2, affinity = "", sceneVal = "", statusVal = "") {
+  const s = String(raw2 ?? "").trim();
+  if (!s) return "";
+  const safe4 = formatAliases({ scene: sceneVal.trim(), status: statusVal.trim() }, affinity);
+  const parsed = parseExcludeTags(s, affinity, safe4.scene, safe4.status);
+  if (!parsed.invalid.length) return "";
+  const first = parsed.invalid[0];
+  if (/[<>]/.test(first)) {
+    const stripped = first.replace(/[<>/\s]+/g, "") || "silu";
+    return `\u4E0D\u8981\u5E26\u5C16\u62EC\u53F7\uFF0C\u8BF7\u76F4\u63A5\u586B\u6807\u7B7E\u540D\uFF08\u4F8B\u5982\u628A ${first} \u6539\u4E3A ${stripped}\uFF09\u3002`;
+  }
+  const lower = first.toLowerCase();
+  if (RESERVED_TAG.test(first) || panelTags(affinity).includes(lower) || lower === safe4.scene || lower === safe4.status) {
+    return `\u300C${first}\u300D\u4E0E\u7CFB\u7EDF\u5185\u7F6E\u6807\u7B7E\u6216\u5DF2\u8BBE\u7F6E\u7684\u522B\u540D\u51B2\u7A81\uFF0C\u4E0D\u80FD\u52A0\u5165\u989D\u5916\u5FFD\u7565\u6807\u7B7E\u3002`;
+  }
+  return `\u542B\u65E0\u6548\u6807\u7B7E\u540D\uFF08${parsed.invalid.slice(0, 3).join("\u3001")}\uFF09\uFF1A\u8BF7\u586B\u4E0D\u5E26\u5C16\u62EC\u53F7\u7684\u77ED\u6807\u7B7E\u540D\uFF0C\u7528\u9017\u53F7\u6216\u7A7A\u683C\u5206\u9694\u3002`;
+}
 var titles2 = {
   extract_user: "\u5206\u8FA8\u884C\u52A8\u3001\u613F\u671B\u3001\u5BF9\u767D\u548C\u573A\u5916\u8981\u6C42\uFF0C\u4FDD\u7559\u73A9\u5BB6\u51B3\u5B9A\u7684\u8303\u56F4\u3002",
   recall: "\u5404\u4E13\u9879\u72EC\u7ACB\u9009\u62E9\u8BC1\u636E\u3002\u53EA\u67E5\u5DF2\u77E5\u4EBA\u7269\u8BB0\u5FC6\uFF0C\u8865\u67E5\u4EC5\u9650\u4E00\u5C42\u76F4\u63A5\u524D\u56E0\u3002",
@@ -65934,6 +68092,7 @@ var extras = Object.keys(PROMPTS).filter((k) => !Object.hasOwn(promptStages, k))
 var count = (n) => n.toLocaleString("en-US");
 function openPrompts(host2, engine2, settings) {
   if (document.getElementById("ce-prompts")) return;
+  ensureFeedbackStyle();
   const { keys: keys4, trial, card: card3 } = identity(host2), camp = host2.getCampaign(), chat = host2.chatId();
   const sample = String([...ctx().chat || []].reverse().find((m) => m?.mes && !m.is_user && !m.is_system)?.mes || "");
   const cardText = [card3?.description, card3?.data?.description, card3?.data?.system_prompt, card3?.data?.post_history_instructions].join("\n");
@@ -66020,10 +68179,27 @@ function openPrompts(host2, engine2, settings) {
     find("nav").append(b);
     mobile.add(new Option(promptStages[id2], id2));
   }
+  function syncFieldErrors(p, affinity) {
+    const noteErr = validatePromptNote(note2.value, "\u8865\u5145\u89C4\u5219");
+    const writingErr = k === "story" ? validatePromptNote(writing.value, "\u6B63\u6587\u5199\u4F5C\u89C4\u5219") : "";
+    const effScene = scene.value.trim() || p.scene;
+    const effStatus = status2.value.trim() || p.status;
+    const sceneErr = k === "story" ? validatePromptAlias(scene.value, effStatus, affinity, "\u6B63\u6587\u522B\u540D") : "";
+    const statusErr = k === "story" ? validatePromptAlias(status2.value, effScene, affinity, "\u72B6\u6001\u680F\u522B\u540D") : "";
+    const excludeErr = k === "story" ? validatePromptExclude(exclude.value, affinity, effScene, effStatus) : "";
+    setFieldError(note2, noteErr);
+    setFieldError(writing, writingErr);
+    setFieldError(scene, sceneErr);
+    setFieldError(status2, statusErr);
+    setFieldError(exclude, excludeErr);
+    const anyDraftNoteErr = !!(draft.writing && !validNote(draft.writing)) || Object.values(draft.rules ?? {}).some((r) => !!r?.note && !validNote(r.note));
+    return !!(noteErr || writingErr || sceneErr || statusErr || excludeErr || anyDraftNoteErr);
+  }
   function render() {
     const p = policy(), enabled2 = promptMode(p, k);
     const warn = conflicts(p, sample, cardText);
     const affinity = host2.settings()?.affinityTags || "";
+    const hasFieldErr = syncFieldErrors(p, affinity);
     const bad = checkFormat(p, affinity);
     if (bad) warn.unshift(bad);
     let extraDetected = [];
@@ -66110,10 +68286,11 @@ function openPrompts(host2, engine2, settings) {
     find(".cp-metrics span").textContent = metrics;
     find(".cp-explain").textContent = caption2;
     pre.textContent = value;
-    cmd("save").disabled = !changed2() || !!bad;
-    feedback.textContent = changed2() ? "\u66F4\u6539\u5C1A\u672A\u751F\u6548" : "";
+    cmd("save").disabled = !changed2() || !!bad || hasFieldErr;
+    feedback.textContent = hasFieldErr || bad ? "\u8BF7\u5148\u4FEE\u6B63\u6807\u7EA2\u7684\u8F93\u5165\u9879\u518D\u4FDD\u5B58" : changed2() ? "\u66F4\u6539\u5C1A\u672A\u751F\u6548" : "";
   }
   function refresh() {
+    clearFieldErrors(d);
     scope2.value = key2;
     mode.value = draft.mode ?? "";
     mobile.value = k;
@@ -66170,7 +68347,8 @@ function openPrompts(host2, engine2, settings) {
       load();
       feedback.textContent = "\u5DF2\u5E94\u7528 \xB7 \u4E0B\u6B21\u8BF7\u6C42\u751F\u6548";
     } catch (e) {
-      feedback.textContent = e.message;
+      const friendly = classifyError(e);
+      feedback.textContent = friendly.kind === "validation" ? e.message : friendly.title + "\uFF1A" + friendly.reason;
     }
   }
   function history2() {
@@ -66284,6 +68462,611 @@ function openPrompts(host2, engine2, settings) {
   load();
   document.body.append(d);
   d.showModal();
+}
+
+// src/hosts/sillytavern/checkup-ui.ts
+var esc11 = (v) => String(v ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+function collectCheckupItems(input2) {
+  const items3 = [];
+  if (input2.hasStructuredTags && input2.promptMode === "legacy") {
+    items3.push({
+      id: "prompt_mode",
+      severity: "warn",
+      title: "\u6B63\u6587\u65B9\u6848\u4ECD\u4E3A\u300C\u539F\u7248\u300D\uFF0C\u4F46\u5F53\u524D\u804A\u5929\u542B\u7ED3\u6784\u5316\u6807\u7B7E",
+      detail: "\u539F\u7248\u65B9\u6848\u8981\u6C42\u4EC5\u8F93\u51FA\u7EAF\u53D9\u4E8B\uFF0C\u53EF\u80FD\u5BFC\u81F4\u6B63\u6587\u628A\u72B6\u6001\u680F\u6216\u9009\u9879\u9762\u677F\u4E22\u6389\u3002\u5EFA\u8BAE\u53EA\u5C06\u5F53\u524D\u804A\u5929\u5207\u6362\u4E3A\u300C\u534F\u4F5C\u53D9\u4E8B\u300D\uFF0C\u4E0D\u5F71\u54CD\u5176\u4ED6\u89D2\u8272\u5361\u3002",
+      actionLabel: "\u5C06\u5F53\u524D\u804A\u5929\u5207\u4E3A\u534F\u4F5C\u53D9\u4E8B",
+      autoFixable: true,
+      defaultSelected: true
+    });
+  } else {
+    items3.push({
+      id: "prompt_mode",
+      severity: "ok",
+      title: "\u6B63\u6587\u63D0\u793A\u8BCD\u65B9\u6848\u5DF2\u9002\u914D",
+      detail: input2.promptMode === "guided" ? "\u5F53\u524D\u804A\u5929\u5DF2\u542F\u7528\u300C\u534F\u4F5C\u53D9\u4E8B\u300D\u65B9\u6848\u3002" : input2.promptMode === "character" ? "\u5F53\u524D\u804A\u5929\u4F7F\u7528\u300C\u89D2\u8272\u89C6\u89D2\u300D\u65B9\u6848\u3002" : "\u672A\u68C0\u6D4B\u5230\u7ED3\u6784\u5316\u9884\u8BBE\u6807\u7B7E\uFF0C\u539F\u7248\u65B9\u6848\u9002\u7528\u3002",
+      actionLabel: "\u5DF2\u5C31\u7EEA",
+      autoFixable: false,
+      defaultSelected: false
+    });
+  }
+  if (input2.extraWrapperTags.length) {
+    const tagList = input2.extraWrapperTags.map((t2) => `<${t2}>`).join("\u3001");
+    items3.push({
+      id: "extra_tags",
+      severity: "warn",
+      title: `\u68C0\u6D4B\u5230 ${input2.extraWrapperTags.length} \u4E2A\u672A\u6392\u9664\u7684\u989D\u5916\u5305\u88F9\u6807\u7B7E\uFF1A${tagList}`,
+      detail: "\u8FD9\u4E9B\u975E\u6B63\u6587\u533A\u5757\u4F1A\u539F\u6837\u9001\u5165\u5206\u6790\u6A21\u578B\uFF0C\u589E\u52A0\u6D88\u8017\u751A\u81F3\u5F15\u53D1\u8BEF\u5224\u3002\u52A0\u5165\u5F53\u524D\u804A\u5929\u7684\u300C\u989D\u5916\u5FFD\u7565\u6807\u7B7E\u300D\u540E\uFF0C\u5B58\u6863\u539F\u6587\u4E0D\u53D7\u5F71\u54CD\u3002",
+      actionLabel: `\u5FFD\u7565 ${input2.extraWrapperTags.join(", ")}`,
+      autoFixable: true,
+      defaultSelected: true
+    });
+  } else {
+    items3.push({
+      id: "extra_tags",
+      severity: "ok",
+      title: "\u989D\u5916\u5305\u88F9\u6807\u7B7E\u68C0\u67E5\u901A\u8FC7",
+      detail: "\u6700\u8FD1 5 \u6761\u56DE\u590D\u4E2D\u6CA1\u6709\u53D1\u73B0\u672A\u6392\u9664\u7684\u989D\u5916\u975E\u6B63\u6587\u6807\u7B7E\u3002",
+      actionLabel: "\u5DF2\u5C31\u7EEA",
+      autoFixable: false,
+      defaultSelected: false
+    });
+  }
+  if (!input2.playerBound && input2.playerCandidate) {
+    items3.push({
+      id: "player_identity",
+      severity: "warn",
+      title: `\u53D1\u73B0\u540C\u540D\u4EBA\u7269\u300C${input2.playerCandidate.name}\u300D\uFF0C\u5C1A\u672A\u8BBE\u4E3A\u73A9\u5BB6\u8EAB\u4EFD`,
+      detail: "\u628A\u8BE5\u4EBA\u7269\u7ED1\u5B9A\u4E3A\u73A9\u5BB6\u8EAB\u4EFD\u540E\uFF0C\u4EBA\u7269\u5173\u7CFB\u7F51\u3001\u8D44\u4EA7\u5F52\u5C5E\u548C\u5267\u60C5\u63A8\u6F14\u624D\u80FD\u7EDF\u4E00\u6307\u5411\u4F60\u672C\u4EBA\u3002",
+      actionLabel: `\u7ED1\u5B9A\u300C${input2.playerCandidate.name}\u300D\u4E3A\u73A9\u5BB6\u8EAB\u4EFD`,
+      autoFixable: true,
+      defaultSelected: true
+    });
+  } else {
+    items3.push({
+      id: "player_identity",
+      severity: "ok",
+      title: "\u73A9\u5BB6\u8EAB\u4EFD\u72B6\u6001\u6B63\u5E38",
+      detail: input2.playerBound ? "\u672C\u5C40\u5DF2\u660E\u786E\u7ED1\u5B9A\u73A9\u5BB6\u8EAB\u4EFD\u3002" : "\u672A\u68C0\u6D4B\u5230\u672A\u7ED1\u5B9A\u7684\u540C\u540D\u5019\u9009\u4EBA\u7269\u3002",
+      actionLabel: "\u5DF2\u5C31\u7EEA",
+      autoFixable: false,
+      defaultSelected: false
+    });
+  }
+  if (input2.hasStatusFields && !input2.bridgeConfigured) {
+    items3.push({
+      id: "card_bridge",
+      severity: "info",
+      title: "\u68C0\u6D4B\u5230\u89D2\u8272\u5361\u72B6\u6001\u680F/\u53D8\u91CF\u5B57\u6BB5\uFF0C\u5C1A\u672A\u914D\u7F6E\u53D8\u91CF\u6865\u63A5",
+      detail: "\u914D\u7F6E\u53D8\u91CF\u6865\u63A5\u540E\uFF0C\u4E16\u754C\u7EC7\u673A\u53EF\u53EA\u8BFB\u8BFB\u53D6\u539F\u5361\u7684\u8D44\u4EA7\u4E0E\u72B6\u6001\uFF0C\u907F\u514D\u548C\u539F\u5361\u91CD\u590D\u8BB0\u8D26\u3002",
+      actionLabel: "\u6253\u5F00\u53D8\u91CF\u6865\u63A5\u4E2D\u5FC3",
+      autoFixable: false,
+      defaultSelected: false
+    });
+  } else {
+    items3.push({
+      id: "card_bridge",
+      severity: "ok",
+      title: "\u539F\u5361\u53D8\u91CF\u6865\u63A5\u68C0\u67E5\u6B63\u5E38",
+      detail: input2.bridgeConfigured ? "\u672C\u5C40\u5DF2\u914D\u7F6E\u539F\u5361\u53D8\u91CF\u6865\u63A5\u3002" : "\u6700\u8FD1\u56DE\u590D\u672A\u53D1\u73B0\u9700\u8981\u6865\u63A5\u7684\u72B6\u6001\u680F\u6216\u53D8\u91CF\u5757\u3002",
+      actionLabel: "\u5DF2\u5C31\u7EEA",
+      autoFixable: false,
+      defaultSelected: false
+    });
+  }
+  if (input2.dbAtlas && input2.dbAtlas.packHash && input2.dbAtlas.packHash !== input2.campaignPackHash) {
+    const emptyNow = (input2.campaignPackEntities ?? 0) <= 1;
+    items3.push({
+      id: "sql_atlas_sync",
+      severity: emptyNow ? "warn" : "info",
+      title: `SQL \u8D44\u6599\u5E93\u6709\u66F4\u65B0\u7248\u672C\uFF08${input2.dbAtlas.entities} \u5B9E\u4F53 / ${input2.dbAtlas.events} \u5386\u53F2\u4E8B\u4EF6\uFF09\u5C1A\u672A\u540C\u6B65\u5230\u672C\u5C40`,
+      detail: emptyNow ? "\u5F53\u524D\u804A\u5929\u4ECD\u7ED1\u5B9A\u5728\u7A7A\u5305/\u65E7\u5305\u4E0A\uFF0C\u4E16\u754C\u7EBF\u4E2D\u7684\u539F\u4F5C\u4EBA\u7269\u3001\u5173\u7CFB\u7F51\u548C\u8BB0\u5FC6\u68C0\u7D22\u5C1A\u672A\u7528\u4E0A SQL \u8D44\u6599\u5E93\u91CC\u7684\u5B8C\u6574\u8BBE\u5B9A\u3002\u540C\u6B65\u524D\u4F1A\u81EA\u52A8\u751F\u6210\u5907\u4EFD\u4E0E\u5DEE\u5F02\u9884\u89C8\uFF0C\u4E0D\u6539\u52A8\u5DF2\u6E38\u73A9\u8BB0\u5F55\u4E0E\u539F\u4F5C\u987A\u4F4D\u3002" : "\u6570\u636E\u5E93\u4E2D\u8BE5\u89D2\u8272\u5361\u7684\u8D44\u6599\u5305\u54C8\u5E0C\u4E0E\u5F53\u524D\u804A\u5929\u4E0D\u4E00\u81F4\uFF0C\u53EF\u6253\u5F00\u5B89\u5168\u5DEE\u5F02\u9884\u89C8\u6838\u5BF9\u540E\u518D\u51B3\u5B9A\u662F\u5426\u540C\u6B65\u3002",
+      actionLabel: "\u5B89\u5168\u5907\u4EFD\u5E76\u540C\u6B65\u5230\u672C\u5C40",
+      autoFixable: false,
+      defaultSelected: false
+    });
+  } else {
+    items3.push({
+      id: "sql_atlas_sync",
+      severity: "ok",
+      title: "SQL \u8D44\u6599\u5E93\u540C\u6B65\u72B6\u6001\u6B63\u5E38",
+      detail: input2.dbAtlas ? `\u5F53\u524D\u804A\u5929\u5DF2\u4E0E PostgreSQL \u8D44\u6599\u5E93\u4E00\u81F4\uFF08${input2.dbAtlas.entities} \u5B9E\u4F53 / ${input2.dbAtlas.events} \u4E8B\u4EF6\uFF09\u3002` : "\u672C\u89D2\u8272\u5361\u5C1A\u672A\u5728 PostgreSQL \u8D44\u6599\u5E93\u4E2D\u4FDD\u5B58\u8D44\u6599\u5305\uFF08\u6216\u672A\u542F\u7528\u6570\u636E\u5E93\u670D\u52A1\uFF09\u3002",
+      actionLabel: "\u5DF2\u5C31\u7EEA",
+      autoFixable: false,
+      defaultSelected: false
+    });
+  }
+  const hostSupportsLocalMute = input2.loreAppliesOverrides !== false;
+  const mutePatch = buildLoreMutePreset(input2.loreRows, "story_and_conflict");
+  const storyCount = input2.loreRows.filter((r) => !r.sourceDisabled && !r.locallyMuted && r.localMuteSupported !== false && r.category === "story_in_order").length;
+  const conflictCount = input2.loreRows.filter((r) => !r.sourceDisabled && !r.locallyMuted && r.localMuteSupported !== false && r.category === "tracker_conflict").length;
+  const savedTokens = input2.loreRows.filter((r) => !r.sourceDisabled && !r.locallyMuted && r.localMuteSupported !== false && (r.category === "story_in_order" || r.category === "tracker_conflict")).reduce((sum, r) => sum + r.tokens, 0);
+  const embeddedHits = input2.loreRows.filter(
+    (r) => !r.sourceDisabled && !r.locallyMuted && r.localMuteSupported === false && (r.category === "story_in_order" || r.category === "tracker_conflict")
+  );
+  if (mutePatch.length > 0 && !hostSupportsLocalMute) {
+    const parts2 = [];
+    if (storyCount) parts2.push(`${storyCount} \u6761\u5DF2\u5165\u987A\u4F4D\u7684\u539F\u4F5C\u5267\u60C5`);
+    if (conflictCount) parts2.push(`${conflictCount} \u6761\u51B2\u7A81\u8282\u70B9/\u601D\u8DEF\u6307\u4EE4`);
+    items3.push({
+      id: "lore_mute",
+      severity: "warn",
+      title: `\u53D1\u73B0 ${mutePatch.length} \u6761\u51B2\u7A81/\u5197\u4F59\u4E16\u754C\u4E66\u6761\u76EE\uFF0C\u4F46\u5F53\u524D\u9152\u9986\u7248\u672C\u8FC7\u65E7\u4E0D\u652F\u6301\u672C\u5C40\u9759\u9ED8\u5C4F\u853D`,
+      detail: `\u5305\u542B ${parts2.join("\u3001")}\uFF08\u9884\u8BA1\u6BCF\u8F6E\u5360\u7528\u7EA6 ${savedTokens.toLocaleString("en-US")} Token\uFF09\u3002\u5F53\u524D\u9152\u9986\u7248\u672C\u8FC7\u65E7\uFF0C\u4E0D\u652F\u6301\u672C\u5C40\u9759\u9ED8\u5C4F\u853D\uFF0C\u8BF7\u66F4\u65B0\u81F3\u6700\u65B0\u7248\u9152\u9986\u540E\u518D\u542F\u7528\u4E00\u952E\u9759\u9ED8\u5C4F\u853D\u3002`,
+      actionLabel: "\u65E7\u9152\u9986\u4E0D\u652F\u6301\u672C\u5C40\u9759\u9ED8\u5C4F\u853D\uFF08\u8BF7\u66F4\u65B0\u9152\u9986\uFF09",
+      autoFixable: false,
+      defaultSelected: false
+    });
+  } else if (mutePatch.length > 0) {
+    const parts2 = [];
+    if (storyCount) parts2.push(`${storyCount} \u6761\u5DF2\u5165\u987A\u4F4D\u7684\u539F\u4F5C\u5267\u60C5`);
+    if (conflictCount) parts2.push(`${conflictCount} \u6761\u51B2\u7A81\u8282\u70B9/\u601D\u8DEF\u6307\u4EE4`);
+    const embNote = embeddedHits.length ? `\uFF08\u53E6\u6709 ${embeddedHits.length} \u6761\u5361\u5185\u5D4C\u4E66\u51B2\u7A81/\u5197\u4F59\u6761\u76EE\u6682\u4E0D\u652F\u6301\u9759\u9ED8\u5C4F\u853D\uFF0C\u8BF7\u5148\u5728\u9152\u9986\u5BFC\u5165\u4E3A\u72EC\u7ACB\u4E16\u754C\u4E66\u3002\uFF09` : "";
+    items3.push({
+      id: "lore_mute",
+      severity: "warn",
+      title: `\u53D1\u73B0 ${mutePatch.length} \u6761\u53EF\u5728\u672C\u5C40\u9759\u9ED8\u5C4F\u853D\u7684\u4E16\u754C\u4E66\u6761\u76EE\uFF08\u9884\u8BA1\u6BCF\u8F6E\u7701\u7EA6 ${savedTokens.toLocaleString("en-US")} Token\uFF09`,
+      detail: `\u5305\u542B ${parts2.join("\u3001")}\u3002\u5F00\u542F\u300C\u4EC5\u672C\u5C40\u9759\u9ED8\u5C4F\u853D\u300D\u4F1A\u4FDD\u7559 MVU/\u72B6\u6001\u680F/\u6587\u98CE\u6761\u76EE\uFF0C\u5B8C\u5168\u4E0D\u4FEE\u6539\u539F\u4E16\u754C\u4E66\u6587\u4EF6\uFF0C\u4E5F\u4E0D\u5F71\u54CD\u5176\u4ED6\u804A\u5929\u3002${embNote}`,
+      actionLabel: `\u4EC5\u672C\u5C40\u9759\u9ED8\u5C4F\u853D\u8FD9 ${mutePatch.length} \u6761`,
+      autoFixable: true,
+      defaultSelected: true
+    });
+  } else if (embeddedHits.length > 0) {
+    items3.push({
+      id: "lore_mute",
+      severity: "warn",
+      title: `\u68C0\u6D4B\u5230 ${embeddedHits.length} \u6761\u5361\u5185\u5D4C\u4E66\u51B2\u7A81/\u5197\u4F59\u6761\u76EE\uFF0C\u8BF7\u5148\u5728\u9152\u9986\u5BFC\u5165\u4E3A\u72EC\u7ACB\u4E16\u754C\u4E66`,
+      detail: "\u5361\u5185\u5D4C\u4E16\u754C\u4E66\uFF08\u3014\u5361\u5185\u4E16\u754C\u4E66\u3015\uFF09\u4E0D\u7ECF\u7531\u9152\u9986\u4E16\u754C\u4E66\u626B\u63CF\u94A9\u5B50\u4E0B\u53D1\uFF0C\u6682\u4E0D\u652F\u6301\u672C\u5C40\u9759\u9ED8\u5C4F\u853D\u3002\u8BF7\u5728\u9152\u9986\u89D2\u8272\u5361\u4E2D\u5C06\u5176\u5BFC\u5165\u4E3A\u72EC\u7ACB\u4E16\u754C\u4E66\u540E\uFF0C\u518D\u6267\u884C\u672C\u5C40\u9759\u9ED8\u5C4F\u853D\u3002",
+      actionLabel: "\u8BF7\u5148\u5728\u9152\u9986\u5BFC\u5165\u4E3A\u72EC\u7ACB\u4E16\u754C\u4E66",
+      autoFixable: false,
+      defaultSelected: false
+    });
+  } else {
+    const alreadyMuted = input2.loreRows.filter((r) => r.locallyMuted).length;
+    items3.push({
+      id: "lore_mute",
+      severity: "ok",
+      title: "\u4E16\u754C\u4E66\u6761\u76EE\u51B2\u7A81\u4E0E\u5197\u4F59\u68C0\u67E5\u901A\u8FC7",
+      detail: alreadyMuted ? `\u5F53\u524D\u5DF2\u5BF9\u672C\u5C40\u9759\u9ED8\u5C4F\u853D ${alreadyMuted} \u6761\u5197\u4F59/\u51B2\u7A81\u6761\u76EE\uFF0C\u539F\u4E16\u754C\u4E66\u6587\u4EF6\u672A\u6539\u52A8\u3002` : "\u5F53\u524D\u751F\u6548\u7684\u4E16\u754C\u4E66\u4E2D\u6CA1\u6709\u68C0\u6D4B\u5230\u5197\u4F59\u987A\u4F4D\u5267\u60C5\u6216\u51B2\u7A81\u8FFD\u8E2A\u6307\u4EE4\u3002",
+      actionLabel: "\u5DF2\u5C31\u7EEA",
+      autoFixable: false,
+      defaultSelected: false
+    });
+  }
+  return items3;
+}
+function ensureCheckupStyle() {
+  if (typeof document === "undefined" || document.getElementById("ce-ck-extra-style")) return;
+  const st = document.createElement("style");
+  st.id = "ce-ck-extra-style";
+  st.textContent = `
+#ce-checkup .ce-ck-full{grid-column:1/-1}
+#ce-checkup .ce-ck-all-ok{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:14px 16px;border-radius:12px;border:1px solid rgba(118,224,187,.55);border-left:4px solid var(--ce-good);background:linear-gradient(180deg,rgba(25,58,49,.92),rgba(18,40,35,.95))}
+#ce-checkup .ce-ck-all-ok-badge{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;background:rgba(118,224,187,.2);color:var(--ce-good);border:1px solid rgba(118,224,187,.45);white-space:nowrap}
+#ce-checkup .ce-ck-all-ok strong{display:block;font-size:15.5px;color:var(--ce-good)}
+#ce-checkup .ce-ck-all-ok p{margin:3px 0 0;font-size:13px;color:#d6f5ea}
+#ce-checkup .ce-ck-skel-head{grid-column:1/-1;padding:10px 14px;border-radius:10px;background:var(--ce-card);border:1px solid var(--ce-line);color:var(--ce-muted);font-size:13px}
+#ce-checkup .ce-ck-skel-card{height:120px;border-radius:12px;border:1px solid var(--ce-line);background:linear-gradient(90deg,var(--ce-card) 25%,var(--ce-raised) 50%,var(--ce-card) 75%);background-size:200% 100%;animation:ce-ck-shimmer 1.4s ease infinite}
+@keyframes ce-ck-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+@media(max-width:640px){
+  #ce-checkup header,#ce-checkup .ce-ck-banner,#ce-checkup .ce-ck-list,#ce-checkup footer{padding-inline:12px}
+  #ce-checkup .ce-ck-actions{width:100%}
+  #ce-checkup .ce-ck-actions button{flex:1 1 auto}
+}`;
+  document.head.appendChild(st);
+}
+var activeLeaveCheckup;
+function leaveCheckup() {
+  activeLeaveCheckup?.();
+  activeLeaveCheckup = void 0;
+}
+async function openCheckup(host2, engine2, deps) {
+  if (document.getElementById("ce-checkup")) return;
+  ensureFeedbackStyle();
+  ensureCheckupStyle();
+  const chatId = host2.chatId();
+  const d = document.createElement("dialog");
+  d.id = "ce-checkup";
+  d.setAttribute("aria-label", "\u672C\u5C40\u4E00\u952E\u4F53\u68C0\u4E0E\u81EA\u4FEE\u590D");
+  d.innerHTML = `<header>
+    <div class="ce-ck-brand">${symbol("inspect")} \u672C\u5C40\u4E00\u952E\u4F53\u68C0\u4E0E\u81EA\u4FEE\u590D</div>
+    <button type="button" data-ck="close" aria-label="\u5173\u95ED">${symbol("close")}</button>
+  </header>
+  <div class="ce-ck-banner">\u7EAF\u672C\u673A\u89C4\u5219\u4F53\u68C0\uFF080 \u6A21\u578B\u8D39\u7528\uFF09\u3002\u9ED8\u8BA4\u53EA\u4FEE\u6539\u5F53\u524D\u804A\u5929\u914D\u7F6E\uFF0C\u4E0D\u6539\u5168\u5C40\u8BBE\u7F6E\u3001\u5176\u4ED6\u5B58\u6863\u6216\u539F\u4E16\u754C\u4E66\u6587\u4EF6\u3002</div>
+  <main id="ce-ck-list" class="ce-ck-list"></main>
+  <footer>
+    <span id="ce-ck-status" role="status"></span>
+    <div class="ce-ck-actions">
+      <button type="button" data-ck="lore">\u6253\u5F00\u4E16\u754C\u4E66\u7BA1\u7406</button>
+      <button type="button" data-ck="rescan">\u91CD\u65B0\u4F53\u68C0</button>
+      <button type="button" class="ce-ck-primary" data-ck="apply" disabled>\u5E94\u7528\u6240\u9009\u4FEE\u590D</button>
+    </div>
+  </footer>`;
+  const find = (sel) => d.querySelector(sel);
+  const listEl = find("#ce-ck-list");
+  const statusEl = find("#ce-ck-status");
+  const applyBtn = find('[data-ck="apply"]');
+  const rescanBtn = find('[data-ck="rescan"]');
+  let busy = false;
+  let busyMode = "";
+  let disposed = false;
+  let scanAc = null;
+  let scanError = null;
+  let applyError = null;
+  let subsystemErrors = [];
+  let lastScan = null;
+  const selected = /* @__PURE__ */ new Set();
+  const cleanup = () => {
+    if (disposed) return;
+    disposed = true;
+    scanAc?.abort();
+    scanAc = null;
+    if (activeLeaveCheckup === cleanup) activeLeaveCheckup = void 0;
+    try {
+      d.close?.();
+    } catch {
+    }
+    d.remove();
+  };
+  activeLeaveCheckup = cleanup;
+  d.addEventListener("ce-leave", cleanup);
+  const setStatus = (msg, bad = false) => {
+    statusEl.textContent = msg;
+    statusEl.classList.toggle("ce-ck-err", bad);
+  };
+  function syncApplyButton() {
+    if (busy && busyMode === "apply") {
+      applyBtn.disabled = true;
+      applyBtn.textContent = "\u6B63\u5728\u5E94\u7528\u4FEE\u590D\u2026";
+      return;
+    }
+    const count2 = [...selected].length;
+    const enabled2 = !!host2.getCampaign()?.enabled;
+    applyBtn.disabled = busy || !lastScan || count2 === 0 || !enabled2;
+    applyBtn.textContent = !enabled2 ? "\u8BF7\u5148\u542F\u7528\u4E16\u754C\u7EC7\u673A" : count2 ? `\u5E94\u7528\u6240\u9009\u4FEE\u590D\uFF08${count2} \u9879\uFF09` : "\u5F53\u524D\u65E0\u53EF\u81EA\u52A8\u4FEE\u590D\u9879";
+  }
+  function setBusy(next, mode = "") {
+    busy = next;
+    busyMode = next ? mode : "";
+    const buttons = d.querySelectorAll("button");
+    const checks = d.querySelectorAll('input[type="checkbox"]');
+    if (busy) {
+      buttons.forEach((b) => {
+        b.disabled = true;
+      });
+      checks.forEach((c) => {
+        c.disabled = true;
+      });
+      rescanBtn.textContent = busyMode === "scan" ? "\u6B63\u5728\u4F53\u68C0\u2026" : "\u91CD\u65B0\u4F53\u68C0";
+      if (busyMode === "apply") applyBtn.textContent = "\u6B63\u5728\u5E94\u7528\u4FEE\u590D\u2026";
+      return;
+    }
+    buttons.forEach((b) => {
+      b.disabled = false;
+    });
+    checks.forEach((c) => {
+      c.disabled = false;
+    });
+    rescanBtn.textContent = "\u91CD\u65B0\u4F53\u68C0";
+    syncApplyButton();
+  }
+  function renderLoadingSkeleton() {
+    listEl.innerHTML = `<div class="ce-ck-skel-head" role="status" aria-live="polite">\u6B63\u5728\u68C0\u67E5\u5F53\u524D\u804A\u5929\u7684\u6B63\u6587\u65B9\u6848\u3001\u989D\u5916\u5305\u88F9\u6807\u7B7E\u3001\u73A9\u5BB6\u8EAB\u4EFD\u3001\u53D8\u91CF\u6865\u63A5\u3001SQL \u8D44\u6599\u5E93\u4E0E\u4E16\u754C\u4E66\uFF080 \u6A21\u578B\u8D39\u7528\uFF09\u2026</div>` + Array.from({ length: 6 }, () => '<div class="ce-ck-skel-card" aria-hidden="true"></div>').join("");
+  }
+  function render() {
+    if (scanError) {
+      listEl.innerHTML = `<div class="ce-ck-full">${renderErrorCard(scanError, {
+        titlePrefix: "\u672C\u5C40\u4F53\u68C0\u5F02\u5E38",
+        actions: [{ label: "\u91CD\u65B0\u4F53\u68C0", attr: 'data-ck="rescan"', primary: true }]
+      })}</div>`;
+      syncApplyButton();
+      return;
+    }
+    if (!lastScan) return;
+    const topBlocks = [];
+    if (applyError) {
+      topBlocks.push(
+        `<div class="ce-ck-full">${renderErrorCard(applyError, {
+          titlePrefix: "\u5E94\u7528\u6240\u9009\u4FEE\u590D\u5931\u8D25",
+          compact: true,
+          actions: [
+            { label: "\u91CD\u8BD5\u5E94\u7528\u4FEE\u590D", attr: 'data-ck="apply"', primary: true },
+            { label: "\u91CD\u65B0\u4F53\u68C0", attr: 'data-ck="rescan"' }
+          ]
+        })}</div>`
+      );
+    }
+    for (const sub of subsystemErrors) {
+      topBlocks.push(
+        `<div class="ce-ck-full">${renderErrorCard(sub.err, {
+          titlePrefix: sub.title,
+          compact: true,
+          actions: [{ label: "\u91CD\u65B0\u4F53\u68C0", attr: 'data-ck="rescan"', primary: true }]
+        })}</div>`
+      );
+    }
+    const allOk = !applyError && !subsystemErrors.length && lastScan.items.every((it) => it.severity === "ok");
+    if (allOk) {
+      topBlocks.push(
+        `<div class="ce-ck-all-ok" role="status">
+          <span class="ce-ck-all-ok-badge">\u5168\u90E8\u901A\u8FC7</span>
+          <div>
+            <strong>\u5168\u90E8 6 \u9879\u4F53\u68C0\u5DF2\u901A\u8FC7</strong>
+            <p>\u5F53\u524D\u804A\u5929\u7684\u6B63\u6587\u65B9\u6848\u3001\u989D\u5916\u5305\u88F9\u6807\u7B7E\u3001\u73A9\u5BB6\u8EAB\u4EFD\u3001\u539F\u5361\u53D8\u91CF\u6865\u63A5\u3001SQL \u8D44\u6599\u5E93\u4E0E\u4E16\u754C\u4E66\u5747\u5DF2\u5C31\u7EEA\u3002</p>
+          </div>
+        </div>`
+      );
+    }
+    listEl.innerHTML = topBlocks.join("") + lastScan.items.map((it) => {
+      const icon = it.severity === "ok" ? "\u5DF2\u5C31\u7EEA" : it.severity === "warn" ? "\u5EFA\u8BAE\u5904\u7406" : "\u53EF\u9009\u4F18\u5316";
+      const control = it.autoFixable ? `<label class="ce-ck-pick"><input type="checkbox" data-pick="${it.id}" ${selected.has(it.id) ? "checked" : ""} ${busy ? "disabled" : ""}><span>${esc11(it.actionLabel)}</span></label>` : it.id === "card_bridge" && it.severity !== "ok" ? `<button type="button" data-jump="bridge" ${busy ? "disabled" : ""}>${esc11(it.actionLabel)}</button>` : it.id === "sql_atlas_sync" && it.severity !== "ok" && lastScan?.dbAtlas?.text ? `<button type="button" class="ce-ck-primary" data-jump="sync" ${busy ? "disabled" : ""}>${esc11(it.actionLabel)}</button>` : `<span class="ce-ck-done">${esc11(it.actionLabel)}</span>`;
+      return `<article class="ce-ck-card ce-ck-${it.severity}" data-check-id="${it.id}">
+          <div class="ce-ck-head">
+            <span class="ce-ck-badge">${icon}</span>
+            <strong>${esc11(it.title)}</strong>
+          </div>
+          <p>${esc11(it.detail)}</p>
+          <div class="ce-ck-foot">${control}</div>
+        </article>`;
+    }).join("");
+    syncApplyButton();
+  }
+  async function scan(preserveApplyStatus = false) {
+    scanError = null;
+    subsystemErrors = [];
+    if (!preserveApplyStatus) applyError = null;
+    setBusy(true, "scan");
+    renderLoadingSkeleton();
+    setStatus("\u6B63\u5728\u4F53\u68C0\u672C\u5C40 6 \u9879\u914D\u7F6E\u2026");
+    try {
+      const c = ctx();
+      const curCamp = host2.getCampaign();
+      const s = deps.settings();
+      const card3 = c.characters?.[c.characterId];
+      const keys4 = scopeKeys(host2.isGroup() ? "" : card3?.avatar || "", host2.isGroup() ? null : curCamp);
+      const trial = !!liveBuild && checkpointScope(host2) === liveBuild;
+      const policy = policyFor(s.promptBook, keys4, trial, curCamp?.workshopPanel?.promptNotes);
+      const chatKey = keys4.find((k) => k.startsWith("chat-")) || keys4.at(-1) || "global";
+      const gmMsgs = [...c.chat || []].filter((m) => m?.mes && !m.is_user && !m.is_system).slice(-5).map((m) => String(m.mes));
+      const joined = gmMsgs.join("\n");
+      const hasStructuredTags = /<(?:story_scene|status|selection|affinity|story_driver|player_status|UpdateVariable)\b/i.test(joined);
+      const hasStatusFields = /<(?:status|player_status|UpdateVariable|JSONPatch|StatusPlaceHolder)\b/i.test(joined);
+      const extraSet = /* @__PURE__ */ new Set();
+      for (const m of gmMsgs) {
+        for (const tag3 of detectExtraWrapperTags(m, s.affinityTags, policy)) {
+          extraSet.add(tag3);
+        }
+      }
+      const extraTags = [...extraSet];
+      const piView = curCamp?.enabled ? engine2.playerIdentityView() : null;
+      const playerBound = !!piView?.sourceId;
+      const matchedCand = !playerBound ? piView?.candidates.find((cand) => cand.matched) : void 0;
+      const playerCandidate = matchedCand ? { id: matchedCand.id, name: matchedCand.name } : null;
+      const bridgeConfigured = !!host2.cardBridge?.()?.rows?.length;
+      let dbAtlas = null;
+      const ck = cardKey();
+      if (ck && memoryBinding()) {
+        try {
+          scanAc?.abort();
+          scanAc = new AbortController();
+          const res = await post("plugins/canon-memory/atlas", scanAc.signal, { action: "read", card: ck });
+          if (disposed || !d.isConnected || host2.chatId() !== chatId) return;
+          if (typeof res?.text === "string" && res.text.trim()) {
+            const parsed = validatePackText(res.text);
+            if (parsed.ok && parsed.loaded) {
+              dbAtlas = {
+                packHash: parsed.loaded.hash,
+                entities: Math.max(0, parsed.loaded.pack.entities.length - 1),
+                events: parsed.loaded.pack.events.length,
+                chars: res.text.length,
+                text: res.text
+              };
+            }
+          }
+        } catch (err) {
+          if (disposed || !d.isConnected || host2.chatId() !== chatId) return;
+          subsystemErrors.push({ title: "SQL \u8D44\u6599\u5E93\u8BFB\u53D6\u5931\u8D25", err });
+        }
+      }
+      const loadedPack = (() => {
+        try {
+          return curCamp ? engine2.pack() : null;
+        } catch {
+          return null;
+        }
+      })();
+      let loreRows = [];
+      try {
+        const loaded = await loadMountedLoreEntries();
+        if (disposed || !d.isConnected || host2.chatId() !== chatId) return;
+        if (loaded.errors.length) {
+          subsystemErrors.push({
+            title: "\u90E8\u5206\u4E16\u754C\u4E66\u8BFB\u53D6\u5931\u8D25",
+            err: buildLoreReadError(
+              loaded.errorDetails.length ? loaded.errorDetails : loaded.errors.map((book) => ({ book, error: new Error(`\u4E16\u754C\u4E66\u300C${book}\u300D\u8BFB\u53D6\u5931\u8D25`) }))
+            )
+          });
+        }
+        loreRows = classifyLoreEntries(loaded.items, {
+          originalSources: extractOriginalSources(curCamp?.originalLine),
+          packSources: extractPackSources(loadedPack?.pack.sources),
+          localOverrides: curCamp?.worldSettings?.overrides
+        });
+      } catch (err) {
+        if (disposed || !d.isConnected || host2.chatId() !== chatId) return;
+        subsystemErrors.push({ title: "\u4E16\u754C\u4E66\u8BFB\u53D6\u5931\u8D25", err });
+      }
+      if (disposed || !d.isConnected || host2.chatId() !== chatId) return;
+      const items3 = collectCheckupItems({
+        promptMode: policy.mode,
+        hasStructuredTags,
+        extraWrapperTags: extraTags,
+        playerBound,
+        playerCandidate,
+        hasStatusFields,
+        bridgeConfigured,
+        dbAtlas,
+        campaignPackHash: curCamp?.packHash,
+        campaignPackEntities: loadedPack?.pack.entities.length ?? 0,
+        loreRows,
+        loreAppliesOverrides: host2.loreAppliesOverrides !== false && host2.lore?.appliesOverrides !== false
+      });
+      selected.clear();
+      for (const it of items3) {
+        if (it.autoFixable && it.defaultSelected) selected.add(it.id);
+      }
+      lastScan = { items: items3, extraTags, playerCandidate, dbAtlas, loreRows, chatKey };
+      const warns = items3.filter((i) => i.severity === "warn").length;
+      const infos = items3.filter((i) => i.severity === "info").length;
+      if (subsystemErrors.length) {
+        setStatus(`\u4F53\u68C0\u5B8C\u6210\uFF0C\u4F46\u6709 ${subsystemErrors.length} \u9879\u6570\u636E\u8BFB\u53D6\u5F02\u5E38\uFF0C\u8BF7\u67E5\u770B\u4E0A\u65B9\u63D0\u793A\u3002`, true);
+      } else if (warns || infos) {
+        setStatus(`\u4F53\u68C0\u5B8C\u6210\uFF1A\u53D1\u73B0 ${warns} \u9879\u5EFA\u8BAE\u5904\u7406\u3001${infos} \u9879\u53EF\u9009\u4F18\u5316\u3002`);
+      } else {
+        setStatus("\u5168\u90E8 6 \u9879\u4F53\u68C0\u5DF2\u901A\u8FC7\uFF0C\u5F53\u524D\u914D\u7F6E\u5DF2\u5C31\u7EEA\uFF01");
+      }
+    } catch (e) {
+      if (disposed || !d.isConnected) return;
+      scanError = e;
+      lastScan = null;
+      selected.clear();
+      setStatus("\u4F53\u68C0\u672A\u80FD\u5B8C\u6210\uFF0C\u8BF7\u67E5\u770B\u539F\u56E0\u5E76\u70B9\u51FB\u300C\u91CD\u65B0\u4F53\u68C0\u300D\u3002", true);
+    } finally {
+      if (disposed || !d.isConnected) return;
+      busy = false;
+      busyMode = "";
+      render();
+      setBusy(false);
+    }
+  }
+  d.addEventListener("change", (e) => {
+    if (busy) return;
+    const el = e.target;
+    if (el.dataset.pick) {
+      const id2 = el.dataset.pick;
+      if (el.checked) selected.add(id2);
+      else selected.delete(id2);
+      syncApplyButton();
+    }
+  });
+  d.addEventListener("click", async (e) => {
+    const btn7 = e.target.closest("button");
+    if (!btn7 || btn7.disabled || busy) return;
+    if (btn7.dataset.jump === "bridge") {
+      if (host2.chatId() !== chatId) {
+        setStatus("\u5F53\u524D\u804A\u5929\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u4F53\u68C0\u3002", true);
+        return;
+      }
+      cleanup();
+      deps.openBridge();
+      return;
+    }
+    if (btn7.dataset.jump === "sync" && lastScan?.dbAtlas?.text) {
+      if (host2.chatId() !== chatId) {
+        setStatus("\u5F53\u524D\u804A\u5929\u5DF2\u5207\u6362\uFF0C\u5DF2\u4E2D\u6B62\u540C\u6B65\uFF0C\u8BF7\u5728\u65B0\u804A\u5929\u4E2D\u91CD\u65B0\u6253\u5F00\u4F53\u68C0\u3002", true);
+        return;
+      }
+      const text2 = lastScan.dbAtlas.text;
+      cleanup();
+      deps.onSyncPack(text2);
+      return;
+    }
+    const act = btn7.dataset.ck;
+    if (act === "close") {
+      cleanup();
+      return;
+    }
+    if (act === "lore") {
+      if (host2.chatId() !== chatId) {
+        setStatus("\u5F53\u524D\u804A\u5929\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u4F53\u68C0\u3002", true);
+        return;
+      }
+      cleanup();
+      deps.openLoreManager();
+      return;
+    }
+    if (act === "rescan") {
+      if (host2.chatId() !== chatId) {
+        setStatus("\u5F53\u524D\u804A\u5929\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u4F53\u68C0\u3002", true);
+        return;
+      }
+      await scan();
+      return;
+    }
+    if (act === "apply" && lastScan) {
+      const curCamp = host2.getCampaign();
+      if (host2.chatId() !== chatId || !curCamp?.enabled) {
+        setStatus("\u5F53\u524D\u804A\u5929\u5DF2\u5207\u6362\u6216\u672A\u5C31\u7EEA\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u3002", true);
+        return;
+      }
+      if (!selected.size) return;
+      applyError = null;
+      setBusy(true, "apply");
+      setStatus("\u6B63\u5728\u5E94\u7528\u6240\u9009\u4FEE\u590D\uFF0C\u8BF7\u7A0D\u5019\u2026");
+      const doneNotes = [];
+      try {
+        const s = deps.settings();
+        let promptDirty = false;
+        const curLayer = structuredClone(s.promptBook?.[lastScan.chatKey]?.current ?? {});
+        if (selected.has("prompt_mode")) {
+          curLayer.mode = "guided";
+          promptDirty = true;
+          doneNotes.push("\u5F53\u524D\u804A\u5929\u5DF2\u5207\u4E3A\u300C\u534F\u4F5C\u53D9\u4E8B\u300D");
+        }
+        if (selected.has("extra_tags") && lastScan.extraTags.length) {
+          const existing = parseExcludeTags(curLayer.exclude || "", s.affinityTags, curLayer.scene || "", curLayer.status || "").tags;
+          const merged = [.../* @__PURE__ */ new Set([...existing, ...lastScan.extraTags])];
+          curLayer.exclude = merged.join(", ");
+          promptDirty = true;
+          doneNotes.push(`\u5DF2\u5FFD\u7565\u6807\u7B7E ${lastScan.extraTags.join(", ")}`);
+        }
+        if (promptDirty) {
+          s.promptBook = savePage(s.promptBook, lastScan.chatKey, curLayer);
+          deps.saveSettings();
+        }
+        if (selected.has("player_identity") && lastScan.playerCandidate) {
+          await engine2.setPlayerIdentity(lastScan.playerCandidate.id, curCamp);
+          if (disposed || !d.isConnected || host2.chatId() !== chatId) return;
+          doneNotes.push(`\u5DF2\u7ED1\u5B9A\u73A9\u5BB6\u8EAB\u4EFD\u300C${lastScan.playerCandidate.name}\u300D`);
+        }
+        if (selected.has("lore_mute")) {
+          if (host2.loreAppliesOverrides === false || host2.lore?.appliesOverrides === false) {
+            throw Error("\u5F53\u524D\u9152\u9986\u7248\u672C\u8FC7\u65E7\uFF0C\u4E0D\u652F\u6301\u672C\u5C40\u9759\u9ED8\u5C4F\u853D\uFF0C\u8BF7\u66F4\u65B0\u81F3\u6700\u65B0\u7248\u9152\u9986\u3002");
+          }
+          if (disposed || !d.isConnected || host2.chatId() !== chatId) return;
+          const patch = buildLoreMutePreset(lastScan.loreRows, "story_and_conflict");
+          if (patch.length) {
+            const res = await engine2.setLocalLoreDisables(patch);
+            if (disposed || !d.isConnected || host2.chatId() !== chatId) return;
+            doneNotes.push(`\u5DF2\u9759\u9ED8\u5C4F\u853D ${res.added} \u6761\u5197\u4F59/\u51B2\u7A81\u4E16\u754C\u4E66\u6761\u76EE\uFF08\u539F\u4E66 0 \u4FEE\u6539\uFF09`);
+          }
+        }
+        if (disposed || !d.isConnected || host2.chatId() !== chatId) return;
+        deps.onChanged();
+        if (disposed || !d.isConnected || host2.chatId() !== chatId) return;
+        await scan(true);
+        if (!disposed && !scanError) {
+          setStatus("\u4FEE\u590D\u5B8C\u6210\uFF1A" + (doneNotes.join("\uFF1B") || "\u65E0\u9700\u66F4\u6539") + "\u3002");
+        }
+      } catch (err) {
+        if (disposed || !d.isConnected) return;
+        applyError = err;
+        setStatus("\u5E94\u7528\u4FEE\u590D\u672A\u80FD\u5B8C\u6210\uFF0C\u8BF7\u67E5\u770B\u539F\u56E0\u5E76\u91CD\u8BD5\u3002", true);
+        busy = false;
+        busyMode = "";
+        render();
+        setBusy(false);
+      }
+    }
+  });
+  d.oncancel = (e) => {
+    e.preventDefault();
+    if (!busy) {
+      cleanup();
+    }
+  };
+  document.body.append(d);
+  d.showModal();
+  await scan();
 }
 
 // src/hosts/sillytavern/overview-position.ts
@@ -66423,7 +69206,7 @@ function floatingPosition(root) {
 }
 
 // src/hosts/sillytavern/overview.ts
-var esc9 = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+var esc12 = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 function carried(items3, player) {
   const byId = new Map(items3.map((x) => [x.id, x]));
   return items3.filter((x) => {
@@ -66557,7 +69340,7 @@ function mountOverview2(engine2, assets, read2, openBridge, reference, nav) {
     const data = snapshot2(engine2, bridge);
     el("[data-card]").hidden = !bridge;
     el("[data-bridge] small").textContent = bridge && bridge.floor >= 0 ? "#" + bridge.floor + " \xB7 \u56DE\u590D " + (bridge.swipe + 1) : "";
-    el(".co-variables").innerHTML = bridge?.rows.map((r) => `<div><small>${esc9(r.label)}</small><div>${esc9(r.value ?? "\u672C\u6761\u7F3A\u5931")}</div></div>`).join("") || "";
+    el(".co-variables").innerHTML = bridge?.rows.map((r) => `<div><small>${esc12(r.label)}</small><div>${esc12(r.value ?? "\u672C\u6761\u7F3A\u5931")}</div></div>`).join("") || "";
     el(".co-money").parentElement.hidden = !!bridge?.money;
     el(".co-bag").parentElement.hidden = !!bridge?.items;
     previous = current;
@@ -66572,29 +69355,29 @@ function mountOverview2(engine2, assets, read2, openBridge, reference, nav) {
       el(".co-beat-title").textContent = data.nextBeat.title;
     }
     el("[data-count]").textContent = data?.names ? "\u540C\u884C " + data.names.length + " \u4EBA" : "";
-    el(".co-cast").innerHTML = data?.names?.length ? data.names.map((n) => '<button type="button" class="co-cast-chip" data-cast="' + esc9(n) + '" title="\u70B9\u51FB\u5728\u4E16\u754C\u7EBF\u4E2D\u7B5B\u9009\u8BE5\u89D2\u8272">' + esc9(n) + "</button>").join("") : data?.names ? "\u5F53\u524D\u53EA\u6709\u73A9\u5BB6" : "\u672C\u8F6E\u5C1A\u672A\u786E\u8BA4";
+    el(".co-cast").innerHTML = data?.names?.length ? data.names.map((n) => '<button type="button" class="co-cast-chip" data-cast="' + esc12(n) + '" title="\u70B9\u51FB\u5728\u4E16\u754C\u7EBF\u4E2D\u7B5B\u9009\u8BE5\u89D2\u8272">' + esc12(n) + "</button>").join("") : data?.names ? "\u5F53\u524D\u53EA\u6709\u73A9\u5BB6" : "\u672C\u8F6E\u5C1A\u672A\u786E\u8BA4";
     const cardMoney = data?.player && !bridge?.money && !data.wallets.length && ref?.wallets.length;
     const cardItems = data?.player && !bridge?.items && !data.bag.length && ref?.items.length;
     const source = "\u539F\u5361\u53EA\u8BFB \xB7 #" + ref?.floor;
     el(".co-owner").textContent = !data ? "\u6B63\u5728\u6838\u5BF9\u672C\u5C40\u8BB0\u5F55" : !data.player ? "\u5C1A\u672A\u7ED1\u5B9A\u73A9\u5BB6" : data.player + " \xB7 \u968F\u8EAB " + data.bag.length + " \u9879" + (data.issues ? " \xB7 \u6709\u8BB0\u5F55\u5F85\u6838\u5BF9" : "");
     if (cardItems) el(".co-owner").textContent = source + " \xB7 " + (ref?.limited ? "\u5DF2\u5217\u51FA " : "") + cardItems + " \u79CD\u7269\u54C1";
-    el(".co-money").innerHTML = data?.wallets.length ? data.wallets.map((a) => "<div><span>" + esc9(a.name) + "</span><strong>" + balance(a.cents) + " <small>" + esc9(a.currency) + "</small></strong></div>").join("") : cardMoney ? esc9(source) + ref.wallets.map((w) => "<div><span>" + esc9(w.name) + "</span><strong>" + esc9(w.tag) + "</strong></div>").join("") : data?.player ? "\u672A\u767B\u8BB0\u8D26\u6237\uFF0C\u4F59\u989D\u672A\u77E5" : "\u7B49\u5F85\u672C\u5C40\u8D26\u6237";
+    el(".co-money").innerHTML = data?.wallets.length ? data.wallets.map((a) => "<div><span>" + esc12(a.name) + "</span><strong>" + balance(a.cents) + " <small>" + esc12(a.currency) + "</small></strong></div>").join("") : cardMoney ? esc12(source) + ref.wallets.map((w) => "<div><span>" + esc12(w.name) + "</span><strong>" + esc12(w.tag) + "</strong></div>").join("") : data?.player ? "\u672A\u767B\u8BB0\u8D26\u6237\uFF0C\u4F59\u989D\u672A\u77E5" : "\u7B49\u5F85\u672C\u5C40\u8D26\u6237";
     const expanded = new Set([...root.querySelectorAll(".co-bag details[open]")].map((d) => d.dataset.item));
     el(".co-bag").innerHTML = data?.bag.length ? data.bag.map((x) => {
       const note2 = x.first?.note;
       const evidence3 = x.first ? "\u767B\u8BB0\u4E8E #" + x.first.floor + (note2 ? " \xB7 " + note2 : "") : "";
       const latest2 = x.last && x.last !== x.first ? "\u6700\u8FD1\u53D8\u52A8 #" + x.last.floor + " \xB7 " + x.last.text + (x.last.note ? " \xB7 " + x.last.note : "") : "";
-      return `<details data-item="${esc9(x.id)}" ${expanded.has(x.id) ? "open" : ""}>
-        <summary>${symbol("arrow")}<span>${esc9(x.name)}</span>${x.slot ? "<em>" + esc9(x.slot) + "</em>" : ""}<b>\xD7 ${x.count}</b></summary>
-        <div><b>${esc9(x.condition || x.description)}</b>
-        ${x.condition ? "<p>" + esc9(x.description) + "</p>" : ""}
-        ${evidence3 ? "<p>" + esc9(evidence3) + "</p>" : ""}${latest2 ? "<p>" + esc9(latest2) + "</p>" : ""}
-        <button type="button" data-describe="${esc9(x.id)}">${x.condition ? "\u7F16\u8F91\u8BF4\u660E\u4E0E\u72B6\u6001" : "\u8865\u5145\u7269\u54C1\u8BF4\u660E"}</button></div></details>`;
+      return `<details data-item="${esc12(x.id)}" ${expanded.has(x.id) ? "open" : ""}>
+        <summary>${symbol("arrow")}<span>${esc12(x.name)}</span>${x.slot ? "<em>" + esc12(x.slot) + "</em>" : ""}<b>\xD7 ${x.count}</b></summary>
+        <div><b>${esc12(x.condition || x.description)}</b>
+        ${x.condition ? "<p>" + esc12(x.description) + "</p>" : ""}
+        ${evidence3 ? "<p>" + esc12(evidence3) + "</p>" : ""}${latest2 ? "<p>" + esc12(latest2) + "</p>" : ""}
+        <button type="button" data-describe="${esc12(x.id)}">${x.condition ? "\u7F16\u8F91\u8BF4\u660E\u4E0E\u72B6\u6001" : "\u8865\u5145\u7269\u54C1\u8BF4\u660E"}</button></div></details>`;
     }).join("") : cardItems ? ref.items.map((x, i) => {
       const key2 = "card:" + ref.floor + ":" + ref.swipe + ":" + i + ":" + x.name;
-      return `<details data-item="${esc9(key2)}" ${expanded.has(key2) ? "open" : ""}>
-        <summary>${symbol("arrow")}<span>${esc9(x.name)}</span><b>${esc9(x.tag)}</b></summary>
-        <div>${esc9(x.detail || "\u539F\u5361\u672A\u63D0\u4F9B\u8BF4\u660E")}</div></details>`;
+      return `<details data-item="${esc12(key2)}" ${expanded.has(key2) ? "open" : ""}>
+        <summary>${symbol("arrow")}<span>${esc12(x.name)}</span><b>${esc12(x.tag)}</b></summary>
+        <div>${esc12(x.detail || "\u539F\u5361\u672A\u63D0\u4F9B\u8BF4\u660E")}</div></details>`;
     }).join("") : data?.player ? "\u6682\u65E0\u968F\u8EAB\u7269\u54C1" : "";
   }
   function paint2() {
@@ -67052,7 +69835,7 @@ function readAssetReference(c, saved) {
 }
 
 // src/hosts/sillytavern/player-identity-ui.ts
-var esc10 = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+var esc13 = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 var pageSize = 12;
 function identityPage(view, query, page) {
   const q = query.trim().toLowerCase();
@@ -67064,10 +69847,10 @@ function identityPage(view, query, page) {
 }
 function identityRecord(row2, pick) {
   return `<article>
-    <div><b>${esc10(row2.name)}</b>${row2.matched ? "<span>\u540D\u79F0\u5339\u914D</span>" : ""}</div>
+    <div><b>${esc13(row2.name)}</b>${row2.matched ? "<span>\u540D\u79F0\u5339\u914D</span>" : ""}</div>
     <small>\u53C2\u4E0E\u4E8B\u4EF6 ${row2.events} \u6761 \xB7 \u5173\u7CFB\u5BF9\u8C61 ${row2.relations} \u4EBA</small>
-    <p>${esc10(row2.description || "\u6CA1\u6709\u4EBA\u7269\u7B80\u4ECB\uFF0C\u8BF7\u6838\u5BF9\u4EBA\u7269\u7F16\u53F7\u3002")}</p>
-    ${pick === void 0 ? "<small>\u4EBA\u7269\u7F16\u53F7\u3000" + esc10(row2.id) + "</small>" : '<button type="button" data-pick="' + pick + '">\u6838\u5BF9\u8EAB\u4EFD</button>'}
+    <p>${esc13(row2.description || "\u6CA1\u6709\u4EBA\u7269\u7B80\u4ECB\uFF0C\u8BF7\u6838\u5BF9\u4EBA\u7269\u7F16\u53F7\u3002")}</p>
+    ${pick === void 0 ? "<small>\u4EBA\u7269\u7F16\u53F7\u3000" + esc13(row2.id) + "</small>" : '<button type="button" data-pick="' + pick + '">\u6838\u5BF9\u8EAB\u4EFD</button>'}
   </article>`;
 }
 function openPlayerIdentity(engine2) {
@@ -67117,10 +69900,10 @@ function openPlayerIdentity(engine2) {
     const expected = campaign, view = initial;
     const signature = () => JSON.stringify([expected.revision, expected.transcriptFingerprint, expected.playerIdentity, expected.packHash, engine2.host?.integrity?.(), engine2.epoch]);
     const opened = signature();
-    const title3 = "<h3>\u672C\u5C40\u73A9\u5BB6 \xB7 " + esc10(view.playerName) + "</h3>";
+    const title3 = "<h3>\u672C\u5C40\u73A9\u5BB6 \xB7 " + esc13(view.playerName) + "</h3>";
     const linked = view.sourceId;
     const source = linked && view.candidates.find((row2) => row2.id === linked);
-    const current = source ? identityRecord(source) : "<p>\u672A\u627E\u5230\u539F\u4EBA\u7269\uFF0C\u5DF2\u5173\u8054\u7F16\u53F7\u4E3A " + esc10(linked || "") + "\u3002</p>";
+    const current = source ? identityRecord(source) : "<p>\u672A\u627E\u5230\u539F\u4EBA\u7269\uFF0C\u5DF2\u5173\u8054\u7F16\u53F7\u4E3A " + esc13(linked || "") + "\u3002</p>";
     function review(row2) {
       screen("");
       main.innerHTML = title3 + (row2 ? identityRecord(row2) : current) + "<p>" + (row2 ? "\u786E\u8BA4\u540E\uFF0C\u8FD9\u540D\u4EBA\u7269\u7684\u4E8B\u4EF6\u4E0E\u5173\u7CFB\u4F1A\u5F52\u5230\u672C\u5C40\u73A9\u5BB6\u540D\u4E0B\u3002\u540C\u540D\u4EBA\u7269\u4E5F\u53EF\u80FD\u662F\u4E0D\u540C\u7684\u4EBA\uFF0C\u8BF7\u5148\u6838\u5BF9\u3002\u968F\u65F6\u53EF\u4EE5\u89E3\u9664\u5173\u8054\u3002" : "\u89E3\u9664\u540E\uFF0C\u4E24\u4E2A\u4EBA\u7269\u7684\u4E8B\u4EF6\u4E0E\u5173\u7CFB\u4F1A\u518D\u6B21\u5206\u5F00\u663E\u793A\u3002") + '</p><p class="pi-note">' + hint + "</p>";
@@ -68673,12 +71456,12 @@ async function orderFromBooks(rows) {
 }
 
 // src/hosts/sillytavern/original-order-ui.ts
-var esc11 = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+var esc14 = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 var matchKey = (s) => s.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
 var pageSize2 = 14;
 var sidePageSize = 20;
 var searchDebounceMs = 180;
-var labels3 = { next: "\u4E0B\u4E00\u5E55", pending: "\u5F85\u63A8\u8FDB", done: "\u5DF2\u63A8\u8FDB", before: "\u8D77\u70B9\u524D\u6682\u653E", extra: "\u53EF\u52A0\u5165", fixed: "\u56FA\u5B9A\u65E5\u671F", reference: "\u4EC5\u4F9B\u53C2\u8003" };
+var labels3 = { next: "\u4E0B\u4E00\u5E55", pending: "\u5F85\u63A8\u8FDB", done: "\u5DF2\u63A8\u8FDB", skipped: "\u5DF2\u8DF3\u8FC7", before: "\u8D77\u70B9\u524D\u6682\u653E", extra: "\u53EF\u52A0\u5165", fixed: "\u56FA\u5B9A\u65E5\u671F", reference: "\u4EC5\u4F9B\u53C2\u8003" };
 var lockedKinds = /* @__PURE__ */ new Set(["past", "fiction", "rule", "unknown"]);
 var isReferenceOnly = (row2) => !!row2.story && lockedKinds.has(row2.story.kind);
 var referenceOnly = isReferenceOnly;
@@ -68722,26 +71505,39 @@ function paginateSideLines(items3, page, size2 = sidePageSize) {
 function extraRowMeta(row2) {
   if (!row2.story) return '<span class="oo-unclassified">\u672A\u5206\u7C7B</span> \xB7 \u672A\u6392\u5165\u4E3B\u7EBF';
   if (row2.story.kind === "side") return '<span class="oo-side-tag">\u652F\u7EBF</span> \xB7 \u672A\u6392\u5165\u4E3B\u7EBF';
-  return esc11(storyLabels[row2.story.kind] || row2.story.kind) + " \xB7 \u672A\u6392\u5165\u4E3B\u7EBF";
+  return esc14(storyLabels[row2.story.kind] || row2.story.kind) + " \xB7 \u672A\u6392\u5165\u4E3B\u7EBF";
 }
 var explain = "\u6B63\u6587\u91CC\u771F\u6B63\u53D1\u751F\u4E86\u8FD9\u4EF6\u4E8B\uFF0C\u5BA1\u6838\u53C8\u628A\u5B83\u5BF9\u5E94\u5230\u672C\u5C40\u4E8B\u4EF6\uFF0C\u624D\u4F1A\u63A8\u8FDB\u3002\u8DEF\u8FC7\u3001\u8DF3\u8FC7\u65F6\u95F4\u3001\u8BA1\u5212\u3001\u56DE\u5FC6\u3001\u652F\u5F00\u4EBA\u7269\u6216\u53EA\u770B\u8D44\u6599\uFF0C\u90FD\u4E0D\u4F1A\u63A8\u8FDB\u3002";
 function previewOrder2(order, done) {
   const phases2 = /* @__PURE__ */ new Map();
   const start2 = order?.ids.indexOf(order.startId) ?? -1;
-  let next, completed = 0, paused = 0;
+  const manualDoneSet = new Set(order?.manualDone || []);
+  const doneAll = new Set(done);
+  for (const id2 of manualDoneSet) doneAll.add(id2);
+  const skippedSet = new Set((order?.manualSkipped || []).filter((id2) => !doneAll.has(id2)));
+  let next, completed = 0, paused = 0, skipped = 0;
   order?.ids.forEach((id2, i) => {
     if (i < start2) {
       phases2.set(id2, "before");
       paused++;
-    } else if (!next && done.has(id2)) {
+    } else if (!next && doneAll.has(id2)) {
       phases2.set(id2, "done");
       completed++;
+    } else if (!next && skippedSet.has(id2)) {
+      phases2.set(id2, "skipped");
+      skipped++;
     } else if (!next) {
       phases2.set(id2, "next");
       next = id2;
+    } else if (manualDoneSet.has(id2)) {
+      phases2.set(id2, "done");
+      completed++;
+    } else if (skippedSet.has(id2)) {
+      phases2.set(id2, "skipped");
+      skipped++;
     } else phases2.set(id2, "pending");
   });
-  return { phases: phases2, next, completed, paused };
+  return { phases: phases2, next, completed, paused, skipped };
 }
 function chooseScene(order, row2, next, startHere, replay2 = false) {
   if (fixedDate(row2) || referenceOnly(row2)) return order;
@@ -68798,10 +71594,15 @@ function storyCatalogue(pane, rows, saved, classes, current) {
     list2.innerHTML = items3.slice(index * pageSize2, (index + 1) * pageSize2).map(
       ({ row: row2, rank, kind, reason }) => `<article data-kind="${kind}"><div><b>${storyLabels[kind]} \xB7 ${row2.story?.manual ? "\u624B\u52A8" : row2.story ? "\u5DF2\u4FDD\u5B58" : "\u5EFA\u8BAE"}</b>
         <small>${rank ? "\u7B2C " + rank + " \u5E55" : fixedDate(row2) ? "\u56FA\u5B9A\u65E5\u671F" : "\u672A\u5165\u987A\u4F4D"}</small></div>
-        <strong>${esc11(row2.title)}</strong><p>${esc11(reason)}</p>
-        <small>\u6765\u6E90\u3000${esc11(row2.source || "\u672A\u6CE8\u660E")}</small>
-        <details><summary>\u539F\u4F5C\u6458\u8981</summary><p>${esc11(row2.summary)}</p></details></article>`
-    ).join("") || "<p>\u6CA1\u6709\u7B26\u5408\u6761\u4EF6\u7684\u5267\u60C5\u3002\u8BF7\u8C03\u6574\u8303\u56F4\u3001\u5206\u7C7B\u6216\u5173\u952E\u8BCD\u3002</p>";
+        <strong>${esc14(row2.title)}</strong><p>${esc14(reason)}</p>
+        <small>\u6765\u6E90\u3000${esc14(row2.source || "\u672A\u6CE8\u660E")}</small>
+        <details><summary>\u539F\u4F5C\u6458\u8981</summary><p>${esc14(row2.summary)}</p></details></article>`
+    ).join("") || renderEmptyState({
+      title: search2.value.trim() ? `\u672A\u641C\u7D22\u5230\u5305\u542B\u300C${search2.value.trim()}\u300D\u7684\u5267\u60C5` : "\u5F53\u524D\u5206\u7C7B\u7B5B\u9009\u4E0B\u6682\u65E0\u5267\u60C5",
+      desc: "\u53EF\u4EE5\u8C03\u6574\u67E5\u770B\u8303\u56F4\u3001\u5207\u6362\u5267\u60C5\u5206\u7C7B\uFF0C\u6216\u4E00\u952E\u6E05\u7A7A\u7B5B\u9009\u6761\u4EF6\u67E5\u770B\u5168\u90E8\u6761\u76EE\u3002",
+      icon: "inspect",
+      actions: search2.value.trim() || selected !== "all" ? [{ label: "\u6E05\u7A7A\u7B5B\u9009\u6761\u4EF6", attr: 'data-oo-cat="clearFilter"', primary: true }] : []
+    });
     list2.scrollTop = 0;
     if (pane.scrollTop) pane.scrollTop = Math.min(pane.scrollTop, pane.querySelector("aside").offsetHeight);
   }
@@ -68811,6 +71612,16 @@ function storyCatalogue(pane, rows, saved, classes, current) {
       clearTimeout(timer);
       timer = null;
     }
+  };
+  list2.onclick = (ev) => {
+    const btn7 = ev.target.closest('[data-oo-cat="clearFilter"]');
+    if (!btn7) return;
+    clear();
+    search2.value = "";
+    selected = "all";
+    index = 0;
+    render();
+    search2.focus();
   };
   buttons.forEach((button3, i) => button3.onclick = () => {
     clear();
@@ -68845,7 +71656,7 @@ function storyCatalogue(pane, rows, saved, classes, current) {
   render();
   return clear;
 }
-function sideLinesView(pane, rows, campaign, engine2, baseline, current) {
+function sideLinesView(pane, rows, campaign, engine2, baseline, current, onBack) {
   const { lines: lines2, preview: preview3 } = resolveSideLines(campaign, rows);
   const doneOriginalIds = (baseline && engine2.originalProgress(baseline)?.done) ?? /* @__PURE__ */ new Set();
   const passedOriginalIds = new Set(doneOriginalIds);
@@ -68885,14 +71696,24 @@ function sideLinesView(pane, rows, campaign, engine2, baseline, current) {
     nav.querySelector("small").textContent = `${page + 1} / ${slice.pages} \u9875 \xB7 ${slice.total} \u6761`;
     list2.innerHTML = slice.items.map((c) => `<article class="oo-side-card" data-status="${c.status}">
       <div><span class="oo-side-status" data-status="${c.status}">${c.statusLabel}</span>
-        <small>${esc11(sideCategoryLabels[c.line.category] || "\u652F\u7EBF")}</small></div>
-      <strong>${esc11(c.line.title)}</strong>
+        <small>${esc14(sideCategoryLabels[c.line.category] || "\u652F\u7EBF")}</small></div>
+      <strong>${esc14(c.line.title)}</strong>
       <div class="oo-side-progress">\u5DF2\u5B8C\u6210 ${c.doneCount} / ${c.totalCount} \u6B65</div>
-      ${c.nextTitle ? `<p>\u4E0B\u4E00\u6B65\uFF1A${esc11(c.nextTitle)}</p>` : ""}
-      ${c.line.summary ? `<p>${esc11(c.line.summary)}</p>` : ""}
-      ${c.reason ? `<small>${esc11(c.reason)}</small>` : ""}
-      ${c.line.source ? `<small>\u6765\u6E90\u3000${esc11(c.line.source)}</small>` : ""}
-    </article>`).join("") || (cards.length ? "<p>\u5F53\u524D\u7B5B\u9009\u4E0B\u6CA1\u6709\u5339\u914D\u7684\u72EC\u7ACB\u652F\u7EBF\u3002</p>" : "<p>\u672C\u5C40\u539F\u4F5C\u7EBF\u6682\u672A\u62C6\u5206\u51FA\u72EC\u7ACB\u652F\u7EBF\u3002\u82E5\u4E16\u754C\u4E66\u5305\u542B\u540C\u4F34\u4EFB\u52A1\u3001\u6D3B\u52A8\u6216\u652F\u7EBF\u5267\u60C5\uFF0C\u53EF\u5728\u300C\u4E16\u754C\u4E66\u89E3\u6790 \u2192 AI \u7F16\u6392\u539F\u4F5C\u7EBF\u300D\u5F52\u7C7B\u4E3A\u652F\u7EBF\u540E\u81EA\u52A8\u6C47\u603B\u5230\u8FD9\u91CC\u3002</p>");
+      ${c.nextTitle ? `<p>\u4E0B\u4E00\u6B65\uFF1A${esc14(c.nextTitle)}</p>` : ""}
+      ${c.line.summary ? `<p>${esc14(c.line.summary)}</p>` : ""}
+      ${c.reason ? `<small>${esc14(c.reason)}</small>` : ""}
+      ${c.line.source ? `<small>\u6765\u6E90\u3000${esc14(c.line.source)}</small>` : ""}
+    </article>`).join("") || (cards.length ? renderEmptyState({
+      title: search2.value.trim() ? `\u672A\u627E\u5230\u5305\u542B\u300C${search2.value.trim()}\u300D\u7684\u72EC\u7ACB\u652F\u7EBF` : "\u5F53\u524D\u72B6\u6001\u4E0B\u6CA1\u6709\u72EC\u7ACB\u652F\u7EBF",
+      desc: "\u53EF\u4EE5\u6E05\u7A7A\u641C\u7D22\u8BCD\u4E0E\u72B6\u6001\u7B5B\u9009\uFF0C\u91CD\u65B0\u67E5\u770B\u672C\u5C40\u5168\u90E8\u72EC\u7ACB\u652F\u7EBF\u3002",
+      icon: "inspect",
+      actions: [{ label: "\u6E05\u7A7A\u7B5B\u9009\u6761\u4EF6", attr: 'data-oo-side="clearFilter"', primary: true }]
+    }) : renderEmptyState({
+      title: "\u672C\u5C40\u6682\u672A\u62C6\u5206\u51FA\u72EC\u7ACB\u652F\u7EBF",
+      desc: "\u82E5\u4E16\u754C\u4E66\u5305\u542B\u540C\u4F34\u4EFB\u52A1\u3001\u6D3B\u52A8\u6216\u652F\u7EBF\u5267\u60C5\uFF0C\u53EF\u5728\u300C\u4E16\u754C\u89E3\u6790\u4E2D\u5FC3 \u2192 AI \u7F16\u6392\u539F\u4F5C\u7EBF\u300D\u5F52\u7C7B\u4E3A\u652F\u7EBF\uFF0C\u6216\u56DE\u5230\u751F\u6548\u961F\u5217\u5C06\u6307\u5B9A\u5E55\u6B21\u79FB\u5165\u72EC\u7ACB\u652F\u7EBF\u3002",
+      icon: "clock",
+      actions: onBack ? [{ label: "\u8FD4\u56DE\u751F\u6548\u961F\u5217", attr: 'data-oo-side="backToQueue"', primary: true }] : []
+    }));
     list2.scrollTop = 0;
   }
   let timer = null;
@@ -68900,6 +71721,20 @@ function sideLinesView(pane, rows, campaign, engine2, baseline, current) {
     if (timer) {
       clearTimeout(timer);
       timer = null;
+    }
+  };
+  list2.onclick = (ev) => {
+    const btn7 = ev.target.closest("[data-oo-side]");
+    if (!btn7) return;
+    if (btn7.dataset.ooSide === "clearFilter") {
+      clear();
+      filter = "all";
+      search2.value = "";
+      page = 0;
+      render();
+      search2.focus();
+    } else if (btn7.dataset.ooSide === "backToQueue") {
+      onBack?.();
     }
   };
   buttons.forEach((button3, i) => button3.onclick = () => {
@@ -68931,6 +71766,7 @@ function sideLinesView(pane, rows, campaign, engine2, baseline, current) {
 }
 function openOriginalOrder(engine2, openWorldline) {
   if (document.getElementById("ce-original-order")) return;
+  ensureFeedbackStyle();
   const dialog = document.createElement("dialog");
   dialog.id = "ce-original-order";
   dialog.className = "canon-status";
@@ -68986,8 +71822,14 @@ function openOriginalOrder(engine2, openWorldline) {
     const rows = camp?.originalLine;
     current.textContent = camp?.originalOrder ? "\u672C\u5C40 \xB7 \u6309\u5267\u60C5\u63A8\u8FDB" : "\u672C\u5C40 \xB7 \u6309\u65E5\u5386\u53C2\u8003";
     if (!camp?.enabled || !rows?.length) {
-      main.innerHTML = '<section class="oo-review"><h3>\u672C\u5C40\u8FD8\u6CA1\u6709\u4E16\u754C\u4E66\u539F\u4F5C\u7EBF</h3><p>\u8BF7\u5148\u5728\u300C\u4E16\u754C\u4E66\u89E3\u6790\u300D\u4E2D\u7F16\u6392\u6216\u624B\u9009\u539F\u4F5C\u65F6\u95F4\u7EBF\uFF0C\u6838\u5BF9\u540E\u52A0\u5165\u672C\u5C40\uFF0C\u518D\u6765\u9009\u62E9\u5267\u60C5\u8D77\u70B9\u3002\u804A\u5929\u8BB0\u5F55\u548C\u5386\u53F2\u5305\u4E0D\u4F1A\u88AB\u6539\u5199\u3002</p></section>';
-      action3("\u77E5\u9053\u4E86", () => dialog.close(), true);
+      main.innerHTML = `<section class="oo-review">${renderEmptyState({
+        title: "\u672C\u5C40\u5C1A\u672A\u7F16\u6392\u4E16\u754C\u4E66\u539F\u4F5C\u7EBF",
+        desc: "\u8BF7\u5148\u5728\u300C\u4E16\u754C\u89E3\u6790\u4E2D\u5FC3 \u2192 \u7B2C 4 \u6B65\u5E94\u7528\u4E0E\u5165\u5E93\u300D\u4E2D\u6267\u884C\u300CAI \u7F16\u6392\u539F\u4F5C\u7EBF\u300D\u6216\u300C\u624B\u9009\u539F\u4F5C\u65F6\u95F4\u7EBF\u300D\uFF0C\u6838\u5BF9\u540E\u5E94\u7528\u5230\u672C\u5C40\uFF0C\u518D\u6765\u9009\u62E9\u5267\u60C5\u8D77\u70B9\u3002\u804A\u5929\u8BB0\u5F55\u548C\u5386\u53F2\u5305\u4E0D\u4F1A\u88AB\u6539\u5199\u3002",
+        icon: "clock",
+        actions: [{ label: "\u5173\u95ED\u5E76\u8FD4\u56DE\u4E3B\u83DC\u5355", attr: 'data-oo-act="close"', primary: true }]
+      })}</section>`;
+      main.querySelector('[data-oo-act="close"]')?.addEventListener("click", () => dialog.close());
+      action3("\u5173\u95ED\u7A97\u53E3", () => dialog.close());
       return;
     }
     const expected = camp;
@@ -69003,31 +71845,45 @@ function openOriginalOrder(engine2, openWorldline) {
     const opened = signature();
     const stillCurrent = () => dialog.open && engine2.campaign() === expected && engine2.host.chatId() === expected.chatId && expected.originalLine === rows && signature() === opened;
     const baseline = camp.originalOrder ?? null;
-    let draft = baseline;
+    let draft = baseline ? deepClone(baseline) : null;
+    let draftRows = deepClone(rows);
     if (!baseline) {
-      main.innerHTML = '<section class="oo-review">\u6B63\u5728\u672C\u673A\u6838\u5BF9\u539F\u4F5C\u7AE0\u8282\uFF0C\u51C6\u5907\u987A\u4F4D\u5EFA\u8BAE\u2026</section>';
+      main.innerHTML = '<section class="oo-review"><div class="oo-loading">\u6B63\u5728\u672C\u673A\u6838\u5BF9\u539F\u4F5C\u7AE0\u8282\uFF0C\u51C6\u5907\u987A\u4F4D\u5EFA\u8BAE\u2026</div></section>';
       try {
         draft = await orderFromBooks(rows);
       } catch (error) {
-        message(error instanceof Error ? error.message : String(error), true);
-        main.replaceChildren();
+        message("\u51C6\u5907\u987A\u4F4D\u5EFA\u8BAE\u65F6\u51FA\u73B0\u5F02\u5E38\uFF0C\u8BE6\u60C5\u89C1\u4E0A\u65B9\u5361\u7247\u3002", true);
+        main.innerHTML = `<section class="oo-review">${renderErrorCard(error, {
+          titlePrefix: "\u51C6\u5907\u987A\u4F4D\u5EFA\u8BAE\u5931\u8D25",
+          actions: [{ label: "\u91CD\u65B0\u8BFB\u53D6\u7AE0\u8282", attr: 'data-oo-err="retry"', primary: true }]
+        })}</section>`;
+        main.querySelector('[data-oo-err="retry"]')?.addEventListener("click", () => {
+          void show3();
+        });
         return;
       }
       if (!stillCurrent()) {
-        main.replaceChildren();
+        main.innerHTML = `<section class="oo-review">${renderEmptyState({
+          title: "\u804A\u5929\u6216\u539F\u4F5C\u7EBF\u5DF2\u53D8\u5316",
+          desc: "\u5F53\u524D\u804A\u5929\u6216\u539F\u4F5C\u7EBF\u5728\u8BFB\u53D6\u671F\u95F4\u53D1\u751F\u4E86\u53D8\u66F4\uFF0C\u8BF7\u5173\u95ED\u540E\u91CD\u65B0\u6253\u5F00\u672C\u5C40\u7684\u539F\u4F5C\u987A\u4F4D\u3002",
+          icon: "clock",
+          actions: [{ label: "\u5173\u95ED\u7A97\u53E3", attr: 'data-oo-act="close"', primary: true }]
+        })}</section>`;
+        main.querySelector('[data-oo-act="close"]')?.addEventListener("click", () => dialog.close());
         message("\u804A\u5929\u6216\u539F\u4F5C\u7EBF\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u672C\u5C40\u7684\u539F\u4F5C\u987A\u4F4D\u3002", true);
         return;
       }
     }
-    const byId = new Map(rows.map((row2) => [row2.id, row2]));
+    const byId = () => new Map(draftRows.map((row2) => [row2.id, row2]));
     const keys4 = new Map(rows.map((row2) => [row2.id, matchKey([row2.title, row2.summary, row2.source].join(" "))]));
-    const suggested = draft;
+    const suggested = draft ? deepClone(draft) : null;
     const restarting = (o) => !!o?.restart && o.restart !== baseline?.restart;
     const progressFor = (o) => previewOrder2(o, (o && engine2.originalProgress(o)?.done) ?? /* @__PURE__ */ new Set());
     let query = "", filter = "all", page = 0;
-    const date3 = (row2) => esc11(formatTick(row2.tick, expected.binding.originDate)) + (/推定/.test(row2.timeNote) ? "\uFF08\u63A8\u5B9A\uFF09" : "");
+    const date3 = (row2) => esc14(formatTick(row2.tick, expected.binding.originDate)) + (/推定/.test(row2.timeNote) ? "\uFF08\u63A8\u5B9A\uFF09" : "");
     const dateHelp = (row2) => /时刻\s*·\s*(?:原文|手动修改)(?:\s|$)/.test(row2.timeNote) ? "\u65E5\u671F\u968F\u5267\u60C5\u63A8\u8FDB\uFF0C\u4FDD\u7559\u660E\u786E\u7684\u65F6\u523B\u3002" : "\u65E5\u5386\u6A21\u5F0F\u7684\u63A8\u5B9A\u65F6\u95F4\uFF0C\u4E0D\u5F71\u54CD\u987A\u4F4D\u3002";
-    const changed2 = () => JSON.stringify(draft) !== JSON.stringify(baseline);
+    const rowsChanged = () => JSON.stringify(draftRows) !== JSON.stringify(rows);
+    const changed2 = () => JSON.stringify(draft) !== JSON.stringify(baseline) || rowsChanged();
     let inspection;
     let activeOverlay = null;
     const openOverlay = async (mode, trigger) => {
@@ -69081,17 +71937,34 @@ function openOriginalOrder(engine2, openWorldline) {
       };
       if (!ensureCurrent()) return;
       if (mode === "sides") {
-        dispose = sideLinesView(pane, rows, expected, engine2, baseline, ensureCurrent);
+        dispose = sideLinesView(pane, rows, expected, engine2, baseline, ensureCurrent, () => leavePreview?.());
         return;
       }
-      pane.innerHTML = '<section class="oo-review">\u6B63\u5728\u672C\u673A\u6838\u5BF9\u5267\u60C5\u6765\u6E90\u2026</section>';
-      try {
-        const classes = await (inspection ??= inspectStories(rows));
-        if (ensureCurrent()) dispose = storyCatalogue(pane, rows, baseline, classes, ensureCurrent);
-      } catch {
-        inspection = void 0;
-        if (ensureCurrent()) pane.innerHTML = '<section class="oo-review">\u6682\u65F6\u65E0\u6CD5\u6838\u5BF9\u5267\u60C5\u6765\u6E90\u3002\u8BF7\u8FD4\u56DE\u751F\u6548\u961F\u5217\u540E\u91CD\u8BD5\u3002</section>';
-      }
+      const loadCatalogue = async () => {
+        pane.innerHTML = '<section class="oo-review"><div class="oo-loading">\u6B63\u5728\u672C\u673A\u6838\u5BF9\u5267\u60C5\u6765\u6E90\u2026</div></section>';
+        try {
+          const classes = await (inspection ??= inspectStories(rows));
+          if (ensureCurrent()) dispose = storyCatalogue(pane, rows, baseline, classes, ensureCurrent);
+        } catch (err) {
+          inspection = void 0;
+          if (ensureCurrent()) {
+            pane.innerHTML = `<section class="oo-review">${renderErrorCard(err, {
+              titlePrefix: "\u6838\u5BF9\u5267\u60C5\u6765\u6E90\u5931\u8D25",
+              actions: [
+                { label: "\u91CD\u65B0\u6838\u5BF9\u6765\u6E90", attr: 'data-oo-err="retryInspect"', primary: true },
+                { label: "\u8FD4\u56DE\u751F\u6548\u961F\u5217", attr: 'data-oo-err="back"' }
+              ]
+            })}</section>`;
+            pane.querySelector('[data-oo-err="retryInspect"]')?.addEventListener("click", () => {
+              void loadCatalogue();
+            });
+            pane.querySelector('[data-oo-err="back"]')?.addEventListener("click", () => {
+              leavePreview?.();
+            });
+          }
+        }
+      };
+      await loadCatalogue();
     };
     inspect.onclick = () => {
       void openOverlay("inspect", inspect);
@@ -69099,40 +71972,48 @@ function openOriginalOrder(engine2, openWorldline) {
     sideBtn.onclick = () => {
       void openOverlay("sides", sideBtn);
     };
-    const detail = (row2) => `<h3>${esc11(row2.title)}</h3><p>${esc11(row2.summary)}</p>
-      <small>\u539F\u4F5C\u53C2\u8003\u65F6\u95F4\u3000${date3(row2)}\u3000${dateHelp(row2)}</small>${row2.source ? "<small>\u6765\u6E90\u3000" + esc11(row2.source) + "</small>" : ""}`;
+    const detail = (row2) => `<h3>${esc14(row2.title)}</h3><p>${esc14(row2.summary)}</p>
+      <small>\u539F\u4F5C\u53C2\u8003\u65F6\u95F4\u3000${date3(row2)}\u3000${dateHelp(row2)}</small>${row2.source ? "<small>\u6765\u6E90\u3000" + esc14(row2.source) + "</small>" : ""}`;
     function confirmation(order) {
       clearEditTimer();
       inspect.hidden = sideBtn.hidden = true;
       message("");
       footer.replaceChildren();
+      const rowMap = byId();
       const preview3 = progressFor(order);
-      const first = order && byId.get(order.startId);
-      const next = preview3.next ? byId.get(preview3.next) : void 0;
+      const first = order && rowMap.get(order.startId);
+      const next = preview3.next ? rowMap.get(preview3.next) : void 0;
       main.innerHTML = `<section class="oo-review"><h2>${order ? "\u786E\u8BA4\u6309\u5267\u60C5\u63A8\u8FDB" : "\u786E\u8BA4\u6539\u56DE\u6309\u65E5\u5386\u53C2\u8003"}</h2>
-        ${order ? `<p>\u4FDD\u5B58\u540E\uFF0C\u4ECE\u300C${esc11(first?.title || "")}\u300D\u5F00\u59CB\u53C2\u8003\u539F\u4F5C\u3002\u8D77\u70B9\u524D\u7684 ${preview3.paused} \u5E55\u6682\u653E\uFF0C\u4E0D\u4F1A\u56E0\u6B64\u7B97\u4F5C\u5DF2\u5B8C\u6210\u3002</p>
+        <div class="oo-confirm-error" hidden></div>
+        ${order ? `<p>\u4FDD\u5B58\u540E\uFF0C\u4ECE\u300C${esc14(first?.title || "")}\u300D\u5F00\u59CB\u53C2\u8003\u539F\u4F5C\u3002\u8D77\u70B9\u524D\u7684 ${preview3.paused} \u5E55\u6682\u653E\uFF0C\u4E0D\u4F1A\u56E0\u6B64\u7B97\u4F5C\u5DF2\u5B8C\u6210\u3002${preview3.skipped ? `\u624B\u52A8\u8DF3\u8FC7 ${preview3.skipped} \u5E55\u3002` : ""}${rowsChanged() ? "\u542B\u4E3B\u7EBF/\u652F\u7EBF\u5F52\u5C5E\u8C03\u6574\u3002" : ""}</p>
           ${restarting(order) ? '<p class="oo-caution">\u4F60\u9009\u62E9\u4E86\u5DF2\u63A8\u8FDB\u7684\u5267\u60C5\u4F5C\u4E3A\u65B0\u8D77\u70B9\u3002\u4FDD\u5B58\u540E\u4F1A\u4ECE\u8FD9\u91CC\u91CD\u65B0\u8BA1\u7B97\u8FDB\u5EA6\uFF0C\u8FC7\u53BB\u7684\u804A\u5929\u8BB0\u5F55\u4ECD\u4F1A\u4FDD\u7559\u3002</p>' : ""}
           <article><b>\u9884\u8BA1\u4E0B\u4E00\u5E55</b>${next ? detail(next) : "<p>\u5F53\u524D\u987A\u4F4D\u5DF2\u5168\u90E8\u63A8\u8FDB\u3002</p>"}</article>
           <p>${explain}</p>` : "<p>\u4FDD\u5B58\u540E\u4F1A\u6E05\u9664\u672C\u5C40\u7684\u987A\u4F4D\u8BBE\u7F6E\uFF0C\u6539\u4E3A\u53C2\u8003\u6E38\u620F\u65E5\u671F\u9644\u8FD1\u7684\u539F\u4F5C\u5267\u60C5\u3002\u672A\u4FDD\u5B58\u7684\u8D77\u70B9\u548C\u9009\u5165\u987A\u4F4D\u7684\u8C03\u6574\u4E5F\u5C06\u653E\u5F03\u3002</p>"}
         <p>\u4EC5\u4FEE\u6539\u672C\u5C40\u7684\u53C2\u8003\u65B9\u5F0F\uFF0C\u4FDD\u7559\u539F\u4F5C\u8D44\u6599\u3001\u672C\u5C40\u4E8B\u4EF6\u548C\u6E38\u620F\u65F6\u95F4\u3002\u8FD9\u4E00\u6B65\u4E0D\u4F1A\u8C03\u7528\u6A21\u578B\u3002</p></section>`;
       main.scrollTop = 0;
-      const back = action3("\u8FD4\u56DE\u4FEE\u6539", () => edit());
+      const errSlot = main.querySelector(".oo-confirm-error");
+      const back = action3("\u8FD4\u56DE\u4FEE\u6539\u987A\u4F4D", () => edit());
       const save = action3(order ? "\u786E\u8BA4\u4FDD\u5B58\u987A\u4F4D" : "\u786E\u8BA4\u6539\u56DE\u65E5\u5386", async () => {
         if (saving) return;
         saving = true;
+        errSlot.hidden = true;
+        errSlot.replaceChildren();
         close.disabled = back.disabled = save.disabled = true;
         message("\u6B63\u5728\u4FDD\u5B58\u2026");
         try {
           if (!stillCurrent())
             throw Error("\u804A\u5929\u6216\u539F\u4F5C\u7EBF\u5DF2\u53D8\u5316\uFF0C\u8BF7\u5173\u95ED\u540E\u91CD\u65B0\u6838\u5BF9\u3002");
-          await engine2.setOriginalOrder(order, expected);
+          if (order && rowsChanged()) await engine2.setOriginalLine(draftRows, expected, void 0, order);
+          else await engine2.setOriginalOrder(order, expected);
           if (engine2.campaign() !== expected) {
             dialog.close();
             return;
           }
           await show3(order ? "\u5DF2\u4FDD\u5B58\u3002\u672C\u5C40\u6309\u5267\u60C5\u63A8\u8FDB\u3002" : "\u5DF2\u4FDD\u5B58\u3002\u672C\u5C40\u6309\u65E5\u5386\u53C2\u8003\u3002");
         } catch (error) {
-          message(error instanceof Error ? error.message : String(error), true);
+          errSlot.innerHTML = renderErrorCard(error, { titlePrefix: "\u4FDD\u5B58\u987A\u4F4D\u8BBE\u7F6E\u5931\u8D25", compact: true });
+          errSlot.hidden = false;
+          message("\u4FDD\u5B58\u5931\u8D25\uFF0C\u672A\u6539\u52A8\u672C\u5C40\u8BBE\u7F6E\uFF0C\u8BE6\u60C5\u89C1\u4E0A\u65B9\u9519\u8BEF\u63D0\u793A\u5361\u3002", true);
         } finally {
           saving = false;
           close.disabled = back.disabled = save.disabled = false;
@@ -69152,18 +72033,28 @@ function openOriginalOrder(engine2, openWorldline) {
       dialog.querySelector("#oo-heading").textContent = "\u751F\u6548\u63A8\u8FDB\u961F\u5217\uFF08\u5DF2\u4FDD\u5B58\uFF09";
       current.textContent = baseline ? changed2() ? "\u672C\u5C40 \xB7 \u6709\u672A\u5199\u5165\u8349\u7A3F" : "\u672C\u5C40 \xB7 \u6309\u5267\u60C5\u63A8\u8FDB" : "\u672C\u5C40 \xB7 \u5C1A\u672A\u542F\u7528\u987A\u4F4D";
       footer.replaceChildren();
+      const rowMap = byId();
       const preview3 = progressFor(draft);
       const nextId2 = preview3.next;
-      const first = draft && byId.get(draft.startId);
-      const next = nextId2 ? byId.get(nextId2) : void 0;
-      const ids = [.../* @__PURE__ */ new Set([...preview3.phases.keys(), ...byId.keys()])];
+      const first = draft && rowMap.get(draft.startId);
+      const next = nextId2 ? rowMap.get(nextId2) : void 0;
+      const ids = [.../* @__PURE__ */ new Set([...preview3.phases.keys(), ...rowMap.keys()])];
       const phaseOf = (row2) => preview3.phases.get(row2.id) ?? (referenceOnly(row2) ? "reference" : fixedDate(row2) ? "fixed" : "extra");
-      const all = ids.map((id2) => byId.get(id2)).filter((r) => !!r);
+      const all = ids.map((id2) => rowMap.get(id2)).filter((r) => !!r);
+      const pendingCount = Math.max(0, preview3.phases.size - preview3.completed - preview3.skipped - preview3.paused);
       main.innerHTML = `<aside>
-        <b>${baseline && !changed2() ? "\u751F\u6548\u63A8\u8FDB\u961F\u5217\uFF08\u5DF2\u4FDD\u5B58\uFF09" : "\u8349\u7A3F\u9884\u89C8\uFF08\u672A\u5199\u5165\uFF09"}</b>
-        <p>\u6309\u987A\u4F4D\u65F6\uFF0C\u5267\u60C5\u8DDF\u7740\u4F60\u7684\u884C\u52A8\u8D70\u3002\u53EA\u6709\u6B63\u6587\u91CC\u5B9E\u9645\u53D1\u751F\u5E76\u7ECF\u5BA1\u6838\u786E\u8BA4\uFF0C\u624D\u4F1A\u8FDB\u5165\u4E0B\u4E00\u5E55\u3002</p>
-        <div class="oo-count">\u5DF2\u63A8\u8FDB ${preview3.completed} \u5E55\u3000\xB7\u3000\u6682\u653E ${preview3.paused} \u5E55\u3000\xB7\u3000\u5171 ${preview3.phases.size} \u5E55</div>
-        ${first ? '<p class="oo-first">\u8D77\u70B9\u3000' + esc11(first.title) + "</p>" : ""}
+        <div class="oo-aside-head">
+          <b>${baseline && !changed2() ? "\u751F\u6548\u63A8\u8FDB\u961F\u5217\uFF08\u5DF2\u4FDD\u5B58\uFF09" : "\u8349\u7A3F\u9884\u89C8\uFF08\u672A\u5199\u5165\uFF09"}</b>
+          <span class="oo-mode-pill${changed2() ? " is-draft" : ""}">${baseline && !changed2() ? "\u5DF2\u751F\u6548" : "\u5F85\u4FDD\u5B58"}</span>
+        </div>
+        <p>\u6309\u987A\u4F4D\u65F6\uFF0C\u5267\u60C5\u8DDF\u7740\u4F60\u7684\u884C\u52A8\u8D70\u3002\u53EA\u6709\u6B63\u6587\u91CC\u5B9E\u9645\u53D1\u751F\u5E76\u7ECF\u5BA1\u6838\u786E\u8BA4\uFF08\u6216\u624B\u52A8\u6807\u4E3A\u5DF2\u5B8C\u6210\uFF09\uFF0C\u624D\u4F1A\u8FDB\u5165\u4E0B\u4E00\u5E55\u3002</p>
+        <div class="oo-stats-grid" aria-label="\u63A8\u8FDB\u7EDF\u8BA1">
+          <div><small>\u5DF2\u63A8\u8FDB</small><strong>${preview3.completed}</strong></div>
+          <div><small>\u5F85\u63A8\u8FDB</small><strong>${pendingCount}</strong></div>
+          <div><small>\u8D77\u70B9\u524D\u6682\u653E</small><strong>${preview3.paused}</strong></div>
+          <div><small>${preview3.skipped ? "\u5DF2\u8DF3\u8FC7" : "\u961F\u5217\u603B\u5E55"}</small><strong>${preview3.skipped || preview3.phases.size}</strong></div>
+        </div>
+        ${first ? '<p class="oo-first">\u8D77\u70B9\u3000' + esc14(first.title) + "</p>" : ""}
         ${restarting(draft) ? '<p class="oo-caution">\u5C06\u4ECE\u6240\u9009\u5267\u60C5\u91CD\u65B0\u8BA1\u7B97\u8FDB\u5EA6\uFF0C\u65E7\u804A\u5929\u4ECD\u4FDD\u7559\u3002</p>' : ""}
         <article><b>${baseline && !changed2() ? "\u4E0B\u4E00\u5E55" : "\u9884\u8BA1\u4E0B\u4E00\u5E55"}</b>
           ${next ? detail(next) + '<button type="button" class="oo-locate">\u5B9A\u4F4D\u4E0B\u4E00\u5E55</button>' : draft ? "<p>\u5F53\u524D\u987A\u4F4D\u5DF2\u5168\u90E8\u63A8\u8FDB\u3002</p>" : "<p>\u6682\u65F6\u6CA1\u6709\u5EFA\u8BAE\u5267\u60C5\u3002\u53EF\u4EE5\u5148\u5728\u300C\u53EF\u52A0\u5165\u300D\u91CC\u627E\u4E00\u5E55\u3002</p>"}</article>
@@ -69197,24 +72088,107 @@ function openOriginalOrder(engine2, openWorldline) {
           const origin = first?.id === row2.id;
           const unclassified = !preview3.phases.has(row2.id) && isUnclassified(row2);
           const meta = phase === "reference" ? storyLabels[row2.story.kind] : phase === "fixed" ? (unclassified ? '<span class="oo-unclassified">\u672A\u5206\u7C7B</span> \xB7 ' : "") + date3(row2) : phase === "extra" ? extraRowMeta(row2) : "\u7B2C " + (draft.ids.indexOf(row2.id) + 1) + " \u5E55" + (row2.story?.kind === "side" ? " \xB7 \u652F\u7EBF" : "");
-          return `<article data-phase="${phase}"${unclassified ? ' data-unclassified="true"' : ""}><div><b>${labels3[phase]}${origin ? " \xB7 \u8D77\u70B9" : ""}</b>
-            <small>${meta}</small></div><strong>${esc11(row2.title)}</strong>
-            <p>${esc11(row2.summary)}</p><div>
-              ${referenceOnly(row2) ? "<small>\u8FD9\u6761\u8D44\u6599\u4E0D\u53C2\u4E0E\u4E3B\u7EBF\u63A8\u8FDB\u3002</small>" : phase === "fixed" ? "<small>\u56FA\u5B9A\u65E5\u671F\u4E0D\u4F1A\u968F\u987A\u4F4D\u8C03\u6574\u3002</small>" : origin && phase !== "done" ? "" : `<button type="button" data-start="${i}">${phase === "extra" ? "\u52A0\u5165\u5E76\u8BBE\u4E3A\u8D77\u70B9" : phase === "done" ? "\u4ECE\u6B64\u91CD\u65B0\u63A8\u8FDB" : "\u8BBE\u4E3A\u8D77\u70B9"}</button>`}
-              ${phase === "extra" && draft ? `<button type="button" data-insert="${i}">${next ? "\u63D2\u5230\u4E0B\u4E00\u5E55\u524D" : "\u52A0\u5165\u987A\u4F4D\u672B\u5C3E"}</button>` : ""}
-              ${openWorldline ? `<button type="button" data-wl="${i}">\u5728\u4E16\u754C\u7EBF\u67E5\u770B</button>` : ""}
+          const inDraftOrder = !!draft && draft.ids.includes(row2.id);
+          const isManualDone = !!draft?.manualDone?.includes(row2.id);
+          const isManualSkipped = !!draft?.manualSkipped?.includes(row2.id);
+          return `<article data-phase="${phase}"${unclassified ? ' data-unclassified="true"' : ""}><div><b>${labels3[phase]}${origin ? " \xB7 \u8D77\u70B9" : ""}${isManualDone ? " \xB7 \u624B\u52A8" : ""}</b>
+            <small>${meta}</small></div><strong>${esc14(row2.title)}</strong>
+            <p>${esc14(row2.summary)}</p><div>
+              ${referenceOnly(row2) ? "<small>\u8FD9\u6761\u8D44\u6599\u4E0D\u53C2\u4E0E\u4E3B\u7EBF\u63A8\u8FDB\u3002</small>" : phase === "fixed" ? "<small>\u56FA\u5B9A\u65E5\u671F\u4E0D\u4F1A\u968F\u987A\u4F4D\u8C03\u6574\u3002</small>" : origin && phase !== "done" ? "" : `<button type="button" data-start="${i}">${phase === "extra" ? "\u52A0\u5165\u5E76\u8BBE\u4E3A\u8D77\u70B9" : phase === "done" ? "\u4ECE\u6B64\u91CD\u65B0\u63A8\u8FDB" : "\u8BBE\u4E3A\u5267\u60C5\u8D77\u70B9"}</button>`}
+              ${!referenceOnly(row2) && phase === "extra" && draft ? `<button type="button" data-insert="${i}">${next ? "\u63D2\u5230\u4E0B\u4E00\u5E55\u524D" : "\u52A0\u5165\u987A\u4F4D\u672B\u5C3E"}</button>` : ""}
+              ${!referenceOnly(row2) && (phase === "next" || phase === "pending") && inDraftOrder ? `<button type="button" data-mark-done="${i}">\u6807\u4E3A\u5DF2\u5B8C\u6210</button><button type="button" data-mark-skip="${i}">\u8DF3\u8FC7\u6B64\u5E55</button>` : ""}
+              ${!referenceOnly(row2) && isManualDone ? `<button type="button" data-unmark="${i}">\u64A4\u9500\u5DF2\u5B8C\u6210</button>` : ""}
+              ${!referenceOnly(row2) && isManualSkipped ? `<button type="button" data-unmark="${i}">\u64A4\u9500\u5DF2\u8DF3\u8FC7</button>` : ""}
+              ${!referenceOnly(row2) && inDraftOrder && (draft?.ids.length || 0) > 1 ? `<button type="button" data-move-side="${i}">\u79FB\u5165\u72EC\u7ACB\u652F\u7EBF</button>` : ""}
+              ${!referenceOnly(row2) && phase === "extra" && row2.story?.kind === "side" && draft ? `<button type="button" data-move-main="${i}">\u79FB\u56DE\u4E3B\u7EBF\u987A\u4F4D</button>` : ""}
+              ${!referenceOnly(row2) && openWorldline ? `<button type="button" data-wl="${i}">\u5728\u4E16\u754C\u7EBF\u67E5\u770B</button>` : ""}
             </div></article>`;
-        }).join("") || "<p>\u6CA1\u6709\u5339\u914D\u7684\u5267\u60C5\u3002\u8BF7\u6362\u4E2A\u5173\u952E\u8BCD\u6216\u67E5\u770B\u5168\u90E8\u5267\u60C5\u3002</p>";
+        }).join("") || renderEmptyState({
+          title: query.trim() ? `\u672A\u641C\u7D22\u5230\u5305\u542B\u300C${query.trim()}\u300D\u7684\u5267\u60C5` : "\u5F53\u524D\u8FDB\u5EA6\u7B5B\u9009\u4E0B\u6682\u65E0\u5E55\u6B21",
+          desc: query.trim() || filter !== "all" ? "\u53EF\u4EE5\u4E00\u952E\u6E05\u7A7A\u641C\u7D22\u8BCD\u548C\u8FDB\u5EA6\u7B5B\u9009\uFF0C\u67E5\u770B\u5168\u90E8\u539F\u4F5C\u5267\u60C5\u3002" : "\u5F53\u524D\u987A\u4F4D\u5217\u8868\u4E2D\u6682\u65E0\u53EF\u663E\u793A\u7684\u5E55\u6B21\u3002",
+          icon: "inspect",
+          actions: query.trim() || filter !== "all" ? [{ label: "\u6E05\u7A7A\u7B5B\u9009\u6761\u4EF6", attr: 'data-oo-act="clearFilter"', primary: true }] : []
+        });
         list2.scrollTop = 0;
         list2.onclick = (event) => {
           const button3 = event.target.closest("button");
           if (!button3) return;
+          if (button3.dataset.ooAct === "clearFilter") {
+            clearEditTimer();
+            query = search2.value = "";
+            filter = select.value = "all";
+            page = 0;
+            results();
+            search2.focus();
+            return;
+          }
           if (button3.dataset.wl !== void 0) {
             const target = visible[Number(button3.dataset.wl)];
             if (target && openWorldline) {
               dialog.close();
               openWorldline(target.title);
             }
+            return;
+          }
+          if (button3.dataset.markDone !== void 0 || button3.dataset.markSkip !== void 0 || button3.dataset.unmark !== void 0) {
+            const idx = Number(button3.dataset.markDone ?? button3.dataset.markSkip ?? button3.dataset.unmark);
+            const target = visible[idx];
+            if (!target || !draft) return;
+            const nextDone = new Set(draft.manualDone || []);
+            const nextSkip = new Set(draft.manualSkipped || []);
+            if (button3.dataset.markDone !== void 0) {
+              nextDone.add(target.id);
+              nextSkip.delete(target.id);
+            } else if (button3.dataset.markSkip !== void 0) {
+              nextSkip.add(target.id);
+              nextDone.delete(target.id);
+            } else {
+              nextDone.delete(target.id);
+              nextSkip.delete(target.id);
+            }
+            draft = {
+              ...draft,
+              ...nextDone.size ? { manualDone: [...nextDone] } : { manualDone: void 0 },
+              ...nextSkip.size ? { manualSkipped: [...nextSkip] } : { manualSkipped: void 0 }
+            };
+            if (!draft.manualDone) delete draft.manualDone;
+            if (!draft.manualSkipped) delete draft.manualSkipped;
+            message("\u5DF2\u66F4\u65B0\u8349\u7A3F\uFF08\u672A\u5199\u5165\uFF09\uFF0C\u70B9\u51FB\u300C\u6838\u5BF9\u5E76\u4FDD\u5B58\u66F4\u6539\u300D\u751F\u6548\u3002");
+            edit();
+            return;
+          }
+          if (button3.dataset.moveSide !== void 0) {
+            const target = visible[Number(button3.dataset.moveSide)];
+            if (!target || !draft || draft.ids.length <= 1) return;
+            const pos = draft.ids.indexOf(target.id);
+            if (pos < 0) return;
+            const nextIds = draft.ids.filter((id2) => id2 !== target.id);
+            const nextStart = draft.startId === target.id ? nextIds[Math.min(pos, nextIds.length - 1)] || nextIds[0] : draft.startId;
+            const nextDone = (draft.manualDone || []).filter((id2) => id2 !== target.id);
+            const nextSkip = (draft.manualSkipped || []).filter((id2) => id2 !== target.id);
+            draft = {
+              ...draft,
+              ids: nextIds,
+              startId: nextStart,
+              ...nextDone.length ? { manualDone: nextDone } : {},
+              ...nextSkip.length ? { manualSkipped: nextSkip } : {}
+            };
+            if (!nextDone.length) delete draft.manualDone;
+            if (!nextSkip.length) delete draft.manualSkipped;
+            const r = draftRows.find((x) => x.id === target.id);
+            if (r) r.story = { kind: "side", manual: true, reason: "\u5728\u987A\u4F4D\u961F\u5217\u4E2D\u624B\u52A8\u79FB\u5165\u652F\u7EBF" };
+            message(`\u5DF2\u5C06\u300C${target.title}\u300D\u79FB\u5165\u652F\u7EBF\u8349\u7A3F\uFF08\u672A\u5199\u5165\uFF09\uFF0C\u6838\u5BF9\u540E\u518D\u4FDD\u5B58\u3002`);
+            edit();
+            return;
+          }
+          if (button3.dataset.moveMain !== void 0) {
+            const target = visible[Number(button3.dataset.moveMain)];
+            if (!target || !draft) return;
+            const r = draftRows.find((x) => x.id === target.id);
+            if (r) r.story = { kind: "main", manual: true, reason: "\u4ECE\u652F\u7EBF\u624B\u52A8\u79FB\u56DE\u4E3B\u7EBF" };
+            draft = chooseScene(draft, r || target, nextId2, false);
+            message(`\u5DF2\u5C06\u300C${target.title}\u300D\u79FB\u56DE\u4E3B\u7EBF\u8349\u7A3F\uFF08\u672A\u5199\u5165\uFF09\uFF0C\u6838\u5BF9\u540E\u518D\u4FDD\u5B58\u3002`);
+            edit();
             return;
           }
           const row2 = visible[Number(button3.dataset.start ?? button3.dataset.insert)];
@@ -69270,9 +72244,10 @@ function openOriginalOrder(engine2, openWorldline) {
         results();
       };
       results();
-      if (baseline) action3("\u6539\u56DE\u65E5\u5386", () => confirmation(null));
-      if (changed2() && draft !== suggested) action3("\u91CD\u7F6E\u8349\u7A3F", () => {
-        draft = suggested;
+      if (baseline) action3("\u6539\u56DE\u6309\u65E5\u5386\u53C2\u8003", () => confirmation(null));
+      if (changed2() && (JSON.stringify(draft) !== JSON.stringify(suggested) || rowsChanged())) action3("\u91CD\u7F6E\u672A\u4FDD\u5B58\u8349\u7A3F", () => {
+        draft = suggested ? deepClone(suggested) : null;
+        draftRows = deepClone(rows);
         query = "";
         filter = "all";
         page = 0;
@@ -69289,8 +72264,22 @@ function openOriginalOrder(engine2, openWorldline) {
 }
 
 // src/hosts/sillytavern/card-ui.ts
-var esc12 = (s) => String(s ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
-var option2 = (k, t2, v) => `<option value="${k}" ${k === v ? "selected" : ""}>${esc12(t2)}</option>`;
+function ensureBridgeExtraStyle() {
+  if (typeof document === "undefined" || document.getElementById("ce-bridge-extra-style")) return;
+  const st = document.createElement("style");
+  st.id = "ce-bridge-extra-style";
+  st.textContent = `
+#ce-bridge .cb-reset-layer{position:absolute;inset:0;z-index:12;background:#08090fcc;backdrop-filter:blur(4px);display:grid;place-items:center;padding:12px}
+#ce-bridge .cb-reset-layer[hidden]{display:none!important}
+#ce-bridge .cb-reset-layer article{width:min(460px,100%);max-height:calc(90dvh - 28px);overflow:auto;background:var(--ce-panel);border:1px solid #8a4a3a;border-radius:14px;padding:18px;box-shadow:0 20px 60px #0009;display:grid;gap:12px}
+#ce-bridge .cb-reset-layer h3{margin:0;font-size:17px;color:var(--ce-bad)}
+#ce-bridge .cb-reset-layer p{margin:0;color:var(--ce-muted);font-size:13.5px;line-height:1.6}
+#ce-bridge button.cb-danger{background:var(--ce-error);color:var(--ce-bad);border-color:#9e4b5a;font-weight:700}
+#ce-bridge button.cb-danger:hover:not(:disabled){background:#572b38;border-color:var(--ce-bad)}`;
+  document.head.appendChild(st);
+}
+var esc15 = (s) => String(s ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+var option2 = (k, t2, v) => `<option value="${k}" ${k === v ? "selected" : ""}>${esc15(t2)}</option>`;
 var sourceName = (f) => f.source === "panel" ? "\u72B6\u6001\u680F \xB7 " + f.tag : sources[f.source];
 var money3 = "\u8D44\u91D1\u4E0E\u501F\u8D37";
 var items2 = "\u7269\u54C1\u4E0E\u88C5\u5907";
@@ -69298,6 +72287,8 @@ var ownership = (k) => `<label>${k === "money" ? money3 : items2}<select data-ow
   <option value="">\u4E16\u754C\u7EC7\u673A\u7EF4\u62A4</option><option value="card">\u539F\u5361\u7EF4\u62A4</option></select></label>`;
 function openCardBridge(host2, engine2, settings, refresh) {
   if (document.getElementById("ce-bridge")) return;
+  ensureFeedbackStyle();
+  ensureBridgeExtraStyle();
   const start2 = ctx(), key2 = mappingKey(start2), chat = host2.chatId(), store = settings();
   const dialog = document.createElement("dialog");
   dialog.id = "ce-bridge";
@@ -69305,8 +72296,12 @@ function openCardBridge(host2, engine2, settings, refresh) {
   document.body.append(dialog);
   dialog.onclose = () => dialog.remove();
   if (!key2 || !chat) {
-    dialog.innerHTML = "<header><b>\u89D2\u8272\u5361\u517C\u5BB9\u4E0E\u53D8\u91CF\u6865\u63A5\u4E2D\u5FC3</b><button>\u5173\u95ED</button></header><section>\u8BF7\u5148\u6253\u5F00\u5355\u4EBA\u89D2\u8272\u5361\u7684\u804A\u5929\u3002\u65E0\u9700\u7ED1\u5B9A\u4E16\u754C\u7EC7\u673A\u5B58\u6863\u5373\u53EF\u68C0\u67E5\u53D8\u91CF\u3002</section>";
-    dialog.querySelector("button").onclick = () => dialog.close();
+    dialog.innerHTML = `<header><b>${symbol("graph")} \u89D2\u8272\u5361\u517C\u5BB9\u4E0E\u53D8\u91CF\u6865\u63A5\u4E2D\u5FC3</b><button type="button" data-do="close" aria-label="\u5173\u95ED">${symbol("close")}</button></header><section>${renderEmptyState({
+      title: "\u8BF7\u5148\u6253\u5F00\u5355\u4EBA\u89D2\u8272\u5361\u7684\u804A\u5929",
+      desc: "\u53D8\u91CF\u6865\u63A5\u6309\u5355\u4EBA\u89D2\u8272\u5361\u72EC\u7ACB\u4FDD\u5B58\u3002\u6253\u5F00\u5355\u4EBA\u89D2\u8272\u5361\u7684\u804A\u5929\u540E\uFF0C\u65E0\u9700\u7ED1\u5B9A\u4E16\u754C\u7EC7\u673A\u5B58\u6863\u5373\u53EF\u68C0\u67E5\u4E0E\u914D\u7F6E\u53D8\u91CF\u3002",
+      icon: "graph"
+    })}</section>`;
+    dialog.querySelector('[data-do="close"]').addEventListener("click", () => dialog.close());
     dialog.showModal();
     return;
   }
@@ -69315,23 +72310,23 @@ function openCardBridge(host2, engine2, settings, refresh) {
   let sample = frame(start2), extra = host2.promptPolicy?.().status || "", data = catalog(sample, extra);
   const fresh2 = () => settings() === store && host2.chatId() === chat && mappingKey(ctx()) === key2;
   const label4 = String(start2.characters[start2.characterId]?.name || "\u89D2\u8272\u5361");
-  dialog.innerHTML = `<header><b>${symbol("graph")} \u53D8\u91CF\u6865\u63A5\u4E2D\u5FC3</b><button data-do="refresh">${symbol("refresh")} \u91CD\u65B0\u8BFB\u53D6</button>
-    <button data-do="close" aria-label="\u5173\u95ED">${symbol("close")}</button></header>
-    <div class="cb-id"><div><b>${esc12(label4)}</b><span id="cb-frame"></span></div>
+  dialog.innerHTML = `<header><b>${symbol("graph")} \u53D8\u91CF\u6865\u63A5\u4E2D\u5FC3</b><button type="button" data-do="refresh">${symbol("refresh")} \u91CD\u65B0\u8BFB\u53D6</button>
+    <button type="button" data-do="close" aria-label="\u5173\u95ED">${symbol("close")}</button></header>
+    <div class="cb-id"><div><b>${esc15(label4)}</b><span id="cb-frame"></span></div>
       <label class="cb-switch"><input id="cb-enable" type="checkbox">\u542F\u7528\u672C\u5361\u6865\u63A5</label></div>
-    <nav><button data-tab="0">\u53EF\u7528\u5B57\u6BB5</button><button data-tab="1">\u6620\u5C04\u4E0E\u5206\u5DE5</button></nav>
+    <nav><button type="button" data-tab="0">\u53EF\u7528\u5B57\u6BB5</button><button type="button" data-tab="1">\u6620\u5C04\u4E0E\u5206\u5DE5</button></nav>
     <main>
     <section class="cb-library"><h3>\u539F\u5361\u6570\u636E <small>\u53EA\u8BFB</small></h3>
       <div id="cb-sources"></div><p id="cb-tip"></p>
       <details><summary>\u81EA\u5B9A\u4E49\u72B6\u6001\u680F\u6807\u7B7E\u6216\u53D8\u91CF\u8DEF\u5F84</summary>
         <label>\u72B6\u6001\u680F\u6807\u7B7E\u540D<input maxlength="40" id="cb-tag" placeholder="\u4F8B\u5982 player_panel\uFF0C\u7701\u7565\u5C16\u62EC\u53F7"></label>
-        <button data-do="detect">\u8BC6\u522B\u6807\u7B7E</button>
+        <button type="button" data-do="detect">\u8BC6\u522B\u6807\u7B7E</button>
         <label>\u624B\u52A8\u6307\u5B9A\u6765\u6E90<select id="cb-source">${Object.entries(sources).map(([k, v]) => option2(k, v, "mvu")).join("")}</select></label>
         <label>\u5B57\u6BB5\u8DEF\u5F84<input id="cb-path" placeholder="/\u4E3B\u89D2/\u4F53\u529B/0"></label><small>\u4ECE\u6240\u9009\u6765\u6E90\u8D77\u7B97\uFF0C\u5217\u8868\u4ECE 0 \u5F00\u59CB\u3002\u5B57\u6BB5\u540D\u542B / \u65F6\u5199\u6210 ~1\u3002\u53EF\u4EE5\u9884\u8BBE\u5C1A\u672A\u51FA\u73B0\u7684\u5B57\u6BB5\u3002</small>
-        <button data-do="manual">\u6DFB\u52A0\u8DEF\u5F84</button>
+        <button type="button" data-do="manual">\u6DFB\u52A0\u8DEF\u5F84</button>
       </details>
       <input type="search" id="cb-search" placeholder="\u641C\u7D22\u5B57\u6BB5\u3001\u8DEF\u5F84\u6216\u72B6\u6001\u680F" aria-label="\u641C\u7D22\u5B57\u6BB5">
-      <div id="cb-list"></div><button data-do="more">\u663E\u793A\u66F4\u591A</button>
+      <div id="cb-list"></div><button type="button" data-do="more">\u663E\u793A\u66F4\u591A</button>
     </section>
     <section class="cb-config"><h3>\u5267\u60C5\u65F6\u949F</h3>
       <label>MVU \u65F6\u95F4\u8DEF\u5F84<input id="cb-clock" placeholder="\u81EA\u52A8\u8BC6\u522B\uFF0C\u4F8B /\u4E16\u754C/\u5F53\u524D\u65F6\u95F4"></label>
@@ -69342,14 +72337,19 @@ function openCardBridge(host2, engine2, settings, refresh) {
       <p>\u9ED8\u8BA4\u4EC5\u672C\u673A\u663E\u793A\u3002\u52FE\u9009\u5171\u4EAB\u540E\uFF0C\u4E16\u754C\u7EC7\u673A\u53EF\u5411\u6B63\u6587\u4E0E\u5BA1\u6838\u6A21\u578B\u63D0\u4F9B\u5BF9\u5E94\u503C\u3002\u539F\u5361\u81EA\u8EAB\u7684\u4E16\u754C\u4E66\u3001\u804A\u5929\u539F\u6587\u4E0E\u63D0\u793A\u8BCD\u4ECD\u6309\u539F\u8BBE\u7F6E\u53D1\u9001\u3002</p>
       <div id="cb-chosen"></div>
     </section></main>
-    <footer><span role="status"></span><button data-do="reset">\u64A4\u56DE\u7F16\u8F91</button><button class="cb-primary" data-do="save">\u68C0\u67E5\u5E76\u4FDD\u5B58</button></footer>
+    <footer><span role="status"></span><button type="button" data-do="reset">\u64A4\u56DE\u7F16\u8F91</button><button type="button" class="cb-primary" data-do="save">\u68C0\u67E5\u5E76\u4FDD\u5B58</button></footer>
     <div class="cb-layer" hidden><article><h3>\u786E\u8BA4\u672C\u5361\u7684\u5206\u5DE5</h3><div class="cb-check"></div>
-      <div class="cb-two"><button data-do="back">\u8FD4\u56DE</button><button class="cb-primary" data-do="confirm">\u786E\u8BA4\u4FDD\u5B58</button></div></article></div>`;
+      <div class="cb-two"><button type="button" data-do="back">\u8FD4\u56DE</button><button type="button" class="cb-primary" data-do="confirm">\u786E\u8BA4\u4FDD\u5B58</button></div></article></div>
+    <div class="cb-reset-layer" role="alertdialog" aria-modal="true" aria-labelledby="cb-reset-title" hidden><article>
+      <h3 id="cb-reset-title">\u786E\u8BA4\u64A4\u56DE\u672A\u4FDD\u5B58\u7684\u7F16\u8F91\uFF1F</h3>
+      <p id="cb-reset-desc"></p>
+      <div class="cb-two"><button type="button" data-do="reset-cancel">\u7EE7\u7EED\u7F16\u8F91</button><button type="button" class="cb-danger" data-do="reset-confirm">\u786E\u8BA4\u64A4\u56DE\u7F16\u8F91</button></div>
+    </article></div>`;
   const el = (s) => dialog.querySelector(s);
   const input2 = (id2) => el("#cb-" + id2);
   const button3 = (k) => el('[data-do="' + k + '"]');
   const status2 = (s, bad = false) => {
-    const t2 = el("[role=status]");
+    const t2 = el("footer [role=status]");
     t2.textContent = s;
     t2.classList.toggle("cb-alert", bad);
   };
@@ -69357,17 +72357,120 @@ function openCardBridge(host2, engine2, settings, refresh) {
     dialog.dataset.pane = n;
     for (const x of dialog.querySelectorAll("nav button")) x.setAttribute("aria-pressed", String(x.dataset.tab === n));
   };
-  let limit2 = 50, proof = "";
+  let limit2 = 50, proof = "", busy = false;
+  function setBusy(next) {
+    busy = next;
+    for (const k of ["refresh", "detect", "manual", "reset", "save", "confirm", "reset-confirm"]) {
+      const btn7 = dialog.querySelector('[data-do="' + k + '"]');
+      if (btn7) btn7.disabled = next;
+    }
+  }
+  function validateTagInput(raw2, required) {
+    const trimmed = raw2.trim();
+    if (!trimmed) {
+      if (required) {
+        setFieldError(input2("tag"), "\u8BF7\u586B\u5199\u72B6\u6001\u680F\u6807\u7B7E\u540D\uFF08\u7701\u7565\u5C16\u62EC\u53F7\uFF0C\u4F8B\u5982 player_panel\uFF09\u3002");
+        return false;
+      }
+      setFieldError(input2("tag"), "");
+      return true;
+    }
+    const lower = trimmed.toLowerCase();
+    if (/[<>]/.test(trimmed) || !validTag(lower)) {
+      setFieldError(input2("tag"), "\u6807\u7B7E\u540D\u65E0\u6548\uFF1A\u8BF7\u7701\u7565\u5C16\u62EC\u53F7\uFF0C\u4EC5\u7528\u4E2D\u82F1\u6587\u3001\u6570\u5B57\u3001\u4E0B\u5212\u7EBF\u6216\u77ED\u6A2A\u7EBF\uFF0C\u4E14\u4E0D\u53EF\u4E0E\u7CFB\u7EDF\u5185\u7F6E\u6807\u7B7E\u51B2\u7A81\u3002");
+      return false;
+    }
+    setFieldError(input2("tag"), "");
+    return true;
+  }
+  function validatePathInput(raw2, required) {
+    const trimmed = raw2.trim();
+    if (!trimmed) {
+      if (required) {
+        setFieldError(input2("path"), "\u8BF7\u586B\u5199\u4EE5 / \u5F00\u5934\u7684\u5B57\u6BB5\u8DEF\u5F84\uFF0C\u4F8B\u5982 /\u4E3B\u89D2/\u4F53\u529B/0\u3002");
+        return null;
+      }
+      setFieldError(input2("path"), "");
+      return null;
+    }
+    try {
+      const parsed = pathOf(trimmed);
+      setFieldError(input2("path"), "");
+      return parsed;
+    } catch (err) {
+      setFieldError(input2("path"), err.message || "\u8DEF\u5F84\u683C\u5F0F\u65E0\u6548\uFF0C\u8BF7\u4EE5 / \u5F00\u5934\u5206\u5C42\u586B\u5199\u3002");
+      return null;
+    }
+  }
+  function validateClockInput(raw2) {
+    const trimmed = raw2.trim();
+    if (!trimmed || trimmed === "off") {
+      setFieldError(input2("clock"), "");
+      return true;
+    }
+    try {
+      pathOf(trimmed);
+      setFieldError(input2("clock"), "");
+      return true;
+    } catch (err) {
+      setFieldError(input2("clock"), err.message || "\u65F6\u95F4\u8DEF\u5F84\u8BF7\u4EE5 / \u5F00\u5934\uFF08\u4F8B /\u4E16\u754C/\u5F53\u524D\u65F6\u95F4\uFF09\uFF0C\u6216\u7559\u7A7A\u81EA\u52A8\u8BC6\u522B\u3001\u8F93\u5165 off \u505C\u7528\u3002");
+      return false;
+    }
+  }
+  function validateLabelInputs() {
+    let ok = true;
+    const seen = /* @__PURE__ */ new Map();
+    for (const inp of dialog.querySelectorAll('[data-row] [data-key="label"]')) {
+      const val = inp.value.trim();
+      if (!val) {
+        setFieldError(inp, "\u663E\u793A\u540D\u4E0D\u80FD\u4E3A\u7A7A\uFF0C\u8BF7\u586B\u5199\u4FBF\u4E8E\u8BC6\u522B\u7684\u540D\u79F0\u3002");
+        ok = false;
+        continue;
+      }
+      if (val.length > 40 || !validPart(val)) {
+        setFieldError(inp, "\u663E\u793A\u540D\u4E0D\u80FD\u8D85\u8FC7 40 \u5B57\uFF0C\u4E14\u4E0D\u53EF\u5305\u542B\u5C16\u62EC\u53F7\u3001\u5B8F\u6216\u53D7\u4FDD\u62A4\u5173\u952E\u8BCD\u3002");
+        ok = false;
+        continue;
+      }
+      const keyName = val.toLowerCase();
+      seen.set(keyName, [...seen.get(keyName) || [], inp]);
+      setFieldError(inp, "");
+    }
+    for (const dupes of seen.values()) {
+      if (dupes.length > 1) {
+        for (const inp of dupes) setFieldError(inp, "\u663E\u793A\u540D\u91CD\u590D\uFF0C\u8BF7\u4E3A\u4E0D\u540C\u5B57\u6BB5\u8BBE\u7F6E\u552F\u4E00\u663E\u793A\u540D\u3002");
+        ok = false;
+      }
+    }
+    return ok;
+  }
   function renderList() {
     const q = input2("search").value.trim().toLowerCase();
     const ids = new Set(p.fields.map(fieldId));
     let n = 0;
-    el("#cb-list").innerHTML = data.rows.map(({ field: f, preview: preview3, parent }, i) => {
+    const itemsHtml = data.rows.map(({ field: f, preview: preview3, parent }, i) => {
       const path2 = pointer(f.path), chosen = ids.has(fieldId(f));
       if (q && !(path2 + sourceName(f)).toLowerCase().includes(q) || ++n > limit2) return "";
-      return `<button data-index="${i}" ${chosen ? "disabled" : ""}><small>${esc12(sourceName(f))} \xB7 ${parent ? "\u4EC5\u663E\u793A\u6982\u8981" : groups2[groupFor(f.path)]}</small>
-        <b>${esc12(path2)}</b><span>${esc12(preview3)}</span><em>${chosen ? "\u5DF2\u6DFB\u52A0" : "\uFF0B \u6DFB\u52A0"}</em></button>`;
-    }).join("") || "<p>\u6CA1\u6709\u5339\u914D\u7684\u5B57\u6BB5\u3002\u8BF7\u5207\u6362\u56DE\u590D\u540E\u91CD\u65B0\u8BFB\u53D6\uFF0C\u6216\u5C55\u5F00\u4E0A\u65B9\u9009\u9879\u624B\u52A8\u6307\u5B9A\u8DEF\u5F84\u3002</p>";
+      return `<button type="button" data-index="${i}" ${chosen ? "disabled" : ""}><small>${esc15(sourceName(f))} \xB7 ${parent ? "\u4EC5\u663E\u793A\u6982\u8981" : groups2[groupFor(f.path)]}</small>
+        <b>${esc15(path2)}</b><span>${esc15(preview3)}</span><em>${chosen ? "\u5DF2\u6DFB\u52A0" : "\uFF0B \u6DFB\u52A0"}</em></button>`;
+    }).join("");
+    if (itemsHtml) {
+      el("#cb-list").innerHTML = itemsHtml;
+    } else if (!data.rows.length) {
+      el("#cb-list").innerHTML = renderEmptyState({
+        title: "\u5F53\u524D\u56DE\u590D\u672A\u68C0\u6D4B\u5230\u53EF\u7528\u53D8\u91CF",
+        desc: "\u672A\u5728\u5F53\u524D\u9009\u4E2D\u56DE\u590D\u4E2D\u53D1\u73B0 stat_data \u6216\u72B6\u6001\u680F\u5B57\u6BB5\u3002\u53EF\u5207\u6362\u5230\u5176\u4ED6\u56DE\u590D\u540E\u91CD\u65B0\u8BFB\u53D6\uFF0C\u6216\u5C55\u5F00\u4E0A\u65B9\u9009\u9879\u624B\u52A8\u6307\u5B9A\u8DEF\u5F84\u3002",
+        icon: "graph",
+        actions: [{ label: "\u91CD\u65B0\u8BFB\u53D6\u5F53\u524D\u56DE\u590D", attr: 'data-do="rescan"', primary: true }]
+      });
+    } else {
+      el("#cb-list").innerHTML = renderEmptyState({
+        title: "\u6CA1\u6709\u5339\u914D\u7684\u53D8\u91CF\u5B57\u6BB5",
+        desc: "\u5F53\u524D\u641C\u7D22\u8BCD\u4E0B\u6CA1\u6709\u5339\u914D\u7684\u5B57\u6BB5\uFF0C\u53EF\u6E05\u7A7A\u641C\u7D22\u8BCD\u6062\u590D\u5168\u90E8\u53EF\u7528\u5B57\u6BB5\u5217\u8868\u3002",
+        icon: "graph",
+        actions: [{ label: "\u6E05\u7A7A\u641C\u7D22\u8BCD", attr: 'data-do="clear-search"', primary: true }]
+      });
+    }
     button3("more").hidden = n <= limit2;
   }
   function scan() {
@@ -69394,14 +72497,18 @@ function openCardBridge(host2, engine2, settings, refresh) {
     el("#cb-chosen").innerHTML = p.fields.map((f, i) => {
       const v = valueAt2(sample, f), text2 = localValue(v), locked2 = f.group !== "status" && !p[f.group];
       const shareable = !locked2 && text2 !== void 0 && v !== null && typeof v !== "object" && String(v).length <= 400;
-      return `<article data-row="${i}"><div class="cb-spread"><small>${esc12(sourceName(f) + " \xB7 " + pointer(f.path))}</small>
-        <button data-remove="${i}">\u79FB\u9664</button></div>
-        <strong class="${text2 === void 0 ? "cb-alert" : ""}">${esc12(text2 ?? "\u672C\u6761\u7F3A\u5931\u6216\u53D7\u4FDD\u62A4")}</strong>
-        <div class="cb-two"><label>\u663E\u793A\u540D<input data-key="label" maxlength="40" value="${esc12(f.label)}"></label>
+      return `<article data-row="${i}"><div class="cb-spread"><small>${esc15(sourceName(f) + " \xB7 " + pointer(f.path))}</small>
+        <button type="button" data-remove="${i}">\u79FB\u9664</button></div>
+        <strong class="${text2 === void 0 ? "cb-alert" : ""}">${esc15(text2 ?? "\u672C\u6761\u7F3A\u5931\u6216\u53D7\u4FDD\u62A4")}</strong>
+        <div class="cb-two"><label>\u663E\u793A\u540D<input data-key="label" maxlength="40" value="${esc15(f.label)}"></label>
           <label>\u5F52\u7C7B<select data-key="group">${Object.entries(groups2).map(([k, v2]) => option2(k, v2, f.group)).join("")}</select></label></div>
         <label class="cb-switch"><input data-key="share" type="checkbox" ${f.share ? "checked" : ""} ${!shareable && !f.share ? "disabled" : ""}>\u5171\u4EAB\u7ED9\u6B63\u6587\u4E0E\u5BA1\u6838\u6A21\u578B</label>
         ${!shareable ? `<small>${locked2 ? "\u5171\u4EAB\u8D44\u4EA7\u524D\u8BF7\u5148\u6539\u4E3A\u539F\u5361\u7EF4\u62A4\u3002" : "\u7F3A\u503C\u3001\u5206\u7EC4\u3001\u5217\u8868\u53CA\u8D85\u8FC7 400 \u5B57\u7684\u5185\u5BB9\u4E0D\u5171\u4EAB\u3002\u53EF\u5355\u72EC\u9009\u5B50\u5B57\u6BB5\u3002"}</small>` : ""}</article>`;
-    }).join("") || '<div class="cb-empty">\u4ECE\u300C\u53EF\u7528\u5B57\u6BB5\u300D\u6DFB\u52A0\u539F\u5361\u53D8\u91CF\uFF0C\u518D\u9009\u62E9\u663E\u793A\u540D\u548C\u5F52\u7C7B\u3002\u4FDD\u5B58\u65F6\u53EA\u8BB0\u5F55\u8DEF\u5F84\u4E0E\u9009\u9879\u3002</div>';
+    }).join("") || renderEmptyState({
+      title: "\u5C1A\u672A\u6DFB\u52A0\u6865\u63A5\u5B57\u6BB5",
+      desc: "\u4ECE\u300C\u53EF\u7528\u5B57\u6BB5\u300D\u70B9\u51FB\u6DFB\u52A0\u539F\u5361\u53D8\u91CF\uFF0C\u518D\u8BBE\u7F6E\u663E\u793A\u540D\u548C\u5F52\u7C7B\u3002\u4FDD\u5B58\u65F6\u53EA\u8BB0\u5F55\u8DEF\u5F84\u4E0E\u9009\u9879\uFF0C\u7EDD\u4E0D\u5199\u56DE\u539F\u5361\u3002",
+      icon: "graph"
+    });
     renderList();
   }
   function read2() {
@@ -69420,11 +72527,25 @@ function openCardBridge(host2, engine2, settings, refresh) {
   }
   function layer(open) {
     el(".cb-layer").hidden = !open;
-    for (const x of dialog.querySelectorAll("header,nav,main,footer,.cb-id")) x.inert = open;
+    const anyOpen = open || !el(".cb-reset-layer").hidden;
+    for (const x of dialog.querySelectorAll("header,nav,main,footer,.cb-id")) x.inert = anyOpen;
     if (open) button3("back").focus();
+  }
+  function resetLayer(open) {
+    el(".cb-reset-layer").hidden = !open;
+    const anyOpen = open || !el(".cb-layer").hidden;
+    for (const x of dialog.querySelectorAll("header,nav,main,footer,.cb-id")) x.inert = anyOpen;
+    if (open) button3("reset-cancel").focus();
   }
   const signature = () => sha256(JSON.stringify([p, readCard(ctx(), p)]));
   function check3(confirm) {
+    const clockOk = validateClockInput(input2("clock").value);
+    const labelsOk = validateLabelInputs();
+    if (!clockOk || !labelsOk) {
+      layer(false);
+      status2("\u8BF7\u5148\u4FEE\u6B63\u6807\u7EA2\u7684\u8F93\u5165\u9879\u540E\u518D\u4FDD\u5B58\u3002", true);
+      return;
+    }
     if (engine2.isBusy() || engine2.status.phase === "reconciling") throw Error("\u8BF7\u7B49\u672C\u8F6E\u5B8C\u6210\u518D\u4FEE\u6539\u5206\u5DE5\u3002");
     if (JSON.stringify(store.cardBridges?.[key2] || emptyProfile()) !== saved) throw Error("\u914D\u7F6E\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u6865\u63A5\u4E2D\u5FC3\u3002");
     if (typeof ctx().saveSettingsDebounced !== "function") throw Error("\u5F53\u524D\u9152\u9986\u4E0D\u652F\u6301\u4FDD\u5B58\u6269\u5C55\u8BBE\u7F6E\u3002");
@@ -69449,32 +72570,54 @@ function openCardBridge(host2, engine2, settings, refresh) {
       return;
     }
     if (proof !== signature()) throw Error("\u6570\u636E\u5728\u786E\u8BA4\u671F\u95F4\u53D8\u5316\u4E86\uFF0C\u8BF7\u91CD\u65B0\u68C0\u67E5\u3002");
+    const confirmBtn = button3("confirm");
+    const prevLabel = confirmBtn.textContent;
+    setBusy(true);
+    confirmBtn.textContent = "\u6B63\u5728\u4FDD\u5B58\u2026";
     const previous = store.cardBridges;
-    store.cardBridges = { ...previous, [key2]: structuredClone(p) };
     try {
-      ctx().saveSettingsDebounced();
-    } catch (e) {
-      store.cardBridges = previous;
-      throw e;
+      store.cardBridges = { ...previous, [key2]: structuredClone(p) };
+      try {
+        ctx().saveSettingsDebounced();
+      } catch (e) {
+        store.cardBridges = previous;
+        throw e;
+      }
+      saved = JSON.stringify(p);
+      layer(false);
+      refresh();
+      status2(p.enabled ? "\u5DF2\u5E94\u7528\u672C\u5361\u6865\u63A5 \xB7 \u5DF2\u8BF7\u6C42\u9152\u9986\u4FDD\u5B58\u8BBE\u7F6E\u3002" : "\u5DF2\u5173\u95ED\u672C\u5361\u6865\u63A5 \xB7 \u5DF2\u8BF7\u6C42\u9152\u9986\u4FDD\u5B58\u8BBE\u7F6E\u3002");
+    } finally {
+      confirmBtn.textContent = prevLabel || "\u786E\u8BA4\u4FDD\u5B58";
+      setBusy(false);
     }
-    saved = JSON.stringify(p);
-    layer(false);
-    refresh();
-    status2(p.enabled ? "\u5DF2\u5E94\u7528\u672C\u5361\u6865\u63A5 \xB7 \u5DF2\u8BF7\u6C42\u9152\u9986\u4FDD\u5B58\u8BBE\u7F6E\u3002" : "\u5DF2\u5173\u95ED\u672C\u5361\u6865\u63A5 \xB7 \u5DF2\u8BF7\u6C42\u9152\u9986\u4FDD\u5B58\u8BBE\u7F6E\u3002");
   }
   dialog.oninput = (e) => {
     const x = e.target;
+    if (x === input2("tag")) {
+      validateTagInput(x.value, false);
+      return;
+    }
+    if (x === input2("path")) {
+      validatePathInput(x.value, false);
+      return;
+    }
     if (x === input2("clock")) {
       p.clock = x.value.trim();
+      validateClockInput(x.value);
       el("#cb-time-note").textContent = mappedClock(ctx(), p) || "\u672A\u8BC6\u522B\u5230\u552F\u4E00\u65E5\u671F\u548C\u65F6\u523B\uFF0C\u6CBF\u7528\u4E16\u754C\u7EC7\u673A\u3002";
     }
     if (x === input2("search")) {
       limit2 = 50;
       renderList();
     }
-    if (x.dataset.key === "label") p.fields[Number(x.closest("[data-row]").dataset.row)].label = x.value;
+    if (x.dataset.key === "label") {
+      p.fields[Number(x.closest("[data-row]").dataset.row)].label = x.value;
+      validateLabelInputs();
+    }
   };
   dialog.onchange = (e) => {
+    if (busy) return;
     const t2 = e.target;
     if (t2 === input2("enable")) p.enabled = t2.checked;
     else if (t2.dataset.owner) {
@@ -69497,7 +72640,7 @@ function openCardBridge(host2, engine2, settings, refresh) {
   };
   dialog.onclick = (e) => {
     const b = e.target.closest("button");
-    if (!b) return;
+    if (!b || b.disabled || busy) return;
     const { do: op, tab, index, remove } = b.dataset;
     if (op === "close" || !fresh2()) {
       dialog.close();
@@ -69523,35 +72666,103 @@ function openCardBridge(host2, engine2, settings, refresh) {
       if (op === "more") {
         limit2 += 50;
         renderList();
+        return;
       }
-      if (op === "refresh") {
-        read2();
-        status2("\u5DF2\u91CD\u65B0\u8BFB\u53D6\u5F53\u524D\u56DE\u590D\uFF0C\u672A\u6539\u52A8\u539F\u5361\u3002");
+      if (op === "clear-search") {
+        input2("search").value = "";
+        limit2 = 50;
+        renderList();
+        status2("\u5DF2\u6E05\u7A7A\u641C\u7D22\u8BCD\u3002");
+        return;
+      }
+      if (op === "refresh" || op === "rescan") {
+        setBusy(true);
+        try {
+          read2();
+          status2("\u5DF2\u91CD\u65B0\u8BFB\u53D6\u5F53\u524D\u56DE\u590D\uFF0C\u672A\u6539\u52A8\u539F\u5361\u3002");
+        } finally {
+          setBusy(false);
+        }
+        return;
       }
       if (op === "detect" || op === "manual") {
-        const tag3 = input2("tag").value.trim().toLowerCase() || "status";
+        const rawTag = input2("tag").value.trim();
+        const tag3 = rawTag.toLowerCase() || "status";
         const source = input2("source").value;
-        if ((source === "panel" || op === "detect") && !validTag(tag3)) throw Error("\u8BF7\u586B\u5199\u6709\u6548\u7684\u72B6\u6001\u680F\u6807\u7B7E\u540D\u3002");
+        if ((source === "panel" || op === "detect") && !validateTagInput(rawTag || "status", op === "detect" && !rawTag ? false : true)) {
+          input2("tag").focus();
+          status2("\u8BF7\u586B\u5199\u6709\u6548\u7684\u72B6\u6001\u680F\u6807\u7B7E\u540D\u3002", true);
+          return;
+        }
         if (op === "detect") {
           extra = tag3;
           input2("search").value = "";
           read2();
           status2("\u8BC6\u522B\u5230 " + data.rows.filter((r) => r.field.tag === tag3).length + " \u4E2A\u5B57\u6BB5\u3002\u91CD\u590D\u3001\u6B8B\u7F3A\u6216\u811A\u672C\u6807\u7B7E\u4E0D\u4F1A\u89E3\u6790\u3002");
-        } else add2({ source, tag: source === "panel" ? tag3 : "", path: pathOf(input2("path").value.trim()) });
+        } else {
+          const parsedPath = validatePathInput(input2("path").value, true);
+          if (!parsedPath) {
+            input2("path").focus();
+            status2("\u8BF7\u4FEE\u6B63\u6807\u7EA2\u7684\u5B57\u6BB5\u8DEF\u5F84\u540E\u518D\u6DFB\u52A0\u3002", true);
+            return;
+          }
+          add2({ source, tag: source === "panel" ? tag3 : "", path: parsedPath });
+          input2("path").value = "";
+          setFieldError(input2("path"), "");
+        }
+        return;
       }
       if (op === "reset") {
-        p = JSON.parse(saved);
-        read2();
-        status2("\u5DF2\u6062\u590D\u4E0A\u6B21\u4FDD\u5B58\u7684\u65B9\u6848\u3002");
+        if (JSON.stringify(p) === saved) {
+          status2("\u5F53\u524D\u8349\u7A3F\u4E0E\u4E0A\u6B21\u4FDD\u5B58\u65B9\u6848\u4E00\u81F4\uFF0C\u65E0\u9700\u64A4\u56DE\u3002");
+          return;
+        }
+        const prevProfile = JSON.parse(saved);
+        el("#cb-reset-desc").textContent = `\u5C06\u653E\u5F03\u5F53\u524D\u672A\u4FDD\u5B58\u7684\u8349\u7A3F\uFF08\u5F53\u524D ${p.fields.length} \u4E2A\u5B57\u6BB5\uFF0C\u6865\u63A5${p.enabled ? "\u5F00\u542F" : "\u5173\u95ED"}\uFF09\uFF0C\u6062\u590D\u4E3A\u4E0A\u6B21\u4FDD\u5B58\u7684\u65B9\u6848\uFF08${prevProfile.fields.length} \u4E2A\u5B57\u6BB5\uFF0C\u6865\u63A5${prevProfile.enabled ? "\u5F00\u542F" : "\u5173\u95ED"}\uFF09\u3002\u4E0D\u4F1A\u4FEE\u6539\u539F\u89D2\u8272\u5361\u6570\u636E\u3002`;
+        resetLayer(true);
+        return;
       }
-      if (op === "back") layer(false);
-      if (op === "save" || op === "confirm") check3(op === "confirm");
+      if (op === "reset-cancel") {
+        resetLayer(false);
+        return;
+      }
+      if (op === "reset-confirm") {
+        setBusy(true);
+        try {
+          p = JSON.parse(saved);
+          clearFieldErrors(dialog);
+          resetLayer(false);
+          read2();
+          status2("\u5DF2\u6062\u590D\u4E0A\u6B21\u4FDD\u5B58\u7684\u65B9\u6848\u3002");
+        } finally {
+          setBusy(false);
+        }
+        return;
+      }
+      if (op === "back") {
+        layer(false);
+        return;
+      }
+      if (op === "save" || op === "confirm") {
+        check3(op === "confirm");
+        return;
+      }
     } catch (e2) {
       layer(false);
+      resetLayer(false);
       status2(e2.message, true);
     }
   };
   dialog.oncancel = (e) => {
+    if (busy) {
+      e.preventDefault();
+      return;
+    }
+    if (!el(".cb-reset-layer").hidden) {
+      e.preventDefault();
+      resetLayer(false);
+      return;
+    }
     if (!el(".cb-layer").hidden) {
       e.preventDefault();
       layer(false);
@@ -70190,7 +73401,11 @@ function impact2(before, after, entries, next, name4) {
     return dst.history.filter((v) => !ids.has(v.id)).map((v) => op + " #" + v.floor + " \xB7 " + v.people.map(name4).join(" \u2192 ") + " \xB7 " + v.text + (v.note ? " \xB7 " + v.note : ""));
   };
   const assets = [...delta(a, b, "\u8BA1\u5165"), ...delta(b, a, "\u79FB\u51FA"), ...b.issues.filter((v) => !a.issues.includes(v))];
-  const summary = (assets.length ? "\u8D44\u4EA7\u53D8\u5316 " + assets.length + " \u9879 \xB7 " : "") + "\u6539\u52A8\u539F\u6587 " + changed2.length + " \u5C42 \xB7 \u8D26\u672C\u53D8\u5316 " + updates.length + " \u6761 \xB7 \u8BA1\u5212\u5931\u6548 " + plans.length + " \u9879" + (changed2.length ? "\u3002\u4ECE #" + changed2[0].index + " \u8D77\u6838\u5BF9\u540E\u7EED " + (entries.length - changed2[0].index - 1) + " \u5C42\u3002\u5176\u4ED6\u5019\u9009\u56DE\u590D\u4FDD\u6301\u539F\u6837\u3002" : "") + "\u3002\u4FDD\u5B58\u540E\u91CD\u65B0\u6838\u5BF9\u6570\u636E\u5E93\u3002";
+  const loreBefore = (before.worldSettings?.overrides || []).filter((o) => o.kind === "lore" && o.action === "disable").length;
+  const loreAfter = (after.worldSettings?.overrides || []).filter((o) => o.kind === "lore" && o.action === "disable").length;
+  const loreNote = loreBefore !== loreAfter ? `\u672C\u5C40\u4E16\u754C\u4E66\u9759\u9ED8\u5C4F\u853D ${loreBefore} \u2192 ${loreAfter} \u6761 \xB7 ` : "";
+  const orderNote = before.originalVersion !== after.originalVersion ? "\u539F\u4F5C\u987A\u4F4D\u5DF2\u66F4\u65B0 \xB7 " : "";
+  const summary = loreNote + orderNote + (assets.length ? "\u8D44\u4EA7\u53D8\u5316 " + assets.length + " \u9879 \xB7 " : "") + "\u6539\u52A8\u539F\u6587 " + changed2.length + " \u5C42 \xB7 \u8D26\u672C\u53D8\u5316 " + updates.length + " \u6761 \xB7 \u8BA1\u5212\u5931\u6548 " + plans.length + " \u9879" + (changed2.length ? "\u3002\u4ECE #" + changed2[0].index + " \u8D77\u6838\u5BF9\u540E\u7EED " + (entries.length - changed2[0].index - 1) + " \u5C42\u3002\u5176\u4ED6\u5019\u9009\u56DE\u590D\u4FDD\u6301\u539F\u6837\u3002" : "") + "\u3002\u4FDD\u5B58\u540E\u91CD\u65B0\u6838\u5BF9\u6570\u636E\u5E93\u3002";
   return { summary, changes: [...assets, ...updates] };
 }
 var Session = class {
@@ -70349,10 +73564,10 @@ var Session = class {
       c.uiPreferences = deepClone(this.source.uiPreferences);
       c.configRevisions.push({ at: Date.now(), summary: (undo ? "\u64A4\u9500\u5DE5\u4F5C\u53F0\u6539\u52A8" : "\u5DE5\u4F5C\u53F0\u5199\u5165") + " \xB7 " + edits.length + " \u9879" });
       this.active = void 0;
-      return { data: c, entries: d.entries, world, ...impact2(this.source, c, this.entries, d.entries, (id2) => world.index.entityName(id2) || id2), edits: deepClone(edits), undo: !!undo };
+      return { data: c, entries: d.entries, world, ...impact2(this.source, c, this.entries, d.entries, (id2) => world.index.entityName(id2) || id2), edits: deepClone(edits), undo: !!undo, ...d.promptPatch ? { promptPatch: deepClone(d.promptPatch) } : {} };
     });
   }
-  async commit(plan3, signal, global, saved) {
+  async commit(plan3, signal, global, saved, applyPromptPatch) {
     return this.watch(plan3.undo ? "work_undo" : "work_save", signal, async (rec) => {
       this.verify(true);
       const { host: host2, engine: engine2, source } = this;
@@ -70403,6 +73618,7 @@ var Session = class {
           throw e;
         }
         applyLocal(engine2, host2, global);
+        if (plan3.promptPatch && applyPromptPatch) applyPromptPatch(plan3.promptPatch);
       });
       if (host2.getCampaign() === data) for (const e of changed2) {
         try {
@@ -70426,8 +73642,10 @@ var workshopStyle = `
 #ce-workshop::backdrop{background:#070c14bd;backdrop-filter:blur(4px)}
 #ce-workshop *{box-sizing:border-box;min-width:0;text-shadow:none;overflow-wrap:anywhere}
 #ce-workshop :is(button,select,input,textarea){margin:0;padding:9px 12px;border:1px solid var(--ce-line);background:var(--ce-raised);color:var(--ink);border-radius:9px;box-shadow:none;font:inherit;line-height:1.5;min-height:40px;cursor:pointer;white-space:normal}
+#ce-workshop select{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
 #ce-workshop .top button{display:inline-flex;align-items:center;justify-content:center;min-width:42px;min-height:42px}
 #ce-workshop .top button:is([data-act=close],[data-act=refresh]){background:transparent;padding:6px}
+#ce-workshop .top-nav,#ce-workshop .top-sys{display:flex;align-items:center;gap:8px;flex:none}
 #ce-workshop [data-danger=yes]{background:var(--ce-error);color:var(--ce-bad)}
 #ce-workshop .brand span{white-space:nowrap}
 #ce-workshop .list .item b{font-variant-numeric:tabular-nums}
@@ -70443,8 +73661,8 @@ var workshopStyle = `
 #ce-workshop .spread{justify-content:space-between}
 #ce-workshop .quiet{color:var(--soft);font-size:12px}
 #ce-workshop .accent{color:var(--green)}
-#ce-workshop .top{padding:12px 18px;border-bottom:1px solid var(--line);background:var(--ce-panel)}
-#ce-workshop .brand{display:flex;align-items:center;gap:11px;font-weight:700;font-size:18px}
+#ce-workshop .top{display:flex;align-items:center;gap:8px;padding:12px 18px;border-bottom:1px solid var(--line);background:var(--ce-panel)}
+#ce-workshop .brand{display:flex;align-items:center;gap:11px;font-weight:700;font-size:18px;margin-right:auto}
 #ce-workshop .brand svg{color:var(--green);width:26px;height:26px}
 #ce-workshop .brand small{border-left:1px solid var(--ce-line);padding-left:12px;font-weight:400}
 #ce-workshop .hint{padding:8px 20px;color:var(--soft);background:var(--ce-card);border-bottom:1px solid var(--line);max-height:16dvh;overflow:auto}
@@ -70464,7 +73682,7 @@ var workshopStyle = `
   linear-gradient(135deg,var(--green) 50%,transparent 51%) right 9px center/5px 5px no-repeat var(--ce-raised)}
 #ce-workshop .modelbar select:last-child{width:96px}
 #ce-workshop .sessions{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;padding:3px 14px 11px;background:var(--ce-panel);border-bottom:1px solid var(--line)}
-#ce-workshop .sessions select{width:100%;text-overflow:ellipsis;min-width:0}
+#ce-workshop .sessions select{width:100%;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:38px;line-height:1.25}
 #ce-workshop .sessions :is(select,button){font-size:13px;padding:6px 9px;min-height:38px}
 #ce-workshop [data-history-error]{color:#ffd0c9;padding:6px 12px;background:#402935}
 #ce-workshop .chattext{overflow-wrap:anywhere}
@@ -70507,6 +73725,9 @@ var workshopStyle = `
 #ce-workshop .editfield .row{margin-bottom:5px}
 #ce-workshop .tabs{display:none}
 #ce-workshop .choice{margin-top:10px;display:block;text-align:left;width:100%;color:var(--ce-accent)}
+#ce-workshop .modelbar.is-focused select{border-color:var(--green);box-shadow:0 0 0 2px rgba(184,181,255,.35)}
+#ce-workshop .ce-err-card,#ce-workshop .ce-empty-state{margin:0 0 12px;max-width:100%}
+#ce-workshop .ce-err-card button,#ce-workshop .ce-empty-state button{min-height:38px}
 #ce-workshop [hidden]{display:none!important}
 @media(max-height:610px){
  #ce-workshop .approval{padding:7px 10px 9px}
@@ -70519,13 +73740,13 @@ var workshopStyle = `
  #ce-workshop .approval-note{margin:0}
 }
 @media(max-width:1000px),(max-height:540px){
- #ce-workshop .top{padding:9px 12px;flex-wrap:nowrap}
- #ce-workshop .brand{font-size:16px;gap:6px}
+ #ce-workshop .top{padding:8px 10px;gap:6px;flex-wrap:nowrap}
+ #ce-workshop .brand{font-size:15px;gap:6px}
  #ce-workshop .brand small,#ce-workshop .brand svg{display:none}
- #ce-workshop .top button{padding:7px;font-size:13px;min-height:44px;min-width:44px}
- #ce-workshop .top .row{flex-wrap:nowrap}
+ #ce-workshop .top button{padding:6px 8px;font-size:13px;min-height:44px;min-width:42px}
+ #ce-workshop .top-nav,#ce-workshop .top-sys{gap:5px}
  #ce-workshop .sessions :is(select,button),#ce-workshop .modelbar select{min-height:44px}
- #ce-workshop .sessions select,#ce-workshop .modelbar select{font-size:16px}
+ #ce-workshop .sessions select,#ce-workshop .modelbar select{font-size:15px;height:44px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
  #ce-workshop .modelbar select:last-child{width:110px}
  #ce-workshop .top button .ce-symbol{display:block;width:20px;height:20px}
  #ce-workshop .tabs{display:grid;grid-template-columns:repeat(3,1fr);border-bottom:1px solid var(--line)}
@@ -70544,7 +73765,15 @@ var workshopStyle = `
  #ce-workshop button{min-height:44px}
  #ce-workshop .pill{min-height:40px}
 }
-@media(max-height:540px){#ce-workshop .top,#ce-workshop .pad,#ce-workshop .dock,#ce-workshop .modelbar,#ce-workshop .sessions{padding-block:4px}#ce-workshop .dock textarea{min-height:45px;height:52px}#ce-workshop .dock{max-height:62%}#ce-workshop .dock .row{margin-top:2px!important}#ce-workshop .modelbar select{min-height:33px}#ce-workshop .pane:nth-child(2){overflow:auto}#ce-workshop [data-thread]{min-height:125px}#ce-workshop .dock{flex-shrink:0}}
+@media(max-width:640px){
+ #ce-workshop .top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 8px;padding:7px 10px}
+ #ce-workshop .brand{grid-column:1;grid-row:1;margin-right:0}
+ #ce-workshop .top-sys{grid-column:2;grid-row:1;gap:4px}
+ #ce-workshop .top-sys button{min-height:40px;min-width:40px;padding:5px}
+ #ce-workshop .top-nav{grid-column:1/-1;grid-row:2;flex-wrap:wrap;gap:5px}
+ #ce-workshop .top-nav button{flex:1 1 auto;min-height:36px;min-width:0;padding:5px 7px;font-size:12.5px;white-space:nowrap}
+}
+@media(max-height:540px){#ce-workshop .top,#ce-workshop .pad,#ce-workshop .dock,#ce-workshop .modelbar,#ce-workshop .sessions{padding-block:4px}#ce-workshop .dock textarea{min-height:45px;height:52px}#ce-workshop .dock{max-height:62%}#ce-workshop .dock .row{margin-top:2px!important}#ce-workshop .modelbar select,#ce-workshop .sessions select{min-height:33px;height:33px}#ce-workshop .pane:nth-child(2){overflow:auto}#ce-workshop [data-thread]{min-height:125px}#ce-workshop .dock{flex-shrink:0}}
 `;
 
 // src/hosts/sillytavern/asset-style.ts
@@ -70639,11 +73868,11 @@ var assetStyle = `
 `;
 
 // src/hosts/sillytavern/asset-ui.ts
-var esc13 = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+var esc16 = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 var types = { person: "\u4EBA\u7269", organization: "\u7EC4\u7EC7", place: "\u5730\u70B9" };
 var tabs = ["\u7269\u54C1", "\u88C5\u5907", "\u8D26\u6237", "\u501F\u8D37", "\u6D41\u6C34"];
-var btn6 = (code, text2, cls = "") => `<button type="button" class="${cls}" data-asset="${esc13(code)}">${esc13(text2)}</button>`;
-var option3 = (id2, label4, selected = false) => `<option value="${esc13(id2)}" ${selected ? "selected" : ""}>${esc13(label4)}</option>`;
+var btn6 = (code, text2, cls = "") => `<button type="button" class="${cls}" data-asset="${esc16(code)}">${esc16(text2)}</button>`;
+var option3 = (id2, label4, selected = false) => `<option value="${esc16(id2)}" ${selected ? "selected" : ""}>${esc16(label4)}</option>`;
 var title = (a) => a.name + " \xB7 " + (a.player ? "\u73A9\u5BB6" : (a.local ? "\u672C\u5C40" : "\u539F\u4F5C") + (types[a.kind] || ""));
 function renderAssets(root, draft, view, undo, stage, ask, back) {
   const actors = draft.actors, bridge = draft.bridge, player = actors.find((a) => a.player)?.id;
@@ -70685,15 +73914,15 @@ function renderAssets(root, draft, view, undo, stage, ask, back) {
     const source = draft.entries.find((e) => e.messageId === b.anchor.messageId && e.variantId === b.anchor.variantId);
     return source && source.contentHash !== b.anchor.contentHash ? [{ id: b.id, batch: i + 1, source }] : [];
   });
-  const warnings = () => s.issues.map((m) => '<div class="as-warn">' + esc13(m) + "</div>").join("") + rechecks.map(({ id: id2, batch, source }) => "<details><summary>\u6838\u5BF9\u7B2C " + batch + " \u6279 \xB7 #" + source.index + ' \u5F53\u524D\u539F\u6587</summary><article class="as-line">' + esc13(source.text) + "</article>" + btn6("recheck:" + id2, "\u9884\u6F14\u6062\u590D\u7B2C " + batch + " \u6279") + "</details>").join("") + (s.inactive ? '<div class="quiet">\u5176\u4ED6\u56DE\u590D\u6216\u5DF2\u79FB\u9664\u697C\u5C42\u7684 ' + s.inactive + " \u6279\u8BB0\u5F55\u672A\u8BA1\u5165\u3002</div>" : "");
+  const warnings = () => s.issues.map((m) => '<div class="as-warn">' + esc16(m) + "</div>").join("") + rechecks.map(({ id: id2, batch, source }) => "<details><summary>\u6838\u5BF9\u7B2C " + batch + " \u6279 \xB7 #" + source.index + ' \u5F53\u524D\u539F\u6587</summary><article class="as-line">' + esc16(source.text) + "</article>" + btn6("recheck:" + id2, "\u9884\u6F14\u6062\u590D\u7B2C " + batch + " \u6279") + "</details>").join("") + (s.inactive ? '<div class="quiet">\u5176\u4ED6\u56DE\u590D\u6216\u5DF2\u79FB\u9664\u697C\u5C42\u7684 ' + s.inactive + " \u6279\u8BB0\u5F55\u672A\u8BA1\u5165\u3002</div>" : "");
   const rootEl = (q) => root.querySelector(q);
   const inv = () => s.items.filter((x) => [x.owner, x.holder].includes(view.actor));
   const wallets = () => s.accounts.filter((x) => x.owner === view.actor);
   const debts2 = () => s.debts.filter((d) => d.remaining && [acc(d.from).owner, acc(d.to).owner].includes(view.actor));
   const history2 = () => s.history.filter((x) => x.people.includes(view.actor)).reverse();
   const picker = (name4, label4, list2) => `<label>${label4}<select name="${name4}" aria-label="${label4}" required>${list2 || '<option value="">\u6682\u65E0\u53EF\u9009\u9879</option>'}</select></label>`;
-  const input2 = (k, label4, placeholder2 = "", value = "", optional = false, mode = "text") => `<label>${label4}<input name="${k}" aria-label="${label4}" inputmode="${mode}" autocomplete="off" maxlength="${k === "note" ? 300 : 100}" placeholder="${placeholder2}" value="${esc13(value)}" ${optional ? "" : "required"}></label>`;
-  const record = (heading2, body2, action3 = "", tag3 = "") => `<article class="as-line"><div class="row spread"><b>${esc13(heading2)}</b><span class="accent">${esc13(tag3)}</span></div><div class="as-sub">${esc13(body2)}</div>${action3 ? '<div class="row">' + action3 + "</div>" : ""}</article>`;
+  const input2 = (k, label4, placeholder2 = "", value = "", optional = false, mode = "text") => `<label>${label4}<input name="${k}" aria-label="${label4}" inputmode="${mode}" autocomplete="off" maxlength="${k === "note" ? 300 : 100}" placeholder="${placeholder2}" value="${esc16(value)}" ${optional ? "" : "required"}></label>`;
+  const record = (heading2, body2, action3 = "", tag3 = "") => `<article class="as-line"><div class="row spread"><b>${esc16(heading2)}</b><span class="accent">${esc16(tag3)}</span></div><div class="as-sub">${esc16(body2)}</div>${action3 ? '<div class="row">' + action3 + "</div>" : ""}</article>`;
   function rows() {
     const id2 = view.actor, list2 = inv(), equipped = list2.filter((x) => x.holder === id2 && x.slot);
     if (view.tab < 2) return (view.tab ? equipped : list2).map((x) => {
@@ -70732,7 +73961,7 @@ function renderAssets(root, draft, view, undo, stage, ask, back) {
     if (!available.length) {
       const box = rootEl("form");
       box.onsubmit = (e) => e.preventDefault();
-      box.innerHTML = '<p class="quiet">' + esc13(authority(bridge)) + "\u8BF7\u5728\u300C\u66F4\u591A \u2192 \u53D8\u91CF\u6865\u63A5\u300D\u8C03\u6574\u5206\u5DE5\u3002</p>";
+      box.innerHTML = '<p class="quiet">' + esc16(authority(bridge)) + "\u8BF7\u5728\u300C\u66F4\u591A \u2192 \u53D8\u91CF\u6865\u63A5\u300D\u8C03\u6574\u5206\u5DE5\u3002</p>";
       return;
     }
     if (blocked2(act)) {
@@ -70769,7 +73998,7 @@ function renderAssets(root, draft, view, undo, stage, ask, back) {
       fields2 += input2("name", "\u7269\u54C1\u540D\u79F0", "\u586B\u5199\u672C\u5C40\u5B9E\u9645\u7269\u54C1") + `<div class="as-pair">${picker("kind", "\u7C7B\u578B", option3("item", "\u666E\u901A\u7269\u54C1") + option3("container", "\u5BB9\u5668") + option3("property", "\u4E0D\u52A8\u4EA7"))}${input2("count", "\u6570\u91CF", "", "1", false, "numeric")}</div>` + input2("location", "\u5B58\u653E\u5730\u70B9", "", "\u968F\u8EAB") + `<details><summary>\u7269\u54C1\u8BF4\u660E\u3001\u552F\u4E00\u7F16\u53F7\u548C\u5176\u4ED6\u77E5\u60C5\u8005</summary>${input2("condition", "\u7269\u54C1\u8BF4\u660E\u4E0E\u72B6\u6001", "\u53EF\u9009\uFF0C\u53EF\u5728\u901F\u89C8\u4E2D\u67E5\u770B", "", true)}${input2("unique", "\u552F\u4E00\u7F16\u53F7", "\u7279\u6B8A\u7269\u54C1\u9009\u586B", "", true)}${input2("witness", "\u641C\u7D22\u77E5\u60C5\u8005", "\u9009\u62E9\u540E\u52A0\u5165\u4E0B\u65B9\u540D\u5355", "", true)}${picker("person", "\u6DFB\u52A0\u77E5\u60C5\u8005", option3("", "\u7269\u4E3B\u9ED8\u8BA4\u77E5\u60C5") + people("", "", actors.filter((a) => a.id !== id2))).replace(" required", "")}<div class="row" data-witnesses></div></details>`;
     }
     const groups3 = [["register", "equip", "unequip", "move", "change", "give", "lend", "return", "consume", "sell"], ["open", "income", "expense", "buy", "transfer", "loan", "repay"]];
-    rootEl("form").innerHTML = `<div class="title">\u767B\u8BB0\u4E0E\u7ED3\u7B97 <span class="quiet">${esc13(who(id2))}</span></div>` + picker("op", "\u64CD\u4F5C\u7C7B\u578B", groups3.map((ops, i) => '<optgroup label="' + (i ? "\u8D44\u91D1" : "\u7269\u54C1") + '">' + ops.filter((k) => !blocked2(k)).map((k) => option3(k, assetActions[k], k === act)).join("") + "</optgroup>").join("")) + fields2 + input2("note", "\u4F9D\u636E\u6216\u5907\u6CE8", "\u9009\u586B\uFF0C\u53EF\u6807\u6CE8\u5267\u60C5\u697C\u5C42", "", true) + `<button class="go" type="submit">\u9884\u6F14${assetActions[act]}</button><small>\u5173\u8054 ${anchor ? "#" + anchor.index + " \u5F53\u524D\u56DE\u590D" : "\u672C\u5C40"}\uFF0C\u786E\u8BA4\u540E\u624D\u8BB0\u8D26\u3002</small>`;
+    rootEl("form").innerHTML = `<div class="title">\u767B\u8BB0\u4E0E\u7ED3\u7B97 <span class="quiet">${esc16(who(id2))}</span></div>` + picker("op", "\u64CD\u4F5C\u7C7B\u578B", groups3.map((ops, i) => '<optgroup label="' + (i ? "\u8D44\u91D1" : "\u7269\u54C1") + '">' + ops.filter((k) => !blocked2(k)).map((k) => option3(k, assetActions[k], k === act)).join("") + "</optgroup>").join("")) + fields2 + input2("note", "\u4F9D\u636E\u6216\u5907\u6CE8", "\u9009\u586B\uFF0C\u53EF\u6807\u6CE8\u5267\u60C5\u697C\u5C42", "", true) + `<button class="go" type="submit">\u9884\u6F14${assetActions[act]}</button><small>\u5173\u8054 ${anchor ? "#" + anchor.index + " \u5F53\u524D\u56DE\u590D" : "\u672C\u5C40"}\uFF0C\u786E\u8BA4\u540E\u624D\u8BB0\u8D26\u3002</small>`;
     const query = (k) => rootEl('[name="' + k + '"]');
     query("op").onchange = () => {
       act = query("op").value;
@@ -70847,7 +74076,7 @@ function renderAssets(root, draft, view, undo, stage, ask, back) {
     const established = counts.some((n) => n > 0);
     const init2 = btn6("ask:init", "\u521D\u59CB\u5316\u8D44\u4EA7");
     rootEl(".as-tools").innerHTML = "<b>AI \u6574\u7406</b>" + (established ? "" : init2) + btn6("ask:turn", "\u6574\u7406\u672C\u8F6E\u53D8\u5316") + btn6("ask:audit", "\u5168\u9762\u6838\u5BF9\u8D44\u4EA7") + (established ? init2 : "") + (undo ? btn6("undo", "\u64A4\u9500\u4E0A\u4E00\u6279") : "");
-    rootEl("[data-as-body]").innerHTML = `<div class="as-lead"><div><div class="quiet">${actor().player ? "\u73A9\u5BB6" : types[actor().kind] || "\u672C\u5C40"}</div><strong>${esc13(who(view.actor))}</strong></div><div class="row">${btn6("register", "\uFF0B \u767B\u8BB0\u7269\u54C1") + btn6("open", "\uFF0B \u767B\u8BB0\u8D26\u6237")}</div></div>
+    rootEl("[data-as-body]").innerHTML = `<div class="as-lead"><div><div class="quiet">${actor().player ? "\u73A9\u5BB6" : types[actor().kind] || "\u672C\u5C40"}</div><strong>${esc16(who(view.actor))}</strong></div><div class="row">${btn6("register", "\uFF0B \u767B\u8BB0\u7269\u54C1") + btn6("open", "\uFF0B \u767B\u8BB0\u8D26\u6237")}</div></div>
       <nav aria-label="\u8D44\u4EA7\u5206\u7C7B">${tabs.map((k, i) => btn6("tab:" + i, k + " " + count2(i), i === view.tab ? "as-active" : "")).join("")}</nav>
       <div class="as-scroll">${warnings()}${rowsHtml || `<div class="as-empty"><b>${empty3}</b><p>${desc2}</p>${btn6("ask:init", "\u4ECE\u5F53\u524D\u72B6\u6001\u5EFA\u6863")}</div>`}</div>`;
     if (ref && cardRows && !owned(view.tab)) {
@@ -70865,7 +74094,7 @@ function renderAssets(root, draft, view, undo, stage, ask, back) {
     }
     if (bridge && (!player || view.actor === player) && authority(bridge)) {
       const guard2 = bridge.items && view.tab < 2 || bridge.money && [2, 3].includes(view.tab);
-      const hint = '<p class="quiet">' + esc13(authority(bridge)) + "\u5207\u6362\u56DE\u590D\u540E\u8BF7\u5237\u65B0\u672C\u9762\u677F\u3002</p>";
+      const hint = '<p class="quiet">' + esc16(authority(bridge)) + "\u5207\u6362\u56DE\u590D\u540E\u8BF7\u5237\u65B0\u672C\u9762\u677F\u3002</p>";
       const box = rootEl(".as-scroll");
       if (guard2) box.innerHTML = hint + bridge.rows.filter((x) => x.group === (view.tab < 2 ? "items" : "money")).map((x) => record(x.label, x.value ?? "\u672C\u6761\u7F3A\u5931", "", "\u539F\u5361 \xB7 \u53EA\u8BFB")).join("");
       else box.insertAdjacentHTML("afterbegin", hint);
@@ -71021,9 +74250,244 @@ function remember2(thread, line2) {
   thread.lines.push({ ...line2, body: clean(line2.body) });
 }
 
+// src/hosts/sillytavern/atlas-pack.ts
+var id = (prefix3, ...values) => prefix3 + "_" + sha256(JSON.stringify(values)).slice(0, 24);
+var union = (a, b) => [.../* @__PURE__ */ new Set([...a, ...b])];
+var join2 = (a, b) => a.split("\n").includes(b) ? a : a + "\n" + b;
+function workName(u, r) {
+  const heading2 = u.refs[0].title;
+  const quoted2 = r.name.match(/^《[^《》\r\n]{1,98}》/)?.[0];
+  const title3 = heading2.match(/《[^《》\r\n]{1,98}》/)?.[0] ?? (quoted2 && u.body.includes(quoted2) ? quoted2 : void 0) ?? (r.kind === "item" && heading2.split(/[:：]/).at(-1)?.trim() === r.name ? r.name : void 0);
+  if (title3 && !/[<>{}]|(?:sk-|ghp_)[\w-]{16,}/i.test(title3)) return title3;
+}
+function included(d) {
+  if (!d) return () => false;
+  const ids = new Set(d.world.sources.map((s) => s.id));
+  return (u) => u.refs.some((r) => ids.has(id("src", r, u.hash)));
+}
+var briefId = (s) => s.kind === "editorial" ? s.id.match(/^brief_([a-f0-9]{24})_\d+$/)?.[1] : void 0;
+function blockingProblems(r, u) {
+  return problems(r, u).filter((p) => !(r.kind === "history" && r.text.trim() && p === "\u5386\u53F2\u7F3A\u5C11\u5B9E\u9645\u7ED3\u679C"));
+}
+function atlasDraft(title3, units, cache, brief = [], origin, base2) {
+  const d = base2 ? structuredClone(base2) : emptyWorld(), w = d.world;
+  if (base2) {
+    if (!w.sandbox) throw Error("\u53EA\u652F\u6301\u8865\u5168\u4E16\u754C\u89E3\u6790\u4E2D\u5FC3\u7684\u8349\u7A3F\u3002");
+    d.expand = true;
+    const fixed = marks(w.calendar.origin_label).find((m) => m.axis === "date" && m.lo === m.hi);
+    origin = fixed?.lo;
+    const replaced = new Set(units.filter((u) => !cache[u.hash]?.omitted && !cache[u.hash]?.deleted && cache[u.hash]?.items.some((i) => !i.exclude)).map((u) => u.hash.slice(0, 24)));
+    w.sources = w.sources.filter((s) => !replaced.has(briefId(s) || ""));
+  } else {
+    if (origin !== void 0) w.calendar.origin_label = dateText(origin);
+    w.title = title3 + " \xB7 \u6C99\u76D2\u4E16\u754C";
+    w.description = "\u4F9D\u636E\u89D2\u8272\u5361\u8D44\u6599\u6574\u7406\u7684\u72EC\u7ACB\u4E16\u754C\u7EBF\u3002\u6761\u4EF6\u4E8B\u4EF6\u4EC5\u4F5C\u5019\u9009\uFF0C\u5B9E\u9645\u7ECF\u5386\u4EE5\u672C\u5C40\u4E3A\u51C6\u3002";
+  }
+  w.sandbox ??= { hints: [] };
+  w.relations ??= [];
+  d.checks ??= {};
+  const existing = included(base2);
+  const entities = /* @__PURE__ */ new Map(), pairs = /* @__PURE__ */ new Map();
+  for (const ent of w.entities) entities.set(ent.id, ent);
+  for (const pair2 of w.relations) pairs.set([...pair2.people].sort().join("/"), pair2);
+  function entity(kind, name4, refs, text2 = "") {
+    const key2 = id(kind, name4);
+    let ent = entities.get(key2);
+    if (!ent) {
+      ent = { id: key2, kind, name: name4, aliases: [], static_description: text2 || name4, source_refs: refs };
+      entities.set(key2, ent);
+      w.entities.push(ent);
+    } else {
+      if (text2) ent.static_description = ent.static_description === name4 ? text2 : join2(ent.static_description, text2);
+      ent.source_refs = union(ent.source_refs, refs);
+    }
+    return key2;
+  }
+  const seen = /* @__PURE__ */ new Map();
+  const sourceIds = new Set(w.sources.map((s) => s.id));
+  for (const e of w.events) seen.set(e.id, e);
+  for (const u of units) {
+    if (existing(u)) continue;
+    const b = cache[u.hash];
+    if (b?.omitted || b?.deleted) continue;
+    if (!b?.reviewed || !b.approved) throw Error("\u8BF7\u5148\u5B8C\u6210\u6240\u6709\u7247\u6BB5\u7684\u7EC8\u5BA1\u4E0E\u786E\u8BA4\u3002");
+    const rows = b.items.filter((r) => !r.exclude);
+    if (!rows.length) continue;
+    const refs = union([], u.refs.map((ref) => {
+      const key2 = id("src", ref, u.hash);
+      if (!sourceIds.has(key2)) {
+        w.sources.push({ id: key2, title: ref.book, kind: "primary", locator: "\u6761\u76EE #" + ref.uid + " \xB7 " + ref.title + " \xB7 \u7B2C " + ref.part + " \u6BB5", notes: "" });
+        sourceIds.add(key2);
+      }
+      return key2;
+    }));
+    for (const r of rows) {
+      const issues = blockingProblems(r, u);
+      if (issues.length) throw Error(r.name + " \xB7 " + issues.join("\u3001"));
+      const kind = r.kind;
+      const ref = u.refs[0], route = /^原作进程(?:$|·)/.test(r.condition) && linearBeat(r, u);
+      const story = classifyStory(
+        { title: r.name, summary: r.text + "\n" + r.result },
+        { heading: ref.title, body: u.body, quote: r.quote, route, itemKind: kind }
+      );
+      const reality = story.reality ?? r.reality;
+      const isDream = reality === "dream_vision";
+      const isFiction = story.kind === "fiction" || reality === "in_world_fiction";
+      if (isFiction || isDream) {
+        const { quote: quote2, exclude, ...record } = r;
+        const key3 = id(isDream ? "dream" : "fiction", u.hash, record);
+        if (sourceIds.has(key3)) continue;
+        sourceIds.add(key3);
+        const restricted = u.gate || kind === "secret" || r.condition && !route;
+        if (!isDream) {
+          const name4 = !restricted && workName(u, r);
+          if (name4) entity("object", name4, refs, "\u4E16\u754C\u5185\u7684\u865A\u6784\u4F5C\u54C1\u3002");
+        }
+        w.sources.push({
+          id: key3,
+          kind: "editorial",
+          title: restricted ? "\u6761\u4EF6\u8D44\u6599" : (isDream ? "\u68A6\u5883\u5E7B\u8C61 \xB7 " : "\u865A\u6784\u4F5C\u54C1 \xB7 ") + r.name,
+          locator: ref.book + " \xB7 #" + ref.uid + " \xB7 \u7B2C " + ref.part + " \u6BB5",
+          notes: JSON.stringify({ version: 1, ...isDream ? { reality: "dream_vision" } : {}, gate: u.gate, record })
+        });
+        continue;
+      }
+      if (u.gate) {
+        const gateId = id("gate", u.hash, r);
+        if (seen.has(gateId)) continue;
+        const keys4 = union(r.keys, [...r.people, r.name, ...u.keys]).filter(Boolean).slice(0, 64);
+        const { quote: quote2, exclude, ...record } = r;
+        const notes = JSON.stringify({ version: 1, gate: u.gate, keys: keys4, record });
+        w.sources.push({ id: gateId, kind: "editorial", title: "\u6761\u4EF6\u8D44\u6599", locator: gateLabel(u.gate), notes });
+        const hint = {
+          kind: kind === "secret" ? "secret" : "rule",
+          title: r.name,
+          text: r.text,
+          condition: r.condition,
+          keys: [],
+          knowers: kind === "secret" ? r.people : [],
+          source_refs: [...refs, gateId]
+        };
+        w.sandbox.hints.push(hint);
+        seen.set(gateId, hint);
+        continue;
+      }
+      if ((story.kind === "side" || story.kind === "past") && (kind === "history" && !r.condition || route)) {
+        const key3 = id("story", u.hash, story.kind, r.name, r.text, r.result);
+        if (!sourceIds.has(key3)) {
+          sourceIds.add(key3);
+          w.sources.push({
+            id: key3,
+            kind: "editorial",
+            title: storyLabels[story.kind] + " \xB7 " + r.name,
+            locator: ref.book + " \xB7 #" + ref.uid + " \xB7 \u7B2C " + ref.part + " \u6BB5",
+            notes: [r.text, r.result].filter(Boolean).join("\n")
+          });
+        }
+        continue;
+      }
+      if ((story.kind === "rule" || r.domain === "world_rule") && (kind === "history" || kind === "quest" && (!r.condition.trim() || route))) {
+        const ruleSrcId = id("story", u.hash, "rule", r.name, r.text, r.result);
+        if (!sourceIds.has(ruleSrcId)) {
+          sourceIds.add(ruleSrcId);
+          w.sources.push({
+            id: ruleSrcId,
+            kind: "editorial",
+            title: storyLabels.rule + " \xB7 " + r.name,
+            locator: ref.book + " \xB7 #" + ref.uid + " \xB7 \u7B2C " + ref.part + " \u6BB5",
+            notes: [r.text, r.result, r.condition ? "\u6761\u4EF6\uFF1A" + r.condition : "", story.reason ? "\u4F9D\u636E\uFF1A" + story.reason : ""].filter(Boolean).join("\n")
+          });
+        }
+        const hintRefs = [...refs, ruleSrcId];
+        const hintKey = id("rule", r.name, r.text, r.result, r.keys, r.condition);
+        const priorHint = seen.get(hintKey);
+        if (priorHint) {
+          priorHint.source_refs = union(priorHint.source_refs, hintRefs);
+          continue;
+        }
+        const hintKeys = union(r.keys, r.ruleScope === "global" || !r.name ? [] : [r.name]).filter(Boolean).map((k) => k.slice(0, 120)).slice(0, 24);
+        const hint = {
+          kind: "rule",
+          title: r.name.slice(0, 120),
+          text: [r.text, r.result].filter(Boolean).join("\n").slice(0, 800) || r.name.slice(0, 800),
+          keys: hintKeys,
+          condition: r.condition.slice(0, 240),
+          knowers: [],
+          source_refs: hintRefs
+        };
+        w.sandbox.hints.push(hint);
+        seen.set(hintKey, hint);
+        continue;
+      }
+      if (kind === "person" || kind === "place" || kind === "org" || kind === "item") {
+        entity(kind === "org" ? "organization" : kind === "item" ? "object" : kind, r.name, refs, r.text);
+        continue;
+      }
+      if (kind === "relation") {
+        const people = r.people.map((n) => entity("person", n, refs));
+        const key3 = [...people].sort().join("/");
+        const rel = pairs.get(key3);
+        if (rel) {
+          rel.source_refs = union(rel.source_refs, refs);
+          rel.stages[0].bond = join2(rel.stages[0].bond, r.text);
+        } else {
+          const pair2 = { people, source_refs: refs, stages: [{ from_event: null, bond: r.text, views: [] }] };
+          pairs.set(key3, pair2);
+          w.relations.push(pair2);
+        }
+        continue;
+      }
+      const key2 = id(kind, r.name, r.text, r.people, r.keys, r.place, r.condition, r.day, r.time, r.result);
+      const prior = seen.get(key2);
+      if (prior) {
+        prior.source_refs = union(prior.source_refs, refs);
+        continue;
+      }
+      if (kind === "history") {
+        const e = blankScene(refs[0]);
+        e.id = key2;
+        e.title = r.name;
+        e.summary = { course: r.text, result: r.result || r.text };
+        e.source_refs = refs;
+        e.entity_ids = r.people.map((n) => entity("person", n, refs));
+        e.location_ids = r.place ? [entity("place", r.place, refs)] : [];
+        const p = { id: u.hash, hash: u.hash, source: refs[0], chapter: u.refs[0].title, offset: 0, body: u.body, creative: false, status: "done" };
+        const stamp5 = marks(r.quote).find((m) => m.axis === "date" && m.lo === m.hi);
+        const day3 = r.day ?? (origin !== void 0 && stamp5 ? stamp5.lo - origin : null);
+        const { when: when2, check: check3 } = fillTime({ ...r, day: day3 }, p, w.calendar.origin_label, w.events.at(-1)?.when);
+        e.when = when2;
+        d.checks[e.id] = check3;
+        w.events.push(e);
+        seen.set(key2, e);
+      } else {
+        const hint = { kind, title: r.name, text: r.text, keys: r.keys, condition: r.condition, knowers: kind === "secret" ? r.people : [], source_refs: refs };
+        w.sandbox.hints.push(hint);
+        seen.set(key2, hint);
+      }
+    }
+  }
+  for (const [i, { u, m }] of brief.entries()) {
+    if (u.gate) continue;
+    const ref = u.refs[0];
+    w.sources.push({
+      kind: "editorial",
+      id: "brief_" + u.hash.slice(0, 24) + "_" + i,
+      title: m.label + " \xB7 " + (ref.title || ref.book),
+      locator: ref.book + " \xB7 #" + ref.uid + " \xB7 \u7B2C " + ref.part + " \u6BB5",
+      notes: m.line
+    });
+  }
+  if (!w.events.length && !w.sandbox.hints.length && !w.entities.some((e) => e.kind !== "world") && w.sources.some((s) => /^(?:fiction|dream|story)_/.test(s.id)))
+    throw Error("\u6240\u9009\u7247\u6BB5\u53EA\u6709\u53C2\u8003\u8D44\u6599\uFF0C\u65E0\u6CD5\u5355\u72EC\u4F5C\u4E3A\u53EF\u6E38\u73A9\u7684\u4E16\u754C\u3002\u8BF7\u4E00\u5E76\u9009\u62E9\u4E3B\u7EBF\u6216\u5176\u4ED6\u4E16\u754C\u8D44\u6599\u3002");
+  if (!base2) w.pack_id = id("world", title3, w.sources, w.entities, w.events, w.relations, w.sandbox);
+  const result = validatePackText(encodeWorld(d));
+  if (!result.ok) throw Error("\u65E0\u6CD5\u751F\u6210\u4E16\u754C\u7EBF \xB7 " + result.errors.slice(0, 3).map((e) => e.path + " " + e.message).join(" / "));
+  return d;
+}
+
 // src/hosts/sillytavern/workshop.ts
-var esc14 = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-var button2 = (act, label4, kind = "", id2 = "") => `<button type="button" data-act="${act}" class="${kind}" data-id="${esc14(id2)}">${esc14(label4)}</button>`;
+var esc17 = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+var button2 = (act, label4, kind = "", id2 = "") => `<button type="button" data-act="${act}" class="${kind}" data-id="${esc17(id2)}">${esc17(label4)}</button>`;
 var link = (id2) => button2("open", id2, "pill", id2);
 function batchLabel(edits, undo = false) {
   if (edits.length === 1 && edits[0].id === "assets") {
@@ -71035,21 +74499,111 @@ function batchLabel(edits, undo = false) {
   }
   return edits.length + " \u9879";
 }
-var examples = ["\u67E5\u4E00\u67E5\u6700\u8FD1\u4E09\u8F6E\uFF0C\u4EBA\u7269\u7684\u77E5\u60C5\u8303\u56F4\u6709\u6CA1\u6709\u77DB\u76FE\uFF1F", "\u627E\u51FA\u672C\u5C40\u8FD8\u6CA1\u5151\u73B0\u7684\u7EA6\u5B9A\uFF0C\u9644\u4E0A\u697C\u5C42\u4F9D\u636E\u3002", "\u67E5\u770B\u5F53\u524D\u7684\u4E0A\u4E0B\u6587\u9884\u7B97\uFF0C\u7ED9\u6211\u4E00\u4EFD\u8C03\u6574\u5EFA\u8BAE\u3002"];
+var examples = [
+  "\u67E5\u4E00\u67E5\u6700\u8FD1\u4E09\u8F6E\uFF0C\u4EBA\u7269\u7684\u77E5\u60C5\u8303\u56F4\u6709\u6CA1\u6709\u77DB\u76FE\uFF1F",
+  "\u68C0\u67E5\u672C\u5C40\u4E16\u754C\u4E66\u6709\u6CA1\u6709\u548C\u539F\u4F5C\u987A\u4F4D\u51B2\u7A81\u6216\u91CD\u590D\u7684\u6761\u76EE\uFF0C\u7ED9\u51FA\u4E00\u952E\u5C4F\u853D\u63D0\u6848\u3002",
+  "\u67E5\u770B\u672C\u5C40\u539F\u4F5C\u987A\u4F4D\u4E0B\u4E00\u5E55\u8FDB\u5EA6\uFF0C\u5E2E\u6211\u6838\u5BF9\u662F\u5426\u9700\u8981\u8C03\u6574\u3002",
+  "\u627E\u51FA\u672C\u5C40\u8FD8\u6CA1\u5151\u73B0\u7684\u7EA6\u5B9A\uFF0C\u9644\u4E0A\u697C\u5C42\u4F9D\u636E\u3002"
+];
 var exit;
 function leaveWorkshop() {
   exit?.();
   exit = void 0;
 }
-function openWorkshop(host2, engine2, global, startAssets = false, target, openGraph2) {
+var JSON_ARRAY_FIELDS = /* @__PURE__ */ new Set(["assets|\u64CD\u4F5C", "order|\u987A\u4F4D\u64CD\u4F5C"]);
+var JSON_OBJECT_FIELDS = /* @__PURE__ */ new Set(["local_prompt|\u672C\u5C40\u65B9\u6848\u4E0E\u6807\u7B7E", "new|\u5173\u7CFB", "new|\u8BB0\u5FC6", "settings|playerVoice"]);
+var LORE_PRESET_NAMES = /* @__PURE__ */ new Set(["story_in_order", "tracker_conflict", "story_and_conflict", "non_mechanism", "restore_all"]);
+function validateWorkshopField(sheetId, fieldName, sheetGroup, original, after) {
+  if (after.length > 32e3) return "\u5B57\u6BB5\u5185\u5BB9\u8D85\u8FC7 32,000 \u5B57\u4E0A\u9650\uFF0C\u8BF7\u7CBE\u7B80\u540E\u518D\u52A0\u5165\u672C\u6279\u3002";
+  if (after === original) return "\u5185\u5BB9\u4E0E\u5F53\u524D\u503C\u4E00\u81F4\uFF0C\u8BF7\u5148\u4FEE\u6539\u518D\u70B9\u51FB\u300C\u52A0\u5165\u672C\u6279\u300D\u3002";
+  const key2 = `${sheetId}|${fieldName}`;
+  const trimmed = after.trim();
+  if (JSON_ARRAY_FIELDS.has(key2)) {
+    if (!trimmed) return '\u8BF7\u586B\u5199\u5408\u6CD5\u7684 JSON \u6570\u7EC4\uFF08\u4F8B\u5982 [{"op":"..."}]\uFF09\u3002';
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (!Array.isArray(parsed)) return "\u6B64\u5904\u5FC5\u987B\u662F JSON \u6570\u7EC4\uFF08\u4EE5 [ \u5F00\u5934\u3001] \u7ED3\u5C3E\uFF09\u3002";
+    } catch {
+      return "JSON \u683C\u5F0F\u65E0\u6548\uFF1A\u8BF7\u68C0\u67E5\u53CC\u5F15\u53F7\u3001\u9017\u53F7\u548C\u62EC\u53F7\u662F\u5426\u914D\u5BF9\u3002";
+    }
+  } else if (JSON_OBJECT_FIELDS.has(key2)) {
+    if (!trimmed) return '\u8BF7\u586B\u5199\u5408\u6CD5\u7684 JSON \u5BF9\u8C61\uFF08\u4F8B\u5982 {"key":"value"}\uFF09\u3002';
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return "\u6B64\u5904\u5FC5\u987B\u662F JSON \u5BF9\u8C61\uFF08\u4EE5 { \u5F00\u5934\u3001} \u7ED3\u5C3E\uFF09\u3002";
+      }
+    } catch {
+      return "JSON \u683C\u5F0F\u65E0\u6548\uFF1A\u8BF7\u68C0\u67E5\u53CC\u5F15\u53F7\u3001\u9017\u53F7\u548C\u62EC\u53F7\u662F\u5426\u914D\u5BF9\u3002";
+    }
+  } else if (key2 === "worldbook|\u672C\u5C40\u9759\u9ED8\u5C4F\u853D") {
+    if (!trimmed) return "\u8BF7\u8F93\u5165\u9884\u8BBE\u540D\u79F0\uFF08\u5982 story_and_conflict\uFF09\u6216 JSON \u6570\u7EC4\u3002";
+    if (!LORE_PRESET_NAMES.has(trimmed)) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (!Array.isArray(parsed)) return "\u8BF7\u8F93\u5165\u9884\u8BBE\u540D\u79F0\u6216\u5408\u6CD5\u7684 JSON \u6570\u7EC4\u3002";
+      } catch {
+        return "\u683C\u5F0F\u65E0\u6548\uFF1A\u8BF7\u586B\u5199\u9884\u8BBE\u540D\uFF08\u5982 story_and_conflict\uFF09\u6216\u5408\u6CD5 JSON \u6570\u7EC4\u3002";
+      }
+    }
+  } else if (sheetGroup === "\u4E8B\u5B9E" && fieldName === "\u503C") {
+    const orig = original.trim();
+    if (orig.startsWith("[") || orig === "true" || orig === "false" || /^-?\d+(?:\.\d+)?$/.test(orig) && orig.length > 0) {
+      try {
+        JSON.parse(trimmed);
+      } catch {
+        return "\u8BE5\u4E8B\u5B9E\u503C\u4E3A\u7ED3\u6784\u5316\u6570\u636E\u7C7B\u578B\uFF0C\u8BF7\u586B\u5199\u5408\u6CD5\u7684 JSON \u503C\uFF08\u6570\u5B57\u3001\u5E03\u5C14\u503C\u6216\u6570\u7EC4\uFF09\u3002";
+      }
+    }
+  }
+  return "";
+}
+function isAtlasDowngradeError(err) {
+  const he = err;
+  return !!he && he.status === 409 && he.code === "atlas_downgrade";
+}
+function formatAtlasCounts(c) {
+  if (!c) return "\u672A\u77E5";
+  const entities = Number.isFinite(c.entities) ? c.entities : 0;
+  const events = Number.isFinite(c.events) ? c.events : 0;
+  const settings = Number.isFinite(c.settings) ? c.settings : Number.isFinite(c.hints) ? c.hints : 0;
+  const relations = Number.isFinite(c.relations) ? c.relations : void 0;
+  const total = Number.isFinite(c.total) ? c.total : entities + events + settings + (relations || 0);
+  return `\u5B9E\u4F53 ${entities} \u6761\u3001\u4E8B\u4EF6 ${events} \u6761${relations !== void 0 ? `\u3001\u5173\u7CFB ${relations} \u6761` : ""}\u3001\u8BBE\u5B9A ${settings} \u6761\uFF08\u603B\u8BA1 ${total} \u6761\uFF09`;
+}
+async function saveSqlAtlasPack(signal, card3, text2, force = false) {
+  try {
+    const payload2 = force ? { action: "save", card: card3, text: text2, force: true } : { action: "save", card: card3, text: text2 };
+    const res = await post("plugins/canon-memory/atlas", signal, payload2);
+    if (res?.digest !== sha256(JSON.stringify(text2))) throw Error("\u6570\u636E\u5E93\u8FD4\u56DE\u6821\u9A8C\u503C\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u91CD\u8BD5\u3002");
+    return { ok: true };
+  } catch (err) {
+    if (!force && isAtlasDowngradeError(err)) {
+      return {
+        ok: false,
+        downgrade: { card: card3, text: text2, current: err.current, incoming: err.incoming, message: err.serverMessage }
+      };
+    }
+    throw err;
+  }
+}
+function isLocalLedgerValidationError(err) {
+  const msg = String(err?.message ?? err ?? "");
+  return /金额超出范围或余额不足|原卡维护|资产操作|请先完成一轮对话|找不到(?:人物|实体)编号|不允许在本局更改|应为\s*\d+\s*到\s*\d+\s*的整数|未知资料编号|每批可确认|同一批请将|不支持本局静默屏蔽/.test(
+    msg
+  );
+}
+function openWorkshop(host2, engine2, global, startAssets = false, target, openGraph2, opts) {
   if (!matches(host2) || exit) return;
+  ensureFeedbackStyle();
   const d = document.createElement("dialog");
   d.id = "ce-workshop";
   d.setAttribute("aria-label", "AI \u5DE5\u4F5C\u53F0");
   d.innerHTML = `<style>${workshopStyle}${assetStyle}</style>
-  <div class="top row spread">
+  <div class="top">
     <div class="brand">${symbol("workshop")}<span>AI \u5DE5\u4F5C\u53F0</span><small class="quiet" data-version>\u5F53\u524D\u68C0\u67E5\u70B9</small></div>
-    <div class="row">${openGraph2 ? button2("graph", "\u4E16\u754C\u7EBF") : ""}${button2("assets", "\u8D44\u4EA7")}${button2("monitor", "\u76D1\u63A7")}<button data-act="refresh" aria-label="\u5237\u65B0\u8D44\u6599" title="\u5237\u65B0\u8D44\u6599">${symbol("refresh")}</button><button data-act="close" aria-label="\u5173\u95ED" title="\u5173\u95ED">${symbol("close")}</button></div>
+    <div class="top-nav">${opts?.openCheckup ? button2("checkup", "\u4F53\u68C0") : ""}${opts?.openLore ? button2("lore", "\u4E16\u754C\u4E66") : ""}${opts?.onSyncPack && memoryBinding() ? button2("sqlSync", "SQL\u540C\u6B65") : ""}${openGraph2 ? button2("graph", "\u4E16\u754C\u7EBF") : ""}${button2("assets", "\u8D44\u4EA7")}${button2("monitor", "\u76D1\u63A7")}</div>
+    <div class="top-sys"><button type="button" data-act="refresh" aria-label="\u5237\u65B0\u8D44\u6599" title="\u5237\u65B0\u8D44\u6599">${symbol("refresh")}</button><button type="button" data-act="close" aria-label="\u5173\u95ED" title="\u5173\u95ED">${symbol("close")}</button></div>
   </div>
   <div class="hint" role="status"></div>
   <div class="sync-warning" role="alert" hidden><span></span>${button2("retrySync", "\u4EC5\u91CD\u8BD5\u540C\u6B65")}</div>
@@ -71154,7 +74708,14 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
   ];
   let browsing = /* @__PURE__ */ new Map();
   let session2, tab = 1, selected = "", pins = [], limit2 = 40;
+  let pendingSqlPack = "";
+  let pendingSqlSaveText = "";
+  let pendingSqlDowngrade = null;
   let edits = [], plan3, paid = false, canUndo = false, ctrl, writing = false;
+  let activeOp = "";
+  let threadError = null;
+  let detailsError = null;
+  let lastFailedAsk = null;
   const notice = (msg, error = false) => {
     box.textContent = msg;
     box.dataset.error = error ? "yes" : "no";
@@ -71164,6 +74725,80 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
     notice(msg);
     box.dataset.saved = "yes";
   }
+  function errorSummary(err) {
+    if (isLocalLedgerValidationError(err)) return clean(err?.message || String(err)).slice(0, 300);
+    const fe = classifyError(err);
+    return `${fe.title}\uFF1A${fe.reason}`;
+  }
+  function askErrorActions(err) {
+    const fe = classifyError(err);
+    if (fe.kind === "api_key" || fe.kind === "quota") {
+      return [
+        { label: "\u5207\u6362\u6A21\u578B / \u68C0\u67E5\u8FDE\u63A5", attr: 'data-act="focusModel"', primary: true },
+        { label: "\u91CD\u8BD5\u63D0\u95EE", attr: 'data-act="retryAsk"' }
+      ];
+    }
+    if (fe.kind === "validation") {
+      return [
+        { label: "\u91CD\u8BD5\u63D0\u95EE", attr: 'data-act="retryAsk"', primary: true },
+        { label: "\u67E5\u770B\u8FD0\u884C\u76D1\u63A7", attr: 'data-act="monitor"' }
+      ];
+    }
+    return [
+      { label: "\u91CD\u8BD5\u63D0\u95EE", attr: 'data-act="retryAsk"', primary: true },
+      { label: "\u5207\u6362\u6A21\u578B / \u68C0\u67E5\u8FDE\u63A5", attr: 'data-act="focusModel"' }
+    ];
+  }
+  function renderThreadErrorCard() {
+    if (!threadError) return "";
+    const { err, titlePrefix, act } = threadError;
+    if (act === "ask") {
+      return renderErrorCard(err, { titlePrefix, actions: askErrorActions(err) });
+    }
+    if (act === "sqlSync") {
+      return renderErrorCard(err, {
+        titlePrefix,
+        actions: [
+          { label: "\u91CD\u8BD5 SQL \u540C\u6B65", attr: 'data-act="sqlSync"', primary: true },
+          { label: "\u67E5\u770B\u8FD0\u884C\u76D1\u63A7", attr: 'data-act="monitor"' }
+        ]
+      });
+    }
+    if (act === "sqlSave") {
+      return renderErrorCard(err, {
+        titlePrefix,
+        actions: [
+          { label: "\u91CD\u8BD5\u4FDD\u5B58\u5230 SQL", attr: 'data-act="sqlSave"', primary: true },
+          { label: "\u67E5\u770B\u8FD0\u884C\u76D1\u63A7", attr: 'data-act="monitor"' }
+        ]
+      });
+    }
+    return renderErrorCard(err, {
+      titlePrefix,
+      actions: [{ label: "\u91CD\u65B0\u5237\u65B0\u8D44\u6599", attr: 'data-act="refresh"', primary: true }]
+    });
+  }
+  function renderDetailsErrorCard() {
+    if (!detailsError) return "";
+    const { err, titlePrefix, act } = detailsError;
+    const fe = classifyError(err);
+    if (act === "preview") {
+      const actions2 = fe.kind === "api_key" || fe.kind === "quota" ? [{ label: "\u5207\u6362\u6A21\u578B / \u68C0\u67E5\u8FDE\u63A5", attr: 'data-act="focusModel"', primary: true }, { label: "\u91CD\u8BD5\u9884\u6F14\u5F71\u54CD", attr: 'data-act="preview"' }] : [{ label: "\u91CD\u8BD5\u9884\u6F14\u5F71\u54CD", attr: 'data-act="preview"', primary: true }, { label: "\u5207\u6362\u6A21\u578B / \u68C0\u67E5\u8FDE\u63A5", attr: 'data-act="focusModel"' }];
+      return renderErrorCard(err, { titlePrefix, actions: actions2, compact: true });
+    }
+    if (act === "undo") {
+      return renderErrorCard(err, {
+        titlePrefix,
+        compact: true,
+        actions: [
+          { label: "\u91CD\u8BD5\u64A4\u9500\u9884\u6F14", attr: 'data-act="undo"', primary: true },
+          { label: "\u5237\u65B0\u8D44\u6599\u6838\u5BF9", attr: 'data-act="refresh"' }
+        ]
+      });
+    }
+    const commitActions = plan3 ? [{ label: "\u91CD\u8BD5\u786E\u8BA4\u5199\u5165", attr: 'data-act="commit"', primary: true }, { label: "\u5237\u65B0\u8D44\u6599\u6838\u5BF9", attr: 'data-act="refresh"' }] : [{ label: "\u5237\u65B0\u8D44\u6599\u6838\u5BF9", attr: 'data-act="refresh"', primary: true }];
+    return renderErrorCard(err, { titlePrefix, actions: commitActions, compact: true });
+  }
   const current = () => {
     if (!session2) throw Error("\u8D44\u6599\u5C1A\u672A\u5C31\u7EEA\uFF0C\u8BF7\u5237\u65B0\u8D44\u6599");
     return session2;
@@ -71171,7 +74806,7 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
   function choose(t2) {
     tab = t2;
     d.querySelectorAll(".pane").forEach((p, i) => p.dataset.on = i === tab ? "yes" : "no");
-    d.querySelectorAll(".tabs button").forEach((p, i) => p.setAttribute("aria-pressed", String(p.dataset.id === String(tab))));
+    d.querySelectorAll(".tabs button").forEach((p) => p.setAttribute("aria-pressed", String(p.dataset.id === String(tab))));
     const pending2 = el('[data-act=tab][data-id="2"]');
     pending2.textContent = edits.length ? (plan3 ? "\u5F85\u786E\u8BA4 " : "\u5F85\u9884\u6F14 ") + batchLabel(edits, plan3?.undo) : "\u7F16\u8F91";
     pending2.dataset.pending = edits.length ? "yes" : "no";
@@ -71181,6 +74816,16 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
     d.querySelectorAll("button").forEach((b) => {
       b.disabled = b.hasAttribute("data-arming") || !!ctrl && !["tab", "monitor", "stop"].includes(b.dataset.act || "") && (writing || b.dataset.act !== "close");
     });
+    const askBtn = d.querySelector('[data-act="ask"]');
+    if (askBtn) askBtn.textContent = ctrl && activeOp === "ask" ? "\u6B63\u5728\u8BE2\u95EE AI\u2026" : "\u53D1\u9001\u7ED9 AI";
+    const sqlBtn = d.querySelector('[data-act="sqlSync"]');
+    if (sqlBtn) sqlBtn.textContent = ctrl && activeOp === "sqlSync" ? "\u6838\u5BF9\u4E2D\u2026" : "SQL\u540C\u6B65";
+    const sqlSaveBtn = d.querySelector('[data-act="sqlSave"]');
+    if (sqlSaveBtn) sqlSaveBtn.textContent = ctrl && activeOp === "sqlSave" ? "\u6B63\u5728\u4FDD\u5B58\u5230 SQL\u2026" : "\u4FDD\u5B58\u5DF2\u786E\u8BA4\u8D44\u6599\u5230 SQL \u6570\u636E\u5E93";
+    const sqlForceBtn = d.querySelector('[data-act="sqlForceSave"]');
+    if (sqlForceBtn) sqlForceBtn.textContent = ctrl && activeOp === "sqlForceSave" ? "\u6B63\u5728\u5F3A\u5236\u8986\u76D6\u2026" : "\u786E\u8BA4\u5F3A\u5236\u8986\u76D6 SQL \u8D44\u6599\u5E93";
+    const previewBtn = d.querySelector('[data-act="preview"]');
+    if (previewBtn) previewBtn.textContent = ctrl && activeOp === "preview" ? "\u6B63\u5728\u9884\u6F14\u5F71\u54CD\u2026" : paid ? "\u4ED8\u8D39\u91CD\u8BFB\u5E76\u9884\u6F14" : "\u9884\u6F14\u5F71\u54CD";
     input2.disabled = q.disabled = group.disabled = historyMenu.disabled = !!ctrl;
     model.disabled = tools2.disabled = !!ctrl || !!edits.length;
     details.querySelectorAll("textarea").forEach((t2) => t2.disabled = !!ctrl);
@@ -71189,25 +74834,38 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
     if (!session2) return;
     const { total, rows } = search(browsing, q.value, group.value, 0, limit2);
     el("[data-count]").textContent = total + " \u9879";
+    if (!total) {
+      const hasFilter = !!(q.value.trim() || group.value);
+      list2.innerHTML = renderEmptyState({
+        title: hasFilter ? "\u6CA1\u6709\u5339\u914D\u7684\u672C\u5C40\u8D44\u6599" : "\u5F53\u524D\u6682\u65E0\u53EF\u6D4F\u89C8\u8D44\u6599",
+        desc: hasFilter ? "\u5F53\u524D\u641C\u7D22\u8BCD\u6216\u5206\u7C7B\u4E0B\u6CA1\u6709\u627E\u5230\u5339\u914D\u6761\u76EE\uFF0C\u53EF\u4E00\u952E\u6E05\u7A7A\u641C\u7D22\u4E0E\u5206\u7C7B\u67E5\u770B\u5168\u90E8\u8D44\u6599\u3002" : "\u5F53\u524D\u68C0\u67E5\u70B9\u6682\u672A\u8BFB\u53D6\u5230\u8D44\u6599\u6761\u76EE\uFF0C\u53EF\u5237\u65B0\u8D44\u6599\u91CD\u65B0\u52A0\u8F7D\u3002",
+        icon: "workshop",
+        actions: hasFilter ? [{ label: "\u6E05\u7A7A\u641C\u7D22\u4E0E\u5206\u7C7B", attr: 'data-act="clearBrowse"', primary: true }] : [{ label: "\u5237\u65B0\u8D44\u6599", attr: 'data-act="refresh"', primary: true }]
+      });
+      return;
+    }
     const aliases = host2.settings()?.affinityTags || "", policy = host2.promptPolicy?.();
     const snippet = (s) => {
       const raw2 = s.values["\u539F\u6587"];
       if (raw2 && s.group === "\u804A\u5929") return storyForRetainedReview(raw2, aliases, policy).replace(/\s+/g, " ").slice(0, 90);
       return (raw2 || s.values["\u7ECF\u8FC7"] || s.values["\u6458\u8981"] || s.values["\u672C\u5C40\u5185\u5BB9"] || Object.keys(s.values).join(" \xB7 ")).slice(0, 90);
     };
-    list2.innerHTML = rows.map((s) => `<button data-act="open" data-id="${esc14(s.id)}" data-active="${selected === s.id ? "yes" : "no"}" class="item">
-      <b>${esc14(s.group)}\u3000${esc14(s.id)}</b><span>${esc14(s.title)}</span>
-      <span class="quiet">${esc14(snippet(s))}</span></button>`).join("") + (rows.length < total ? button2("more", "\u67E5\u770B\u66F4\u591A", "choice") : total ? "" : '<div class="tile">\u6CA1\u6709\u5339\u914D\u7684\u8D44\u6599\uFF0C\u8BF7\u6362\u4E2A\u5173\u952E\u8BCD\u3002</div>');
+    list2.innerHTML = rows.map((s) => `<button type="button" data-act="open" data-id="${esc17(s.id)}" data-active="${selected === s.id ? "yes" : "no"}" class="item">
+      <b>${esc17(s.group)}\u3000${esc17(s.id)}</b><span>${esc17(s.title)}</span>
+      <span class="quiet">${esc17(snippet(s))}</span></button>`).join("") + (rows.length < total ? button2("more", "\u67E5\u770B\u66F4\u591A", "choice") : "");
   }
   function drawThread() {
     const lines2 = active3().lines;
     drawHistory();
-    thread.innerHTML = `<div class="title">AI \u52A9\u624B <span class="quiet">\u5F53\u524D\u5BF9\u8BDD \xB7 \u672C\u673A\u5386\u53F2</span></div>` + (lines2.length ? "" : `<div class="tile"><b class="accent">\u60F3\u6838\u5BF9\u54EA\u6BB5\u5267\u60C5\uFF1F</b><div class="chattext">\u53EF\u4EE5\u76F4\u63A5\u63D0\u95EE\uFF0C\u4E5F\u53EF\u4EE5\u4ECE\u8D44\u6599\u5E93\u9009\u4E2D\u697C\u5C42\u3001\u4EBA\u7269\u6216\u4E8B\u4EF6\u3002\u6211\u4F1A\u5148\u67E5\u4F9D\u636E\uFF0C\u518D\u628A\u5EFA\u8BAE\u653E\u5230\u5F85\u786E\u8BA4\u533A\u3002</div>
+    const sqlCard = pendingSqlPack || pendingSqlSaveText ? `<div class="tile"><b class="accent">SQL \u8D44\u6599\u5E93\u5FEB\u6377\u540C\u6B65</b><div class="row" style="margin-top:8px">${pendingSqlSaveText ? button2("sqlSave", "\u4FDD\u5B58\u5DF2\u786E\u8BA4\u8D44\u6599\u5230 SQL \u6570\u636E\u5E93", "go") : ""}${pendingSqlPack && opts?.onSyncPack ? button2("sqlApply", "\u5907\u4EFD\u5E76\u540C\u6B65 SQL \u8D44\u6599\u5E93\u5230\u672C\u5C40", "go") : ""}</div></div>` : "";
+    const sqlDowngradeCard = pendingSqlDowngrade ? `<div class="tile" data-sql-downgrade role="alert"><b class="accent">\u68C0\u6D4B\u5230 PostgreSQL \u8D44\u6599\u5E93\u8986\u76D6\u964D\u7EA7\uFF0C\u9700\u8981\u4E8C\u6B21\u786E\u8BA4</b><div class="chattext">${esc17(pendingSqlDowngrade.message || "\u5F85\u4FDD\u5B58\u7684\u8D44\u6599\u5305\u5C11\u4E8E\u6216\u65E9\u4E8E PostgreSQL \u5F53\u524D\u7248\u672C\uFF0C\u670D\u52A1\u7AEF\u5DF2\u62E6\u622A\u9ED8\u8BA4\u8986\u76D6\u3002")}<br>\u5F53\u524D\u5E93\u4E2D\uFF1A${esc17(formatAtlasCounts(pendingSqlDowngrade.current))}<br>\u672C\u6B21\u5199\u5165\uFF1A${esc17(formatAtlasCounts(pendingSqlDowngrade.incoming))}</div><div class="row" style="margin-top:8px">${button2("sqlForceSave", "\u786E\u8BA4\u5F3A\u5236\u8986\u76D6 SQL \u8D44\u6599\u5E93", "warm")}${button2("sqlCancelDowngrade", "\u53D6\u6D88\u8986\u76D6")}</div></div>` : "";
+    const errCard = renderThreadErrorCard();
+    thread.innerHTML = `<div class="title">AI \u52A9\u624B <span class="quiet">\u5F53\u524D\u5BF9\u8BDD \xB7 \u672C\u673A\u5386\u53F2</span></div>` + sqlCard + sqlDowngradeCard + (lines2.length || errCard || sqlDowngradeCard ? "" : `<div class="tile"><b class="accent">\u60F3\u6838\u5BF9\u54EA\u6BB5\u5267\u60C5\uFF1F</b><div class="chattext">\u53EF\u4EE5\u76F4\u63A5\u63D0\u95EE\uFF0C\u4E5F\u53EF\u4EE5\u4ECE\u8D44\u6599\u5E93\u9009\u4E2D\u697C\u5C42\u3001\u4EBA\u7269\u6216\u4E8B\u4EF6\u3002\u6211\u4F1A\u5148\u67E5\u4F9D\u636E\uFF0C\u518D\u628A\u5EFA\u8BAE\u653E\u5230\u5F85\u786E\u8BA4\u533A\u3002</div>
        <p class="quiet">\u6309\u9700\u53D1\u9001\u95EE\u9898\u548C\u8D44\u6599\u7247\u6BB5\uFF0C\u53EF\u80FD\u5305\u542B\u5267\u900F\u548C\u79C1\u5BC6\u8BB0\u5FC6\uFF0C\u6309\u5B9E\u9645\u8BF7\u6C42\u8BA1\u8D39\u3002\u95EE\u7B54\u548C\u63D0\u6848\u4FDD\u5B58\u5728\u6B64\u6D4F\u89C8\u5668\u3002\u5207\u6362\u6A21\u578B\u4F1A\u5E26\u4E0A\u6700\u8FD1\u95EE\u7B54\uFF0C\u53E6\u8D77\u8BDD\u9898\u53EF\u70B9\u300C\u65B0\u5EFA\u300D\u3002\u5199\u5165\u524D\u7531\u4F60\u786E\u8BA4\u3002</p>
-       ${examples.map((s, i) => button2("example", s, "choice", String(i))).join("")}</div>`) + lines2.map((l) => `<div class="tile ${l.who === "\u4F60" ? "user" : ""}"><b class="accent">${esc14(l.who)}</b><div class="chattext">${esc14(l.body)}</div>
-        ${l.status ? '<p class="quiet">' + esc14(l.status) + "</p>" : ""}
-        ${l.sources?.length ? '<div class="quiet">\u672C\u6B21\u67E5\u9605</div><div class="row">' + l.sources.map(link).join("") + "</div>" : ""}</div>`).join("");
-    thread.scrollTop = lines2.length ? thread.scrollHeight : 0;
+       ${examples.map((s, i) => button2("example", s, "choice", String(i))).join("")}</div>`) + lines2.map((l) => `<div class="tile ${l.who === "\u4F60" ? "user" : ""}"><b class="accent">${esc17(l.who)}</b><div class="chattext">${esc17(l.body)}</div>
+        ${l.status ? '<p class="quiet">' + esc17(l.status) + "</p>" : ""}
+        ${l.sources?.length ? '<div class="quiet">\u672C\u6B21\u67E5\u9605</div><div class="row">' + l.sources.map(link).join("") + "</div>" : ""}</div>`).join("") + errCard;
+    thread.scrollTop = lines2.length || errCard ? thread.scrollHeight : 0;
     el("[data-pins]").innerHTML = pins.map((id2) => button2("unpin", id2 + " \xD7", "pill", id2)).join("");
     el("[data-pins]").style.marginBottom = pins.length ? "8px" : "0";
   }
@@ -71215,11 +74873,11 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
     if (e.id === "assets" && !plan3?.undo && session2) {
       try {
         const rows = proposedReceipts(session2.draft, e.after);
-        return '<div class="quiet">\u5F85\u8BB0\u8D26 \xB7 ' + rows.length + " \u7B14</div>" + rows.map((row2) => '<div class="diff add"><b>' + esc14(row2.people) + "</b><br>" + esc14(row2.text) + "<br><small>" + esc14(row2.note || "\u672A\u9644\u4F9D\u636E") + "</small></div>").join("") + '<details><summary>\u67E5\u770B\u64CD\u4F5C\u539F\u6587</summary><div class="diff add">' + esc14(e.after) + "</div></details>";
+        return '<div class="quiet">\u5F85\u8BB0\u8D26 \xB7 ' + rows.length + " \u7B14</div>" + rows.map((row2) => '<div class="diff add"><b>' + esc17(row2.people) + "</b><br>" + esc17(row2.text) + "<br><small>" + esc17(row2.note || "\u672A\u9644\u4F9D\u636E") + "</small></div>").join("") + '<details><summary>\u67E5\u770B\u64CD\u4F5C\u539F\u6587</summary><div class="diff add">' + esc17(e.after) + "</div></details>";
       } catch {
       }
     }
-    return '<div class="quiet">\u539F\u6587\u7247\u6BB5</div><div class="diff">' + esc14(e.before || "\uFF08\u7A7A\uFF09") + '</div><div class="quiet">\u4FEE\u6539\u540E</div><div class="diff add">' + esc14(e.after || "\uFF08\u6E05\u7A7A\uFF09") + "</div>";
+    return '<div class="quiet">\u539F\u6587\u7247\u6BB5</div><div class="diff">' + esc17(e.before || "\uFF08\u7A7A\uFF09") + '</div><div class="quiet">\u4FEE\u6539\u540E</div><div class="diff add">' + esc17(e.after || "\uFF08\u6E05\u7A7A\uFF09") + "</div>";
   }
   function approval(manual3 = false) {
     const n = batchLabel(edits, plan3?.undo);
@@ -71245,29 +74903,30 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
   }
   function drawEdits() {
     const s = session2?.draft.sheets.get(selected);
+    const errCard = renderDetailsErrorCard();
     if (s) {
-      details.innerHTML = `<div class="title">${esc14(s.title)}</div><div class="row">${button2("back", "\u67E5\u770B\u63D0\u6848")}${button2("pin", "\u5F15\u7528\u7ED9 AI", "pill", s.id)}</div>
-        <p class="quiet">${esc14(s.group + " \xB7 " + s.id)}\u3000\u4FEE\u6539\u5B57\u6BB5\u540E\u70B9\u300C\u52A0\u5165\u672C\u6279\u300D\uFF0C\u539F\u6587\u4E0D\u4F1A\u7ACB\u5373\u53D8\u5316\u3002</p>` + Object.entries(s.values).map(([k, v]) => {
+      details.innerHTML = errCard + `<div class="title">${esc17(s.title)}</div><div class="row">${button2("back", "\u67E5\u770B\u63D0\u6848")}${button2("pin", "\u5F15\u7528\u7ED9 AI", "pill", s.id)}</div>
+        <p class="quiet">${esc17(s.group + " \xB7 " + s.id)}\u3000\u4FEE\u6539\u5B57\u6BB5\u540E\u70B9\u300C\u52A0\u5165\u672C\u6279\u300D\uFF0C\u539F\u6587\u4E0D\u4F1A\u7ACB\u5373\u53D8\u5316\u3002</p>` + Object.entries(s.values).map(([k, v]) => {
         const writable = s.edit.has(k);
-        return `<div class="editfield"><div class="row spread"><b>${esc14(k)}</b>${writable ? button2("stage", "\u52A0\u5165\u672C\u6279", "pill", k) : '<span class="quiet">\u4F9D\u636E \xB7 \u53EA\u8BFB</span>'}</div><textarea aria-label="${esc14(k)}" data-field="${esc14(k)}" ${writable ? "" : "readonly"} style="height:${v.length < 45 ? 45 : v.length < 200 ? 115 : 242}px">${esc14(v)}</textarea></div>`;
+        return `<div class="editfield"><div class="row spread"><b>${esc17(k)}</b>${writable ? button2("stage", "\u52A0\u5165\u672C\u6279", "pill", k) : '<span class="quiet">\u4F9D\u636E \xB7 \u53EA\u8BFB</span>'}</div><textarea aria-label="${esc17(k)}" data-field="${esc17(k)}" ${writable ? "" : "readonly"} style="height:${v.length < 45 ? 45 : v.length < 200 ? 115 : 242}px">${esc17(v)}</textarea></div>`;
       }).join("");
     } else {
       if (plan3 && edits.length === 1 && edits[0].id === "assets" && plan3.changes.length) {
-        details.innerHTML = `<div class="title">${plan3.undo ? "\u64A4\u9500\u660E\u7EC6" : "\u8BB0\u8D26\u660E\u7EC6"}<span class="quiet">${batchLabel(edits, plan3.undo)}</span></div>` + plan3.changes.map((v, i) => '<article class="receipt-row"><b>' + (i + 1) + "</b><span>" + esc14(v) + "</span></article>").join("") + '<details><summary>\u67E5\u770B\u64CD\u4F5C\u539F\u6587</summary><div class="diff add">' + esc14(plan3.undo ? edits[0].before : edits[0].after) + "</div></details>";
-      } else details.innerHTML = `<div class="title">${edits.length ? "\u5F85\u786E\u8BA4\u6539\u52A8" : "\u7F16\u8F91\u4E0E\u786E\u8BA4"} <span class="quiet">${batchLabel(edits, plan3?.undo)}</span></div>` + (plan3 ? `<div class="tile"><b class="accent">${plan3.undo ? "\u64A4\u9500\u9884\u6F14" : "\u9884\u6F14\u901A\u8FC7"}</b><div class="chattext">${esc14(plan3.summary)}</div>
-        ${plan3.changes.length ? "<details " + (edits.some((e) => e.id === "assets") ? "open" : "") + '><summary>\u5C55\u5F00\u8D26\u672C\u53D8\u5316</summary><div class="chattext">' + esc14(plan3.changes.join("\n")) + "</div></details>" : ""}</div>` : "") + (edits.length ? edits.map((e, i) => `<div class="tile"><div class="row spread">${link(e.id)}<b>${esc14(e.field)}</b>${plan3?.undo ? "" : button2("remove", "\u79FB\u9664", "pill", String(i))}</div>
-          <div class="quiet">${esc14(session2?.draft.sheets.get(e.id)?.title)} \xB7 ${esc14(e.why || "\u624B\u52A8\u7F16\u8F91")}</div>
+        details.innerHTML = errCard + `<div class="title">${plan3.undo ? "\u64A4\u9500\u660E\u7EC6" : "\u8BB0\u8D26\u660E\u7EC6"}<span class="quiet">${batchLabel(edits, plan3.undo)}</span></div>` + plan3.changes.map((v, i) => '<article class="receipt-row"><b>' + (i + 1) + "</b><span>" + esc17(v) + "</span></article>").join("") + '<details><summary>\u67E5\u770B\u64CD\u4F5C\u539F\u6587</summary><div class="diff add">' + esc17(plan3.undo ? edits[0].before : edits[0].after) + "</div></details>";
+      } else details.innerHTML = errCard + `<div class="title">${edits.length ? "\u5F85\u786E\u8BA4\u6539\u52A8" : "\u7F16\u8F91\u4E0E\u786E\u8BA4"} <span class="quiet">${batchLabel(edits, plan3?.undo)}</span></div>` + (plan3 ? `<div class="tile"><b class="accent">${plan3.undo ? "\u64A4\u9500\u9884\u6F14" : "\u9884\u6F14\u901A\u8FC7"}</b><div class="chattext">${esc17(plan3.summary)}</div>
+        ${plan3.changes.length ? "<details " + (edits.some((e) => e.id === "assets") ? "open" : "") + '><summary>\u5C55\u5F00\u8D26\u672C\u53D8\u5316</summary><div class="chattext">' + esc17(plan3.changes.join("\n")) + "</div></details>" : ""}</div>` : "") + (edits.length ? edits.map((e, i) => `<div class="tile"><div class="row spread">${link(e.id)}<b>${esc17(e.field)}</b>${plan3?.undo ? "" : button2("remove", "\u79FB\u9664", "pill", String(i))}</div>
+          <div class="quiet">${esc17(session2?.draft.sheets.get(e.id)?.title)} \xB7 ${esc17(e.why || "\u624B\u52A8\u7F16\u8F91")}</div>
           ${diff(e)}</div>`).join("") : `<div class="tile"><b>\u8FD8\u6CA1\u6709\u5F85\u5199\u5165\u7684\u6539\u52A8</b><p>\u2460 \u4ECE\u8D44\u6599\u5E93\u7F16\u8F91\uFF0C\u6216\u8BF7 AI \u63D0\u51FA\u4FEE\u6539\u3002</p><p>\u2461 \u6838\u5BF9\u65B0\u65E7\u5185\u5BB9\uFF0C\u9884\u6F14\u5BF9\u540E\u7EED\u697C\u5C42\u548C\u8D26\u672C\u7684\u5F71\u54CD\u3002</p><p>\u2462 \u786E\u8BA4\u540E\u624D\u4F1A\u5199\u5165\u3002\u539F\u4F5C\u548C\u4E16\u754C\u4E66\u53EA\u5728\u672C\u5C40\u8986\u76D6\u3002</p>
           <div class="row">${button2("open", "\u672C\u5C40\u8BBE\u7F6E", "pill", "settings")}${button2("open", "\u65B0\u589E\u8BB0\u5FC6", "pill", "new")}</div></div>`);
     }
     details.scrollTop = 0;
     if (!selected && edits.length) {
-      if (paid) details.insertAdjacentHTML("afterbegin", '<p class="as-warn">\u65E7\u6D88\u606F\u9700\u91CD\u8BFB\u3002\u7EE7\u7EED\u5C06\u6309\u9700\u628A\u53D7\u5F71\u54CD\u7684\u697C\u5C42\u548C\u4E0A\u4E0B\u6587\u53D1\u9001\u81F3\u300C' + esc14(chosen()) + "\u300D\uFF0C\u6BCF\u6279\u6700\u591A 8 \u6B21\uFF0C\u6309\u91CF\u8BA1\u8D39\u3002</p>");
+      if (paid) details.insertAdjacentHTML("afterbegin", '<p class="as-warn">\u65E7\u6D88\u606F\u9700\u91CD\u8BFB\u3002\u7EE7\u7EED\u5C06\u6309\u9700\u628A\u53D7\u5F71\u54CD\u7684\u697C\u5C42\u548C\u4E0A\u4E0B\u6587\u53D1\u9001\u81F3\u300C' + esc17(chosen()) + "\u300D\uFF0C\u6BCF\u6279\u6700\u591A 8 \u6B21\uFF0C\u6309\u91CF\u8BA1\u8D39\u3002</p>");
       actions.innerHTML = approval();
       armConfirmation(actions);
     } else {
       actions.innerHTML = `<div class="quiet">\u5199\u5165\u524D\u4F1A\u6838\u5BF9\u7248\u672C\u3002\u672C\u5C40\u672A\u518D\u6539\u53D8\u65F6\uFF0C\u53EF\u5728\u672C\u6D4F\u89C8\u5668\u64A4\u9500\u6700\u8FD1\u4E00\u6279\u3002</div>
-        <div class="row" style="margin-top:8px">${selected ? button2("back", "\u67E5\u770B\u5F85\u786E\u8BA4 " + batchLabel(edits, plan3?.undo), "go") : canUndo ? button2("undo", "\u9884\u89C8\u64A4\u9500\u4E0A\u4E00\u6279", "warm") : button2("tab", "\u67E5\u770B\u8D44\u6599\u5E93", "", "0")}</div>`;
+        <div class="row" style="margin-top:8px">${selected ? edits.length ? button2("back", "\u67E5\u770B\u5F85\u786E\u8BA4 " + batchLabel(edits, plan3?.undo), "go") : button2("back", "\u8FD4\u56DE\u7F16\u8F91\u6982\u89C8") : canUndo ? button2("undo", "\u9884\u89C8\u64A4\u9500\u4E0A\u4E00\u6279", "warm") : button2("tab", "\u67E5\u770B\u8D44\u6599\u5E93", "", "0")}</div>`;
     }
     choose(tab);
   }
@@ -71275,6 +74934,7 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
     plan3 = void 0;
     paid = false;
     selected = "";
+    detailsError = null;
     drawEdits();
     browse();
     choose(2);
@@ -71318,7 +74978,7 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
       review.hidden = false;
       el(".as-root").scrollTop = 0;
       review.innerHTML = `<div class="scroll"><div class="as-review"><div class="title">${undo ? "\u64A4\u9500\u4E0A\u4E00\u6279" : "\u6838\u5BF9\u672C\u6B21\u8BB0\u8D26"}</div>
-        ${next.changes.map((v) => '<article class="as-line">' + esc14(v) + "</article>").join("")}
+        ${next.changes.map((v) => '<article class="as-line">' + esc17(v) + "</article>").join("")}
         <p class="quiet">\u786E\u8BA4\u540E\u5199\u5165\u5F53\u524D\u5B58\u6863\u5E76\u540C\u6B65\u6570\u636E\u5E93\u3002\u5267\u60C5\u7EE7\u7EED\u524D\uFF0C\u53EF\u4EE5\u5728\u672C\u6D4F\u89C8\u5668\u64A4\u9500\u6700\u8FD1\u4E00\u6279\u3002</p>
         </div></div>${approval(true)}`;
       armConfirmation(review);
@@ -71334,6 +74994,10 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
     paid = false;
     pins = [];
     deleteId = "";
+    threadError = null;
+    detailsError = null;
+    pendingSqlDowngrade = null;
+    clearFieldErrors(d);
     browse();
     drawThread();
     drawEdits();
@@ -71392,7 +75056,7 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
       if (a.id === "player" || b.id === "player") return Number(b.id === "player") - Number(a.id === "player");
       return 0;
     }));
-    group.innerHTML = '<option value="">\u5168\u90E8\u8D44\u6599</option>' + optionsByGroup.filter((g) => g.groups.length).map((g) => '<optgroup label="' + esc14(g.label) + '">' + g.groups.map((k) => '<option value="' + esc14(k) + '">' + esc14(k) + " \xB7 " + counts.get(k) + "</option>").join("") + "</optgroup>").join("");
+    group.innerHTML = '<option value="">\u5168\u90E8\u8D44\u6599</option>' + optionsByGroup.filter((g) => g.groups.length).map((g) => '<optgroup label="' + esc17(g.label) + '">' + g.groups.map((k) => '<option value="' + esc17(k) + '">' + esc17(k) + " \xB7 " + counts.get(k) + "</option>").join("") + "</optgroup>").join("");
     el("[data-version]").textContent = "\u672C\u5C40 \xB7 \u7248\u672C " + next.source.revision;
     showSyncIssue(syncWarningFor(next.source));
     q.value = "";
@@ -71407,8 +75071,9 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
     d.close();
     d.remove();
   }
-  async function run2(fn) {
+  async function run2(fn, op = "") {
     if (ctrl) return;
+    activeOp = op;
     ctrl = new AbortController();
     lock2();
     try {
@@ -71416,12 +75081,22 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
     } catch (e) {
       if (e instanceof AnalysisNeeded) {
         paid = true;
+        detailsError = null;
         drawEdits();
         notice(e.message + " \u539F\u5C40\u672A\u53D8\u3002");
-      } else notice(ctrl.signal.aborted ? "\u64CD\u4F5C\u5DF2\u4E2D\u6B62\u3002" : clean(e?.message || String(e)).slice(0, 450), true);
+      } else if (ctrl.signal.aborted) {
+        notice("\u64CD\u4F5C\u5DF2\u4E2D\u6B62\u3002", true);
+      } else {
+        notice(errorSummary(e), true);
+        if (op === "refresh") {
+          threadError = { err: e, titlePrefix: "\u5237\u65B0\u672C\u5C40\u8D44\u6599\u5931\u8D25", act: "refresh" };
+          drawThread();
+        }
+      }
     } finally {
       ctrl = void 0;
       writing = false;
+      activeOp = "";
       lock2();
     }
   }
@@ -71432,10 +75107,138 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
     }
     if (act === "refresh") {
       if (edits.length) throw Error("\u8BF7\u5148\u786E\u8BA4\u6216\u653E\u5F03\u672C\u6279\u6539\u52A8");
+      threadError = null;
+      detailsError = null;
       await refresh();
       return;
     }
     const session3 = current();
+    if (act === "sqlSync") {
+      threadError = null;
+      notice("\u6B63\u5728\u626B\u63CF\u4E16\u754C\u4E66\u5E76\u6838\u5BF9 PostgreSQL SQL \u8D44\u6599\u5E93\uFF080 \u6A21\u578B\u8D39\u7528\uFF09\u2026");
+      pendingSqlPack = "";
+      pendingSqlSaveText = "";
+      pendingSqlDowngrade = null;
+      try {
+        const set = await booksForCard();
+        const scan = await scanBooks(set, signal, /* @__PURE__ */ new Set(), void 0, { includeDisabled: true });
+        const ck = cardKey(), owner = account();
+        const localCache = await localRecord(owner, "atlas-v1:" + owner + ":" + ck, "read") || {};
+        const approvedUnits = scan.units.filter((u) => localCache[u.hash]?.approved && localCache[u.hash]?.reviewed && !localCache[u.hash]?.omitted);
+        let dbSummary = "\u672A\u5728 PostgreSQL \u8D44\u6599\u5E93\u4E2D\u627E\u5230\u5DF2\u4FDD\u5B58\u7684\u8D44\u6599\u5305\u3002";
+        let dbPackHash = "";
+        let dbEntities = 0, dbEvents = 0;
+        let dbReadErr = null;
+        try {
+          const res = await post("plugins/canon-memory/atlas", signal, { action: "read", card: ck });
+          if (typeof res?.text === "string" && res.text.trim()) {
+            const parsed = validatePackText(res.text);
+            if (parsed.ok && parsed.loaded) {
+              dbPackHash = parsed.loaded.hash;
+              dbEntities = Math.max(0, parsed.loaded.pack.entities.length - 1);
+              dbEvents = parsed.loaded.pack.events.length;
+              const rel = parsed.loaded.pack.relations?.length || 0;
+              const same = dbPackHash === session3.source.packHash;
+              dbSummary = `PostgreSQL \u8D44\u6599\u5E93\u5DF2\u6709\u5B58\u6863\u5305\uFF1A${dbEntities} \u4E2A\u5B9E\u4F53\u3001${rel} \u7EC4\u5173\u7CFB\u3001${dbEvents} \u4E2A\u5386\u53F2\u4E8B\u4EF6\uFF08${same ? "\u4E0E\u5F53\u524D\u804A\u5929\u4E00\u81F4" : "\u4E0E\u5F53\u524D\u804A\u5929\u4E0D\u4E00\u81F4\uFF0C\u53EF\u4E00\u952E\u540C\u6B65"}\uFF09\u3002`;
+              if (!same) pendingSqlPack = res.text;
+            }
+          }
+        } catch (err) {
+          dbReadErr = err;
+          dbSummary = "\u672A\u80FD\u8BFB\u53D6 PostgreSQL \u8D44\u6599\u5E93\uFF0C\u8BE6\u89C1\u4E0B\u65B9\u62A5\u9519\u8BF4\u660E\u4E0E\u4FEE\u590D\u5EFA\u8BAE\u3002";
+        }
+        let localSaveNote = "";
+        if (approvedUnits.length && !dbReadErr) {
+          const draftPack = atlasDraft(set.title, approvedUnits, localCache, []);
+          const text2 = encodeWorld(draftPack);
+          const parsed = validatePackText(text2);
+          if (parsed.ok && parsed.loaded && parsed.loaded.hash !== dbPackHash) {
+            const localEnt = Math.max(0, parsed.loaded.pack.entities.length - 1);
+            const localEv = parsed.loaded.pack.events.length;
+            if (!dbPackHash || localEnt > dbEntities || localEnt === dbEntities && localEv > dbEvents) {
+              pendingSqlSaveText = text2;
+              localSaveNote = `\u68C0\u6D4B\u5230\u672C\u673A\u5DF2\u786E\u8BA4\u8D44\u6599\uFF08${localEnt} \u5B9E\u4F53 / ${localEv} \u4E8B\u4EF6\uFF09\u6BD4 SQL \u8D44\u6599\u5E93\u66F4\u65B0\u66F4\u5168\uFF0C\u53EF\u70B9\u51FB\u4E0A\u65B9\u6309\u94AE\u5165\u5E93\u3002`;
+            } else if (localEnt === dbEntities && localEv === dbEvents) {
+              localSaveNote = `\u672C\u673A\u5DF2\u786E\u8BA4\u8D44\u6599\uFF08${localEnt} \u5B9E\u4F53 / ${localEv} \u4E8B\u4EF6\uFF09\u4E0E PostgreSQL \u5DF2\u6709\u7248\u672C\u89C4\u6A21\u76F8\u540C\uFF0C\u65E0\u9700\u91CD\u590D\u5165\u5E93\u3002`;
+            } else {
+              localSaveNote = `\u672C\u673A\u6D4F\u89C8\u5668\u5C40\u90E8\u7F13\u5B58\uFF08${localEnt} \u5B9E\u4F53 / ${localEv} \u4E8B\u4EF6\uFF09\u5C11\u4E8E PostgreSQL \u5DF2\u6709\u7248\u672C\uFF08${dbEntities} \u5B9E\u4F53 / ${dbEvents} \u4E8B\u4EF6\uFF09\uFF0C\u5DF2\u81EA\u52A8\u963B\u6B62\u8BEF\u8986\u76D6\uFF1B\u5982\u9700\u8865\u89E3\u6790\u8BF7\u5230\u300C\u4E16\u754C\u89E3\u6790\u4E2D\u5FC3\u300D\u3002`;
+            }
+          }
+        }
+        const lines2 = [
+          `\u4E16\u754C\u4E66\u626B\u63CF\uFF1A\u5171 ${set.books.filter((b) => b.selected).length} \u672C\u5DF2\u6302\u8F7D\u4E66\uFF0C${scan.total} \u6761\u539F\u59CB\u6761\u76EE\uFF0C\u53EF\u89E3\u6790 ${scan.units.length} \u6BB5\uFF0C\u672C\u673A\u5DF2\u786E\u8BA4\u7F13\u5B58 ${approvedUnits.length} \u6BB5\u3002`,
+          dbSummary,
+          localSaveNote,
+          pendingSqlPack ? "\u68C0\u6D4B\u5230 SQL \u8D44\u6599\u5E93\u5305\u542B\u6BD4\u5F53\u524D\u804A\u5929\u66F4\u65B0/\u66F4\u5168\u7684\u8D44\u6599\u5305\uFF0C\u53EF\u70B9\u51FB\u4E0A\u65B9\u6309\u94AE\u901A\u8FC7\u5B89\u5168\u5907\u4EFD\u5DEE\u5F02\u9884\u89C8\u540C\u6B65\u5230\u672C\u5C40\u3002" : ""
+        ].filter(Boolean).join("\n");
+        remember2(active3(), { who: "\u5DE5\u4F5C\u53F0", body: lines2, status: "0 \u6A21\u578B\u8D39\u7528 \xB7 \u4E16\u754C\u4E66\u4E0E SQL \u8D44\u6599\u5E93\u6838\u5BF9" });
+        if (dbReadErr) {
+          threadError = { err: dbReadErr, titlePrefix: "SQL \u8D44\u6599\u5E93\u8BFB\u53D6\u5931\u8D25", act: "sqlSync" };
+          notice(errorSummary(dbReadErr), true);
+        } else {
+          notice("\u4E16\u754C\u4E66\u4E0E SQL \u8D44\u6599\u5E93\u6838\u5BF9\u5B8C\u6210\u3002");
+        }
+        drawThread();
+        await saveHistory();
+        choose(1);
+      } catch (err) {
+        if (signal.aborted) {
+          notice("SQL \u540C\u6B65\u5DF2\u4E2D\u6B62\u3002", true);
+          return;
+        }
+        threadError = { err, titlePrefix: "SQL \u8D44\u6599\u5E93\u540C\u6B65\u5931\u8D25", act: "sqlSync" };
+        drawThread();
+        choose(1);
+        notice(errorSummary(err), true);
+      }
+      return;
+    }
+    if (act === "sqlCancelDowngrade") {
+      pendingSqlDowngrade = null;
+      drawThread();
+      notice("\u5DF2\u53D6\u6D88\u5F3A\u5236\u8986\u76D6\uFF0CPostgreSQL \u8D44\u6599\u5E93\u4FDD\u6301\u4E0D\u53D8\u3002");
+      return;
+    }
+    if (act === "sqlSave" && pendingSqlSaveText || act === "sqlForceSave" && pendingSqlDowngrade) {
+      threadError = null;
+      const force = act === "sqlForceSave";
+      const ck = force ? pendingSqlDowngrade.card : cardKey();
+      const textToSave = force ? pendingSqlDowngrade.text : pendingSqlSaveText;
+      notice(force ? "\u6B63\u5728\u6309\u786E\u8BA4\u5F3A\u5236\u8986\u76D6\u4FDD\u5B58\u5230 PostgreSQL SQL \u8D44\u6599\u5E93\u2026" : "\u6B63\u5728\u5C06\u5DF2\u786E\u8BA4\u8D44\u6599\u4FDD\u5B58\u5230 PostgreSQL SQL \u8D44\u6599\u5E93\u2026");
+      try {
+        const outcome2 = await saveSqlAtlasPack(signal, ck, textToSave, force);
+        if (!outcome2.ok) {
+          pendingSqlDowngrade = outcome2.downgrade;
+          drawThread();
+          choose(1);
+          notice("PostgreSQL \u8D44\u6599\u5E93\u62E6\u622A\u4E86\u964D\u7EA7\u8986\u76D6\uFF0C\u8BF7\u6838\u5BF9\u65B0\u65E7\u6761\u6570\u5BF9\u6BD4\u540E\u51B3\u5B9A\u662F\u5426\u786E\u8BA4\u5F3A\u5236\u8986\u76D6\u3002", true);
+          return;
+        }
+        pendingSqlPack = textToSave;
+        pendingSqlSaveText = "";
+        pendingSqlDowngrade = null;
+        remember2(active3(), { who: "\u5DE5\u4F5C\u53F0", body: force ? "\u5DF2\u6309\u4E8C\u6B21\u786E\u8BA4\u5F3A\u5236\u8986\u76D6\u4FDD\u5B58\u5230 PostgreSQL SQL \u8D44\u6599\u5E93\uFF08\u6821\u9A8C\u4E00\u81F4\uFF09\u3002\u5982\u9700\u5E94\u7528\u5230\u5F53\u524D\u804A\u5929\uFF0C\u53EF\u70B9\u51FB\u4E0A\u65B9\u300C\u5907\u4EFD\u5E76\u540C\u6B65 SQL \u8D44\u6599\u5E93\u5230\u672C\u5C40\u300D\u3002" : "\u5DF2\u5C06\u672C\u673A\u5DF2\u786E\u8BA4\u89E3\u6790\u8D44\u6599\u4FDD\u5B58\u5230 PostgreSQL SQL \u8D44\u6599\u5E93\uFF08\u6821\u9A8C\u4E00\u81F4\uFF09\u3002\u5982\u9700\u5E94\u7528\u5230\u5F53\u524D\u804A\u5929\uFF0C\u53EF\u70B9\u51FB\u4E0A\u65B9\u300C\u5907\u4EFD\u5E76\u540C\u6B65 SQL \u8D44\u6599\u5E93\u5230\u672C\u5C40\u300D\u3002" });
+        drawThread();
+        await saveHistory();
+        savedNotice(force ? "\u5DF2\u786E\u8BA4\u5F3A\u5236\u8986\u76D6\u5E76\u4FDD\u5B58\u5230 PostgreSQL SQL \u8D44\u6599\u5E93\u3002" : "\u5DF2\u4FDD\u5B58\u5230 PostgreSQL SQL \u8D44\u6599\u5E93\u3002");
+      } catch (err) {
+        if (signal.aborted) {
+          notice("\u4FDD\u5B58\u5DF2\u4E2D\u6B62\u3002", true);
+          return;
+        }
+        threadError = { err, titlePrefix: "\u4FDD\u5B58\u5230 SQL \u8D44\u6599\u5E93\u5931\u8D25", act: "sqlSave" };
+        drawThread();
+        choose(1);
+        notice(errorSummary(err), true);
+      }
+      return;
+    }
+    if (act === "sqlApply" && pendingSqlPack && opts?.onSyncPack) {
+      const text2 = pendingSqlPack;
+      shutdown();
+      opts.onSyncPack(text2);
+      return;
+    }
     if (act === "retrySync") {
       session3.verify();
       if (engine2.isBusy()) throw Error("\u8BF7\u7B49\u5F53\u524D\u56DE\u5408\u7ED3\u675F\u540E\u518D\u540C\u6B65");
@@ -71470,6 +75273,7 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
     if (act === "cancelAsset") {
       plan3 = void 0;
       edits = [];
+      detailsError = null;
       book.hidden = false;
       review.hidden = true;
       notice("\u5DF2\u53D6\u6D88\u9884\u6F14\uFF0C\u6CA1\u6709\u5199\u5165\u3002");
@@ -71484,6 +75288,8 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
     }
     if (act === "open") {
       selected = id2;
+      detailsError = null;
+      setFieldError(input2, "");
       drawEdits();
       browse();
       choose(2);
@@ -71496,6 +75302,8 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
     }
     if (act === "back") {
       selected = "";
+      detailsError = null;
+      clearFieldErrors(details);
       drawEdits();
       browse();
       return;
@@ -71511,6 +75319,9 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
     }
     if (act === "example") {
       input2.value = examples[Number(id2)];
+      setFieldError(input2, "");
+      clearFieldErrors(details);
+      input2.focus();
       return;
     }
     if (act === "remove") {
@@ -71529,22 +75340,69 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
     }
     if (act === "stage") {
       if (plan3?.undo) throw Error("\u8BF7\u5148\u9000\u51FA\u64A4\u9500\u9884\u6F14");
+      setFieldError(input2, "");
       const s = session3.draft.sheets.get(selected);
-      const after = [...details.querySelectorAll("textarea")].find((t2) => t2.dataset.field === id2).value;
+      const ta = [...details.querySelectorAll("textarea")].find((t2) => t2.dataset.field === id2);
+      if (!ta) return;
+      setFieldError(ta, "");
+      const after = ta.value;
+      const fieldErr = validateWorkshopField(selected, id2, s.group, s.values[id2], after);
+      if (fieldErr) {
+        setFieldError(ta, fieldErr);
+        ta.focus();
+        notice(`\u5B57\u6BB5\u300C${id2}\u300D\u6821\u9A8C\u672A\u901A\u8FC7\uFF0C\u8BF7\u6309\u7EA2\u6846\u63D0\u793A\u4FEE\u6B63\u3002`, true);
+        return;
+      }
       const edit = { id: selected, field: id2, before: s.values[id2], after };
-      replacement(s, edit);
+      try {
+        replacement(s, edit);
+      } catch (err) {
+        const msg = clean(err?.message || "\u5B57\u6BB5\u5185\u5BB9\u6821\u9A8C\u5931\u8D25");
+        setFieldError(ta, msg);
+        ta.focus();
+        notice(msg, true);
+        return;
+      }
       edits = [...edits.filter((e) => e.id !== selected || e.field !== id2), edit];
       dirty();
       await savePending();
       notice("\u5DF2\u52A0\u5165\u5F85\u786E\u8BA4\u6E05\u5355\uFF0C\u5C1A\u672A\u5199\u5165\u3002");
       return;
     }
+    if (act === "retryAsk") {
+      if (!input2.value.trim() && lastFailedAsk) {
+        input2.value = lastFailedAsk.wish;
+        pins = [...lastFailedAsk.pins];
+      }
+      activeOp = "ask";
+      lock2();
+      await handle("ask", "", signal);
+      return;
+    }
     if (act === "ask") {
-      const wish = input2.value.trim();
-      if (!wish) throw Error("\u8BF7\u5148\u586B\u5199\u5DE5\u4F5C\u53F0\u95EE\u9898");
+      setFieldError(input2, "");
+      clearFieldErrors(details);
+      const rawInput = input2.value;
+      const wish = rawInput.trim();
+      if (!wish) {
+        setFieldError(input2, "\u8BF7\u5148\u8F93\u5165\u60F3\u67E5\u8BE2\u6216\u4FEE\u6539\u7684\u5185\u5BB9\uFF0C\u518D\u70B9\u51FB\u300C\u53D1\u9001\u7ED9 AI\u300D\u3002");
+        input2.focus();
+        notice("\u8BF7\u5148\u586B\u5199\u5DE5\u4F5C\u53F0\u95EE\u9898\u3002", true);
+        return;
+      }
+      if (rawInput.length > 4e3) {
+        setFieldError(input2, "\u63D0\u95EE\u5185\u5BB9\u4E0D\u80FD\u8D85\u8FC7 4,000 \u5B57\uFF0C\u8BF7\u7CBE\u7B80\u540E\u518D\u53D1\u9001\u3002");
+        input2.focus();
+        notice("\u5DE5\u4F5C\u53F0\u95EE\u9898\u8D85\u51FA 4,000 \u5B57\u4E0A\u9650\u3002", true);
+        return;
+      }
       if (edits.length) throw Error("\u8BF7\u5148\u5904\u7406\u5F85\u786E\u8BA4\u7684\u4E00\u6279\uFF0C\u907F\u514D\u8986\u76D6\u5C1A\u672A\u5199\u5165\u7684\u5EFA\u8BAE\u3002");
+      threadError = null;
       const t2 = active3(), history2 = t2.lines.slice(-6).map((l) => l.who + " " + l.body);
-      remember2(t2, { who: "\u4F60", body: wish });
+      const lastLine = t2.lines.at(-1);
+      if (!(lastLine && lastLine.who === "\u4F60" && lastLine.body === wish)) {
+        remember2(t2, { who: "\u4F60", body: wish });
+      }
       drawThread();
       await saveHistory();
       let answer;
@@ -71552,11 +75410,23 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
         signal.throwIfAborted();
         answer = await session3.ask(wish, pins, history2, signal, notice);
       } catch (e) {
-        remember2(t2, { who: "\u5DE5\u4F5C\u53F0", body: signal.aborted ? "\u67E5\u8BE2\u5DF2\u4E2D\u6B62\uFF0C\u672A\u5199\u5165\u3002" : "\u67E5\u8BE2\u5931\u8D25\uFF0C\u672A\u5199\u5165\u3002" + (e.message || "\u8BF7\u67E5\u770B\u8FD0\u884C\u76D1\u63A7\u3002") });
+        if (signal.aborted) {
+          threadError = null;
+          remember2(t2, { who: "\u5DE5\u4F5C\u53F0", body: "\u67E5\u8BE2\u5DF2\u4E2D\u6B62\uFF0C\u672A\u5199\u5165\u3002" });
+          drawThread();
+          await saveHistory();
+          notice("\u67E5\u8BE2\u5DF2\u4E2D\u6B62\uFF0C\u672A\u5199\u5165\u3002");
+          return;
+        }
+        lastFailedAsk = { wish, pins: [...pins] };
+        threadError = { err: e, titlePrefix: "AI \u63D0\u95EE\u672A\u5B8C\u6210", act: "ask" };
         drawThread();
         await saveHistory();
-        throw e;
+        notice(errorSummary(e), true);
+        return;
       }
+      lastFailedAsk = null;
+      threadError = null;
       input2.value = "";
       pins = [];
       remember2(t2, {
@@ -71575,17 +75445,31 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
       return;
     }
     if (act === "preview" || act === "undo") {
-      const undo = act === "undo" ? await session3.available() : void 0;
-      if (act === "undo" && !undo) throw Error("\u5F53\u524D\u7248\u672C\u65E0\u6CD5\u64A4\u9500\uFF0C\u8BF7\u5237\u65B0\u8D44\u6599");
-      if (undo) edits = undo.edits.map((e) => ({ ...e, before: e.after, after: e.before, why: "\u64A4\u9500\u4E0A\u4E00\u6279" }));
-      plan3 = await session3.preview(edits, signal, paid, notice, undo);
-      paid = false;
-      selected = "";
-      drawEdits();
-      notice("\u9884\u6F14\u901A\u8FC7 \xB7 \u5C1A\u672A\u5199\u5165\u3002" + plan3.summary);
+      detailsError = null;
+      try {
+        const undo = act === "undo" ? await session3.available() : void 0;
+        if (act === "undo" && !undo) throw Error("\u5F53\u524D\u7248\u672C\u65E0\u6CD5\u64A4\u9500\uFF0C\u8BF7\u5237\u65B0\u8D44\u6599");
+        if (undo) edits = undo.edits.map((e) => ({ ...e, before: e.after, after: e.before, why: "\u64A4\u9500\u4E0A\u4E00\u6279" }));
+        plan3 = await session3.preview(edits, signal, paid, notice, undo);
+        paid = false;
+        selected = "";
+        drawEdits();
+        notice("\u9884\u6F14\u901A\u8FC7 \xB7 \u5C1A\u672A\u5199\u5165\u3002" + plan3.summary);
+      } catch (e) {
+        if (e instanceof AnalysisNeeded) throw e;
+        if (signal.aborted) {
+          notice("\u9884\u6F14\u5DF2\u4E2D\u6B62\uFF0C\u539F\u5C40\u672A\u53D8\u3002", true);
+          return;
+        }
+        detailsError = { err: e, titlePrefix: act === "undo" ? "\u64A4\u9500\u9884\u6F14\u5931\u8D25" : "\u9884\u6F14\u672A\u80FD\u5B8C\u6210", act: act === "undo" ? "undo" : "preview" };
+        drawEdits();
+        choose(2);
+        notice(errorSummary(e), true);
+      }
       return;
     }
     if (act === "commit" && plan3) {
+      detailsError = null;
       writing = true;
       lock2();
       notice("\u6B63\u5728\u5907\u4EFD\u3001\u5199\u5165\u5E76\u8BFB\u56DE\u786E\u8BA4\uFF0C\u8BF7\u52FF\u5207\u6362\u5BF9\u8BDD\u3002");
@@ -71600,10 +75484,26 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
         issue2 = await session3.commit(plan3, signal, global(), () => {
           confirm.textContent = "\u5DF2\u4FDD\u5B58";
           savedNotice(msg + " \xB7 \u6B63\u5728\u540C\u6B65\u7D22\u5F15\u2026");
-        });
+        }, opts?.applyPromptPatch);
       } catch (e) {
         confirm.textContent = label4;
-        throw e;
+        if (signal.aborted) {
+          notice("\u5199\u5165\u5DF2\u4E2D\u6B62\u3002", true);
+          return;
+        }
+        detailsError = { err: e, titlePrefix: "\u786E\u8BA4\u5199\u5165\u672A\u5B8C\u6210", act: "commit" };
+        if (d.dataset.assets === "yes") {
+          const asReview = review.querySelector(".as-review");
+          if (asReview) {
+            asReview.querySelector(".ce-err-card")?.remove();
+            asReview.insertAdjacentHTML("afterbegin", renderDetailsErrorCard());
+          }
+        } else {
+          drawEdits();
+          choose(2);
+        }
+        notice(errorSummary(e), true);
+        return;
       }
       showSyncIssue(issue2);
       if (isAssets) {
@@ -71616,6 +75516,7 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
       }
       edits = [];
       plan3 = void 0;
+      detailsError = null;
       actions.replaceChildren();
       review.replaceChildren();
       const result = msg + (issue2 ? " \xB7 \u5B58\u6863\u5DF2\u4FDD\u5B58\uFF0C\u7D22\u5F15\u5F85\u540C\u6B65" : " \xB7 \u7D22\u5F15\u5DF2\u540C\u6B65");
@@ -71633,7 +75534,7 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
   }
   d.addEventListener("click", (event) => {
     const b = event.target.closest("button[data-act]");
-    if (!b) return;
+    if (!b || b.disabled) return;
     const act = b.dataset.act, id2 = b.dataset.id || "";
     if (act === "tab") {
       choose(Number(id2));
@@ -71643,8 +75544,44 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
       monitorCenter(host2)?.show();
       return;
     }
+    if (act === "clearBrowse") {
+      if (ctrl) return;
+      q.value = "";
+      group.value = "";
+      limit2 = 40;
+      list2.scrollTop = 0;
+      browse();
+      notice("\u5DF2\u6E05\u7A7A\u641C\u7D22\u4E0E\u5206\u7C7B\u7B5B\u9009\u3002");
+      return;
+    }
+    if (act === "focusModel") {
+      if (ctrl) return;
+      if (d.dataset.assets === "yes") toggleAssets(false);
+      choose(1);
+      const bar = el(".modelbar");
+      bar.classList.add("is-focused");
+      model.scrollIntoView?.({ block: "nearest" });
+      model.focus();
+      setTimeout(() => bar.classList.remove("is-focused"), 1800);
+      notice("\u8BF7\u5728\u6B64\u5207\u6362\u53EF\u7528\u6A21\u578B\u8FDE\u63A5\uFF0C\u6216\u524D\u5F80\u9152\u9986 API \u8FDE\u63A5\u8BBE\u7F6E\u68C0\u67E5\u5BC6\u94A5\u4E0E\u989D\u5EA6\u3002");
+      return;
+    }
+    if (act === "checkup") {
+      if (!writing && !ctrl) {
+        shutdown();
+        opts?.openCheckup?.();
+      }
+      return;
+    }
+    if (act === "lore") {
+      if (!writing && !ctrl) {
+        shutdown();
+        opts?.openLore?.();
+      }
+      return;
+    }
     if (act === "graph") {
-      if (!writing) {
+      if (!writing && !ctrl) {
         shutdown();
         openGraph2?.();
       }
@@ -71658,7 +75595,7 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
       if (!writing) ctrl?.abort();
       return;
     }
-    void run2((signal) => handle(act, id2, signal));
+    void run2((signal) => handle(act, id2, signal), act);
   });
   d.addEventListener("keydown", (e) => e.stopPropagation());
   d.addEventListener("cancel", (e) => {
@@ -71668,13 +75605,23 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
   d.addEventListener("close", () => {
     if (exit === shutdown) shutdown();
   });
+  input2.addEventListener("input", () => {
+    if (input2.value.length > 4e3) setFieldError(input2, "\u63D0\u95EE\u5185\u5BB9\u4E0D\u80FD\u8D85\u8FC7 4,000 \u5B57\uFF0C\u8BF7\u7CBE\u7B80\u540E\u518D\u53D1\u9001\u3002");
+    else if (input2.classList.contains("ce-field-invalid")) setFieldError(input2, "");
+  });
+  details.addEventListener("input", (e) => {
+    const ta = e.target;
+    if (!(ta instanceof HTMLTextAreaElement) || !ta.dataset.field) return;
+    if (ta.value.length > 32e3) setFieldError(ta, "\u5B57\u6BB5\u5185\u5BB9\u8D85\u8FC7 32,000 \u5B57\u4E0A\u9650\uFF0C\u8BF7\u7CBE\u7B80\u540E\u518D\u52A0\u5165\u672C\u6279\u3002");
+    else if (ta.classList.contains("ce-field-invalid")) setFieldError(ta, "");
+  });
   const filter = () => {
     limit2 = 40;
     list2.scrollTop = 0;
     browse();
   };
   q.oninput = group.onchange = filter;
-  historyMenu.onchange = () => void run2((signal) => handle("switchThread", historyMenu.value, signal));
+  historyMenu.onchange = () => void run2((signal) => handle("switchThread", historyMenu.value, signal), "switchThread");
   model.onchange = tools2.onchange = () => {
     if (!session2 || ctrl || edits.length) return;
     session2.choice = { model: model.value, mode: tools2.value };
@@ -71685,11 +75632,11 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
   document.body.appendChild(d);
   choose(1);
   d.showModal();
-  void run2(refresh);
+  void run2(refresh, "refresh");
 }
 
 // src/hosts/sillytavern/atlas-line-editor.ts
-var esc15 = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+var esc18 = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 var badges = { source: "\u539F\u6587\u65F6\u95F4", ai: "AI \u63A8\u5B9A", fallback: "\u81EA\u52A8\u8865\u6392", edited: "\u624B\u52A8\u4FEE\u6539" };
 var day = (n) => Math.floor(n / 1440);
 function referenceDraft(title3, book, entries) {
@@ -71797,7 +75744,7 @@ function lineEditor(root, yes, book, entries, bound, alignment2, options2) {
     if (current && rank.has(current) && !seen.has(current)) {
       picked.unshift({ id: current, text: labelOf2(current, rank.get(current) - 1) });
     }
-    start2.innerHTML = picked.map(({ id: id2, text: text2 }) => '<option value="' + esc15(id2) + '">' + esc15(text2) + "</option>").join("");
+    start2.innerHTML = picked.map(({ id: id2, text: text2 }) => '<option value="' + esc18(id2) + '">' + esc18(text2) + "</option>").join("");
     startId ??= order.startId;
     if (!rank.has(startId)) {
       const redo = new Option("\u8BF7\u91CD\u65B0\u9009\u8D77\u70B9", "");
@@ -71864,7 +75811,7 @@ function lineEditor(root, yes, book, entries, bound, alignment2, options2) {
     if (options2?.previous && JSON.stringify(order) !== JSON.stringify(options2.previous)) {
       container.querySelector("small").textContent += " \u63D0\u793A\uFF1A\u6539\u52A8\u672A\u6765\u672A\u6F14\u51FA\u7684\u5E55\u6B21\u4E0D\u4F1A\u4F5C\u5E9F\u5DF2\u5B8C\u6210\u7684 AI \u6838\u5BF9\uFF1B\u4EC5\u6539\u52A8\u8D77\u70B9\u524D\u3001\u5DF2\u6F14\u51FA\u6216\u5DF2\u88AB\u5F15\u7528\u7684\u5E55\u6B21\u4F1A\u5F71\u54CD\u5BF9\u5E94\u6838\u5BF9\u3002";
     }
-    list2.innerHTML = slice.map((e) => '<button type="button" data-entry="' + esc15(e.row.id) + '" aria-pressed="' + (e === active3) + '"><small>' + (order?.startId === e.row.id ? "\u8D77\u70B9 \xB7 " : "") + esc15(label4(e)) + " \xB7 " + (e.omit ? "\u4E0D\u91C7\u7528" : badges[e.state]) + "</small><b>" + esc15(e.row.title) + "</b></button>").join("") + (pages > 1 ? '<div class="ws-row"><button data-nav="-1" ' + (!page ? "disabled" : "") + ">\u4E0A\u4E00\u9875</button><span>" + (page + 1) + " / " + pages + '</span><button data-nav="1" ' + (page + 1 >= pages ? "disabled" : "") + ">\u4E0B\u4E00\u9875</button></div>" : "");
+    list2.innerHTML = slice.map((e) => '<button type="button" data-entry="' + esc18(e.row.id) + '" aria-pressed="' + (e === active3) + '"><small>' + (order?.startId === e.row.id ? "\u8D77\u70B9 \xB7 " : "") + esc18(label4(e)) + " \xB7 " + (e.omit ? "\u4E0D\u91C7\u7528" : badges[e.state]) + "</small><b>" + esc18(e.row.title) + "</b></button>").join("") + (pages > 1 ? '<div class="ws-row"><button data-nav="-1" ' + (!page ? "disabled" : "") + ">\u4E0A\u4E00\u9875</button><span>" + (page + 1) + " / " + pages + '</span><button data-nav="1" ' + (page + 1 >= pages ? "disabled" : "") + ">\u4E0B\u4E00\u9875</button></div>" : "");
     if (reset) list2.scrollTop = 0;
   }
   function edit() {
@@ -71889,12 +75836,12 @@ function lineEditor(root, yes, book, entries, bound, alignment2, options2) {
       let extra = "";
       if (r.causeId && !seen.has(r.causeId)) {
         const found = prior.find((v) => v.row.id === r.causeId);
-        extra = found ? '<option selected value="' + esc15(found.row.id) + '">' + esc15(label4(found) + " \xB7 " + found.row.title) + "</option>" : '<option selected value="' + esc15(r.causeId) + '">' + (invalidCause(e) ? "\u65F6\u95F4\u51B2\u7A81\u6216\u524D\u56E0\u5DF2\u6392\u9664\uFF0C\u5C06\u89E3\u9664\u8FDE\u7EBF" : esc15(index.get(r.causeId)?.row.title || "\u5DF2\u4FDD\u7559\u672C\u6B21\u8303\u56F4\u5916\u7684\u524D\u56E0")) + "</option>";
+        extra = found ? '<option selected value="' + esc18(found.row.id) + '">' + esc18(label4(found) + " \xB7 " + found.row.title) + "</option>" : '<option selected value="' + esc18(r.causeId) + '">' + (invalidCause(e) ? "\u65F6\u95F4\u51B2\u7A81\u6216\u524D\u56E0\u5DF2\u6392\u9664\uFF0C\u5C06\u89E3\u9664\u8FDE\u7EBF" : esc18(index.get(r.causeId)?.row.title || "\u5DF2\u4FDD\u7559\u672C\u6B21\u8303\u56F4\u5916\u7684\u524D\u56E0")) + "</option>";
       }
-      return '<option value="">\u6CA1\u6709\u76F4\u63A5\u524D\u56E0</option>' + extra + matched.map((v) => '<option value="' + esc15(v.row.id) + '" ' + (r.causeId === v.row.id ? "selected" : "") + ">" + esc15(label4(v) + " \xB7 " + v.row.title) + "</option>").join("");
+      return '<option value="">\u6CA1\u6709\u76F4\u63A5\u524D\u56E0</option>' + extra + matched.map((v) => '<option value="' + esc18(v.row.id) + '" ' + (r.causeId === v.row.id ? "selected" : "") + ">" + esc18(label4(v) + " \xB7 " + v.row.title) + "</option>").join("");
     }
     const dayLabel2 = calendar(e).split(" ")[0];
-    editor.innerHTML = '<button type="button" class="al-return">\u8FD4\u56DE\u5217\u8868</button><div class="al-badge">' + esc15(r.timeNote) + "</div><small>" + esc15(e.reason) + "</small>" + (r.story ? '<label>\u5267\u60C5\u5206\u7C7B<select data-f="kind">' + kinds2.map((k) => '<option value="' + k + '" ' + (k === r.story.kind ? "selected" : "") + ">" + storyLabels[k] + "</option>").join("") + '</select></label><small class="al-kind">' + esc15(r.story.reason) + "</small><small>\u53EA\u6709\u4E3B\u7EBF\u53C2\u4E0E\u81EA\u52A8\u63A8\u8FDB\u3002\u652F\u7EBF\u3001\u5F80\u4E8B\u3001\u4F5C\u54C1\u5185\u60C5\u8282\u548C\u5F85\u786E\u8BA4\u9879\u4FDD\u7559\u4E3A\u53C2\u8003\u3002\u6539\u5206\u7C7B\u540E\u70B9\u5E94\u7528\u624D\u4FDD\u5B58\u3002</small>" : "") + '<label>\u4E8B\u4EF6\u6807\u9898<input data-f="title" required maxlength="180" value="' + esc15(r.title) + '"></label>' + (ordered ? "<small>\u8865\u6392\u7684\u65E5\u671F\u53EA\u4F9B\u5BF9\u7167\u3002\u624B\u52A8\u6539\u65E5\u671F\u4F1A\u628A\u8FD9\u6761\u56FA\u5B9A\u5728\u65E5\u5386\u4E0A\uFF0C\u9000\u51FA\u987A\u4F4D\u3002</small>" : "") + '<div class="ws-pair"><label>' + (book.origin ? "\u65E5\u671F\u6216\u76F8\u5BF9\u5929\u6570" : "\u76F8\u5BF9\u7B2C 0 \u5929") + '<input data-f="day" required value="' + esc15(book.origin && /^\d{3,6}-/.test(dayLabel2) ? dayLabel2 : "D" + day(r.tick)) + '"></label><label>\u65F6\u523B<input type="time" data-f="time" required value="' + stamp3(r.tick) + '"></label></div>' + (!ordered && alignment2?.canAnchor(e) ? '<button class="al-open" title="\u6309\u7AE0\u8282\u987A\u5E8F\u4E00\u8D77\u5E73\u79FB\u672C\u4E66\u7684\u63A8\u5B9A\u65E5\u671F\u3002\u539F\u6587\u65E5\u671F\u3001\u65E7\u4E8B\u548C\u624B\u52A8\u4FEE\u6539\u4FDD\u6301\u4E0D\u52A8\u3002">\u4EE5\u8FD9\u5E55\u5BF9\u9F50\u672C\u5C40\u5F00\u573A\u65E5</button><small role="status" class="al-moved">' + (r.openingDay != null ? "\u8FD9\u5E55\u5DF2\u5BF9\u9F50\u672C\u5C40\u5F00\u573A\u65E5\u3002" : "\u4EC5\u8C03\u6574\u672C\u4E66\u6709\u7AE0\u8282\u7F16\u53F7\u7684\u63A8\u5B9A\u65E5\u671F\uFF0C\u8FD4\u56DE\u53EF\u653E\u5F03\u3002") + "</small>" : "") + '<label>\u5267\u60C5\u548C\u7ED3\u679C<textarea data-f="story" rows="4" required maxlength="4000">' + esc15(r.summary) + '</textarea></label><label>\u76F4\u63A5\u524D\u56E0\uFF08\u53EA\u80FD\u9009\u62E9\u8F83\u65E9\u7684\u4E8B\u4EF6\uFF09<input type="search" class="al-cause-find" placeholder="\u7B5B\u9009\u524D\u56E0\uFF08\u6700\u591A 40 \u9879\uFF09" aria-label="\u7B5B\u9009\u76F4\u63A5\u524D\u56E0"><select data-f="cause">' + causes() + '</select></label><small class="al-cause">' + esc15(r.causeNote || "") + '</small><label class="at-tick"><input type="checkbox" data-f="omit" ' + (e.omit ? "checked" : "") + ">\u4E0D\u91C7\u7528\u8FD9\u6761\u4E8B\u4EF6</label><details><summary>\u67E5\u770B\u539F\u6587\u548C\u65E7\u7248\u6838\u5BF9\u610F\u89C1</summary><small>" + esc15(r.source) + "</small><p>" + esc15(e.cue.quote) + "</p><small>" + esc15(e.cue.issues || "\u672A\u8BB0\u5F55\u5176\u4ED6\u610F\u89C1") + '</small></details><button type="button" class="al-reset">\u64A4\u9500\u672C\u6B21\u5BF9\u8FD9\u4E00\u6761\u7684\u4FEE\u6539</button>';
+    editor.innerHTML = '<button type="button" class="al-return">\u8FD4\u56DE\u5217\u8868</button><div class="al-badge">' + esc18(r.timeNote) + "</div><small>" + esc18(e.reason) + "</small>" + (r.story ? '<label>\u5267\u60C5\u5206\u7C7B<select data-f="kind">' + kinds2.map((k) => '<option value="' + k + '" ' + (k === r.story.kind ? "selected" : "") + ">" + storyLabels[k] + "</option>").join("") + '</select></label><small class="al-kind">' + esc18(r.story.reason) + "</small><small>\u53EA\u6709\u4E3B\u7EBF\u53C2\u4E0E\u81EA\u52A8\u63A8\u8FDB\u3002\u652F\u7EBF\u3001\u5F80\u4E8B\u3001\u4F5C\u54C1\u5185\u60C5\u8282\u548C\u5F85\u786E\u8BA4\u9879\u4FDD\u7559\u4E3A\u53C2\u8003\u3002\u6539\u5206\u7C7B\u540E\u70B9\u5E94\u7528\u624D\u4FDD\u5B58\u3002</small>" : "") + '<label>\u4E8B\u4EF6\u6807\u9898<input data-f="title" required maxlength="180" value="' + esc18(r.title) + '"></label>' + (ordered ? "<small>\u8865\u6392\u7684\u65E5\u671F\u53EA\u4F9B\u5BF9\u7167\u3002\u624B\u52A8\u6539\u65E5\u671F\u4F1A\u628A\u8FD9\u6761\u56FA\u5B9A\u5728\u65E5\u5386\u4E0A\uFF0C\u9000\u51FA\u987A\u4F4D\u3002</small>" : "") + '<div class="ws-pair"><label>' + (book.origin ? "\u65E5\u671F\u6216\u76F8\u5BF9\u5929\u6570" : "\u76F8\u5BF9\u7B2C 0 \u5929") + '<input data-f="day" required value="' + esc18(book.origin && /^\d{3,6}-/.test(dayLabel2) ? dayLabel2 : "D" + day(r.tick)) + '"></label><label>\u65F6\u523B<input type="time" data-f="time" required value="' + stamp3(r.tick) + '"></label></div>' + (!ordered && alignment2?.canAnchor(e) ? '<button class="al-open" title="\u6309\u7AE0\u8282\u987A\u5E8F\u4E00\u8D77\u5E73\u79FB\u672C\u4E66\u7684\u63A8\u5B9A\u65E5\u671F\u3002\u539F\u6587\u65E5\u671F\u3001\u65E7\u4E8B\u548C\u624B\u52A8\u4FEE\u6539\u4FDD\u6301\u4E0D\u52A8\u3002">\u4EE5\u8FD9\u5E55\u5BF9\u9F50\u672C\u5C40\u5F00\u573A\u65E5</button><small role="status" class="al-moved">' + (r.openingDay != null ? "\u8FD9\u5E55\u5DF2\u5BF9\u9F50\u672C\u5C40\u5F00\u573A\u65E5\u3002" : "\u4EC5\u8C03\u6574\u672C\u4E66\u6709\u7AE0\u8282\u7F16\u53F7\u7684\u63A8\u5B9A\u65E5\u671F\uFF0C\u8FD4\u56DE\u53EF\u653E\u5F03\u3002") + "</small>" : "") + '<label>\u5267\u60C5\u548C\u7ED3\u679C<textarea data-f="story" rows="4" required maxlength="4000">' + esc18(r.summary) + '</textarea></label><label>\u76F4\u63A5\u524D\u56E0\uFF08\u53EA\u80FD\u9009\u62E9\u8F83\u65E9\u7684\u4E8B\u4EF6\uFF09<input type="search" class="al-cause-find" placeholder="\u7B5B\u9009\u524D\u56E0\uFF08\u6700\u591A 40 \u9879\uFF09" aria-label="\u7B5B\u9009\u76F4\u63A5\u524D\u56E0"><select data-f="cause">' + causes() + '</select></label><small class="al-cause">' + esc18(r.causeNote || "") + '</small><label class="at-tick"><input type="checkbox" data-f="omit" ' + (e.omit ? "checked" : "") + ">\u4E0D\u91C7\u7528\u8FD9\u6761\u4E8B\u4EF6</label><details><summary>\u67E5\u770B\u539F\u6587\u548C\u65E7\u7248\u6838\u5BF9\u610F\u89C1</summary><small>" + esc18(r.source) + "</small><p>" + esc18(e.cue.quote) + "</p><small>" + esc18(e.cue.issues || "\u672A\u8BB0\u5F55\u5176\u4ED6\u610F\u89C1") + '</small></details><button type="button" class="al-reset">\u64A4\u9500\u672C\u6B21\u5BF9\u8FD9\u4E00\u6761\u7684\u4FEE\u6539</button>';
     const field3 = (name4) => editor.querySelector("[data-f=" + name4 + "]");
     const when2 = field3("day"), clock = field3("time"), cause = field3("cause"), title3 = field3("title"), story = field3("story");
     const causeFind = editor.querySelector(".al-cause-find");
@@ -72378,7 +76325,8 @@ var errors = {
   size: "\u672C\u8F6E\u539F\u6587\u8FC7\u957F\uFF0C\u8BF7\u51CF\u5C11\u672C\u8F6E\u7EC4\u6570\u3002",
   invalid: "\u4EFB\u52A1\u5185\u5BB9\u6821\u9A8C\u672A\u901A\u8FC7\uFF0C\u8BF7\u5237\u65B0\u8FDB\u5EA6\u540E\u91CD\u65B0\u626B\u63CF\u3002",
   credential: "\u8D44\u6599\u4E2D\u53EF\u80FD\u5305\u542B\u5BC6\u94A5\uFF0C\u8BF7\u68C0\u67E5\u524D\u7F6E\u6587\u5B57\u3002",
-  budget: "\u5DF2\u5230\u4FDD\u62A4\u7EBF\uFF0C\u8BF7\u5148\u6838\u5BF9\u8D39\u7528\u3002"
+  budget: "\u5DF2\u5230\u4FDD\u62A4\u7EBF\uFF0C\u8BF7\u5148\u6838\u5BF9\u8D39\u7528\u3002",
+  host_unsupported: "\u5F53\u524D\u4E3A\u539F\u7248 SillyTavern\uFF0C\u6682\u4E0D\u652F\u6301 Luker \u670D\u52A1\u7AEF\u540E\u53F0\u4EFB\u52A1\u3002\u8BF7\u53D6\u6D88\u52FE\u9009\u4E0A\u65B9\u300C\u4EA4\u7ED9\u9152\u9986\u670D\u52A1\u5668\u8FD0\u884C\u300D\uFF0C\u6539\u7528\u7F51\u9875\u7AEF\u4E16\u754C\u89E3\u6790\u4E2D\u5FC3\u7EE7\u7EED\u5904\u7406\u3002"
 };
 var offline2 = "\u65E0\u6CD5\u786E\u8BA4\u670D\u52A1\u5668\u72B6\u6001\u3002\u4EFB\u52A1\u53EF\u80FD\u4ECD\u5728\u8FD0\u884C\uFF0C\u8BF7\u5148\u67E5\u770B\u670D\u52A1\u5668\u8FDB\u5EA6\uFF0C\u907F\u514D\u91CD\u590D\u53D1\u9001\u3002";
 var backgroundNotice = "\u670D\u52A1\u5668\u5C06\u6682\u5B58\u672C\u8F6E\u9009\u4E2D\u7684\u539F\u6587\u548C\u89E3\u6790\u6307\u4EE4\uFF0C\u4EFB\u52A1\u7ED3\u675F\u540E\u79FB\u9664\u4EFB\u52A1\u539F\u6587\uFF0C\u4FDD\u7559\u7ED3\u679C\u548C\u5F15\u6587\u3002\u6536\u5230\u63A5\u5355\u63D0\u793A\u540E\u53EF\u5173\u95ED\u7F51\u9875\u3002\u5DF2\u53D1\u8BF7\u6C42\u53EF\u80FD\u8BA1\u8D39\u3002";
@@ -72445,12 +76393,17 @@ function background(dialog, owner, space, valid, ask) {
         signal: AbortSignal.timeout(25e3),
         body: JSON.stringify({ space, action: action3, ...extra })
       });
-      data = await response.json();
+      try {
+        data = await response.json();
+      } catch {
+        data = void 0;
+      }
       if (!response.ok || data?.version !== 1) throw Error();
       if (valid() && current === seq) show3(data);
       return data;
     } catch {
-      const message = errors[data?.error] || offline2;
+      const serverMsg = typeof data?.message === "string" && data.message.trim() ? data.message.trim() : "";
+      const message = serverMsg || errors[data?.error] || offline2;
       if (valid() && current === seq) {
         warning.hidden = false;
         warning.textContent = message;
@@ -72529,7 +76482,7 @@ var parameters2 = {
   retries: ["\u4E34\u65F6\u6545\u969C\u91CD\u8BD5\u6B21\u6570", 2, "\u4E34\u65F6\u6545\u969C\u6700\u591A\u91CD\u8BD5 5 \u6B21\u3002\u63A5\u5165\u540C\u6B65\u65F6\uFF0C\u65AD\u7EBF\u6216\u8D85\u65F6\u4F1A\u5148\u9694\u79BB\uFF0C\u9632\u6B62\u91CD\u590D\u8BA1\u8D39\u3002\u5F00\u542F\u540E\uFF0C\u7EC8\u5BA1\u6F0F\u7B54\u6216\u7F16\u53F7\u6709\u8BEF\u7684\u7247\u6BB5\u8FD8\u4F1A\u5355\u72EC\u8865\u5BA1\u4E00\u6B21\u3002\u586B 0 \u4E0D\u91CD\u8BD5\u3002\u622A\u65AD\u53E6\u7528\u62C6\u5206\u5904\u7406\u3002"],
   rpm: ["\u6BCF\u5206\u949F\u6700\u591A\u8BF7\u6C42", 0, "\u63D0\u53D6\u548C\u7EC8\u5BA1\u5171\u4EAB\u8FD9\u4E00\u989D\u5EA6\u3002\u586B 0 \u4E0D\u989D\u5916\u9650\u901F\u3002\u82E5\u63A5\u53E3\u89C4\u5B9A\u6BCF\u5206\u949F 60 \u6B21\uFF0C\u53EF\u5148\u586B 50\u3002"],
   calls: ["\u672C\u8F6E\u8BF7\u6C42\u6B21\u6570\u4E0A\u9650", 0, "\u63D0\u53D6\u3001\u7EC8\u5BA1\u3001\u62C6\u5206\u548C\u91CD\u8BD5\u90FD\u7B97\u4E00\u6B21\u3002\u586B 0 \u81EA\u52A8\u8BA1\u7B97\uFF0C\u53D1\u9001\u524D\u4F1A\u5217\u51FA\u6700\u591A\u51E0\u6B21\u3002\u8FBE\u5230\u4E0A\u9650\u5C31\u6682\u505C\u3002"],
-  usd: ["\u8D39\u7528\u6682\u505C\u7EBF\uFF08\u7F8E\u5143\uFF09", 0, "\u586B 0 \u4E0D\u68C0\u67E5\u91D1\u989D\u3002\u6309\u5DF2\u6536\u5230\u7684\u62A5\u4EF7\u6216\u4F30\u7B97\u6682\u505C\u3002\u5F00\u7740\u65F6\u9047\u5230\u4E0D\u62A5\u91D1\u989D\u7684\u8FDE\u63A5\u4E5F\u4F1A\u6682\u505C\u3002\u5DF2\u53D1\u8BF7\u6C42\u53EF\u80FD\u8BA9\u603B\u989D\u8D85\u51FA\u3002"]
+  usd: ["\u8D39\u7528\u6682\u505C\u7EBF (USD)", 0, "\u586B 0 \u4E0D\u68C0\u67E5\u91D1\u989D\u3002\u6309\u5DF2\u6536\u5230\u7684\u62A5\u4EF7\u6216\u4F30\u7B97\u6682\u505C\u3002\u5F00\u7740\u65F6\u9047\u5230\u4E0D\u62A5\u91D1\u989D\u7684\u8FDE\u63A5\u4E5F\u4F1A\u6682\u505C\u3002\u5DF2\u53D1\u8BF7\u6C42\u53EF\u80FD\u8BA9\u603B\u989D\u8D85\u51FA\u3002"]
 };
 function number2(k) {
   const [title3, value, text2] = parameters2[k];
@@ -72584,11 +76537,79 @@ var safeguards = `<details class="at-safety"><summary>\u8D39\u7528\u3001\u91CD\u
   <label class="at-tick"><input type="checkbox" id="at-split" checked>\u7B54\u590D\u88AB\u622A\u65AD\u65F6\u62C6\u5C0F\u518D\u8BD5</label>
   <small>\u62C6\u5206\u6700\u591A 3 \u5C42\uFF0C\u4E34\u65F6\u6545\u969C\u91CD\u8BD5\u6700\u591A 5 \u6B21\u3002\u6BCF\u6B21\u5C1D\u8BD5\u90FD\u4F1A\u5360\u7528\u8BF7\u6C42\u989D\u5EA6\uFF0C\u53EF\u80FD\u6536\u8D39\u3002\u505C\u4E0B\u540E\u4FDD\u7559\u5DF2\u7F13\u5B58\u7ED3\u679C\u3002</small>
   </details>`;
+function validateAtlasField(el) {
+  if (!el || !el.id) return "";
+  if (el.disabled) return "";
+  if (el.id.startsWith("at-prefix-")) {
+    const prefix3 = el.value || "";
+    if (prefix3.trim() && /\[redacted\]|\[凭据已隐藏\]/i.test(clean(prefix3))) {
+      return "\u7591\u4F3C\u542B\u5BC6\u94A5\u6216\u51ED\u636E\uFF0C\u8BF7\u5148\u79FB\u9664\u3002";
+    }
+    return "";
+  }
+  if (!el.id.startsWith("at-")) return "";
+  const key2 = el.id.slice(3);
+  if (!Object.hasOwn(parameters2, key2)) return "";
+  const k = key2;
+  const input2 = el;
+  const min = ["output", "reviewOutput", "scoutOutput", "retries", "rpm", "calls", "usd"].includes(k) ? 0 : 1;
+  if (input2.validity?.badInput) return "\u8BF7\u8F93\u5165\u6709\u6548\u6570\u5B57\u3002";
+  const raw2 = String(input2.value ?? "").trim();
+  if (/output/i.test(k) && raw2 === "") return "";
+  if (raw2 === "") return `\u4E0D\u80FD\u4E3A\u7A7A\uFF08\u9700 \u2265 ${min}\uFF09\u3002`;
+  const n = Number(raw2);
+  if (!Number.isFinite(n)) return "\u683C\u5F0F\u4E0D\u6B63\u786E\uFF0C\u8BF7\u8F93\u5165\u6570\u5B57\u3002";
+  if (n < 0) return `\u4E0D\u80FD\u4E3A\u8D1F\u6570\uFF08\u9700 \u2265 ${min}\uFF09\u3002`;
+  if (n < min) return `\u4E0D\u80FD\u5C0F\u4E8E ${min}\u3002`;
+  if (k !== "usd" && !Number.isSafeInteger(n)) return "\u987B\u586B\u6574\u6570\uFF0C\u4E0D\u80FD\u542B\u5C0F\u6570\u3002";
+  if (k === "timeout" && n > 86400) return "\u6700\u957F 86400 \u79D2\uFF0824 \u5C0F\u65F6\uFF09\uFF0C\u8BF7\u8C03\u5C0F\u3002";
+  if (k === "retries" && n > 5) return "\u6700\u591A\u586B 5 \u6B21\uFF0C\u907F\u514D\u91CD\u590D\u8BA1\u8D39\u3002";
+  return "";
+}
+var attachedValidation = /* @__PURE__ */ new WeakMap();
+function attachInlineValidation(d) {
+  const existing = attachedValidation.get(d);
+  if (existing) return existing;
+  ensureFeedbackStyle();
+  const checkNode = (target) => {
+    const el = target;
+    if (!el || !el.id) return;
+    if (el.id === "at-limitAll" || el.id === "at-roundAll") {
+      const pairId = el.id === "at-limitAll" ? "#at-limit" : "#at-round";
+      const paired = d.querySelector(pairId);
+      if (paired) setFieldError(paired, el.checked ? "" : validateAtlasField(paired));
+      return;
+    }
+    if (el.id.startsWith("at-prefix-") || el.id.startsWith("at-") && Object.hasOwn(parameters2, el.id.slice(3))) {
+      setFieldError(el, validateAtlasField(el));
+    }
+  };
+  const onInput = (e) => checkNode(e.target);
+  const onChange = (e) => checkNode(e.target);
+  const onBlur = (e) => checkNode(e.target);
+  d.addEventListener("input", onInput);
+  d.addEventListener("change", onChange);
+  d.addEventListener("blur", onBlur, true);
+  const detach = () => {
+    d.removeEventListener("input", onInput);
+    d.removeEventListener("change", onChange);
+    d.removeEventListener("blur", onBlur, true);
+    attachedValidation.delete(d);
+  };
+  attachedValidation.set(d, detach);
+  return detach;
+}
 function readCount(k, e) {
   const n = e.valueAsNumber;
-  if (/output/i.test(k) && e.value === "" && !e.validity.badInput) return 0;
-  if (e.validity.badInput || !Number.isFinite(n) || n < Number(e.min) || k !== "usd" && !Number.isSafeInteger(n) || k === "retries" && n > 5 || k === "timeout" && n > 86400)
+  if (/output/i.test(k) && e.value === "" && !e.validity.badInput) {
+    setFieldError(e, "");
+    return 0;
+  }
+  if (e.validity.badInput || !Number.isFinite(n) || n < Number(e.min) || k !== "usd" && !Number.isSafeInteger(n) || k === "retries" && n > 5 || k === "timeout" && n > 86400) {
+    setFieldError(e, validateAtlasField(e) || "\u8BF7\u68C0\u67E5\u300C" + parameters2[k][0] + "\u300D\u3002");
     throw Error("\u8BF7\u68C0\u67E5\u300C" + parameters2[k][0] + "\u300D\u3002" + parameters2[k][2]);
+  }
+  setFieldError(e, "");
   return n;
 }
 function options(d) {
@@ -72601,8 +76622,13 @@ function options(d) {
   function preferences3() {
     const channels = {};
     for (const k of stages2) {
-      const prefix3 = field3("prefix-" + k).value.trim();
-      if (/\[redacted\]|\[凭据已隐藏\]/i.test(clean(prefix3))) throw Error("\u524D\u7F6E\u63D0\u793A\u8BCD\u4E2D\u7591\u4F3C\u542B\u51ED\u636E\uFF0C\u8BF7\u79FB\u9664\u540E\u518D\u8BD5\u3002");
+      const el = field3("prefix-" + k);
+      const prefix3 = el.value.trim();
+      if (/\[redacted\]|\[凭据已隐藏\]/i.test(clean(prefix3))) {
+        setFieldError(el, "\u7591\u4F3C\u542B\u5BC6\u94A5\u6216\u51ED\u636E\uFF0C\u8BF7\u5148\u79FB\u9664\u3002");
+        throw Error("\u524D\u7F6E\u63D0\u793A\u8BCD\u4E2D\u7591\u4F3C\u542B\u51ED\u636E\uFF0C\u8BF7\u79FB\u9664\u540E\u518D\u8BD5\u3002");
+      }
+      setFieldError(el, "");
       channels[k] = { effort: field3("effort-" + k).value, prefix: prefix3, tools: field3("tools-" + k).checked, isolated: field3("isolate").checked };
     }
     return { channels, fill: field3("fill").checked };
@@ -72945,6 +76971,7 @@ function atlasPreferences(d, card3, channels, size2) {
 // src/hosts/sillytavern/atlas-dashboard.ts
 var panel = `<section id="at-dashboard" hidden>
   <div class="at-live-head"><h3>\u672C\u8F6E\u8FDB\u5EA6</h3><button data-do="copyLog">\u590D\u5236\u8BCA\u65AD</button></div>
+  <div id="at-partial"></div>
   <p id="at-caption"></p><progress id="at-meter" value="0" max="1"></progress>
   <div id="at-stages"></div>
   <div class="at-grid"><div><div id="at-workers-live"></div><p id="at-total"></p><small id="at-receipt"></small>
@@ -72955,6 +76982,7 @@ var panel = `<section id="at-dashboard" hidden>
   <p id="at-last"></p><pre id="at-log"></pre><small>\u590D\u5236\u524D\u8BF7\u6838\u5BF9\uFF0C\u62A5\u9519\u4E2D\u53EF\u80FD\u6709\u5267\u60C5\u7247\u6BB5\u3002\u53EA\u5217\u6700\u8FD1 20 \u6761\uFF0C\u590D\u5236\u5305\u542B\u672C\u8F6E\u5168\u90E8\u9519\u8BEF\u3002</small></div></div>
   </section>`;
 function dashboard(d, valid) {
+  ensureFeedbackStyle();
   const find = (s) => d.querySelector(s);
   const button3 = (op) => find("[data-do=" + op + "]");
   const view = find("#at-dashboard");
@@ -72968,6 +76996,7 @@ function dashboard(d, valid) {
   let sizes2 = [];
   let timer, readyCount = 0;
   let framePending = false, frameId;
+  let lastPartialHtml = "", lastWhyHtml = "";
   function scheduleUpdate() {
     if (typeof requestAnimationFrame !== "function") {
       update();
@@ -73020,6 +77049,22 @@ function dashboard(d, valid) {
   function update() {
     if (!queue || !d.isConnected) return;
     const q = queue;
+    const partial = d.querySelector("#at-partial");
+    if (partial) {
+      const nextPartial = renderPartialBanner({
+        label: scouting ? "\u672C\u8F6E AI \u7C97\u8BFB\u7ED3\u679C" : "\u672C\u8F6E\u89E3\u6790\u4E0E\u7EC8\u5BA1\u7ED3\u679C",
+        ok: passed,
+        failed,
+        total,
+        running: running2,
+        retryAttr: !running2 && failed > 0 && !scouting ? 'data-do="retryFailed"' : void 0,
+        retryLabel: failed > 0 ? `\u4EC5\u91CD\u8BD5\u5931\u8D25\u7247\u6BB5\uFF08${failed} \u6BB5\uFF09` : "\u4EC5\u91CD\u8BD5\u5931\u8D25\u7247\u6BB5"
+      });
+      if (nextPartial !== lastPartialHtml) {
+        partial.innerHTML = nextPartial;
+        lastPartialHtml = nextPartial;
+      }
+    }
     find("#at-caption").textContent = stamp5() + "\u3002" + (running2 ? "\u6536\u8D77\u540E\u53EF\u7559\u5728\u5F53\u524D\u804A\u5929\u3002\u5237\u65B0\u3001\u5173\u9875\u6216\u5207\u6362\u804A\u5929\u4F1A\u4E2D\u65AD\u3002" : "\u56DE\u5230\u7ED3\u679C\u9875\u53EF\u6838\u5BF9\u539F\u6587\u3001\u8C03\u6574\u8BBE\u7F6E\u540E\u7EE7\u7EED\u3002");
     meter.value = passed + failed;
     stageBars(q);
@@ -73032,11 +77077,24 @@ function dashboard(d, valid) {
     }).join("");
     const why = find("#at-why");
     const reason = q.reason || (q.log.length ? "\u6709\u8BF7\u6C42\u51FA\u9519\uFF0C\u8BF7\u6838\u5BF9\u4E0B\u65B9\u8BB0\u5F55\u3002\u81EA\u52A8\u8865\u6551\u6210\u529F\u7684\u6BB5\u843D\u4ECD\u8BA1\u4E3A\u6210\u529F\u3002" : "");
-    const tip2 = reason && q.log.some(truncated) ? scouting ? " \u7C97\u8BFB\u6CA1\u5199\u5B8C\uFF0C\u8BF7\u6838\u5BF9\u7C97\u8BFB\u8F93\u51FA\u4E0A\u9650\u3002" : " " + (q.thinking > q.visible ? "\u5185\u90E8\u63A8\u7406\u5360\u7528\u8F83\u591A\uFF0C\u8BF7\u5148\u68C0\u67E5\u63A8\u7406\u5F00\u5173\u3002" : "\u8BF7\u68C0\u67E5\u8FDE\u63A5\u9ED8\u8BA4\u8F93\u51FA\u9650\u5236\u4E0E\u7EC4\u5927\u5C0F\u3002") + "\u4FDD\u7559\u7F13\u5B58\uFF0C\u5148\u8BD5 1 \u7EC4\u3002" : "";
+    const tip2 = reason && q.log.some(truncated) ? scouting ? "\u7C97\u8BFB\u6CA1\u5199\u5B8C\uFF0C\u8BF7\u6838\u5BF9\u7C97\u8BFB\u8F93\u51FA\u4E0A\u9650\u3002" : (q.thinking > q.visible ? "\u5185\u90E8\u63A8\u7406\u5360\u7528\u8F83\u591A\uFF0C\u8BF7\u5148\u68C0\u67E5\u63A8\u7406\u5F00\u5173\u3002" : "\u8BF7\u68C0\u67E5\u8FDE\u63A5\u9ED8\u8BA4\u8F93\u51FA\u9650\u5236\u4E0E\u7EC4\u5927\u5C0F\u3002") + "\u4FDD\u7559\u7F13\u5B58\uFF0C\u5148\u8BD5 1 \u7EC4\u3002" : "";
     find("#at-actions").hidden = !running2;
     find("#at-receipt").textContent = q.receipts.length ? clean(q.receipts.at(-1)) : "";
     why.hidden = !reason;
-    why.textContent = clean(reason + tip2);
+    if (reason) {
+      const rawSignal = [q.log.at(-1), q.reason, tip2, ...q.log.slice(-5, -1)].filter(Boolean).join("\n");
+      const nextWhy = renderErrorCard(rawSignal || reason, {
+        titlePrefix: q.reason ? "\u672C\u8F6E\u5DF2\u6682\u505C" : failed ? `\u672C\u8F6E ${failed} \u6BB5\u5931\u8D25` : "\u672C\u8F6E\u51FA\u73B0\u5F02\u5E38",
+        compact: true
+      });
+      if (nextWhy !== lastWhyHtml) {
+        why.innerHTML = nextWhy;
+        lastWhyHtml = nextWhy;
+      }
+    } else if (lastWhyHtml) {
+      why.innerHTML = "";
+      lastWhyHtml = "";
+    }
     find("#at-last").textContent = latest2 || (q.attempted ? "\u6B63\u5728\u7B49\u6A21\u578B\u8FD4\u56DE\u7B2C\u4E00\u6279\u7ED3\u679C\u2026" : "\u6B63\u5728\u51C6\u5907\u6A21\u578B\u8FDE\u63A5\u2026");
     find("#at-log").textContent = clean(q.log.slice(-20).reverse().join("\n")) || "\u76EE\u524D\u6CA1\u6709\u9519\u8BEF\u3002";
     button3("pause").disabled = !!q.reason;
@@ -73052,6 +77110,8 @@ function dashboard(d, valid) {
     passed = failed = skipped = 0;
     extracted = ready;
     latest2 = result = "";
+    lastPartialHtml = "";
+    lastWhyHtml = "";
     cancelScheduled();
     queue = new AtlasRun(c.policy, signal, c.counts, scheduleUpdate);
     readyCount = ready;
@@ -73136,7 +77196,10 @@ function dashboard(d, valid) {
     else if (op === "pause") queue?.pause("\u5DF2\u6309\u8981\u6C42\u6682\u505C\uFF0C\u8C03\u6574\u53C2\u6570\u540E\u53EF\u7EE7\u7EED");
     else if (op === "report") show3(!!view.hidden);
     else if (op === "copyLog") void copy();
-    else return false;
+    else if (op === "retryFailed") {
+      show3(false);
+      return false;
+    } else return false;
     return true;
   }
   return { start: start2, record, finish, handle, fold: fold4, get running() {
@@ -73367,241 +77430,6 @@ function summarizeLedger(ledger) {
   };
 }
 
-// src/hosts/sillytavern/atlas-pack.ts
-var id = (prefix3, ...values) => prefix3 + "_" + sha256(JSON.stringify(values)).slice(0, 24);
-var union = (a, b) => [.../* @__PURE__ */ new Set([...a, ...b])];
-var join2 = (a, b) => a.split("\n").includes(b) ? a : a + "\n" + b;
-function workName(u, r) {
-  const heading2 = u.refs[0].title;
-  const quoted2 = r.name.match(/^《[^《》\r\n]{1,98}》/)?.[0];
-  const title3 = heading2.match(/《[^《》\r\n]{1,98}》/)?.[0] ?? (quoted2 && u.body.includes(quoted2) ? quoted2 : void 0) ?? (r.kind === "item" && heading2.split(/[:：]/).at(-1)?.trim() === r.name ? r.name : void 0);
-  if (title3 && !/[<>{}]|(?:sk-|ghp_)[\w-]{16,}/i.test(title3)) return title3;
-}
-function included(d) {
-  if (!d) return () => false;
-  const ids = new Set(d.world.sources.map((s) => s.id));
-  return (u) => u.refs.some((r) => ids.has(id("src", r, u.hash)));
-}
-var briefId = (s) => s.kind === "editorial" ? s.id.match(/^brief_([a-f0-9]{24})_\d+$/)?.[1] : void 0;
-function blockingProblems(r, u) {
-  return problems(r, u).filter((p) => !(r.kind === "history" && r.text.trim() && p === "\u5386\u53F2\u7F3A\u5C11\u5B9E\u9645\u7ED3\u679C"));
-}
-function atlasDraft(title3, units, cache, brief = [], origin, base2) {
-  const d = base2 ? structuredClone(base2) : emptyWorld(), w = d.world;
-  if (base2) {
-    if (!w.sandbox) throw Error("\u53EA\u652F\u6301\u8865\u5168\u4E16\u754C\u89E3\u6790\u4E2D\u5FC3\u7684\u8349\u7A3F\u3002");
-    d.expand = true;
-    const fixed = marks(w.calendar.origin_label).find((m) => m.axis === "date" && m.lo === m.hi);
-    origin = fixed?.lo;
-    const replaced = new Set(units.filter((u) => !cache[u.hash]?.omitted && !cache[u.hash]?.deleted && cache[u.hash]?.items.some((i) => !i.exclude)).map((u) => u.hash.slice(0, 24)));
-    w.sources = w.sources.filter((s) => !replaced.has(briefId(s) || ""));
-  } else {
-    if (origin !== void 0) w.calendar.origin_label = dateText(origin);
-    w.title = title3 + " \xB7 \u6C99\u76D2\u4E16\u754C";
-    w.description = "\u4F9D\u636E\u89D2\u8272\u5361\u8D44\u6599\u6574\u7406\u7684\u72EC\u7ACB\u4E16\u754C\u7EBF\u3002\u6761\u4EF6\u4E8B\u4EF6\u4EC5\u4F5C\u5019\u9009\uFF0C\u5B9E\u9645\u7ECF\u5386\u4EE5\u672C\u5C40\u4E3A\u51C6\u3002";
-  }
-  w.sandbox ??= { hints: [] };
-  w.relations ??= [];
-  d.checks ??= {};
-  const existing = included(base2);
-  const entities = /* @__PURE__ */ new Map(), pairs = /* @__PURE__ */ new Map();
-  for (const ent of w.entities) entities.set(ent.id, ent);
-  for (const pair2 of w.relations) pairs.set([...pair2.people].sort().join("/"), pair2);
-  function entity(kind, name4, refs, text2 = "") {
-    const key2 = id(kind, name4);
-    let ent = entities.get(key2);
-    if (!ent) {
-      ent = { id: key2, kind, name: name4, aliases: [], static_description: text2 || name4, source_refs: refs };
-      entities.set(key2, ent);
-      w.entities.push(ent);
-    } else {
-      if (text2) ent.static_description = ent.static_description === name4 ? text2 : join2(ent.static_description, text2);
-      ent.source_refs = union(ent.source_refs, refs);
-    }
-    return key2;
-  }
-  const seen = /* @__PURE__ */ new Map();
-  const sourceIds = new Set(w.sources.map((s) => s.id));
-  for (const e of w.events) seen.set(e.id, e);
-  for (const u of units) {
-    if (existing(u)) continue;
-    const b = cache[u.hash];
-    if (b?.omitted || b?.deleted) continue;
-    if (!b?.reviewed || !b.approved) throw Error("\u8BF7\u5148\u5B8C\u6210\u6240\u6709\u7247\u6BB5\u7684\u7EC8\u5BA1\u4E0E\u786E\u8BA4\u3002");
-    const rows = b.items.filter((r) => !r.exclude);
-    if (!rows.length) continue;
-    const refs = union([], u.refs.map((ref) => {
-      const key2 = id("src", ref, u.hash);
-      if (!sourceIds.has(key2)) {
-        w.sources.push({ id: key2, title: ref.book, kind: "primary", locator: "\u6761\u76EE #" + ref.uid + " \xB7 " + ref.title + " \xB7 \u7B2C " + ref.part + " \u6BB5", notes: "" });
-        sourceIds.add(key2);
-      }
-      return key2;
-    }));
-    for (const r of rows) {
-      const issues = blockingProblems(r, u);
-      if (issues.length) throw Error(r.name + " \xB7 " + issues.join("\u3001"));
-      const kind = r.kind;
-      const ref = u.refs[0], route = /^原作进程(?:$|·)/.test(r.condition) && linearBeat(r, u);
-      const story = classifyStory(
-        { title: r.name, summary: r.text + "\n" + r.result },
-        { heading: ref.title, body: u.body, quote: r.quote, route, itemKind: kind }
-      );
-      const reality = story.reality ?? r.reality;
-      const isDream = reality === "dream_vision";
-      const isFiction = story.kind === "fiction" || reality === "in_world_fiction";
-      if (isFiction || isDream) {
-        const { quote: quote2, exclude, ...record } = r;
-        const key3 = id(isDream ? "dream" : "fiction", u.hash, record);
-        if (sourceIds.has(key3)) continue;
-        sourceIds.add(key3);
-        const restricted = u.gate || kind === "secret" || r.condition && !route;
-        if (!isDream) {
-          const name4 = !restricted && workName(u, r);
-          if (name4) entity("object", name4, refs, "\u4E16\u754C\u5185\u7684\u865A\u6784\u4F5C\u54C1\u3002");
-        }
-        w.sources.push({
-          id: key3,
-          kind: "editorial",
-          title: restricted ? "\u6761\u4EF6\u8D44\u6599" : (isDream ? "\u68A6\u5883\u5E7B\u8C61 \xB7 " : "\u865A\u6784\u4F5C\u54C1 \xB7 ") + r.name,
-          locator: ref.book + " \xB7 #" + ref.uid + " \xB7 \u7B2C " + ref.part + " \u6BB5",
-          notes: JSON.stringify({ version: 1, ...isDream ? { reality: "dream_vision" } : {}, gate: u.gate, record })
-        });
-        continue;
-      }
-      if (u.gate) {
-        const gateId = id("gate", u.hash, r);
-        if (seen.has(gateId)) continue;
-        const keys4 = union(r.keys, [...r.people, r.name, ...u.keys]).filter(Boolean).slice(0, 64);
-        const { quote: quote2, exclude, ...record } = r;
-        const notes = JSON.stringify({ version: 1, gate: u.gate, keys: keys4, record });
-        w.sources.push({ id: gateId, kind: "editorial", title: "\u6761\u4EF6\u8D44\u6599", locator: gateLabel(u.gate), notes });
-        const hint = {
-          kind: kind === "secret" ? "secret" : "rule",
-          title: r.name,
-          text: r.text,
-          condition: r.condition,
-          keys: [],
-          knowers: kind === "secret" ? r.people : [],
-          source_refs: [...refs, gateId]
-        };
-        w.sandbox.hints.push(hint);
-        seen.set(gateId, hint);
-        continue;
-      }
-      if ((story.kind === "side" || story.kind === "past") && (kind === "history" && !r.condition || route)) {
-        const key3 = id("story", u.hash, story.kind, r.name, r.text, r.result);
-        if (!sourceIds.has(key3)) {
-          sourceIds.add(key3);
-          w.sources.push({
-            id: key3,
-            kind: "editorial",
-            title: storyLabels[story.kind] + " \xB7 " + r.name,
-            locator: ref.book + " \xB7 #" + ref.uid + " \xB7 \u7B2C " + ref.part + " \u6BB5",
-            notes: [r.text, r.result].filter(Boolean).join("\n")
-          });
-        }
-        continue;
-      }
-      if ((story.kind === "rule" || r.domain === "world_rule") && (kind === "history" || kind === "quest" && (!r.condition.trim() || route))) {
-        const ruleSrcId = id("story", u.hash, "rule", r.name, r.text, r.result);
-        if (!sourceIds.has(ruleSrcId)) {
-          sourceIds.add(ruleSrcId);
-          w.sources.push({
-            id: ruleSrcId,
-            kind: "editorial",
-            title: storyLabels.rule + " \xB7 " + r.name,
-            locator: ref.book + " \xB7 #" + ref.uid + " \xB7 \u7B2C " + ref.part + " \u6BB5",
-            notes: [r.text, r.result, r.condition ? "\u6761\u4EF6\uFF1A" + r.condition : "", story.reason ? "\u4F9D\u636E\uFF1A" + story.reason : ""].filter(Boolean).join("\n")
-          });
-        }
-        const hintRefs = [...refs, ruleSrcId];
-        const hintKey = id("rule", r.name, r.text, r.result, r.keys, r.condition);
-        const priorHint = seen.get(hintKey);
-        if (priorHint) {
-          priorHint.source_refs = union(priorHint.source_refs, hintRefs);
-          continue;
-        }
-        const hintKeys = union(r.keys, r.ruleScope === "global" || !r.name ? [] : [r.name]).filter(Boolean).map((k) => k.slice(0, 120)).slice(0, 24);
-        const hint = {
-          kind: "rule",
-          title: r.name.slice(0, 120),
-          text: [r.text, r.result].filter(Boolean).join("\n").slice(0, 800) || r.name.slice(0, 800),
-          keys: hintKeys,
-          condition: r.condition.slice(0, 240),
-          knowers: [],
-          source_refs: hintRefs
-        };
-        w.sandbox.hints.push(hint);
-        seen.set(hintKey, hint);
-        continue;
-      }
-      if (kind === "person" || kind === "place" || kind === "org" || kind === "item") {
-        entity(kind === "org" ? "organization" : kind === "item" ? "object" : kind, r.name, refs, r.text);
-        continue;
-      }
-      if (kind === "relation") {
-        const people = r.people.map((n) => entity("person", n, refs));
-        const key3 = [...people].sort().join("/");
-        const rel = pairs.get(key3);
-        if (rel) {
-          rel.source_refs = union(rel.source_refs, refs);
-          rel.stages[0].bond = join2(rel.stages[0].bond, r.text);
-        } else {
-          const pair2 = { people, source_refs: refs, stages: [{ from_event: null, bond: r.text, views: [] }] };
-          pairs.set(key3, pair2);
-          w.relations.push(pair2);
-        }
-        continue;
-      }
-      const key2 = id(kind, r.name, r.text, r.people, r.keys, r.place, r.condition, r.day, r.time, r.result);
-      const prior = seen.get(key2);
-      if (prior) {
-        prior.source_refs = union(prior.source_refs, refs);
-        continue;
-      }
-      if (kind === "history") {
-        const e = blankScene(refs[0]);
-        e.id = key2;
-        e.title = r.name;
-        e.summary = { course: r.text, result: r.result || r.text };
-        e.source_refs = refs;
-        e.entity_ids = r.people.map((n) => entity("person", n, refs));
-        e.location_ids = r.place ? [entity("place", r.place, refs)] : [];
-        const p = { id: u.hash, hash: u.hash, source: refs[0], chapter: u.refs[0].title, offset: 0, body: u.body, creative: false, status: "done" };
-        const stamp5 = marks(r.quote).find((m) => m.axis === "date" && m.lo === m.hi);
-        const day3 = r.day ?? (origin !== void 0 && stamp5 ? stamp5.lo - origin : null);
-        const { when: when2, check: check3 } = fillTime({ ...r, day: day3 }, p, w.calendar.origin_label, w.events.at(-1)?.when);
-        e.when = when2;
-        d.checks[e.id] = check3;
-        w.events.push(e);
-        seen.set(key2, e);
-      } else {
-        const hint = { kind, title: r.name, text: r.text, keys: r.keys, condition: r.condition, knowers: kind === "secret" ? r.people : [], source_refs: refs };
-        w.sandbox.hints.push(hint);
-        seen.set(key2, hint);
-      }
-    }
-  }
-  for (const [i, { u, m }] of brief.entries()) {
-    if (u.gate) continue;
-    const ref = u.refs[0];
-    w.sources.push({
-      kind: "editorial",
-      id: "brief_" + u.hash.slice(0, 24) + "_" + i,
-      title: m.label + " \xB7 " + (ref.title || ref.book),
-      locator: ref.book + " \xB7 #" + ref.uid + " \xB7 \u7B2C " + ref.part + " \u6BB5",
-      notes: m.line
-    });
-  }
-  if (!w.events.length && !w.sandbox.hints.length && !w.entities.some((e) => e.kind !== "world") && w.sources.some((s) => /^(?:fiction|dream|story)_/.test(s.id)))
-    throw Error("\u6240\u9009\u7247\u6BB5\u53EA\u6709\u53C2\u8003\u8D44\u6599\uFF0C\u65E0\u6CD5\u5355\u72EC\u4F5C\u4E3A\u53EF\u6E38\u73A9\u7684\u4E16\u754C\u3002\u8BF7\u4E00\u5E76\u9009\u62E9\u4E3B\u7EBF\u6216\u5176\u4ED6\u4E16\u754C\u8D44\u6599\u3002");
-  if (!base2) w.pack_id = id("world", title3, w.sources, w.entities, w.events, w.relations, w.sandbox);
-  const result = validatePackText(encodeWorld(d));
-  if (!result.ok) throw Error("\u65E0\u6CD5\u751F\u6210\u4E16\u754C\u7EBF \xB7 " + result.errors.slice(0, 3).map((e) => e.path + " " + e.message).join(" / "));
-  return d;
-}
-
 // src/hosts/sillytavern/atlas-triage.ts
 var scopes2 = { linked: "\u5173\u8054\u65F6\u6BB5", global: "\u8DE8\u65F6\u671F", unknown: "\u8BC1\u636E\u4E0D\u8DB3" };
 var strengths = { high: "\u8F83\u5F3A", medium: "\u4E00\u822C", low: "\u8F83\u5F31" };
@@ -73774,7 +77602,7 @@ async function scout(opts) {
 }
 
 // src/hosts/sillytavern/atlas-ui.ts
-var esc16 = (v) => String(v ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+var esc19 = (v) => String(v ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 var OFF_PEAK_UTC = /* @__PURE__ */ new Date("2026-01-04T00:00:00Z");
 var PEAK_UTC = /* @__PURE__ */ new Date("2026-01-05T02:00:00Z");
 function estimateRunCost(modelName2, chars, rounds) {
@@ -73799,20 +77627,128 @@ function estimateRunCost(modelName2, chars, rounds) {
   const note2 = usd ? `\u8D39\u7528\u7C97\u4F30\uFF1A\u8F93\u5165\u7EA6 ${fmt(inLow)}\u2013${fmt(inHigh)} Token\u3001\u8F93\u51FA\u7EA6 ${fmt(outLow)}\u2013${fmt(outHigh)} Token\uFF0C\u53C2\u8003\u7EA6 $${usd[0].toFixed(4)}\u2013$${usd[1].toFixed(4)}\uFF08${suffix}\uFF09\u3002` : `\u8D39\u7528\u7C97\u4F30\uFF1A\u8F93\u5165\u7EA6 ${fmt(inLow)}\u2013${fmt(inHigh)} Token\u3001\u8F93\u51FA\u7EA6 ${fmt(outLow)}\u2013${fmt(outHigh)} Token\uFF08\u8BE5\u6A21\u578B\u65E0\u5185\u7F6E\u5355\u4EF7\u8868\uFF1B${suffix}\uFF09\u3002`;
   return { model, inputTokens: [inLow, inHigh], outputTokens: [outLow, outHigh], usd, note: note2 };
 }
-var opt = (id2, title3, active3 = "") => `<option value="${esc16(id2)}"${id2 === active3 ? " selected" : ""}>${esc16(title3)}</option>`;
+var FAST_MODE_SAFE_CONCURRENCY = 12;
+var FAST_MODE_SAFE_RPM = 120;
+var FAST_MODE_MAX_CONCURRENCY = 32;
+var FAST_MODE_MAX_RPM = 300;
+function isAtlasDowngradeError2(err) {
+  if (!err || typeof err !== "object") return false;
+  const e = err;
+  const data = e.data && typeof e.data === "object" ? e.data : void 0;
+  const code = e.code ?? data?.error;
+  return e.status === 409 && code === "atlas_downgrade";
+}
+function formatPackCounts(label4, c) {
+  if (!c) return `${label4}\uFF1A\u672A\u77E5`;
+  const parts2 = [];
+  if (typeof c.entities === "number") parts2.push(`\u5B9E\u4F53 ${c.entities}`);
+  if (typeof c.relations === "number") parts2.push(`\u5173\u7CFB ${c.relations}`);
+  if (typeof c.events === "number") parts2.push(`\u4E8B\u4EF6 ${c.events}`);
+  const settingsCount = typeof c.settings === "number" ? c.settings : c.hints;
+  if (typeof settingsCount === "number") parts2.push(`\u8BBE\u5B9A ${settingsCount}`);
+  if (typeof c.total === "number") parts2.push(`\u603B\u8BA1 ${c.total}`);
+  return `${label4}\uFF1A${parts2.length ? parts2.join(" \xB7 ") : "\u672A\u77E5"}`;
+}
+function computeFastModePlan(opts) {
+  const usdLimit = Number.isFinite(opts.usdLimit) && opts.usdLimit > 0 ? opts.usdLimit : 0;
+  const hasCap = usdLimit > 0;
+  let concurrency = FAST_MODE_SAFE_CONCURRENCY;
+  let rpm = FAST_MODE_SAFE_RPM;
+  if (usdLimit >= 5) {
+    concurrency = FAST_MODE_MAX_CONCURRENCY;
+    rpm = FAST_MODE_MAX_RPM;
+  } else if (usdLimit >= 2) {
+    concurrency = 24;
+    rpm = 240;
+  } else if (usdLimit > 0) {
+    concurrency = 16;
+    rpm = 180;
+  }
+  const extractModel = String(opts.extractModel || "").trim() || "\u672A\u9009\u62E9";
+  const reviewModel = String(opts.reviewModel || "").trim() || "\u672A\u9009\u62E9";
+  const modelSummary = extractModel === reviewModel ? `\u63D0\u53D6/\u7EC8\u5BA1\u300C${extractModel}\u300D` : `\u63D0\u53D6\u300C${extractModel}\u300D / \u7EC8\u5BA1\u300C${reviewModel}\u300D`;
+  const statusMessage = hasCap ? `\u5DF2\u5F00\u542F\u4E34\u65F6\u5168\u901F\u6A21\u5F0F\uFF08\u9884\u7B97\u5206\u7EA7\u4E0A\u9650\uFF1A\u63D0\u53D6/\u7EC8\u5BA1\u5404 ${concurrency} \u8DEF \xB7 \u9650\u901F ${rpm} \u6B21/\u5206 \xB7 \u8D39\u7528\u6682\u505C\u7EBF $${usdLimit} \xB7 \u5F53\u524D\u5B9E\u9645\u6A21\u578B\uFF1A${modelSummary}\uFF09\u3002\u8BF7\u6838\u5BF9\u6A21\u578B\u4E0E\u8BF7\u6C42\u91CF\u540E\u542F\u52A8\u3002` : `\u672A\u8BBE\u8D39\u7528\u6682\u505C\u7EBF\uFF0C\u5DF2\u6309\u5B89\u5168\u5E76\u53D1\u8FD0\u884C\uFF08\u63D0\u53D6/\u7EC8\u5BA1\u5404 ${concurrency} \u8DEF \xB7 \u9650\u901F ${rpm} \u6B21/\u5206 \xB7 \u5F53\u524D\u5B9E\u9645\u6A21\u578B\uFF1A${modelSummary}\uFF09\uFF1B\u5982\u9700\u66F4\u9AD8\u5E76\u53D1\uFF08\u6700\u9AD8 ${FAST_MODE_MAX_CONCURRENCY} \u8DEF\uFF09\u8BF7\u5148\u5728\u6B65\u9AA4 5 \u586B\u5199\u8D39\u7528\u6682\u505C\u7EBF\uFF08USD\uFF09\u3002`;
+  return { concurrency, rpm, cappedByNoUsdLimit: !hasCap, extractModel, reviewModel, modelSummary, statusMessage };
+}
+function describeFastProtectionNotice(opts) {
+  const hasCap = Number.isFinite(opts.usdLimit) && opts.usdLimit > 0;
+  if (hasCap) return "";
+  const maxConc = Math.max(
+    Number.isFinite(opts.parallel) ? Math.max(0, opts.parallel) : 0,
+    Number.isFinite(opts.audit) ? Math.max(0, opts.audit) : 0
+  );
+  if (maxConc > FAST_MODE_SAFE_CONCURRENCY) {
+    return `\uFF08\u8B66\u544A\uFF1A\u672A\u8BBE\u8D39\u7528\u6682\u505C\u7EBF\u4E14\u5F53\u524D\u5E76\u53D1\u4E3A ${maxConc} \u8DEF\uFF0C\u672A\u5904\u4E8E\u5B89\u5168\u5E76\u53D1\u4FDD\u62A4\uFF09`;
+  }
+  if (opts.isOnceScope) {
+    return `\uFF08\u672A\u8BBE\u8D39\u7528\u4E0A\u9650\uFF0C\u5DF2\u6309\u5B89\u5168\u5E76\u53D1\u4FDD\u62A4\uFF1A\u2264 ${FAST_MODE_SAFE_CONCURRENCY} \u8DEF\uFF09`;
+  }
+  return "";
+}
+function hasReviewIssues(b) {
+  return !!b?.issues?.some((msg) => typeof msg === "string" && msg.trim().length > 0);
+}
+function planBulkAuto(units, cache, opts = {}) {
+  const clean3 = [], soft = [], partial = [], emptySkip = [], reviewIssues = [], allBad = [], gated = [];
+  let keptItems = 0, droppedItems = 0, softHistoryFilled = 0;
+  for (const u of units) {
+    const b = cache[u.hash];
+    if (!b?.reviewed || b.omitted || b.approved) continue;
+    if (opts.hasError?.(u.hash) || opts.isBlocked?.(u.hash)) continue;
+    if (u.gate) {
+      gated.push(u);
+      continue;
+    }
+    if (hasReviewIssues(b)) {
+      reviewIssues.push(u);
+      continue;
+    }
+    const active3 = b.items.filter((i) => !i.exclude);
+    if (!active3.length) {
+      if (b.skip) emptySkip.push(u);
+      continue;
+    }
+    let bad = 0, unitKept = 0, unitSoftHistory = 0;
+    for (const i of active3) {
+      if (blockingProblems(i, u).length) bad++;
+      else {
+        unitKept++;
+        if (i.kind === "history" && !i.result && i.text.trim()) unitSoftHistory++;
+      }
+    }
+    if (!bad) {
+      keptItems += unitKept;
+      softHistoryFilled += unitSoftHistory;
+      if (opts.isFlagged?.(u)) soft.push(u);
+      else clean3.push(u);
+    } else if (bad < active3.length) {
+      keptItems += unitKept;
+      softHistoryFilled += unitSoftHistory;
+      partial.push(u);
+      droppedItems += bad;
+    } else {
+      allBad.push(u);
+    }
+  }
+  const toApprove = [...clean3, ...soft, ...partial];
+  const touched = [...toApprove, ...emptySkip];
+  return { clean: clean3, soft, partial, emptySkip, reviewIssues, allBad, gated, toApprove, touched, keptItems, droppedItems, softHistoryFilled };
+}
+var opt = (id2, title3, active3 = "") => `<option value="${esc19(id2)}"${id2 === active3 ? " selected" : ""}>${esc19(title3)}</option>`;
 var choices2 = (active3 = "") => Object.entries(kinds).map(([k, v]) => opt(k, v, active3)).join("");
 var selectModel = (label4, key2, optional = false) => `<label>${label4}<select id="at-${key2}">
 ${optional ? opt("", "\u4F7F\u7528\u63D0\u53D6\u6A21\u578B") : ""}${modelChoices().map((m) => opt(m.id, m.label)).join("")}</select></label>`;
 var fields = (r, i) => {
-  const control = (key2, label4, area = false) => {
+  const control = (key2, label4, area = false, required = false) => {
     const val = r[key2];
-    const v = esc16(Array.isArray(val) ? val.join("\u3001") : val);
-    return `<label>${label4}${area ? `<textarea data-key="${key2}" rows="3">${v}</textarea>` : `<input data-key="${key2}" value="${v}">`}</label>`;
+    const v = esc19(Array.isArray(val) ? val.join("\u3001") : val);
+    const req = required ? '<span class="at-req" aria-hidden="true">*</span>' : "";
+    return `<label><span>${label4}${req}</span>${area ? `<textarea data-key="${key2}" rows="3"${required ? " required" : ""}>${v}</textarea>` : `<input data-key="${key2}" value="${v}"${required ? " required" : ""}>`}</label>`;
   };
   return `<div class="at-entry" data-index="${i}">
   <div class="ws-row"><strong>\u8D44\u6599 ${i + 1}</strong><label class="at-tick"><input type="checkbox" data-key="exclude" ${r.exclude ? "checked" : ""}>\u6392\u9664\u8FD9\u9879</label></div>
   <label>\u5206\u7C7B<select data-key="kind">${choices2(r.kind)}</select></label>
-  ${control("name", "\u540D\u79F0\u6216\u6807\u9898")}${control("text", "\u5177\u4F53\u5185\u5BB9", true)}${control("quote", "\u9010\u5B57\u5F15\u6587 \xB7 \u6700\u591A 120 \u5B57", true)}
+  ${control("name", "\u540D\u79F0\u6216\u6807\u9898", false, true)}${control("text", "\u5177\u4F53\u5185\u5BB9", true, true)}${control("quote", "\u9010\u5B57\u5F15\u6587 \xB7 \u6700\u591A 120 \u5B57", true, true)}
   ${control("people", "\u4EBA\u7269 \xB7 \u5173\u7CFB\u586B\u53CC\u65B9\uFF0C\u79D8\u5BC6\u53EA\u586B\u77E5\u60C5\u4EBA")}
   ${control("keys", "\u89E6\u53D1\u8BCD \xB7 \u987F\u53F7\u5206\u9694")}${control("condition", "\u89E6\u53D1\u6761\u4EF6 \xB7 \u5386\u53F2\u586B\u6B64\u9879\u5C06\u8F6C\u4E3A\u6761\u4EF6\u4E8B\u4EF6")}
   <details ${r.kind === "history" ? "open" : ""}><summary>\u5386\u53F2\u4E8B\u4EF6\u7684\u7ED3\u679C\u3001\u5730\u70B9\u548C\u65F6\u95F4</summary>
@@ -73840,100 +77776,105 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
   const existing = included(supplement?.base);
   let expand = supplement?.hash;
   if (owner !== account() || chat !== host2.chatId() || set.card !== cardKey()) return;
+  ensureFeedbackStyle();
   const dialog = document.createElement("dialog");
   dialog.id = "ce-atlas";
   dialog.setAttribute("aria-label", "\u4E16\u754C\u89E3\u6790\u4E2D\u5FC3");
+  const noBooksHtml = renderEmptyState({
+    title: "\u6CA1\u6709\u627E\u5230\u53EF\u8BFB\u53D6\u7684\u4E16\u754C\u4E66",
+    desc: "\u8BF7\u5148\u5728\u89D2\u8272\u5361\u7ED1\u5B9A\u4E16\u754C\u4E66\uFF0C\u6216\u4ECE\u8D44\u6599\u5E93\u8F7D\u5165\u540E\u91CD\u65B0\u626B\u63CF\u3002",
+    icon: "recall"
+  });
   dialog.innerHTML = `<header><b>${symbol("graph")} \u4E16\u754C\u89E3\u6790\u4E2D\u5FC3</b>
-  <span id="at-scope-label">${esc16(set.title)}</span><button data-do="help" aria-pressed="false">\u7528\u6CD5\u8BF4\u660E</button>
+  <span id="at-scope-label">${esc19(set.title)}</span><button data-do="help" aria-pressed="false">\u7528\u6CD5\u8BF4\u660E</button>
   <button data-do="close" aria-label="\u5173\u95ED">${symbol("close")}</button></header>
   <div id="at-rules-mismatch" class="ws-audit ws-error" role="alert"${serverRulesMismatch() ? "" : " hidden"}>\u63D0\u793A\uFF1A\u540E\u53F0\u89E3\u6790\u63D2\u4EF6\u4E0E\u5F53\u524D\u7F51\u9875\u63D2\u4EF6\u7248\u672C\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u540C\u6B65\u91CD\u65B0\u6253\u5305\u540E\u53F0\u63D2\u4EF6\u5E76\u91CD\u542F\u9152\u9986\u540E\u518D\u8FD0\u884C\u540E\u53F0\u4EFB\u52A1\u3002</div>
   <div id="at-help-text" hidden role="status"></div>
-  <nav aria-label="\u89E3\u6790\u6B65\u9AA4"><button data-pane="0">1\u3000\u914D\u7F6E</button><button data-step="run">2\u3000\u6267\u884C</button><button data-pane="1">3\u3000\u5BA1\u6838</button><button data-step="apply">4\u3000\u5E94\u7528</button><button class="at-proof-tab" data-pane="2">\u539F\u6587</button></nav>
+  <nav aria-label="\u89E3\u6790\u6B65\u9AA4">
+    <button data-pane="0"><span class="at-nav-num">1</span><span>\u914D\u7F6E</span></button>
+    <button data-step="run"><span class="at-nav-num">2</span><span>\u6267\u884C</span></button>
+    <button data-pane="1"><span class="at-nav-num">3</span><span>\u5BA1\u6838<span class="at-nav-long">\u4E0E\u6279\u91CF</span></span></button>
+    <button data-step="apply"><span class="at-nav-num">4</span><span>\u5E94\u7528<span class="at-nav-long">\u4E0E\u5165\u5E93</span></span></button>
+    <button data-step="advanced"><span class="at-nav-num">5</span><span>\u9AD8\u7EA7<span class="at-nav-long">\u8BBE\u7F6E</span></span></button>
+    <button class="at-proof-tab" data-pane="2">\u539F\u6587</button>
+  </nav>
+  <div id="at-error-banner" hidden></div>
   <main><section class="ws-input">
-  <h3>\u6765\u6E90\u4E0E\u6A21\u578B</h3>
-  <div id="at-glance"></div>
-  <details class="at-books"><summary id="at-books-summary">\u9009\u62E9\u6765\u6E90\u4E0E\u626B\u63CF\u8BE6\u60C5</summary>
-  <small>\u53EA\u5728\u672C\u673A\u626B\u63CF\u3002\u989D\u5916\u52FE\u9009\u7684\u6765\u6E90\u4E5F\u4F1A\u8FDB\u5165\u672C\u6B21\u89E3\u6790\u3002</small>
-  <details><summary>\u7B2C\u4E00\u6B21\u7528\u5927\u4E16\u754C\u5361\uFF1F\u6309\u8FD9\u4E09\u6B65\u8BD5\u8BFB</summary>
-    <p>\u2460 \u5148\u70B9\u4E0B\u65B9\u300C\u7C97\u8BFB\u4E16\u754C\u4E66\u300D\u3002\u9009\u4E00\u4E2A\u60F3\u73A9\u7684\u65F6\u95F4\u6BB5\uFF0C\u518D\u70B9\u300C\u52A0\u5165\u7CBE\u8BFB\u8303\u56F4\u300D\u3002\u5982\u679C\u6CA1\u6709\u5408\u9002\u65E5\u671F\uFF0C\u5207\u56DE\u300C\u5168\u4E66\u7CBE\u8BFB\u300D\uFF0C\u5148\u522B\u70B9\u300C\u89E3\u6790\u5E76\u7EC8\u5BA1\u300D\u3002</p>
-    <p>\u2461 \u5728\u300C\u89E3\u6790\u7ED3\u679C\u300D\u91CC\u9009\u4E00\u6BB5\u5267\u60C5\uFF0C\u6253\u5F00\u300C\u6838\u5BF9\u539F\u6587\u300D\uFF0C\u70B9\u300C\u4EC5\u5904\u7406\u6B64\u6BB5\u300D\u3002\u770B\u6E05\u53D1\u9001\u5185\u5BB9\u3001\u6A21\u578B\u548C\u8BF7\u6C42\u6B21\u6570\u518D\u786E\u8BA4\u3002\u8FD9\u4E00\u6B65\u53EF\u80FD\u6536\u8D39\u3002</p>
-    <p>\u2462 \u5BF9\u7167\u5F15\u6587\uFF0C\u70B9\u300C\u4FDD\u5B58\u5E76\u786E\u8BA4\u672C\u6BB5\u300D\u3002\u6EE1\u610F\u540E\u518D\u9010\u7EC4\u5904\u7406\u3002\u6240\u9009\u8303\u56F4\u5904\u7406\u5B8C\u540E\uFF0C\u70B9\u300C\u751F\u6210\u4E16\u754C\u7EBF\u8349\u7A3F\u300D\uFF0C\u8FD4\u56DE\u5DE5\u4F5C\u53F0\u68C0\u67E5\u5E76\u5BFC\u51FA\u3002</p>
-  </details>
-  ${set.books.map((b, i) => `<label class="at-tick"><input type="checkbox" data-book="${i}" ${b.selected ? "checked" : ""}><span>${esc16(b.name)}<small>${esc16(b.role)}</small></span></label>`).join("") || "<p>\u6CA1\u6709\u627E\u5230\u53EF\u8BFB\u53D6\u7684\u4E16\u754C\u4E66\u3002\u8BF7\u5148\u5728\u89D2\u8272\u5361\u7ED1\u5B9A\u4E16\u754C\u4E66\uFF0C\u6216\u4ECE\u8D44\u6599\u5E93\u8F7D\u5165\u3002</p>"}
-  <button data-do="scan">\u91CD\u65B0\u626B\u63CF\u6240\u9009\u6765\u6E90</button><div id="at-stats" class="ws-audit"></div>
-  <details id="at-isolated" hidden><summary></summary>
-    <small>\u53EA\u5728\u672C\u673A\u663E\u793A\u3002\u4E0D\u4F1A\u6267\u884C\u539F\u5361\u811A\u672C\uFF0C\u4E5F\u4E0D\u4F1A\u628A\u8FD9\u91CC\u6682\u5B58\u7684\u7247\u6BB5\u53D1\u7ED9\u6A21\u578B\u6216\u5199\u5165\u8D44\u6599\u5305\u3002\u8BF7\u5BF9\u7167\u539F\u4E66\u68C0\u67E5\u6761\u4EF6\u3002</small>
-    <div id="at-warnings"></div><div id="at-held"></div>
-  </details>
-  <details><summary>\u4E16\u754C\u8BBE\u5B9A\u5B58\u5728\u54EA\uFF1F\u539F\u4E16\u754C\u4E66\u8981\u5173\u5417\uFF1F</summary>
-    <p>\u5EFA\u8BAE\u5148\u4FDD\u6301\u539F\u4E66\u5F00\u542F\u3002\u4EBA\u8BBE\u3001\u5730\u70B9\u548C\u7EC4\u7EC7\u6536\u8FDB\u5B9E\u4F53\u6863\u6848\uFF0C\u4E16\u754C\u6CD5\u5219\u5F52\u5165\u89C4\u5219\uFF0C\u6761\u4EF6\u5267\u60C5\u548C\u79D8\u5BC6\u5355\u72EC\u4FDD\u5B58\u3002\u6838\u5BF9\u540E\u751F\u6210\u8349\u7A3F\u6216\u624B\u52A8\u4FDD\u5B58\u5230\u6570\u636E\u5E93\uFF0C\u542F\u7528\u8D44\u6599\u5305\u540E\u624D\u53C2\u4E0E\u672C\u5C40\u68C0\u7D22\u3002\u89C4\u5219\u4F9D\u8D56\u89E6\u53D1\u8BCD\u548C\u53EF\u7528\u7BC7\u5E45\uFF0C\u5FC5\u5B88\u89C4\u5219\u8BF7\u4FDD\u7559\u539F\u5361\u5E38\u9A7B\u6761\u76EE\u3002</p>
-    <p>\u5E26 MVU \u7684\u5361\u8BF7\u4FDD\u7559\u53D8\u91CF\u521D\u59CB\u5316\u3001\u66F4\u65B0\u89C4\u5219\u3001\u811A\u672C\u548C\u72B6\u6001\u680F\u6B63\u5219\u3002\u53EF\u5728\u300C\u53D8\u91CF\u6865\u63A5\u4E2D\u5FC3\u300D\u8BFB\u53D6\u9009\u5B9A\u7684\u53D8\u91CF\uFF0C\u5E76\u628A\u539F\u5361\u5DF2\u7BA1\u7406\u7684\u8D44\u4EA7\u4EA4\u7ED9\u539F\u5361\u7EF4\u62A4\uFF0C\u907F\u514D\u91CD\u590D\u8BB0\u8D26\u3002\u53EA\u6709\u5728\u526F\u672C\u9A8C\u8BC1\u8FC7\u540E\uFF0C\u518D\u8003\u8651\u505C\u7528\u91CD\u590D\u7684\u7EAF\u5267\u60C5\u6761\u76EE\u3002</p>
-    <small>\u5728\u300C\u6709\u89E3\u9501\u6761\u4EF6\u300D\u68C0\u67E5\u52A8\u6001\u8BBE\u5B9A\u3002\u672A\u8BC6\u522B\u7684\u6761\u4EF6\u8BF7\u5230\u300C\u672C\u673A\u6838\u5BF9\u300D\u9010\u6761\u67E5\u770B\u3002\u539F\u5361\u81EA\u5DF1\u7684\u4E16\u754C\u4E66\u6CE8\u5165\u4ECD\u7531\u539F\u5361\u63A7\u5236\u3002</small>
-  </details>
-  </details>
-  <div id="at-chat-books-hint" class="ws-audit" hidden></div>
-  <div class="at-models">
-  ${selectModel("\u63D0\u53D6\u6A21\u578B", "model")}
-  ${selectModel("\u72EC\u7ACB\u7EC8\u5BA1\u6A21\u578B", "review")}
-  <button id="at-fast" data-do="fast" data-hint="\u4E34\u65F6\u8BBE\u7F6E\u63D0\u53D6\u548C\u7EC8\u5BA1\u5404\u6700\u591A 2500 \u8DEF\uFF0C\u9010\u6BB5\u63D0\u53D6\u3001\u9010\u6BB5\u7EC8\u5BA1\uFF0C\u5F00\u542F\u8865\u67E5\u3002\u4E0D\u4F1A\u6539\u52A8\u5DF2\u4FDD\u5B58\u7684\u6A21\u578B\u548C\u8BBE\u7F6E\u3002">DeepSeek Flash \xB7 \u5168\u901F\u7CBE\u8BFB</button>
-  <small id="at-speed"></small>
-  </div>
-  <details class="at-config"><summary>\u5206\u7EC4\u3001\u5E76\u53D1\u548C\u8F93\u51FA</summary>
-  <label>\u6BCF\u7EC4\u5904\u7406\u91CF<select id="at-size">
-  <option value="quality" selected>\u9010\u6BB5\u7CBE\u8BFB \xB7 \u6BCF\u6B21 1 \u6BB5</option><option value="small">\u5C0F\u7EC4 \xB7 \u6700\u591A 5 \u6BB5</option><option value="balanced">\u5747\u8861 \xB7 \u6700\u591A 14 \u6BB5</option><option value="wide">\u5927\u7EC4 \xB7 \u6700\u591A 20 \u6BB5</option></select></label>
-  <small>\u5355\u6BB5\u6700\u591A 7600 \u5B57\u7B26\u3002\u4E0D\u540C\u89E3\u9501\u6761\u4EF6\u5206\u5F00\u8BFB\uFF0C\u65E7\u5206\u6BB5\u6CBF\u7528\u7F13\u5B58\u3002</small>
-  ${limits()}
-  ${safeguards}
-  </details>
-  <details class="at-config"><summary>\u4E13\u9879\u6A21\u578B\u3001\u5DE5\u5177\u4E0E\u504F\u597D</summary>
-  ${preferencePanel}
-  <details><summary>\u6309\u4E13\u9879\u6307\u5B9A\u6A21\u578B</summary>${lanes.map((l, i) => selectModel(l, "lane" + i, true)).join("")}</details>
-  ${channelPanel}</details>
-  <div class="ws-pair"><button data-do="full">\u5168\u4E66\u7CBE\u8BFB</button><button data-do="rough">\u7C97\u8BFB\u4E16\u754C\u4E66</button></div>
-  <div id="at-range" hidden>
-    <small>\u672C\u673A\u6309\u539F\u6587\u65F6\u95F4\u6574\u7406\u7B80\u7EBF\uFF0C\u8DE8\u671F\u7247\u6BB5\u547D\u4E2D\u4EFB\u4E00\u65E5\u671F\u5C31\u6574\u6BB5\u7CBE\u8BFB\u3002\u4E0B\u65B9\u53EF\u53E6\u9009 AI \u7C97\u8BFB\u3002</small>
-    <label>\u6309\u539F\u6587\u9009\u65F6\u6BB5<select id="at-period"></select></label>
-    <button data-do="period">\u52A0\u5165\u7CBE\u8BFB\u8303\u56F4</button>
-    <details><summary>\u81EA\u5B9A\u8D77\u6B62\u8303\u56F4</summary>
-      <label>\u65F6\u95F4\u7C7B\u578B<select id="at-axis">${Object.entries(axes).filter(([a]) => a !== "unknown").map(([a, t2]) => opt(a, t2)).join("")}</select></label>
-      <label>\u5F00\u59CB<input id="at-start" placeholder="2020-08-01"></label><label>\u7ED3\u675F \xB7 \u53EF\u7559\u7A7A<input id="at-end" placeholder="2020-08-31"></label>
-      <button data-do="custom">\u52A0\u5165\u81EA\u5B9A\u8303\u56F4</button>
+  <section id="at-setup" class="at-step-card">
+    <div class="at-step-head"><span class="at-step-num">1</span><div><h3>\u6765\u6E90\u4E0E\u6A21\u578B</h3><small>\u9009\u597D\u4E66\u6E90\u3001\u9605\u8BFB\u8303\u56F4\u548C\u6A21\u578B\uFF0C\u5373\u53EF\u5F00\u59CB\u89E3\u6790</small></div></div>
+    <div id="at-glance"></div>
+    <details class="at-books"><summary id="at-books-summary">\u9009\u62E9\u6765\u6E90\u4E0E\u626B\u63CF\u8BE6\u60C5</summary>
+    <small>\u53EA\u5728\u672C\u673A\u626B\u63CF\u3002\u989D\u5916\u52FE\u9009\u7684\u6765\u6E90\u4E5F\u4F1A\u8FDB\u5165\u672C\u6B21\u89E3\u6790\u3002</small>
+    <details><summary>\u7B2C\u4E00\u6B21\u7528\u5927\u4E16\u754C\u5361\uFF1F\u6309\u8FD9\u4E09\u6B65\u8BD5\u8BFB</summary>
+      <p>\u2460 \u5148\u70B9\u4E0B\u65B9\u300C\u7C97\u8BFB\u4E16\u754C\u4E66\u300D\u3002\u9009\u4E00\u4E2A\u60F3\u73A9\u7684\u65F6\u95F4\u6BB5\uFF0C\u518D\u70B9\u300C\u52A0\u5165\u7CBE\u8BFB\u8303\u56F4\u300D\u3002\u5982\u679C\u6CA1\u6709\u5408\u9002\u65E5\u671F\uFF0C\u5207\u56DE\u300C\u5168\u4E66\u7CBE\u8BFB\u300D\uFF0C\u5148\u522B\u70B9\u300C\u5F00\u59CB\u89E3\u6790\u5E76\u7EC8\u5BA1\u300D\u3002</p>
+      <p>\u2461 \u5728\u300C\u5BA1\u6838\u4E0E\u6279\u91CF\u300D\u91CC\u9009\u4E00\u6BB5\u5267\u60C5\uFF0C\u6253\u5F00\u300C\u6838\u5BF9\u539F\u6587\u300D\uFF0C\u70B9\u300C\u4EC5\u5904\u7406\u6B64\u6BB5\u300D\u3002\u770B\u6E05\u53D1\u9001\u5185\u5BB9\u3001\u6A21\u578B\u548C\u8BF7\u6C42\u6B21\u6570\u518D\u786E\u8BA4\u3002\u8FD9\u4E00\u6B65\u53EF\u80FD\u6536\u8D39\u3002</p>
+      <p>\u2462 \u5BF9\u7167\u5F15\u6587\uFF0C\u70B9\u300C\u4FDD\u5B58\u5E76\u786E\u8BA4\u672C\u6BB5\u300D\u3002\u6EE1\u610F\u540E\u518D\u9010\u7EC4\u5904\u7406\u3002\u6240\u9009\u8303\u56F4\u5904\u7406\u5B8C\u540E\uFF0C\u70B9\u300C\u751F\u6210\u4E16\u754C\u7EBF\u8349\u7A3F\u300D\uFF0C\u8FD4\u56DE\u5DE5\u4F5C\u53F0\u68C0\u67E5\u5E76\u5BFC\u51FA\u3002</p>
     </details>
-    <div id="at-ranges"></div>
-    <label class="at-tick"><input id="at-uncertain" type="checkbox">\u8865\u67E5\u540C\u671F\u53EA\u5199\u6708\u65E5\u7684\u7EBF\u7D22</label>
-    <label class="at-tick"><input id="at-important" type="checkbox">\u4E00\u8D77\u7CBE\u8BFB\u65E0\u65E5\u671F\u7684\u5E38\u9A7B\u4E0E\u5173\u952E\u8BBE\u5B9A</label>
-    <label class="at-tick"><input id="at-linked" type="checkbox">\u5E26\u4E0A\u539F\u6587\u76F4\u63A5\u63D0\u53CA\u7684\u65E0\u65E5\u671F\u8D44\u6599</label>
-    <label class="at-tick"><input id="at-brief" type="checkbox" checked>\u6210\u54C1\u9644\u5E26\u8303\u56F4\u5916\u7B80\u7EBF\u77ED\u6458</label>
-    <div id="at-map" class="ws-audit"></div>
-    <div class="ws-pair"><button data-do="outside">\u770B\u7B80\u7565\u65F6\u95F4\u7EBF</button><button data-do="unknown">\u770B\u672A\u5B9A\u65F6\u95F4</button></div>
-    <div id="at-scout" class="ws-audit">
-      <strong>AI \u7C97\u8BFB\u672A\u5B9A\u8D44\u6599 \xB7 \u53EF\u9009</strong>
-      <small>\u53EA\u67E5\u5C1A\u672A\u8FDB\u5165\u7CBE\u8BFB\u7684\u65E0\u65E5\u671F\u8D44\u6599\uFF0C\u7ED3\u5408\u4E66\u5185\u5267\u60C5\u77ED\u6458\u63A8\u6D4B\u5173\u8054\u3002\u5EFA\u8BAE\u4EC5\u4F9B\u6838\u5BF9\uFF0C\u91C7\u7EB3\u540E\u624D\u52A0\u5165\u7CBE\u8BFB\u3002</small>
-      ${limits(true)}
-      ${selectModel("\u7C97\u8BFB\u6A21\u578B", "scout-model")}
-      <button data-do="scout">AI \u7C97\u8BFB\u672A\u5B9A\u8D44\u6599</button>
-      <div class="ws-pair"><button data-do="suggest">\u770B\u7CBE\u8BFB\u5EFA\u8BAE</button><button data-do="doubt">\u770B\u5B58\u7591\u8D44\u6599</button></div>
-      <button data-do="core">\u6838\u5BF9\u672A\u5165\u9009\u7684\u5173\u952E\u8D44\u6599</button>
-      <button data-do="adopt" class="ws-primary">\u91C7\u7EB3\u7CBE\u8BFB\u5EFA\u8BAE</button>
+    ${set.books.map((b, i) => `<label class="at-tick"><input type="checkbox" data-book="${i}" ${b.selected ? "checked" : ""}><span>${esc19(b.name)}<small>${esc19(b.role)}</small></span></label>`).join("") || noBooksHtml}
+    <label class="at-tick"><input type="checkbox" id="at-include-disabled"><span>\u626B\u63CF\u65F6\u4E34\u65F6\u5305\u542B\u5DF2\u505C\u7528\u6761\u76EE<small>\u53EA\u8BFB\u539F\u4E66\u5185\u5BB9\uFF0C\u4E0D\u6539\u539F\u4E16\u754C\u4E66\u5F00\u5173</small></span></label>
+    <button data-do="scan">\u626B\u63CF\u6240\u9009\u4E16\u754C\u4E66</button><div id="at-stats" class="ws-audit"></div>
+    <details id="at-isolated" hidden><summary></summary>
+      <small>\u53EA\u5728\u672C\u673A\u663E\u793A\u3002\u4E0D\u4F1A\u6267\u884C\u539F\u5361\u811A\u672C\uFF0C\u4E5F\u4E0D\u4F1A\u628A\u8FD9\u91CC\u6682\u5B58\u7684\u7247\u6BB5\u53D1\u7ED9\u6A21\u578B\u6216\u5199\u5165\u8D44\u6599\u5305\u3002\u8BF7\u5BF9\u7167\u539F\u4E66\u68C0\u67E5\u6761\u4EF6\u3002</small>
+      <div id="at-warnings"></div><div id="at-held"></div>
+    </details>
+    <details><summary>\u4E16\u754C\u8BBE\u5B9A\u5B58\u5728\u54EA\uFF1F\u539F\u4E16\u754C\u4E66\u8981\u5173\u5417\uFF1F</summary>
+      <p>\u5EFA\u8BAE\u5148\u4FDD\u6301\u539F\u4E66\u5F00\u542F\u3002\u4EBA\u8BBE\u3001\u5730\u70B9\u548C\u7EC4\u7EC7\u6536\u8FDB\u5B9E\u4F53\u6863\u6848\uFF0C\u4E16\u754C\u6CD5\u5219\u5F52\u5165\u89C4\u5219\uFF0C\u6761\u4EF6\u5267\u60C5\u548C\u79D8\u5BC6\u5355\u72EC\u4FDD\u5B58\u3002\u6838\u5BF9\u540E\u751F\u6210\u8349\u7A3F\u6216\u624B\u52A8\u4FDD\u5B58\u5230\u6570\u636E\u5E93\uFF0C\u542F\u7528\u8D44\u6599\u5305\u540E\u624D\u53C2\u4E0E\u672C\u5C40\u68C0\u7D22\u3002\u89C4\u5219\u4F9D\u8D56\u89E6\u53D1\u8BCD\u548C\u53EF\u7528\u7BC7\u5E45\uFF0C\u5FC5\u5B88\u89C4\u5219\u8BF7\u4FDD\u7559\u539F\u5361\u5E38\u9A7B\u6761\u76EE\u3002</p>
+      <p>\u5E26 MVU \u7684\u5361\u8BF7\u4FDD\u7559\u53D8\u91CF\u521D\u59CB\u5316\u3001\u66F4\u65B0\u89C4\u5219\u3001\u811A\u672C\u548C\u72B6\u6001\u680F\u6B63\u5219\u3002\u53EF\u5728\u300C\u53D8\u91CF\u6865\u63A5\u4E2D\u5FC3\u300D\u8BFB\u53D6\u9009\u5B9A\u7684\u53D8\u91CF\uFF0C\u5E76\u628A\u539F\u5361\u5DF2\u7BA1\u7406\u7684\u8D44\u4EA7\u4EA4\u7ED9\u539F\u5361\u7EF4\u62A4\uFF0C\u907F\u514D\u91CD\u590D\u8BB0\u8D26\u3002\u53EA\u6709\u5728\u526F\u672C\u9A8C\u8BC1\u8FC7\u540E\uFF0C\u518D\u8003\u8651\u505C\u7528\u91CD\u590D\u7684\u7EAF\u5267\u60C5\u6761\u76EE\u3002</p>
+      <small>\u5728\u300C\u6709\u89E3\u9501\u6761\u4EF6\u300D\u68C0\u67E5\u52A8\u6001\u8BBE\u5B9A\u3002\u672A\u8BC6\u522B\u7684\u6761\u4EF6\u8BF7\u5230\u300C\u672C\u673A\u6838\u5BF9\u300D\u9010\u6761\u67E5\u770B\u3002\u539F\u5361\u81EA\u5DF1\u7684\u4E16\u754C\u4E66\u6CE8\u5165\u4ECD\u7531\u539F\u5361\u63A7\u5236\u3002</small>
+    </details>
+    </details>
+    <div id="at-chat-books-hint" class="ws-audit" hidden></div>
+    <div class="at-subblock">
+      <span class="at-sub-label">\u9605\u8BFB\u8303\u56F4</span>
+      <div class="ws-pair"><button data-do="full">\u5168\u4E66\u7CBE\u8BFB</button><button data-do="rough">\u7C97\u8BFB\u4E16\u754C\u4E66</button></div>
     </div>
-  </div>
-  <section id="at-execute"><h3>\u6267\u884C\u4E0E\u8FDB\u5EA6</h3>
-  <div id="at-estimate" class="ws-audit"></div>
-  <button class="ws-primary" data-do="run">\u89E3\u6790\u5E76\u7EC8\u5BA1</button>
-  ${sync?.card.manifest?.jobs ? `<button data-do="refreshRead" data-hint="\u9010\u6BB5\u91CD\u65B0\u63D0\u53D6\u672A\u786E\u8BA4\u7684\u65E7\u7ED3\u679C\uFF0C\u5DF2\u6709\u7684\u5F85\u7EC8\u5BA1\u7247\u6BB5\u76F4\u63A5\u6838\u5BF9\u3002\u65E7\u7ED3\u679C\u5728\u65B0\u7EC8\u5BA1\u6210\u529F\u524D\u4FDD\u7559\u3002">\u9010\u6BB5\u91CD\u8BFB\u672A\u786E\u8BA4\u8D44\u6599</button>` : ""}
-  ${sync?.card.manifest?.jobs ? '<button data-do="recoverRead" class="at-rescue" hidden></button>' : ""}
-  ${sync?.card.manifest?.jobs ? jobPanel : ""}
-  ${sync ? syncPanel : ""}
-  ${sync?.card.manifest?.jobs ? '<button data-do="fixProof" hidden></button>' : ""}
-  <details class="at-config"><summary>\u8865\u5BA1\u4E0E\u91CD\u8BD5</summary>
-  <div class="at-recover">
-    <button data-do="reviewOnly" data-hint="\u53EA\u53D1\u5DF2\u6709\u63D0\u53D6\u7ED3\u679C\u3001\u5C1A\u672A\u7EC8\u5BA1\u7684\u7247\u6BB5\u3002\u4E0D\u91CD\u65B0\u63D0\u53D6\uFF0C\u4E5F\u4E0D\u8865\u67E5\u3002">\u4EC5\u8865\u505A\u7EC8\u5BA1</button>
-    <button data-do="auditFailed" data-hint="\u53EA\u8865\u5BA1\u7EC8\u5BA1\u5931\u8D25\u4E14\u5DF2\u6709\u63D0\u53D6\u7ED3\u679C\u7684\u7247\u6BB5\u3002\u5C0F\u7EC4\u5355\u72EC\u9001\u5BA1\uFF0C\u4E0D\u91CD\u63D0\u3001\u4E0D\u8865\u67E5\u3001\u4E0D\u5408\u5E76\u3002\u4F1A\u5728\u53D1\u9001\u524D\u663E\u793A\u9884\u8BA1\u8BF7\u6C42\u6570\u3002">\u53EA\u8865\u5931\u8D25\u7EC8\u5BA1</button>
-    <button data-do="failedOnly" data-hint="\u53EA\u91CD\u8BD5\u7CBE\u8BFB\u8303\u56F4\u5185\u5931\u8D25\u7684\u7247\u6BB5\u3002\u5DF2\u6709\u63D0\u53D6\u7ED3\u679C\u7684\u76F4\u63A5\u8865\u5BA1\u3002\u672A\u5F00\u59CB\u6216\u5DF2\u6709\u6838\u5BF9\u610F\u89C1\u7684\u4E0D\u4F1A\u91CD\u8DD1\u3002">\u4EC5\u91CD\u8BD5\u5931\u8D25\u7247\u6BB5</button>
-  </div>
-  <small id="at-recovery"></small>
-  <button data-do="clear">\u6E05\u9664\u6B64\u5361\u89E3\u6790\u7F13\u5B58</button></details></section>
-  <section id="at-apply"><h3>\u5199\u5165\u4E0E\u5E94\u7528</h3>
+    <div id="at-range" hidden>
+      <small>\u672C\u673A\u6309\u539F\u6587\u65F6\u95F4\u6574\u7406\u7B80\u7EBF\uFF0C\u8DE8\u671F\u7247\u6BB5\u547D\u4E2D\u4EFB\u4E00\u65E5\u671F\u5C31\u6574\u6BB5\u7CBE\u8BFB\u3002\u4E0B\u65B9\u53EF\u53E6\u9009 AI \u7C97\u8BFB\u3002</small>
+      <label>\u6309\u539F\u6587\u9009\u65F6\u6BB5<select id="at-period"></select></label>
+      <button data-do="period">\u52A0\u5165\u7CBE\u8BFB\u8303\u56F4</button>
+      <details><summary>\u81EA\u5B9A\u8D77\u6B62\u8303\u56F4</summary>
+        <label>\u65F6\u95F4\u7C7B\u578B<select id="at-axis">${Object.entries(axes).filter(([a]) => a !== "unknown").map(([a, t2]) => opt(a, t2)).join("")}</select></label>
+        <label>\u5F00\u59CB<input id="at-start" placeholder="2020-08-01"></label><label>\u7ED3\u675F \xB7 \u53EF\u7559\u7A7A<input id="at-end" placeholder="2020-08-31"></label>
+        <button data-do="custom">\u52A0\u5165\u81EA\u5B9A\u8303\u56F4</button>
+      </details>
+      <div id="at-ranges"></div>
+      <label class="at-tick"><input id="at-uncertain" type="checkbox">\u8865\u67E5\u540C\u671F\u53EA\u5199\u6708\u65E5\u7684\u7EBF\u7D22</label>
+      <label class="at-tick"><input id="at-important" type="checkbox">\u4E00\u8D77\u7CBE\u8BFB\u65E0\u65E5\u671F\u7684\u5E38\u9A7B\u4E0E\u5173\u952E\u8BBE\u5B9A</label>
+      <label class="at-tick"><input id="at-linked" type="checkbox">\u5E26\u4E0A\u539F\u6587\u76F4\u63A5\u63D0\u53CA\u7684\u65E0\u65E5\u671F\u8D44\u6599</label>
+      <label class="at-tick"><input id="at-brief" type="checkbox" checked>\u6210\u54C1\u9644\u5E26\u8303\u56F4\u5916\u7B80\u7EBF\u77ED\u6458</label>
+      <div id="at-map" class="ws-audit"></div>
+      <div class="ws-pair"><button data-do="outside">\u67E5\u770B\u7B80\u7565\u65F6\u95F4\u7EBF</button><button data-do="unknown">\u67E5\u770B\u672A\u5B9A\u65F6\u95F4</button></div>
+      <div id="at-scout" class="ws-audit">
+        <strong>AI \u7C97\u8BFB\u672A\u5B9A\u8D44\u6599 \xB7 \u53EF\u9009</strong>
+        <small>\u53EA\u67E5\u5C1A\u672A\u8FDB\u5165\u7CBE\u8BFB\u7684\u65E0\u65E5\u671F\u8D44\u6599\uFF0C\u7ED3\u5408\u4E66\u5185\u5267\u60C5\u77ED\u6458\u63A8\u6D4B\u5173\u8054\u3002\u5EFA\u8BAE\u4EC5\u4F9B\u6838\u5BF9\uFF0C\u91C7\u7EB3\u540E\u624D\u52A0\u5165\u7CBE\u8BFB\u3002</small>
+        ${limits(true)}
+        ${selectModel("\u7C97\u8BFB\u6A21\u578B", "scout-model")}
+        <button data-do="scout">\u5F00\u59CB AI \u7C97\u8BFB</button>
+        <div class="ws-pair"><button data-do="suggest">\u67E5\u770B\u7CBE\u8BFB\u5EFA\u8BAE</button><button data-do="doubt">\u67E5\u770B\u5B58\u7591\u8D44\u6599</button></div>
+        <button data-do="core">\u6838\u5BF9\u672A\u5165\u9009\u7684\u5173\u952E\u8D44\u6599</button>
+        <button data-do="adopt" class="ws-primary">\u91C7\u7EB3\u7CBE\u8BFB\u5EFA\u8BAE</button>
+      </div>
+    </div>
+    <div class="at-models">
+      ${selectModel("\u63D0\u53D6\u6A21\u578B", "model")}
+      ${selectModel("\u72EC\u7ACB\u7EC8\u5BA1\u6A21\u578B", "review")}
+      <button id="at-fast" data-do="fast" data-hint="\u4E34\u65F6\u542F\u7528\u672C\u8F6E\u63D0\u901F/\u5168\u901F\u914D\u7F6E\uFF0C\u76F4\u63A5\u4F7F\u7528\u5F53\u524D\u6240\u9009\u63D0\u53D6\u4E0E\u7EC8\u5BA1\u6A21\u578B\uFF08\u4E0D\u4F1A\u5207\u6362\u6A21\u578B\uFF09\u3002\u6309\u8D39\u7528\u6682\u505C\u7EBF\u5206\u7EA7\u8BBE\u5B9A\u6709\u754C\u5E76\u53D1\u4E0E RPM \u9650\u901F\uFF08\u672A\u8BBE\u4E0A\u9650\u6309 12 \u8DEF / 120 RPM \u5B89\u5168\u5E76\u53D1\uFF0C\u6700\u9AD8\u5C01\u9876 32 \u8DEF / 300 RPM\uFF09\uFF1B\u4E0D\u4F1A\u6539\u52A8\u5DF2\u4FDD\u5B58\u7684\u6A21\u578B\u548C\u8BBE\u7F6E\u3002">\u4E34\u65F6\u5168\u901F\u6A21\u5F0F\uFF08\u4F7F\u7528\u5F53\u524D\u6240\u9009\u6A21\u578B\uFF09</button>
+      <small id="at-speed"></small>
+    </div>
+  </section>
+  <section id="at-execute" class="at-step-card">
+    <div class="at-step-head"><span class="at-step-num">2</span><div><h3>\u6267\u884C\u4E0E\u5BB9\u9519</h3><small>\u6838\u5BF9\u8D39\u7528\u4F30\u7B97\u540E\u542F\u52A8\uFF1B\u6709\u5931\u8D25\u7247\u6BB5\u65F6\u53EF\u5355\u72EC\u91CD\u8DD1</small></div></div>
+    <button class="ws-primary at-btn-main" data-do="run">\u5F00\u59CB\u89E3\u6790\u5E76\u7EC8\u5BA1</button>
+    <div id="at-fail-callout" hidden></div>
+    <div id="at-estimate" class="ws-audit"></div>
+    ${sync?.card.manifest?.jobs ? `<button data-do="refreshRead" data-hint="\u9010\u6BB5\u91CD\u65B0\u63D0\u53D6\u672A\u786E\u8BA4\u7684\u65E7\u7ED3\u679C\uFF0C\u5DF2\u6709\u7684\u5F85\u7EC8\u5BA1\u7247\u6BB5\u76F4\u63A5\u6838\u5BF9\u3002\u65E7\u7ED3\u679C\u5728\u65B0\u7EC8\u5BA1\u6210\u529F\u524D\u4FDD\u7559\u3002">\u9010\u6BB5\u91CD\u8BFB\u672A\u786E\u8BA4\u8D44\u6599</button>` : ""}
+    ${sync?.card.manifest?.jobs ? '<button data-do="recoverRead" class="at-rescue" hidden></button>' : ""}
+    ${sync?.card.manifest?.jobs ? jobPanel : ""}
+    ${sync ? syncPanel : ""}
+    ${sync?.card.manifest?.jobs ? '<button data-do="fixProof" hidden></button>' : ""}
+  </section>
+  <section id="at-apply" class="at-step-card">
+    <div class="at-step-head"><span class="at-step-num">4</span><div><h3>\u5E94\u7528\u4E0E\u5165\u5E93</h3><small>\u5BA1\u6838\u5B8C\u6BD5\u540E\u7F16\u6392\u539F\u4F5C\u7EBF\u3001\u4FDD\u5B58\u5230\u6570\u636E\u5E93\u6216\u5BFC\u51FA\u8349\u7A3F</small></div></div>
     <small>\u8D44\u6599\u5E93\u4FDD\u5B58\u5DF2\u6838\u5BF9\u7684\u7248\u672C\u3002\u672C\u5C40\u539F\u4F5C\u7EBF\u5355\u72EC\u786E\u8BA4\uFF0C\u4E0D\u4F1A\u6539\u53D8\u5DF2\u53D1\u751F\u7684\u5267\u60C5\u3002</small>
     ${sync?.card.manifest?.jobs ? `<label>\u539F\u4F5C\u5267\u60C5\u600E\u4E48\u63A8\u8FDB<select id="at-story-mode" ${host2.getCampaign() ? "" : "disabled"}>
       <option value="calendar">\u6309\u65E5\u671F \xB7 \u8DDF\u968F\u672C\u5C40\u65F6\u95F4</option>
@@ -73942,23 +77883,48 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     <small>${host2.getCampaign() ? "\u987A\u4F4D\u9002\u5408\u6CA1\u5199\u65E5\u671F\u7684\u4E3B\u7EBF\u3002\u660E\u793A\u65E5\u671F\u4ECD\u6309\u65E5\u5386\u8D70\uFF0C\u79BB\u5F00\u4E3B\u7EBF\u4E0D\u4F1A\u81EA\u52A8\u8DF3\u7AE0\u3002\u53EF\u5728\u7F16\u6392\u9884\u89C8\u91CC\u9009\u8D77\u70B9\uFF0C\u786E\u8BA4\u540E\u53EA\u5BF9\u672C\u5C40\u751F\u6548\u3002" : "\u72EC\u7ACB\u8349\u7A3F\u53EA\u4FDD\u5B58\u65E5\u5386\u65F6\u95F4\u3002\u5728\u804A\u5929\u91CC\u542F\u7528\u4E16\u754C\u7EC7\u673A\u540E\uFF0C\u53EF\u7528\u539F\u4F5C\u7EBF\u7F16\u6392\u9009\u62E9\u987A\u4F4D\u548C\u8D77\u70B9\u3002"}</small>` : ""}
     <button class="ws-primary" data-do="sequence" title="\u6309\u5168\u4E66\u76EE\u5F55\u68B3\u7406\u65F6\u95F4\u548C\u524D\u56E0\uFF0C\u67E5\u770B\u53CA\u4FEE\u6539\u8349\u7A3F\u540E\u518D\u5E94\u7528\u3002">AI \u7F16\u6392\u539F\u4F5C\u7EBF</button>
     <button data-do="original">\u624B\u9009\u539F\u4F5C\u65F6\u95F4\u7EBF</button>
-    <button data-do="partialDraft" hidden>\u53EA\u7528\u5DF2\u786E\u8BA4\u7247\u6BB5\u751F\u6210\u8349\u7A3F</button>
-    <button data-do="partialSave" hidden>\u53EA\u4FDD\u5B58\u5DF2\u786E\u8BA4\u7247\u6BB5\u5230\u8D44\u6599\u5E93</button>
-    <button data-do="save">\u4FDD\u5B58\u5230\u6570\u636E\u5E93</button><button data-do="draft">\u751F\u6210\u4E16\u754C\u7EBF\u8349\u7A3F</button>
-    <button data-do="read">\u8F7D\u5165\u8D44\u6599\u5E93</button>
+    <button data-do="partialSave" hidden>\u4EC5\u4FDD\u5B58\u5DF2\u786E\u8BA4\u7247\u6BB5\u5230 SQL \u6570\u636E\u5E93</button>
+    <button data-do="partialDraft" hidden>\u4EC5\u7528\u5DF2\u786E\u8BA4\u7247\u6BB5\u751F\u6210\u8349\u7A3F</button>
+    <button class="${sync?.card.manifest?.jobs ? "at-accent-btn" : "ws-primary"}" data-do="save">\u4FDD\u5B58\u5230 SQL \u6570\u636E\u5E93</button>
+    <button data-do="draft">\u751F\u6210\u4E16\u754C\u7EBF\u8349\u7A3F</button>
+    <button data-do="read">\u8F7D\u5165\u5DF2\u6709\u8D44\u6599\u5E93</button>
+  </section>
+  <section id="at-advanced" class="at-step-card at-step-advanced">
+    <div class="at-step-head"><span class="at-step-num">5</span><div><h3>\u9AD8\u7EA7\u8BBE\u7F6E\uFF08\u901A\u5E38\u4FDD\u6301\u9ED8\u8BA4\u5373\u53EF\uFF09</h3><small>\u6309\u9700\u8C03\u6574\u5206\u7EC4\u5E76\u53D1\u3001\u4E13\u9879\u6A21\u578B\u3001\u9650\u901F\u7B56\u7565\u6216\u6E05\u7406\u7F13\u5B58</small></div></div>
+    <details class="at-config"><summary>\u5206\u7EC4\u3001\u5E76\u53D1\u3001\u8F93\u51FA\u4E0E\u9650\u901F</summary>
+      <label>\u6BCF\u7EC4\u5904\u7406\u91CF<select id="at-size">
+      <option value="quality" selected>\u9010\u6BB5\u7CBE\u8BFB \xB7 \u6BCF\u6B21 1 \u6BB5</option><option value="small">\u5C0F\u7EC4 \xB7 \u6700\u591A 5 \u6BB5</option><option value="balanced">\u5747\u8861 \xB7 \u6700\u591A 14 \u6BB5</option><option value="wide">\u5927\u7EC4 \xB7 \u6700\u591A 20 \u6BB5</option></select></label>
+      <small>\u5355\u6BB5\u6700\u591A 7600 \u5B57\u7B26\u3002\u4E0D\u540C\u89E3\u9501\u6761\u4EF6\u5206\u5F00\u8BFB\uFF0C\u65E7\u5206\u6BB5\u6CBF\u7528\u7F13\u5B58\u3002</small>
+      ${limits()}
+      ${safeguards}
+    </details>
+    <details class="at-config"><summary>\u4E13\u9879\u6A21\u578B\u3001\u5DE5\u5177\u4E0E\u504F\u597D</summary>
+      ${preferencePanel}
+      <details><summary>\u6309\u4E13\u9879\u6307\u5B9A\u6A21\u578B</summary>${lanes.map((l, i) => selectModel(l, "lane" + i, true)).join("")}</details>
+      ${channelPanel}
+    </details>
+    <details class="at-config"><summary>\u8865\u5BA1\u3001\u91CD\u8BD5\u4E0E\u6E05\u9664\u7F13\u5B58</summary>
+      <div class="at-recover">
+        <button data-do="reviewOnly" data-hint="\u53EA\u53D1\u5DF2\u6709\u63D0\u53D6\u7ED3\u679C\u3001\u5C1A\u672A\u7EC8\u5BA1\u7684\u7247\u6BB5\u3002\u4E0D\u91CD\u65B0\u63D0\u53D6\uFF0C\u4E5F\u4E0D\u8865\u67E5\u3002">\u4EC5\u8865\u505A\u7EC8\u5BA1</button>
+        <button data-do="auditFailed" data-hint="\u53EA\u8865\u5BA1\u7EC8\u5BA1\u5931\u8D25\u4E14\u5DF2\u6709\u63D0\u53D6\u7ED3\u679C\u7684\u7247\u6BB5\u3002\u5C0F\u7EC4\u5355\u72EC\u9001\u5BA1\uFF0C\u4E0D\u91CD\u63D0\u3001\u4E0D\u8865\u67E5\u3001\u4E0D\u5408\u5E76\u3002\u4F1A\u5728\u53D1\u9001\u524D\u663E\u793A\u9884\u8BA1\u8BF7\u6C42\u6570\u3002">\u53EA\u8865\u5931\u8D25\u7EC8\u5BA1</button>
+        <button data-do="failedOnly" data-hint="\u53EA\u91CD\u8BD5\u7CBE\u8BFB\u8303\u56F4\u5185\u5931\u8D25\u7684\u7247\u6BB5\u3002\u5DF2\u6709\u63D0\u53D6\u7ED3\u679C\u7684\u76F4\u63A5\u8865\u5BA1\u3002\u672A\u5F00\u59CB\u6216\u5DF2\u6709\u6838\u5BF9\u610F\u89C1\u7684\u4E0D\u4F1A\u91CD\u8DD1\u3002">\u4EC5\u91CD\u8BD5\u5931\u8D25\u7247\u6BB5</button>
+      </div>
+      <small id="at-recovery"></small>
+      <button class="ws-danger" data-do="clear">\u6E05\u9664\u672C\u5361\u89E3\u6790\u7F13\u5B58</button>
+    </details>
   </section></section>
   <section class="ws-timeline">
-  <div class="ws-row"><h3 id="at-heading">\u89E3\u6790\u7ED3\u679C</h3><button data-do="bulk">\u786E\u8BA4\u65E0\u7591\u70B9\u7247\u6BB5</button><button data-do="bulkAuto" class="ws-primary" data-hint="\u4E00\u6B21\u901A\u8FC7\u5168\u90E8\u5DF2\u7EC8\u5BA1\u4E14\u6709\u6709\u6548\u8D44\u6599\u7684\u7247\u6BB5\uFF1A\u4FDD\u7559\u5E26\u6DA6\u8272\u63D0\u793A\u6216\u540C\u540D\u63D0\u9192\u7684\u7247\u6BB5\uFF0C\u81EA\u52A8\u6392\u9664\u7EAF\u6307\u4EE4\u7A7A\u6BB5\u548C\u5C11\u6570\u7F3A\u5F15\u6587/\u7F3A\u5FC5\u586B\u9879\u7684\u5355\u9879\uFF08\u53EF\u968F\u65F6\u6062\u590D\uFF09\uFF0C\u8DF3\u8FC7\u9501\u5B9A\u6761\u4EF6\u548C\u5931\u8D25\u7247\u6BB5\u3002">\u4E00\u952E\u901A\u8FC7\u5DF2\u7EC8\u5BA1</button></div>
-  <div class="ws-row"><input id="at-find" aria-label="\u641C\u7D22\u8D44\u6599" placeholder="\u641C\u7D22\u4EBA\u7269\u3001\u6761\u76EE\u6216\u539F\u6587"><select id="at-filter" aria-label="\u7B5B\u9009\u8D44\u6599">
+  <div class="ws-row at-timeline-head"><div class="at-step-inline"><span class="at-step-num">3</span><h3 id="at-heading">\u5BA1\u6838\u4E0E\u6279\u91CF</h3></div><div class="at-bulk-btns"><button data-do="bulk">\u786E\u8BA4\u65E0\u7591\u70B9\u7247\u6BB5</button><button data-do="bulkAuto" class="ws-primary" data-hint="\u4E00\u6B21\u901A\u8FC7\u5168\u90E8\u5DF2\u7EC8\u5BA1\u4E14\u65E0\u7EC8\u5BA1\u5F02\u8BAE\u7684\u6709\u6548\u7247\u6BB5\uFF1A\u5141\u8BB8\u540C\u540D\u63D0\u9192\u4E0E\u5386\u53F2\u7ED3\u679C\u81EA\u52A8\u8865\u5168\uFF0C\u81EA\u52A8\u6392\u9664\u65E0\u5F02\u8BAE\u7684\u7EAF\u6307\u4EE4\u7A7A\u6BB5\u548C\u5C11\u6570\u7F3A\u5F15\u6587/\u7F3A\u5FC5\u586B\u9879\u7684\u5355\u9879\uFF08\u53EF\u968F\u65F6\u6062\u590D\uFF09\uFF0C\u4E25\u683C\u8DF3\u8FC7\u542B AI \u7EC8\u5BA1\u5F02\u8BAE\u3001\u9501\u5B9A\u6761\u4EF6\u548C\u5931\u8D25\u7684\u7247\u6BB5\u3002">\u4E00\u952E\u901A\u8FC7\u5DF2\u7EC8\u5BA1</button></div></div>
+  <div class="ws-row at-search-row"><input id="at-find" type="search" aria-label="\u641C\u7D22\u8D44\u6599" placeholder="\u641C\u7D22\u4EBA\u7269\u3001\u6761\u76EE\u6216\u539F\u6587"><select id="at-filter" aria-label="\u7B5B\u9009\u8D44\u6599">
   <option value="">\u7CBE\u8BFB\u7247\u6BB5</option><option value="outside">\u7B80\u7565\u65F6\u95F4\u7EBF</option><option value="unknown">\u65F6\u95F4\u672A\u660E</option>
   <option value="suggest">AI \u5EFA\u8BAE\u7CBE\u8BFB</option><option value="doubt">AI \u5B58\u7591\u6216\u5931\u8D25</option><option value="core">\u672A\u5165\u9009\u7684\u5173\u952E\u8D44\u6599</option>
   <option value="read">\u5168\u90E8\u7C97\u8BFB\u7ED3\u679C</option><option value="pending">\u5F85\u7C97\u8BFB</option><option value="all">\u6574\u672C\u8D44\u6599</option>
   <option value="valid">\u53EF\u6279\u91CF\u901A\u8FC7</option><option value="invalid">\u5F15\u6587\u6216\u5FC5\u586B\u9879\u4E0D\u7B26</option><option value="removed">\u5DF2\u5220\u9664</option><option value="failed">\u5931\u8D25</option><option value="gated">\u6709\u89E3\u9501\u6761\u4EF6</option><option value="issue">\u9700\u8981\u6838\u5BF9</option><option value="todo">\u5C1A\u672A\u786E\u8BA4</option><option value="done">\u5DF2\u786E\u8BA4</option>${choices2()}</select></div>
   <small id="at-result"></small>
-  <div id="at-batch"><div class="at-batch-row"><button data-do="selectAll">\u5168\u9009</button><button data-do="reverse">\u53CD\u9009</button><button data-do="selectNone">\u6E05\u7A7A\u9009\u62E9</button><span id="at-picked" role="status"></span></div>
+  <div id="at-batch"><div class="at-batch-row"><button data-do="selectAll">\u5168\u9009\u7B5B\u9009\u7ED3\u679C</button><button data-do="reverse">\u53CD\u9009</button><button data-do="selectNone">\u6E05\u7A7A\u9009\u62E9</button><span id="at-picked" role="status"></span></div>
   <div class="at-batch-row" id="at-batch-actions" hidden>
-  <button data-do="acceptMany" class="ws-primary">\u6279\u91CF\u901A\u8FC7</button><button data-do="writeMany">\u6279\u91CF\u5199\u5165</button>
-  <button data-do="deleteMany">\u6279\u91CF\u5220\u9664</button><button data-do="restoreMany" hidden>\u6062\u590D\u9009\u4E2D</button></div></div>
+  <button data-do="acceptMany" class="ws-primary">\u6279\u91CF\u901A\u8FC7\u6240\u9009</button><button data-do="writeMany">\u6279\u91CF\u5199\u5165\u6570\u636E\u5E93</button>
+  <button data-do="restoreMany" hidden>\u6062\u590D\u6240\u9009\u7247\u6BB5</button><button data-do="deleteMany" class="ws-danger">\u6279\u91CF\u5220\u9664\u6240\u9009</button></div></div>
   <div id="at-list"></div>
   <div class="ws-row at-pages"><button data-do="prev">\u4E0A\u4E00\u9875</button><small id="at-page"></small><button data-do="next">\u4E0B\u4E00\u9875</button></div>
   </section><section class="ws-edit"></section></main>
@@ -73970,10 +77936,11 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
   const find = (sel) => dialog.querySelector(sel);
   const value = (name4) => find("#at-" + name4).value;
   const btn7 = (name4) => find('[data-do="' + name4 + '"]');
-  const layer = find(".ws-layer"), editor = find(".ws-edit"), list2 = find("#at-list"), bar = find("footer progress");
+  const layer = find(".ws-layer"), editor = find(".ws-edit"), list2 = find("#at-list"), bar = find("footer progress"), errBanner = find("#at-error-banner");
   const config = options(dialog);
   const preset = atlasPreferences(dialog, set.card, channels, prefs?.size);
   help(dialog);
+  attachInlineValidation(dialog);
   let scan, units = [], index = crossIndex([], cache), page = 0, selected;
   let outline = readOutline([]), groups3 = periods(outline), reasons = /* @__PURE__ */ new Map(), brief = overviewRows([], outline, reasons, cache);
   let origin;
@@ -74045,36 +78012,129 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     if (n === 0) find(".ws-input").scrollTop = 0;
     else if (n === 1) find(".ws-timeline").scrollTop = 0;
   }
+  function clearErrorBanner() {
+    errBanner.hidden = true;
+    errBanner.replaceChildren();
+  }
+  function showErrorBanner(err, titlePrefix = "\u64CD\u4F5C\u5931\u8D25", extraActions = []) {
+    const fe = classifyError(err);
+    const listActions = [...extraActions];
+    if (!listActions.length && fe.actionHint === "check_model") {
+      listActions.push({ label: "\u53BB\u7B2C 1 \u6B65\u68C0\u67E5\u6A21\u578B", attr: 'data-do="gotoStep1"', primary: true });
+    }
+    listActions.push({ label: "\u5173\u95ED\u63D0\u793A", attr: 'data-do="dismissError"' });
+    errBanner.innerHTML = renderErrorCard(err, { titlePrefix, actions: listActions, compact: true });
+    errBanner.hidden = false;
+  }
+  function formatFooterError(err) {
+    const raw2 = clean(err?.message || String(err || "\u64CD\u4F5C\u5931\u8D25")).trim();
+    const fe = classifyError(err);
+    const looksTechnical = /^[\[{]|HTTP\s*[45]\d\d|failed to fetch|networkerror|timeout|timed out|ECONN|ETIMEDOUT|rate[\s_-]*limit|too many requests|insufficient[_\s-]*(?:quota|balance)|invalid[_\s-]*api[_\s-]*key|unauthorized|bad gateway|service unavailable/i.test(raw2);
+    if (looksTechnical && fe.kind !== "generic" && fe.kind !== "validation") return fe.title + " \xB7 " + fe.reason.replace(/。$/, "") + "\uFF08\u8BE6\u60C5\u89C1\u4E0A\u65B9\u63D0\u793A\u5361\uFF09";
+    return raw2.length > 150 ? raw2.slice(0, 150) + "\u2026" : raw2;
+  }
+  function friendlyStageSummary(rawMsg) {
+    const fe = classifyError(rawMsg);
+    if (fe.kind !== "generic" && fe.kind !== "validation") return fe.title + "\uFF08\u8BE6\u60C5\u89C1\u4E0A\u65B9\u62A5\u9519\u5361\uFF09";
+    return clean(rawMsg).replace(/[。！]+$/, "");
+  }
+  function validateEditorEntry(el, u, fullCheck = false) {
+    const excluded = !!el.querySelector("[data-key=exclude]")?.checked;
+    if (excluded) {
+      clearFieldErrors(el);
+      return { ok: true };
+    }
+    let firstBad;
+    const mark2 = (node, msg) => {
+      if (!node) return;
+      setFieldError(node, msg);
+      if (msg && !firstBad) firstBad = node;
+    };
+    const nameEl = el.querySelector("[data-key=name]");
+    const textEl = el.querySelector("[data-key=text]");
+    const quoteEl = el.querySelector("[data-key=quote]");
+    const nameVal = (nameEl?.value || "").trim();
+    const textVal = (textEl?.value || "").trim();
+    const quoteVal = (quoteEl?.value || "").trim();
+    mark2(nameEl, nameVal ? "" : "\u8BF7\u586B\u5199\u540D\u79F0\u6216\u6807\u9898\uFF08\u5FC5\u586B\uFF09\u3002");
+    mark2(textEl, textVal ? "" : "\u8BF7\u586B\u5199\u5177\u4F53\u5185\u5BB9\uFF0C\u8BF4\u660E\u4EBA\u7269\u3001\u8BBE\u5B9A\u6216\u4E8B\u4EF6\u7ECF\u8FC7\uFF08\u5FC5\u586B\uFF09\u3002");
+    if (!quoteVal) {
+      mark2(quoteEl, "\u8BF7\u4ECE\u4E0A\u65B9\u539F\u6587\u590D\u5236\u8FDE\u7EED\u7247\u6BB5\u4F5C\u4E3A\u9010\u5B57\u5F15\u6587\uFF08\u5FC5\u586B\uFF09\u3002");
+    } else if (quoteVal.length > 120) {
+      mark2(quoteEl, "\u9010\u5B57\u5F15\u6587\u4E0D\u80FD\u8D85\u8FC7 120 \u5B57\uFF0C\u8BF7\u7CBE\u7B80\u4E3A\u6700\u5173\u952E\u7684\u539F\u53E5\u3002");
+    } else {
+      const probe = problems(item2({ kind: "person", name: nameVal || "\u5360\u4F4D", text: textVal || "\u5360\u4F4D", quote: quoteVal }), u);
+      const quoteBad = probe.find((p) => /引文/.test(p));
+      mark2(quoteEl, quoteBad ? "\u9010\u5B57\u5F15\u6587\u987B\u4E0E\u4E0A\u65B9\u539F\u6587\u9010\u5B57\u4E00\u81F4\uFF0C\u8BF7\u76F4\u63A5\u4ECE\u539F\u6587\u590D\u5236\u3002" : "");
+    }
+    if (fullCheck) {
+      const raw2 = {};
+      for (const f of el.querySelectorAll("[data-key]")) {
+        const k = f.dataset.key;
+        raw2[k] = k === "day" ? f.value.trim() ? Number(f.value) : null : k === "keys" || k === "people" ? names2(f.value) : f.value;
+      }
+      const r = item2(raw2), allIssues = problems(r, u);
+      const dayEl = el.querySelector("[data-key=day]");
+      const timeEl = el.querySelector("[data-key=time]");
+      const resultEl = el.querySelector("[data-key=result]");
+      const dayMsg = allIssues.find((p) => /相对日|天数|整数/.test(p)) || "";
+      const timeMsg = allIssues.find((p) => /时间|HH:MM/.test(p)) || "";
+      const resultMsg = allIssues.find((p) => /结果/.test(p)) || "";
+      mark2(dayEl, dayMsg);
+      mark2(timeEl, timeMsg);
+      mark2(resultEl, resultMsg);
+    }
+    return { ok: !firstBad, firstBad };
+  }
   function step2(where) {
     pane(0);
-    const box = find(".ws-input"), target = find(where === "run" ? "#at-execute" : "#at-apply");
+    const box = find(".ws-input"), target = find(where === "run" ? "#at-execute" : where === "advanced" ? "#at-advanced" : "#at-apply");
+    if (where === "advanced") {
+      const configs = [...target.querySelectorAll(":scope > details.at-config")];
+      if (configs.length && !configs.some((d) => d.open)) configs[0].open = true;
+    }
     box.scrollTop += target.getBoundingClientRect().top - box.getBoundingClientRect().top - 12;
     dialog.querySelectorAll("nav button").forEach((el) => el.setAttribute("aria-pressed", String(el.dataset.step === where)));
   }
+  const selectedModelLabel = (k) => {
+    const el = find("#at-" + k);
+    const v = el?.value || "";
+    return modelChoices().find((o) => o.id === v)?.label || el?.selectedOptions?.[0]?.textContent?.trim() || "\u672A\u9009\u62E9";
+  };
+  const currentModelSummary = () => {
+    const em = selectedModelLabel("model"), rm = selectedModelLabel("review");
+    return em === rm ? `\u63D0\u53D6/\u7EC8\u5BA1\u300C${em}\u300D` : `\u63D0\u53D6\u300C${em}\u300D / \u7EC8\u5BA1\u300C${rm}\u300D`;
+  };
   function fast() {
     tick2("pref-scope").value = "once";
     preset.changeScope();
+    const fastPlan = computeFastModePlan({
+      usdLimit: Number(value("usd")),
+      extractModel: selectedModelLabel("model"),
+      reviewModel: selectedModelLabel("review")
+    });
+    const conc = fastPlan.concurrency;
     for (const [id2, v] of Object.entries({
       size: "quality",
-      parallel: 2500,
-      audit: 2500,
-      workers: 2500,
+      parallel: conc,
+      audit: conc,
+      workers: conc,
       merge: 1,
       reviewChars: 128e3,
       output: 0,
       reviewOutput: 0,
-      rpm: 0,
+      rpm: fastPlan.rpm,
       calls: 0,
       retries: 3,
       timeout: Math.max(600, Number(value("timeout")) || 0)
     })) tick2(id2).value = String(v);
     for (const id2 of ["limitAll", "roundAll", "fill", "split"]) tick2(id2).checked = true;
     tick2("limit").disabled = tick2("round").disabled = true;
-    const noCap = !(Number(value("usd")) > 0);
+    clearFieldErrors(find("#at-advanced"));
     schedule();
     coverage();
     step2("run");
-    status2("\u5DF2\u4E34\u65F6\u5F00\u542F\u5168\u901F\u7CBE\u8BFB\uFF0C\u4ECD\u4F7F\u7528\u5DF2\u9009\u6A21\u578B\u3002\u8BF7\u786E\u8BA4\u8BF7\u6C42\u91CF\u540E\u542F\u52A8\u3002" + (noCap ? " \u63D0\u793A\uFF1A\u5F53\u524D\u8D39\u7528\u6682\u505C\u7EBF\u4E3A 0\uFF0C\u5EFA\u8BAE\u5148\u5728\u300C\u8D39\u7528\u3001\u91CD\u8BD5\u4E0E\u9650\u901F\u300D\u4E2D\u586B\u5199\u8D39\u7528\u4E0A\u9650\u3002" : ""));
+    status2(fastPlan.statusMessage, fastPlan.cappedByNoUsdLimit);
   }
   function ask(title3, message, label5, fn) {
     action3 = fn;
@@ -74111,7 +78171,13 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
       lock2();
       await fn();
     } catch (e) {
-      status2(ac?.signal.aborted ? "\u5DF2\u505C\u6B62 \xB7 \u5DF2\u5B8C\u6210\u7684\u8FDB\u5EA6\u4FDD\u7559\uFF0C\u53EF\u7EE7\u7EED\u89E3\u6790\u3002" : clean(e?.message || "\u64CD\u4F5C\u5931\u8D25"), true);
+      if (ac?.signal.aborted) {
+        clearErrorBanner();
+        status2("\u5DF2\u505C\u6B62 \xB7 \u5DF2\u5B8C\u6210\u7684\u8FDB\u5EA6\u4FDD\u7559\uFF0C\u53EF\u7EE7\u7EED\u89E3\u6790\u3002", true);
+      } else {
+        showErrorBanner(e, "\u64CD\u4F5C\u672A\u80FD\u5B8C\u6210");
+        status2(formatFooterError(e), true);
+      }
     } finally {
       const ran = task.running;
       if (sync) await sync.end();
@@ -74140,7 +78206,14 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     const merge = config.merge(), total = requestCount(pending2, merge), current = pending2.slice(0, config.limit("limit")), now = requestCount(current, merge);
     const fresh2 = current.filter((b) => !b.reviewOnly).length;
     find("#at-cost").textContent = "\u5269\u4F59\u7EA6 " + total + " \u6B21\u8BF7\u6C42 \xB7 \u672C\u8F6E " + current.length + " \u7EC4\n\u63D0\u53D6 " + fresh2 + " \u6B21 + \u7EC8\u5BA1\u7EA6 " + (now - fresh2) + " \u6279\uFF0C\u9884\u8BA1 " + now + " \u6B21\u3002\u6309\u6BCF\u6279\u88C5\u6EE1\u4F30\u7B97\uFF0C\u957F\u8D44\u6599\u3001\u62C6\u5206\u548C\u91CD\u8BD5\u4F1A\u589E\u52A0\u6B21\u6570\u3002" + (tick2("fill").checked ? "\u7F3A\u5931\u5267\u60C5\u3001\u957F\u6BB5\u65E0\u7ED3\u679C\u548C\u5199\u6EE1\u540E\u7684\u8865\u67E5\u53E6\u8BA1\u3002" : "") + (pending2.some((b) => b.units.some((u) => errors2.has(u.hash))) ? "\u5931\u8D25\u7247\u6BB5\u4F1A\u6539\u7528\u5C0F\u7EC4\u3002" : "");
-    find("#at-speed").textContent = preset.label() + " \xB7 " + find("#at-size").selectedOptions?.[0]?.textContent + " \xB7 \u63D0\u53D6 " + value("parallel") + " \u8DEF \xB7 \u7EC8\u5BA1 " + value("audit") + " \u8DEF";
+    const speedEl = find("#at-speed");
+    const curUsd = Number(value("usd"));
+    const curParallel = Number(value("parallel")) || 0;
+    const curAudit = Number(value("audit")) || 0;
+    const curRpm = Number(value("rpm")) || 0;
+    const speedBase = preset.label() + " \xB7 " + (find("#at-size").selectedOptions?.[0]?.textContent || "") + " \xB7 \u63D0\u53D6 " + value("parallel") + " \u8DEF \xB7 \u7EC8\u5BA1 " + value("audit") + " \u8DEF" + (curRpm > 0 ? " \xB7 \u9650\u901F " + curRpm + " \u6B21/\u5206" : "");
+    const protectNotice = describeFastProtectionNotice({ usdLimit: curUsd, parallel: curParallel, audit: curAudit, isOnceScope: preset.label() === "\u4EC5\u672C\u8F6E" });
+    speedEl.innerHTML = `<span>${esc19(speedBase)}</span> \xB7 <strong class="at-model-badge">\u5F53\u524D\u6A21\u578B\uFF1A${esc19(currentModelSummary())}</strong>` + (protectNotice ? ` <span class="ws-error">${esc19(protectNotice)}</span>` : "");
     find("#at-estimate").textContent = (current.length ? "\u5E38\u89C4\u7EED\u8DD1 \xB7 " + find("#at-cost").textContent : "\u5E38\u89C4\u89E3\u6790\u5DF2\u5B8C\u6210\u3002\u53EF\u4EE5\u5BA1\u6838\u7ED3\u679C\u6216\u5E94\u7528\u5230\u672C\u5C40\u3002") + (job ? "\n\u91CD\u8BFB\u53E6\u8BA1 \xB7 \u6700\u591A " + Math.min(units.filter(refreshable).length, config.limit("limit")) + " \u6BB5\u3002\u672A\u786E\u8BA4\u7684\u65E7\u7ED3\u679C\u4F1A\u91CD\u65B0\u63D0\u53D6\u3002" : "");
     return pending2;
   }
@@ -74154,7 +78227,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     tick2("linked").checked = focus2.linked;
     tick2("important").checked = focus2.important;
     tick2("uncertain").checked = focus2.uncertain;
-    find("#at-ranges").innerHTML = focus2.ranges.map((r, i) => `<button data-drop="${i}">${esc16(formatRange(r))}\u3000\xD7</button>`).join("") + (focus2.pins.length ? `<button data-do="unpin">\u53D6\u6D88\u624B\u52A8\u6307\u5B9A\u7684 ${focus2.pins.length} \u6BB5</button>` : "") + (focus2.adopted?.length ? `<button data-do="unadopt">\u53D6\u6D88\u91C7\u7EB3\u7684 ${focus2.adopted.length} \u6BB5</button>` : "");
+    find("#at-ranges").innerHTML = focus2.ranges.map((r, i) => `<button data-drop="${i}">${esc19(formatRange(r))}\u3000\xD7</button>`).join("") + (focus2.pins.length ? `<button data-do="unpin">\u53D6\u6D88\u624B\u52A8\u6307\u5B9A\u7684 ${focus2.pins.length} \u6BB5</button>` : "") + (focus2.adopted?.length ? `<button data-do="unadopt">\u53D6\u6D88\u91C7\u7EB3\u7684 ${focus2.adopted.length} \u6BB5</button>` : "");
     const counts = /* @__PURE__ */ new Map();
     for (const v of reasons.values()) counts.set(v, (counts.get(v) || 0) + 1);
     const unknown = all.filter((u) => !outline.get(u.hash)?.length && !inside(u) && !cache[u.hash]?.omitted).length;
@@ -74214,14 +78287,14 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
   }
   function annotations(u) {
     const h = note2(u), c = pool?.get(u.hash);
-    if (!h || !c) return scoutErrors.has(u.hash) ? `<div class="ws-error">\u7C97\u8BFB\u5931\u8D25 \xB7 ${esc16(scoutErrors.get(u.hash))}</div>` : "";
-    return `<div class="ws-audit"><strong>${esc16(summary(u))}</strong>
-      <span>${esc16(h.why)}</span><small>\u672C\u6BB5\u5F15\u6587\u300C${esc16(h.quote)}\u300D</small>
+    if (!h || !c) return scoutErrors.has(u.hash) ? renderErrorCard(scoutErrors.get(u.hash), { titlePrefix: "\u7C97\u8BFB\u672C\u6BB5\u5931\u8D25", compact: true }) : "";
+    return `<div class="ws-audit"><strong>${esc19(summary(u))}</strong>
+      <span>${esc19(h.why)}</span><small>\u672C\u6BB5\u5F15\u6587\u300C${esc19(h.quote)}\u300D</small>
       ${h.links.map((l) => {
       const { unit: unit2, mark: mark2 } = c.anchors[l.id - 1], ref = unit2.refs[0];
-      return `<button data-unit="${unit2.hash}">\u5173\u8054\u539F\u6587 \xB7 ${esc16(mark2.label)} \xB7 ${esc16(ref.title || ref.book)} #${esc16(ref.uid)}<br>\u300C${esc16(l.quote)}\u300D</button>`;
+      return `<button data-unit="${unit2.hash}">\u5173\u8054\u539F\u6587 \xB7 ${esc19(mark2.label)} \xB7 ${esc19(ref.title || ref.book)} #${esc19(ref.uid)}<br>\u300C${esc19(l.quote)}\u300D</button>`;
     }).join("")}
-      <small>${esc16(h.model)} \xB7 \u4EC5\u4F5C\u9009\u6BB5\u4F9D\u636E\uFF0C\u4E0D\u4F5C\u4E3A\u4E8B\u4EF6\u65E5\u671F\u3002</small></div>`;
+      <small>${esc19(h.model)} \xB7 \u4EC5\u4F5C\u9009\u6BB5\u4F9D\u636E\uFF0C\u4E0D\u4F5C\u4E3A\u4E8B\u4EF6\u65E5\u671F\u3002</small></div>`;
   }
   function showFilter(k) {
     picked.clear();
@@ -74274,7 +78347,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
   };
   const flagged = (u) => heldBack(u) || !!errors2.get(u.hash) || !!cache[u.hash]?.reviewed && !cache[u.hash].approved && !!issues(u).length;
   const picked = /* @__PURE__ */ new Set();
-  let filtered = [];
+  let filtered = [], lastShownCount = 0;
   const proofFailed = (u) => errors2.get(u.hash)?.startsWith("\u539F\u6587\u4FEE\u8BA2");
   const retryable = (u) => refreshable(u) && errors2.has(u.hash) && !proofFailed(u);
   const evidenceIssue = (u) => {
@@ -74283,14 +78356,21 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
   };
   const canPass = (u) => {
     const b = cache[u.hash];
-    return !!b?.reviewed && !b.omitted && !b.approved && !errors2.has(u.hash) && !sync?.blocked(u.hash) && b.items.some((i) => !i.exclude) && b.items.every((i) => i.exclude || !blockingProblems(i, u).length);
+    return !!b?.reviewed && !b.omitted && !b.approved && !errors2.has(u.hash) && !sync?.blocked(u.hash) && !hasReviewIssues(b) && b.items.some((i) => !i.exclude) && b.items.every((i) => i.exclude || !blockingProblems(i, u).length);
   };
+  function bulkAutoCount() {
+    return planBulkAuto(units, cache, {
+      hasError: (h) => errors2.has(h),
+      isBlocked: (h) => !!sync?.blocked(h),
+      isFlagged: flagged
+    }).touched.length;
+  }
   function tally() {
     const chosen = filtered.filter((u) => picked.has(u.hash));
     const n = chosen.length;
     const hasTrash = n && chosen.every((u) => cache[u.hash]?.deleted);
     btn7("acceptMany").hidden = !!hasTrash;
-    find("#at-picked").textContent = "\u5DF2\u9009 " + n + " / " + filtered.length + " \u6BB5 \xB7 \u8DE8\u9875";
+    find("#at-picked").textContent = !filtered.length && lastShownCount > 0 ? "\u89E3\u6790\u540E\u53EF\u6279\u91CF\u9009\u62E9\uFF08\u5F53\u524D " + lastShownCount + " \u6BB5\uFF09" : "\u5DF2\u9009 " + n + " / " + filtered.length + " \u6BB5 \xB7 \u8DE8\u9875";
     find("#at-batch-actions").hidden = !n;
     btn7("selectAll").disabled = n === filtered.length;
     btn7("reverse").disabled = !filtered.length;
@@ -74330,7 +78410,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     }
     const names5 = uncheckedChat.map((b) => b.name).slice(0, 3).join("\u3001") + (uncheckedChat.length > 3 ? " \u7B49 " + uncheckedChat.length + " \u672C" : "");
     hint.hidden = false;
-    hint.innerHTML = "<span>" + esc16("\u63D0\u793A\uFF1A\u5F53\u524D\u804A\u5929\u53E6\u6709 " + uncheckedChat.length + " \u672C\u4E16\u754C\u4E66\u672A\u52FE\u9009\uFF08" + names5 + "\uFF09\uFF0C\u52FE\u9009\u540E\u4F1A\u4E00\u5E76\u7EB3\u5165\u89E3\u6790\u3002") + '</span> <button type="button" data-do="includeChatBooks">\u52FE\u9009\u5E76\u91CD\u626B</button>';
+    hint.innerHTML = "<span>" + esc19("\u63D0\u793A\uFF1A\u5F53\u524D\u804A\u5929\u53E6\u6709 " + uncheckedChat.length + " \u672C\u4E16\u754C\u4E66\u672A\u52FE\u9009\uFF08" + names5 + "\uFF09\uFF0C\u52FE\u9009\u540E\u4F1A\u4E00\u5E76\u7EB3\u5165\u89E3\u6790\u3002") + '</span> <button type="button" data-do="includeChatBooks">\u52FE\u9009\u5E76\u91CD\u626B</button>';
   }
   function flushFind() {
     if (findTimer === void 0) return;
@@ -74353,12 +78433,17 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     flushFind();
     const chosen = filtered.filter((u) => picked.has(u.hash));
     const affected = chosen.filter((u) => op === "accept" ? canPass(u) : op === "restore" ? cache[u.hash]?.deleted : !cache[u.hash]?.omitted);
+    const skippedReviewIssues = op === "accept" ? chosen.filter((u) => !canPass(u) && !!cache[u.hash]?.reviewed && !cache[u.hash]?.omitted && !cache[u.hash]?.approved && hasReviewIssues(cache[u.hash])).length : 0;
     const title3 = op === "accept" ? "\u6279\u91CF\u901A\u8FC7" : op === "restore" ? "\u6062\u590D\u9009\u4E2D" : "\u6279\u91CF\u5220\u9664";
     const warn = affected.filter(flagged).length;
-    if (!affected.length) throw Error("\u6CA1\u6709\u9002\u7528\u7684\u7247\u6BB5\u3002\u901A\u8FC7\u524D\u987B\u5B8C\u6210\u7EC8\u5BA1\u3001\u5F15\u6587\u4E0E\u683C\u5F0F\u68C0\u67E5\u3002");
+    if (!affected.length) {
+      throw Error(
+        skippedReviewIssues ? `\u6240\u9009\u7247\u6BB5\u542B ${skippedReviewIssues} \u6BB5\u300C\u5F85\u590D\u6838\u7EC8\u5BA1\u5F02\u8BAE\u300D\uFF0C\u6279\u91CF\u901A\u8FC7\u5DF2\u81EA\u52A8\u8DF3\u8FC7\uFF0C\u8BF7\u5728\u53F3\u4FA7\u6838\u5BF9\u539F\u6587\u540E\u9010\u6BB5\u4EBA\u5DE5\u786E\u8BA4\u3002` : "\u6CA1\u6709\u9002\u7528\u7684\u7247\u6BB5\u3002\u901A\u8FC7\u524D\u987B\u5B8C\u6210\u7EC8\u5BA1\u3001\u5F15\u6587\u4E0E\u683C\u5F0F\u68C0\u67E5\u3002"
+      );
+    }
     ask(title3 + " " + affected.length + " \u6BB5", [
-      "\u5DF2\u9009 " + chosen.length + " \u6BB5\uFF0C\u672C\u6B21\u5904\u7406 " + affected.length + " \u6BB5\uFF0C\u8DF3\u8FC7 " + (chosen.length - affected.length) + " \u6BB5\u3002",
-      op === "delete" ? "\u79FB\u81F3\u300C\u5DF2\u5220\u9664\u300D\u3002\u4F1A\u6392\u9664\u8FD9\u4E9B\u89E3\u6790\u7ED3\u679C\uFF0C\u4FDD\u7559\u539F\u6587\u3001\u5DF2\u6709\u8D44\u6599\u5305\u548C\u672C\u5C40\uFF0C\u53EF\u6279\u91CF\u6062\u590D\u3002" : op === "restore" ? "\u6062\u590D\u539F\u6765\u7684\u7ED3\u679C\u53CA\u786E\u8BA4\u72B6\u6001\u3002\u4E0D\u4F1A\u8C03\u7528\u6A21\u578B\u3002" : "\u53EA\u901A\u8FC7\u6709\u8D44\u6599\u4E14\u5F15\u6587\u548C\u683C\u5F0F\u6709\u6548\u7684\u7EC8\u5BA1\u7ED3\u679C\u3002\u4FDD\u7559\u539F\u6709\u89E3\u9501\u6761\u4EF6\uFF0C\u4E0D\u76F4\u63A5\u5199\u5165\u5267\u60C5\u3002" + (warn ? "\u5176\u4E2D " + warn + " \u6BB5\u542B\u6838\u5BF9\u63D0\u793A\uFF0C\u8BF7\u786E\u8BA4\u80FD\u63A5\u53D7\u8FD9\u4E9B\u7591\u70B9\u3002" : ""),
+      "\u5DF2\u9009 " + chosen.length + " \u6BB5\uFF0C\u672C\u6B21\u5904\u7406 " + affected.length + " \u6BB5\uFF0C\u8DF3\u8FC7 " + (chosen.length - affected.length) + " \u6BB5" + (skippedReviewIssues ? "\uFF08\u5176\u4E2D " + skippedReviewIssues + " \u6BB5\u542B\u300C\u5F85\u590D\u6838\u7EC8\u5BA1\u5F02\u8BAE\u300D\uFF0C\u5DF2\u8DF3\u8FC7\u7559\u5F85\u4EBA\u5DE5\u590D\u6838\uFF09" : "") + "\u3002",
+      op === "delete" ? "\u79FB\u81F3\u300C\u5DF2\u5220\u9664\u300D\u3002\u4F1A\u6392\u9664\u8FD9\u4E9B\u89E3\u6790\u7ED3\u679C\uFF0C\u4FDD\u7559\u539F\u6587\u3001\u5DF2\u6709\u8D44\u6599\u5305\u548C\u672C\u5C40\uFF0C\u53EF\u6279\u91CF\u6062\u590D\u3002" : op === "restore" ? "\u6062\u590D\u539F\u6765\u7684\u7ED3\u679C\u53CA\u786E\u8BA4\u72B6\u6001\u3002\u4E0D\u4F1A\u8C03\u7528\u6A21\u578B\u3002" : "\u53EA\u901A\u8FC7\u65E0\u7EC8\u5BA1\u5F02\u8BAE\u3001\u6709\u8D44\u6599\u4E14\u5F15\u6587\u548C\u683C\u5F0F\u6709\u6548\u7684\u7EC8\u5BA1\u7ED3\u679C\u3002\u4FDD\u7559\u539F\u6709\u89E3\u9501\u6761\u4EF6\uFF0C\u4E0D\u76F4\u63A5\u5199\u5165\u5267\u60C5\u3002" + (warn ? "\u5176\u4E2D " + warn + " \u6BB5\u542B\u7EAF\u7A0B\u5E8F\u8F6F\u63D0\u9192\uFF0C\u8BF7\u786E\u8BA4\u80FD\u63A5\u53D7\u3002" : ""),
       "\u64CD\u4F5C\u8986\u76D6\u7B5B\u9009\u7ED3\u679C\u7684\u6240\u6709\u9875\u3002"
     ].join("\n"), "\u786E\u8BA4" + title3, async () => {
       const ids = affected.map((u) => u.hash);
@@ -74393,14 +78478,14 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
       pool = void 0;
       showRange();
       draw();
-      status2("\u5DF2" + title3 + " " + ids.length + " \u6BB5\u3002" + (op === "delete" ? "\u53EF\u5728\u300C\u5DF2\u5220\u9664\u300D\u7B5B\u9009\u4E2D\u6062\u590D\u3002" : ""));
+      status2("\u5DF2" + title3 + " " + ids.length + " \u6BB5" + (skippedReviewIssues ? "\uFF08\u8DF3\u8FC7 " + skippedReviewIssues + " \u6BB5\u5F85\u590D\u6838\u7EC8\u5BA1\u5F02\u8BAE\uFF09" : "") + "\u3002" + (op === "delete" ? "\u53EF\u5728\u300C\u5DF2\u5220\u9664\u300D\u7B5B\u9009\u4E2D\u6062\u590D\u3002" : ""));
     });
   }
   function drawList() {
     const q = value("find").trim().toLowerCase(), filter = value("filter");
     const scoutFilter = scoutFilters.includes(filter);
     find("#at-result").textContent = scoutFilter ? "\u4EC5\u4F9B\u9009\u6BB5 \xB7 " + suggested.size + " \u6BB5\u5EFA\u8BAE\u7CBE\u8BFB \xB7 " + doubt2.size + " \u6BB5\u5B58\u7591\u6216\u5931\u8D25 \xB7 " + queue.length + " \u6BB5\u5F85\u67E5" : detailStatus;
-    find("#at-heading").textContent = scoutFilter ? "AI \u7C97\u8BFB" : filter === "outside" ? "\u7B80\u7565\u65F6\u95F4\u7EBF" : filter === "unknown" ? "\u65F6\u95F4\u672A\u660E" : "\u89E3\u6790\u7ED3\u679C";
+    find("#at-heading").textContent = scoutFilter ? "AI \u7C97\u8BFB" : filter === "outside" ? "\u7B80\u7565\u65F6\u95F4\u7EBF" : filter === "unknown" ? "\u65F6\u95F4\u672A\u660E" : "\u5BA1\u6838\u4E0E\u6279\u91CF";
     btn7("bulk").hidden = btn7("bulkAuto").hidden = scoutFilter || filter === "outside" || filter === "unknown";
     const all = scan?.units || [];
     const source = filter === "pending" ? queue.map((c) => c.unit) : scoutFilter || filter === "all" || filter === "unknown" ? all : units;
@@ -74409,6 +78494,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
       const match = scoutFilter ? filter === "suggest" ? suggested.has(u.hash) : filter === "doubt" ? doubt2.has(u.hash) : filter === "core" ? core.has(u.hash) : filter === "read" ? !!note2(u) : true : filter === "removed" ? !!b?.deleted : filter === "valid" ? canPass(u) : filter === "invalid" ? evidenceIssue(u) : filter === "failed" ? !b?.omitted && errors2.has(u.hash) : !b?.deleted && (!filter || filter === "all" || (filter === "gated" ? !!u.gate : filter === "unknown" ? !outline.get(u.hash)?.length : filter === "issue" ? flagged(u) : filter === "todo" ? !b?.approved : filter === "done" ? b?.approved : b?.items.some((r) => r.kind === filter)));
       return match && (!q || [u.refs[0].title, u.body, summary(u), note2(u)?.why, ...(b?.items || []).map((r) => r.name + r.text)].join(" ").toLowerCase().includes(q));
     }).map((u) => ({ u, m: void 0 }));
+    lastShownCount = shown.length;
     filtered = scoutFilter || filter === "outside" ? [] : shown.map((s) => s.u).filter((u) => inside(u) && !sync?.blocked(u.hash) && !heldBack(u) && !!cache[u.hash] && (!cache[u.hash].omitted || cache[u.hash].deleted));
     const choices3 = new Set(filtered.map((u) => u.hash));
     for (const id2 of picked) if (!choices3.has(id2)) picked.delete(id2);
@@ -74419,21 +78505,77 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     find("#at-page").textContent = page + 1 + " / " + pages + " \u9875 \xB7 " + shown.length + (filter === "outside" ? " \u6761" : " \u6BB5");
     btn7("prev").disabled = !page;
     btn7("next").disabled = page + 1 >= pages;
+    const renderListEmpty = () => {
+      if (!scan || !all.length) {
+        return renderEmptyState({
+          title: set.books.length ? "\u5C1A\u672A\u626B\u63CF\u5230\u4E16\u754C\u4E66\u7247\u6BB5" : "\u6CA1\u6709\u627E\u5230\u53EF\u8BFB\u53D6\u7684\u4E16\u754C\u4E66",
+          desc: set.books.length ? "\u8BF7\u5728\u7B2C 1 \u6B65\u52FE\u9009\u8981\u89E3\u6790\u7684\u4E16\u754C\u4E66\uFF08\u5982\u9700\u8BFB\u505C\u7528\u6761\u76EE\u53EF\u52FE\u9009\u5BF9\u5E94\u5F00\u5173\uFF09\uFF0C\u518D\u70B9\u51FB\u626B\u63CF\u4E16\u754C\u4E66\u3002" : "\u8BF7\u5148\u4E3A\u89D2\u8272\u5361\u7ED1\u5B9A\u4E16\u754C\u4E66\uFF0C\u6216\u52FE\u9009\u672C\u804A\u5929\u9644\u5E26\u7684\u4E16\u754C\u4E66\u540E\u91CD\u65B0\u626B\u63CF\u3002",
+          icon: "recall",
+          actions: set.books.some((b) => b.selected) ? [{ label: "\u7ACB\u5373\u626B\u63CF\u6240\u9009\u4E16\u754C\u4E66", attr: 'data-do="rescanQuick"', primary: true }, { label: "\u53BB\u7B2C 1 \u6B65\u914D\u7F6E\u4E66\u6E90", attr: 'data-do="gotoStep1"' }] : [{ label: "\u53BB\u7B2C 1 \u6B65\u52FE\u9009\u4E16\u754C\u4E66", attr: 'data-do="gotoStep1"', primary: true }]
+        });
+      }
+      if (focus2.enabled && !units.length && !scoutFilter && filter !== "outside" && filter !== "unknown" && filter !== "all") {
+        return renderEmptyState({
+          title: "\u7CBE\u8BFB\u8303\u56F4\u5C1A\u672A\u52A0\u5165\u7247\u6BB5",
+          desc: "\u5F53\u524D\u5904\u4E8E\u300C\u7C97\u8BFB\u4E16\u754C\u4E66\u300D\u6A21\u5F0F\uFF0C\u8BF7\u5728\u7B2C 1 \u6B65\u9009\u62E9\u65F6\u95F4\u6BB5\u52A0\u5165\u7CBE\u8BFB\u8303\u56F4\uFF0C\u6216\u76F4\u63A5\u5207\u56DE\u5168\u4E66\u7CBE\u8BFB\u3002",
+          icon: "clock",
+          actions: [{ label: "\u5207\u56DE\u5168\u4E66\u7CBE\u8BFB", attr: 'data-do="fullQuick"', primary: true }, { label: "\u67E5\u770B\u7B80\u7565\u65F6\u95F4\u7EBF", attr: 'data-do="outside"' }]
+        });
+      }
+      const allDone = units.length > 0 && units.every((u) => cache[u.hash]?.approved || cache[u.hash]?.omitted);
+      if (!q && allDone && (filter === "todo" || filter === "issue" || filter === "valid")) {
+        return renderEmptyState({
+          title: "\u5168\u90E8\u7247\u6BB5\u5DF2\u5BA1\u6838\u5B8C\u6BD5",
+          desc: "\u5F53\u524D\u7CBE\u8BFB\u8303\u56F4\u5171 " + units.length + " \u6BB5\u5747\u5DF2\u786E\u8BA4\u6216\u6392\u9664\u3002\u73B0\u5728\u53EF\u4EE5\u8DF3\u5230\u7B2C 4 \u6B65\u7F16\u6392\u539F\u4F5C\u7EBF\u3001\u4FDD\u5B58\u5230 SQL \u6570\u636E\u5E93\u6216\u751F\u6210\u4E16\u754C\u7EBF\u8349\u7A3F\u3002",
+          icon: "graph",
+          actions: [
+            { label: "\u8DF3\u5230\u7B2C 4 \u6B65\u5E94\u7528\u5165\u5E93", attr: 'data-do="gotoApply"', primary: true },
+            { label: "\u67E5\u770B\u5DF2\u786E\u8BA4\u7247\u6BB5", attr: 'data-do="showDone"' }
+          ]
+        });
+      }
+      if (!q && filter === "failed") {
+        return renderEmptyState({
+          title: "\u6CA1\u6709\u5931\u8D25\u7247\u6BB5",
+          desc: "\u5F53\u524D\u7CBE\u8BFB\u8303\u56F4\u5185\u6682\u65E0\u5931\u8D25\u8BB0\u5F55\u3002\u53EF\u4EE5\u6E05\u7A7A\u7B5B\u9009\u6761\u4EF6\u6D4F\u89C8\u5168\u90E8\u7247\u6BB5\u3002",
+          icon: "inspect",
+          actions: [{ label: "\u6E05\u7A7A\u7B5B\u9009\u6761\u4EF6", attr: 'data-do="clearFilter"', primary: true }]
+        });
+      }
+      if (!q && filter === "removed") {
+        return renderEmptyState({
+          title: "\u5DF2\u5220\u9664\u5217\u8868\u4E3A\u7A7A",
+          desc: "\u76EE\u524D\u6CA1\u6709\u88AB\u6279\u91CF\u5220\u9664\u7684\u7247\u6BB5\u3002",
+          icon: "inspect",
+          actions: [{ label: "\u6E05\u7A7A\u7B5B\u9009\u6761\u4EF6", attr: 'data-do="clearFilter"', primary: true }]
+        });
+      }
+      return renderEmptyState({
+        title: q ? "\u672A\u641C\u7D22\u5230\u5339\u914D\u7684\u7247\u6BB5" : "\u5F53\u524D\u7B5B\u9009\u4E0B\u6CA1\u6709\u5339\u914D\u7247\u6BB5",
+        desc: q ? "\u641C\u7D22\u8BCD\u300C" + q + "\u300D\u4E0E\u5F53\u524D\u7B5B\u9009\u6761\u4EF6\u6CA1\u6709\u547D\u4E2D\u7ED3\u679C\u3002\u53EF\u4EE5\u6E05\u7A7A\u7B5B\u9009\u6761\u4EF6\u91CD\u65B0\u67E5\u770B\u3002" : "\u53EF\u4EE5\u5207\u6362\u5176\u4ED6\u7B5B\u9009\u6761\u4EF6\uFF0C\u6216\u4E00\u952E\u6E05\u7A7A\u7B5B\u9009\u6761\u4EF6\u67E5\u770B\u5168\u90E8\u7247\u6BB5\u3002",
+        icon: "inspect",
+        actions: [{ label: "\u6E05\u7A7A\u7B5B\u9009\u6761\u4EF6", attr: 'data-do="clearFilter"', primary: true }]
+      });
+    };
     list2.innerHTML = shown.slice(page * 50, page * 50 + 50).map(({ u, m }) => {
       const b = cache[u.hash], ref = u.refs[0], bad = flagged(u);
-      if (m) return `<button data-unit="${u.hash}" aria-pressed="${selected === u}"><small>${esc16(m.label)}<em>\u7B80\u7EBF \xB7 \u53EF\u8865\u5168</em></small>
-        <strong>${esc16(ref.title || ref.book)}</strong><span>${esc16(m.line)}</span></button>`;
+      if (m) return `<button data-unit="${u.hash}" aria-pressed="${selected === u}"><small>${esc19(m.label)}<em>\u7B80\u7EBF \xB7 \u53EF\u8865\u5168</em></small>
+        <strong>${esc19(ref.title || ref.book)}</strong><span>${esc19(m.line)}</span></button>`;
       const state3 = heldBack(u) ? "\u7591\u4F3C\u6539\u7248 \xB7 \u6682\u505C" : b?.omitted ? "\u5DF2\u6392\u9664" : !inside(u) ? "\u8303\u56F4\u5916" : errors2.has(u.hash) ? "\u5931\u8D25" : b?.approved ? "\u5DF2\u786E\u8BA4" : bad ? "\u9700\u8981\u6838\u5BF9" : b?.reviewed ? "\u5F85\u786E\u8BA4" : b ? "\u5F85\u7EC8\u5BA1" : "\u5F85\u63D0\u53D6";
-      return `<div class="at-select"><label><input type="checkbox" data-pick="${u.hash}" aria-label="\u9009\u62E9 #${esc16(ref.uid)} \u7B2C ${ref.part} \u6BB5" ${choices3.has(u.hash) ? "" : "disabled"} ${picked.has(u.hash) ? "checked" : ""}></label><button data-unit="${u.hash}" aria-pressed="${selected === u}"><small>${esc16(reasons.get(u.hash) || u.lane)}  \xB7 #${esc16(ref.uid)} / ${ref.part}<em class="${bad ? "ws-error" : ""}">${state3}</em></small>
-      <strong>${esc16(ref.title || ref.book)}</strong>${u.gate ? `<small class="at-gate">\u89E3\u9501\u6761\u4EF6 \xB7 ${esc16(gateLabel(u.gate))}</small>` : ""}${note2(u) ? `<small>${esc16(summary(u))}</small>` : scoutErrors.has(u.hash) ? '<small class="ws-error">\u7C97\u8BFB\u5931\u8D25 \xB7 \u53EF\u91CD\u8BD5</small>' : ""}
-      <span>${esc16(scoutFilter && note2(u)?.why || b?.items.map((r) => (r.exclude ? "\u5DF2\u6392\u9664 \xB7 " : "") + kinds[r.kind] + " " + r.name).join(" / ") || b?.skip || u.body.slice(0, 90))}</span></button></div>`;
-    }).join("") || '<div class="ws-empty"><strong>\u6CA1\u6709\u5339\u914D\u7684\u7247\u6BB5</strong><p>\u8BF7\u68C0\u67E5\u6765\u6E90\u548C\u7B5B\u9009\u6761\u4EF6\u3002</p></div>';
+      return `<div class="at-select"><label><input type="checkbox" data-pick="${u.hash}" aria-label="\u9009\u62E9 #${esc19(ref.uid)} \u7B2C ${ref.part} \u6BB5" ${choices3.has(u.hash) ? "" : "disabled"} ${picked.has(u.hash) ? "checked" : ""}></label><button data-unit="${u.hash}" aria-pressed="${selected === u}"><small>${esc19(reasons.get(u.hash) || u.lane)}  \xB7 #${esc19(ref.uid)} / ${ref.part}<em class="${bad ? "ws-error" : ""}">${state3}</em></small>
+      <strong>${esc19(ref.title || ref.book)}</strong>${u.gate ? `<small class="at-gate">\u89E3\u9501\u6761\u4EF6 \xB7 ${esc19(gateLabel(u.gate))}</small>` : ""}${note2(u) ? `<small>${esc19(summary(u))}</small>` : scoutErrors.has(u.hash) ? '<small class="ws-error">\u7C97\u8BFB\u5931\u8D25 \xB7 \u53EF\u91CD\u8BD5</small>' : ""}
+      <span>${esc19(scoutFilter && note2(u)?.why || b?.items.map((r) => (r.exclude ? "\u5DF2\u6392\u9664 \xB7 " : "") + kinds[r.kind] + " " + r.name).join(" / ") || b?.skip || u.body.slice(0, 90))}</span></button></div>`;
+    }).join("") || renderListEmpty();
   }
   function drawEditor() {
     dirty = false;
     editor.scrollTop = 0;
     if (!selected) {
-      editor.innerHTML = "<h3>\u6838\u5BF9\u539F\u6587</h3><p>\u9009\u62E9\u4E00\u4E2A\u7247\u6BB5\uFF0C\u68C0\u67E5\u63D0\u53D6\u4F9D\u636E\u548C\u7EC8\u5BA1\u610F\u89C1\u3002\u8D44\u6599\u786E\u8BA4\u540E\u624D\u53EF\u4FDD\u5B58\u6216\u751F\u6210\u8349\u7A3F\u3002</p>";
+      editor.innerHTML = `<h3>\u6838\u5BF9\u539F\u6587</h3>${renderEmptyState({
+        title: "\u9009\u62E9\u4E00\u6BB5\u8D44\u6599\u5F00\u59CB\u6838\u5BF9",
+        desc: "\u5728\u4E2D\u680F\u70B9\u51FB\u4EFB\u610F\u7247\u6BB5\uFF0C\u5373\u53EF\u5BF9\u7167\u539F\u6587\u67E5\u770B\u63D0\u53D6\u4F9D\u636E\u548C\u7EC8\u5BA1\u610F\u89C1\u3002\u786E\u8BA4\u540E\u624D\u53EF\u4FDD\u5B58\u5230\u6570\u636E\u5E93\u6216\u751F\u6210\u8349\u7A3F\u3002",
+        icon: "inspect"
+      })}`;
       return;
     }
     const u = selected, b = cache[u.hash];
@@ -74443,20 +78585,20 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     } catch {
     }
     editor.innerHTML = `<h3>\u6838\u5BF9\u539F\u6587</h3>
-    ${u.gate ? `<div class="ws-audit at-gate"><strong>${open ? "\u5F53\u524D\u56DE\u590D\u6EE1\u8DB3\u6761\u4EF6" : "\u5F53\u524D\u9501\u5B9A \xB7 \u672A\u6EE1\u8DB3\u6216\u7F3A\u5C11\u5171\u4EAB\u53D8\u91CF"}</strong><p>${esc16(gateLabel(u.gate))}</p>\u8FD9\u662F\u4F5C\u8005\u6838\u5BF9\u9875\u3002\u6E38\u73A9\u65F6\u53EA\u4F7F\u7528\u300C\u53D8\u91CF\u6865\u63A5\u4E2D\u5FC3\u300D\u5DF2\u5171\u4EAB\u7684 MVU \u5B57\u6BB5\u5224\u65AD\uFF0C\u6EE1\u8DB3\u6761\u4EF6\u4E14\u547D\u4E2D\u5173\u952E\u8BCD\u624D\u53EF\u80FD\u5F15\u7528\uFF0C\u4E0D\u5199\u5165\u5E38\u9A7B\u4EBA\u8BBE\u548C\u5DF2\u53D1\u751F\u4E8B\u4EF6\u3002</div>` : ""}
-    <small>${u.refs.map((x) => esc16(x.book + " \xB7 #" + x.uid + " \xB7 " + x.title + " \xB7 \u7B2C " + x.part + " \u6BB5")).join("<br>")}</small>
-    ${focus2.enabled ? `<div class="ws-audit">${esc16(outline.get(u.hash)?.map((m) => m.label).join("\u3001") || "\u65F6\u95F4\u672A\u660E")}
-    ${focus2.adopted?.includes(u.hash) ? '<button data-do="pin">\u53D6\u6D88\u91C7\u7EB3\u6B64\u6BB5</button>' : focus2.pins.includes(u.hash) ? '<button data-do="pin">\u53D6\u6D88\u6307\u5B9A\u6B64\u6BB5</button>' : !inside(u) ? '<button class="ws-primary" data-do="pin">\u52A0\u5165\u7CBE\u8BFB\u5E76\u8865\u5168</button>' : esc16(reasons.get(u.hash))}</div>` : ""}
+    ${u.gate ? `<div class="ws-audit at-gate"><strong>${open ? "\u5F53\u524D\u56DE\u590D\u6EE1\u8DB3\u6761\u4EF6" : "\u5F53\u524D\u9501\u5B9A \xB7 \u672A\u6EE1\u8DB3\u6216\u7F3A\u5C11\u5171\u4EAB\u53D8\u91CF"}</strong><p>${esc19(gateLabel(u.gate))}</p>\u8FD9\u662F\u4F5C\u8005\u6838\u5BF9\u9875\u3002\u6E38\u73A9\u65F6\u53EA\u4F7F\u7528\u300C\u53D8\u91CF\u6865\u63A5\u4E2D\u5FC3\u300D\u5DF2\u5171\u4EAB\u7684 MVU \u5B57\u6BB5\u5224\u65AD\uFF0C\u6EE1\u8DB3\u6761\u4EF6\u4E14\u547D\u4E2D\u5173\u952E\u8BCD\u624D\u53EF\u80FD\u5F15\u7528\uFF0C\u4E0D\u5199\u5165\u5E38\u9A7B\u4EBA\u8BBE\u548C\u5DF2\u53D1\u751F\u4E8B\u4EF6\u3002</div>` : ""}
+    <small>${u.refs.map((x) => esc19(x.book + " \xB7 #" + x.uid + " \xB7 " + x.title + " \xB7 \u7B2C " + x.part + " \u6BB5")).join("<br>")}</small>
+    ${focus2.enabled ? `<div class="ws-audit">${esc19(outline.get(u.hash)?.map((m) => m.label).join("\u3001") || "\u65F6\u95F4\u672A\u660E")}
+    ${focus2.adopted?.includes(u.hash) ? '<button data-do="pin">\u53D6\u6D88\u91C7\u7EB3\u6B64\u6BB5</button>' : focus2.pins.includes(u.hash) ? '<button data-do="pin">\u53D6\u6D88\u6307\u5B9A\u6B64\u6BB5</button>' : !inside(u) ? '<button class="ws-primary" data-do="pin">\u52A0\u5165\u7CBE\u8BFB\u5E76\u8865\u5168</button>' : esc19(reasons.get(u.hash))}</div>` : ""}
     ${annotations(u)}
     ${heldBack(u) ? '<div class="ws-audit">\u591A\u6761\u5F15\u6587\u4E0E\u65E7\u7F13\u5B58\u76F8\u540C\uFF0C\u4F46\u672C\u6BB5\u6807\u8BC6\u5DF2\u53D8\u5316\u3002\u6279\u91CF\u89E3\u6790\u4F1A\u8DF3\u8FC7\u6B64\u6BB5\u3002\u8BF7\u5148\u6838\u5BF9\u539F\u6587\uFF0C\u786E\u9700\u91CD\u505A\u65F6\u70B9\u300C\u4EC5\u5904\u7406\u6B64\u6BB5\u300D\uFF0C\u4F1A\u91CD\u65B0\u8BA1\u8D39\u3002\u65E7\u7F13\u5B58\u4FDD\u7559\u3002</div>' : ""}
-    <div class="at-source">${esc16(u.body)}</div>
-    ${errors2.has(u.hash) ? `<div class="ws-error">${esc16(errors2.get(u.hash))}</div>` : ""}
-    ${!inside(u) ? "<small>\u672C\u6BB5\u672A\u8FDB\u5165\u7CBE\u8BFB\uFF0C\u53EF\u5355\u72EC\u52A0\u5165\u540E\u7EE7\u7EED\u3002</small>" : b ? `<small>\u63D0\u53D6 \xB7 ${esc16(b.model)}<br>\u7EC8\u5BA1 \xB7 ${esc16(b.reviewer || "\u672A\u5B8C\u6210")}</small>
-    ${b.omitted ? "<p>\u5DF2\u6392\u9664\u6B64\u6BB5\uFF0C\u4E0D\u4F1A\u5199\u5165\u8D44\u6599\u3002</p>" : b.reviewed ? `${b.approved ? `<details class="ws-audit-fold"><summary>\u5C55\u5F00\u67E5\u770B\u7EC8\u5BA1\u610F\u89C1\uFF08\u672C\u6BB5\u5DF2\u786E\u8BA4${issues(u).length ? " \xB7 " + issues(u).length + " \u6761\u8BF4\u660E" : ""}\uFF09</summary><div class="ws-audit">${issues(u).map(esc16).join("<br>") || "\u5F15\u6587\u4E0E\u683C\u5F0F\u901A\u8FC7\u68C0\u67E5\uFF0C\u7EC8\u5BA1\u672A\u62A5\u544A\u7591\u70B9\u3002"}</div></details>` : `<div class="ws-audit">${issues(u).map(esc16).join("<br>") || "\u5F15\u6587\u4E0E\u683C\u5F0F\u901A\u8FC7\u68C0\u67E5\uFF0C\u7EC8\u5BA1\u672A\u62A5\u544A\u7591\u70B9\u3002"}</div>`}
+    <div class="at-source">${esc19(u.body)}</div>
+    ${errors2.has(u.hash) ? renderErrorCard(errors2.get(u.hash), { titlePrefix: "\u672C\u6BB5\u89E3\u6790\u5F02\u5E38", compact: true, actions: inside(u) && !scan?.errors.length ? [{ label: "\u91CD\u65B0\u89E3\u6790\u672C\u6BB5", attr: 'data-do="singleRetry"', primary: true }] : [] }) : ""}
+    ${!inside(u) ? "<small>\u672C\u6BB5\u672A\u8FDB\u5165\u7CBE\u8BFB\uFF0C\u53EF\u5355\u72EC\u52A0\u5165\u540E\u7EE7\u7EED\u3002</small>" : b ? `<small>\u63D0\u53D6 \xB7 ${esc19(b.model)}<br>\u7EC8\u5BA1 \xB7 ${esc19(b.reviewer || "\u672A\u5B8C\u6210")}</small>
+    ${b.omitted ? "<p>\u5DF2\u6392\u9664\u6B64\u6BB5\uFF0C\u4E0D\u4F1A\u5199\u5165\u8D44\u6599\u3002</p>" : b.reviewed ? `${b.approved ? `<details class="ws-audit-fold"><summary>\u5C55\u5F00\u67E5\u770B\u7EC8\u5BA1\u610F\u89C1\uFF08\u672C\u6BB5\u5DF2\u786E\u8BA4${issues(u).length ? " \xB7 " + issues(u).length + " \u6761\u8BF4\u660E" : ""}\uFF09</summary><div class="ws-audit">${issues(u).map(esc19).join("<br>") || "\u5F15\u6587\u4E0E\u683C\u5F0F\u901A\u8FC7\u68C0\u67E5\uFF0C\u7EC8\u5BA1\u672A\u62A5\u544A\u7591\u70B9\u3002"}</div></details>` : `<div class="ws-audit">${issues(u).map(esc19).join("<br>") || "\u5F15\u6587\u4E0E\u683C\u5F0F\u901A\u8FC7\u68C0\u67E5\uFF0C\u7EC8\u5BA1\u672A\u62A5\u544A\u7591\u70B9\u3002"}</div>`}
     <div id="at-items">${b.items.map(fields).join("")}</div>
     <button data-do="add">\uFF0B \u624B\u52A8\u8865\u5145\u8D44\u6599</button>
     <button class="ws-primary" data-do="approve">\u4FDD\u5B58\u5E76\u786E\u8BA4\u672C\u6BB5</button>` : "<p>\u8BF7\u7EE7\u7EED\u89E3\u6790\uFF0C\u8865\u505A\u7EC8\u5BA1\u3002</p>"}
-    <button data-do="retry">\u6E05\u9664\u6B64\u6BB5\u7ED3\u679C\uFF0C\u91CD\u65B0\u6392\u961F</button>` : "<p>\u8BF7\u5148\u5728\u6765\u6E90\u680F\u786E\u8BA4\u6A21\u578B\uFF0C\u518D\u5F00\u59CB\u89E3\u6790\u3002</p>"}
+    <button data-do="retry">\u6E05\u9664\u6B64\u6BB5\u7ED3\u679C\uFF0C\u91CD\u65B0\u6392\u961F</button>` : errors2.has(u.hash) ? "" : "<p>\u5C1A\u672A\u89E3\u6790\u672C\u6BB5\u3002\u8BF7\u5728\u7B2C 1 \u6B65\u786E\u8BA4\u6A21\u578B\u540E\u542F\u52A8\u89E3\u6790\uFF0C\u6216\u70B9\u51FB\u4E0B\u65B9\u5355\u72EC\u5904\u7406\u6B64\u6BB5\u3002</p>"}
     ${inside(u) && !b?.reviewed && !scan?.errors.length ? '<button data-do="single">\u4EC5\u5904\u7406\u6B64\u6BB5</button><button data-do="omit">\u672C\u6BB5\u4E0D\u7EB3\u5165\u8D44\u6599</button>' : ""}`;
   }
   let detailStatus = "";
@@ -74464,6 +78606,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     coverage();
     index = crossIndex(units, cache);
     const blocks = units.map((u) => cache[u.hash]), pending2 = schedule(), ok = blocks.filter((b) => b?.approved && !b.omitted).length;
+    const reviewedCount = blocks.filter((b) => b?.reviewed && !b.omitted).length;
     const ready = !!units.length && !scan?.errors.length && !expand;
     btn7("run").disabled = !ready || !pending2.length;
     const todo = pending2.flatMap((b) => b.units), bad = todo.filter((u) => errors2.has(u.hash)).length;
@@ -74472,10 +78615,29 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     btn7("reviewOnly").disabled = !ready || !readyForReview;
     const failedReviews = todo.filter((u) => cache[u.hash] && errors2.has(u.hash)).length;
     btn7("auditFailed").disabled = !ready || !failedReviews;
-    btn7("auditFailed").textContent = "\u53EA\u8865\u5931\u8D25\u7EC8\u5BA1 \xB7 " + failedReviews + " \u6BB5";
+    btn7("auditFailed").textContent = "\u53EA\u8865\u5931\u8D25\u7EC8\u5BA1\uFF08" + failedReviews + " \u6BB5\uFF09";
     btn7("failedOnly").disabled = !ready || !bad;
+    btn7("failedOnly").textContent = bad ? "\u4EC5\u91CD\u8BD5\u5931\u8D25\u7247\u6BB5\uFF08" + bad + " \u6BB5\uFF09" : "\u4EC5\u91CD\u8BD5\u5931\u8D25\u7247\u6BB5";
+    const failCallout = find("#at-fail-callout");
+    if (ready && (bad > 0 || failedReviews > 0 || failures > 0)) {
+      failCallout.hidden = false;
+      failCallout.innerHTML = renderPartialBanner({
+        label: "\u68C0\u6D4B\u5230\u5931\u8D25\u7247\u6BB5\uFF0C\u53EF\u5355\u72EC\u8865\u8DD1",
+        ok: reviewedCount,
+        failed: Math.max(failures, bad),
+        total: units.length,
+        retryAttr: bad > 0 ? 'data-do="retryFailedQuick"' : void 0,
+        retryLabel: "\u4EC5\u91CD\u8BD5\u5931\u8D25\u7247\u6BB5\uFF08" + bad + " \u6BB5\uFF09"
+      }) + (failedReviews > 0 ? `<button type="button" class="at-warn-btn" data-do="auditFailedQuick">\u53EA\u8865\u5931\u8D25\u7EC8\u5BA1\uFF08${failedReviews} \u6BB5\uFF09</button>` : "");
+    } else {
+      failCallout.hidden = true;
+      failCallout.replaceChildren();
+    }
     find("#at-recovery").textContent = "\u5F85\u7EC8\u5BA1 " + readyForReview + " \u6BB5\uFF0C\u542B\u7EC8\u5BA1\u5931\u8D25\u3002\u4EC5\u91CD\u8BD5\u53EF\u9009 " + bad + " \u6BB5\uFF0C\u542B\u63D0\u53D6\u5931\u8D25\u3002\u90FD\u6309\u672C\u8F6E\u7EC4\u6570\u4E0A\u9650\u5904\u7406\u3002";
     btn7("bulk").disabled = !blocks.some((b) => b?.reviewed && !b.approved);
+    const autoReady = ready ? bulkAutoCount() : 0;
+    btn7("bulkAuto").disabled = !autoReady;
+    btn7("bulkAuto").textContent = autoReady ? "\u4E00\u952E\u901A\u8FC7\u5DF2\u7EC8\u5BA1\uFF08" + autoReady + " \u6BB5\uFF09" : "\u4E00\u952E\u901A\u8FC7\u5DF2\u7EC8\u5BA1";
     const count2 = ready ? originalCandidates(units, cache, host2.getCampaign()?.binding.originDate ?? null, (id2) => !!sync?.blocked(id2)).list.length : 0;
     btn7("sequence").hidden = !job;
     const candidates3 = ready && job ? sequenceCandidates(units, cache, host2.getCampaign()?.binding.originDate ?? null, (id2) => !!sync?.blocked(id2)).list.length : 0;
@@ -74494,16 +78656,15 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     syncBookSummary();
     const glance = find("#at-glance");
     if (scan) {
-      const reviewedCount = blocks.filter((b) => b?.reviewed && !b.omitted).length;
       const pct = scan.total ? Math.round(scan.accepted / scan.total * 100) : 0;
-      glance.innerHTML = "<span>" + esc16("\u603B\u6761\u76EE " + scan.total + " \u2192 \u7EB3\u5165 " + scan.accepted + "\uFF08" + pct + "%\uFF09 \u2192 \u7EC8\u5BA1 " + reviewedCount + " \u2192 \u786E\u8BA4 " + ok) + '</span> <button type="button" data-do="coverageCheck">\u8986\u76D6\u68C0\u67E5</button>';
+      glance.innerHTML = "<span>" + esc19("\u603B " + scan.total + " \u2192 \u7EB3\u5165 " + scan.accepted + "\uFF08" + pct + "%\uFF09\u2192 \u7EC8\u5BA1 " + reviewedCount + " \u2192 \u786E\u8BA4 " + ok) + '</span> <button type="button" data-do="coverageCheck">\u8986\u76D6\u68C0\u67E5</button>';
     } else {
-      glance.textContent = "\u8BF7\u626B\u63CF\u4E16\u754C\u4E66";
+      glance.textContent = "\u8BF7\u5148\u626B\u63CF\u6240\u9009\u4E16\u754C\u4E66";
     }
     if (job) btn7("refreshRead").disabled = !ready || !job.enabled() || !units.some(refreshable);
     btn7("partialDraft").hidden = !canExport || full;
     btn7("partialSave").hidden = !canExport || full || !!supplement;
-    btn7("partialDraft").textContent = "\u53EA\u7528\u5DF2\u786E\u8BA4\u7684 " + accepted.length + " \u6BB5" + (supplement ? "\u8865\u5165\u539F\u8349\u7A3F" : "\u751F\u6210\u8349\u7A3F");
+    btn7("partialDraft").textContent = "\u4EC5\u7528\u5DF2\u786E\u8BA4\u7684 " + accepted.length + " \u6BB5" + (supplement ? "\u8865\u5165\u539F\u8349\u7A3F" : "\u751F\u6210\u8349\u7A3F");
     find("#at-stats").textContent = scan ? [
       "\u539F\u4E66 " + scan.total + " \u6761 \u2212 \u505C\u7528 " + scan.disabled + " \u2212 \u8DF3\u8FC7 " + scan.skipped + " \uFF1D \u7EB3\u5165 " + scan.accepted + " \u6761",
       "\u8DF3\u8FC7\u4E2D\u542B\u673A\u5236 " + scan.mechanisms + " \u6761\u3001\u7EAF\u6392\u7248 " + scan.format + " \u6761\u3002\u5DF2\u5206\u79BB\u52A8\u6001\u5185\u5BB9 " + scan.mixed + " \u6761\u3002",
@@ -74511,9 +78672,9 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
       "\u672C\u6B21\u9009\u4E2D " + units.length + " \u6BB5 \xB7 \u7CBE\u8BFB\u5269\u4F59 " + pending2.length + " \u7EC4 \xB7 \u8303\u56F4\u5916\u7F13\u5B58 " + (Object.keys(cache).length - blocks.filter(Boolean).length) + " \u6BB5",
       units.some(heldBack) ? "\u7591\u4F3C\u6539\u7248 " + units.filter(heldBack).length + " \u6BB5\uFF0C\u6279\u91CF\u8DF3\u8FC7\u4EE5\u514D\u91CD\u590D\u4ED8\u8D39\u3002\u53EF\u5728\u300C\u9700\u8981\u6838\u5BF9\u300D\u67E5\u770B\u3002" : "",
       scan.errors.length ? "\u672A\u8BFB\u5230 " + scan.errors.join("\u3001") + "\u3002\u8BF7\u91CD\u8BD5\u6216\u53D6\u6D88\u52FE\u9009\u540E\u518D\u626B\u63CF\u3002" : ""
-    ].filter(Boolean).join("\n") : "\u8BF7\u52FE\u9009\u6765\u6E90\u540E\u91CD\u65B0\u626B\u63CF\u3002";
+    ].filter(Boolean).join("\n") : "\u8BF7\u52FE\u9009\u6765\u6E90\u540E\u626B\u63CF\u4E16\u754C\u4E66\u3002";
     const repeats = [...index.values()].filter((matches3) => matches3.some((v) => v.hash !== matches3[0].hash)).length;
-    detailStatus = "\u7EC8\u5BA1 " + blocks.filter((b) => b?.reviewed && !b.omitted).length + " / " + units.length + " \xB7 \u6392\u9664 " + blocks.filter((b) => b?.omitted).length + " \u6BB5 \xB7 \u5F85\u6838\u5BF9 " + units.filter((u) => !errors2.has(u.hash) && flagged(u)).length + " \u6BB5 \xB7 \u5931\u8D25 " + failures + " \u6BB5 \xB7 \u5DF2\u786E\u8BA4 " + ok + " \xB7 \u4FDD\u7559 " + blocks.reduce((n, b) => n + (b && !b.omitted ? b.items.filter((r) => !r.exclude).length : 0), 0) + " \u9879" + (repeats ? " \xB7 \u672C\u673A\u67E5\u5230 " + repeats + " \u5904\u8DE8\u6BB5\u540C\u540D\u6216\u540C\u4E00\u5173\u7CFB\uFF0C\u8BF7\u6838\u5BF9" : "");
+    detailStatus = "\u7EC8\u5BA1 " + reviewedCount + " / " + units.length + " \xB7 \u6392\u9664 " + blocks.filter((b) => b?.omitted).length + " \u6BB5 \xB7 \u5F85\u6838\u5BF9 " + units.filter((u) => !errors2.has(u.hash) && flagged(u)).length + " \u6BB5 \xB7 \u5931\u8D25 " + failures + " \u6BB5 \xB7 \u5DF2\u786E\u8BA4 " + ok + " \xB7 \u4FDD\u7559 " + blocks.reduce((n, b) => n + (b && !b.omitted ? b.items.filter((r) => !r.exclude).length : 0), 0) + " \u9879" + (repeats ? " \xB7 \u672C\u673A\u67E5\u5230 " + repeats + " \u5904\u8DE8\u6BB5\u540C\u540D\u6216\u540C\u4E00\u5173\u7CFB\uFF0C\u8BF7\u6838\u5BF9" : "");
     drawList();
     drawEditor();
   }
@@ -74539,7 +78700,8 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
   async function rescan() {
     reset();
     status2("\u6B63\u5728\u672C\u673A\u626B\u63CF\u6240\u9009\u4E16\u754C\u4E66\u2026");
-    scan = await scanBooks(set, ac.signal, /* @__PURE__ */ new Set([...Object.keys(cache), ...Object.keys(notes), ...focus2.pins, ...focus2.adopted || []]));
+    const includeDisabled = !!dialog.querySelector("#at-include-disabled")?.checked;
+    scan = await scanBooks(set, ac.signal, /* @__PURE__ */ new Set([...Object.keys(cache), ...Object.keys(notes), ...focus2.pins, ...focus2.adopted || []]), void 0, { includeDisabled });
     check3();
     revised = possibleRevisions(scan.units, cache);
     const isolated = find("#at-isolated");
@@ -74571,8 +78733,16 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     showRange();
     selected = target || units[0];
     if (focus2.enabled && !units.length) find("#at-filter").value = brief.length ? "outside" : "unknown";
+    if (scan.errors.length) {
+      showErrorBanner("\u672A\u8BFB\u5230\u4E16\u754C\u4E66\uFF1A" + scan.errors.join("\u3001") + "\u3002\u8BF7\u68C0\u67E5\u4E66\u6E90\u6216\u53D6\u6D88\u52FE\u9009\u540E\u91CD\u65B0\u626B\u63CF\u3002", "\u4E16\u754C\u4E66\u626B\u63CF\u5931\u8D25", [
+        { label: "\u91CD\u65B0\u626B\u63CF\u4E16\u754C\u4E66", attr: 'data-do="rescanQuick"', primary: true },
+        { label: "\u53BB\u7B2C 1 \u6B65\u68C0\u67E5\u4E66\u6E90", attr: 'data-do="gotoStep1"' }
+      ]);
+    } else {
+      clearErrorBanner();
+    }
     draw();
-    status2(scan.errors.length ? "\u6709\u6765\u6E90\u8BFB\u53D6\u5931\u8D25\uFF0C\u8BE6\u89C1\u6765\u6E90\u680F\u3002" : sync ? "\u672C\u673A\u626B\u63CF\u5B8C\u6210 \xB7 \u672A\u8BF7\u6C42\u6A21\u578B\uFF0C\u8DE8\u8BBE\u5907\u8FDB\u5EA6\u89C1\u540C\u6B65\u680F\u3002" : "\u672C\u673A\u626B\u63CF\u5B8C\u6210 \xB7 \u672A\u8BF7\u6C42\u6A21\u578B\u6216\u5199\u5165\u6570\u636E\u5E93\u3002", !!scan.errors.length);
+    status2(scan.errors.length ? "\u6709\u6765\u6E90\u8BFB\u53D6\u5931\u8D25\uFF0C\u8BE6\u89C1\u4E0A\u65B9\u63D0\u793A\u5361\u4E0E\u6765\u6E90\u680F\u3002" : sync ? "\u672C\u673A\u626B\u63CF\u5B8C\u6210 \xB7 \u672A\u8BF7\u6C42\u6A21\u578B\uFF0C\u8DE8\u8BBE\u5907\u8FDB\u5EA6\u89C1\u540C\u6B65\u680F\u3002" : "\u672C\u673A\u626B\u63CF\u5B8C\u6210 \xB7 \u672A\u8BF7\u6C42\u6A21\u578B\u6216\u5199\u5165\u6570\u636E\u5E93\u3002", !!scan.errors.length);
     if (target) {
       pane(2);
       status2("\u5DF2\u5B9A\u4F4D\u5E76\u52A0\u5165\u7CBE\u8BFB\u3002\u8BF7\u6838\u5BF9\u539F\u6587\uFF0C\u518D\u6309\u9700\u89E3\u6790\u3002");
@@ -74681,6 +78851,13 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
         });
         check3();
         rec?.finish({ outcome: failed ? "failed" : "committed", where: failed ? "atlas_check" : void 0, reason: reason || void 0, notes: ["AI \u7C97\u8BFB \xB7 \u672A\u6539\u52A8\u672C\u5C40"], revision });
+        if (failed) {
+          showErrorBanner(reason || "AI \u7C97\u8BFB\u90E8\u5206\u5931\u8D25\uFF08" + failed + " \u6BB5\uFF09", "AI \u7C97\u8BFB\u90E8\u5206\u5931\u8D25\uFF08" + failed + " \u6BB5\uFF09", [
+            { label: "\u67E5\u770B\u5B58\u7591\u6216\u5931\u8D25\u8D44\u6599", attr: 'data-do="doubtQuick"', primary: true }
+          ]);
+        } else {
+          clearErrorBanner();
+        }
         status2("AI \u7C97\u8BFB\u6210\u529F " + (rows.length - failed) + " \u6BB5" + (failed ? " \xB7 \u5931\u8D25 " + failed + " \u6BB5\uFF0C\u53EF\u91CD\u8BD5 \xB7 " + reason : " \xB7 \u8BF7\u6838\u5BF9\u5EFA\u8BAE\uFF0C\u5C1A\u672A\u52A0\u5165\u7CBE\u8BFB\u3002"), !!failed);
       } catch (e) {
         rec?.finish({ outcome: signal.aborted ? "cancelled" : "failed", where: "atlas_scout", reason: clean(e.message), notes: [], revision });
@@ -74734,9 +78911,13 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
       ...Object.fromEntries([...routes].map(([l, m]) => [l, jobRoute(m, settings.channels.extract)])),
       review: jobRoute(review, settings.channels.review)
     } : void 0;
+    const extractNames = [...new Set([...routes.values()].map((m) => models2.get(m) || ""))].filter(Boolean);
+    const reviewName = models2.get(review) || "";
+    const activeModelLine = extractNames.length ? `\u5B9E\u9645\u4F7F\u7528\u6A21\u578B \xB7 \u63D0\u53D6\u300C${extractNames.join("\u3001")}\u300D / \u7EC8\u5BA1\u300C${reviewName}\u300D` : `\u5B9E\u9645\u4F7F\u7528\u6A21\u578B \xB7 \u7EC8\u5BA1\u300C${reviewName}\u300D`;
     ask(remote2 ? "\u786E\u8BA4\u4EA4\u7ED9\u670D\u52A1\u5668\u89E3\u6790\u4E0E\u7EC8\u5BA1" : "\u786E\u8BA4\u53D1\u9001\u7ED9\u6240\u9009\u6A21\u578B", [
       ...remote2 ? [backgroundNotice] : [],
       "\u4F7F\u7528\u8BBE\u7F6E \xB7 " + preset.label(),
+      activeModelLine,
       ...one && heldBack(one) ? ["\u672C\u6BB5\u4E0E\u65E7\u7F13\u5B58\u5F15\u6587\u91CD\u590D\uFF0C\u4ECD\u5C06\u91CD\u65B0\u63D0\u53D6\u5E76\u8BA1\u8D39\u3002"] : [],
       ...purpose ? [purpose] : [],
       focus2.enabled ? "\u672C\u8F6E\u53EA\u53D1\u7CBE\u8BFB\u8303\u56F4\u5185\u7684\u7247\u6BB5\u3002\u8303\u56F4\u5916\u7B80\u7EBF\u4E0D\u4F1A\u63D0\u4F9B\u7ED9\u6A21\u578B\u3002" : "\u5168\u4E66\u7CBE\u8BFB \xB7 \u6309\u672C\u8F6E\u7EC4\u6570\u4E0A\u9650\u53D1\u9001\u3002",
@@ -74837,7 +79018,15 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
         }
       });
       rec?.finish({ outcome: failed ? "failed" : "committed", where: failed ? "atlas_check" : void 0, reason: first || void 0, notes: ["\u4E16\u754C\u4E66\u89E3\u6790 \xB7 \u672A\u6539\u52A8\u804A\u5929"], revision });
-      status2(failed ? "\u5931\u8D25 " + failed + " \u7EC4 \xB7 " + clean(first).replace(/[。！]+$/, "") + "\u3002\u53EF\u9009\u300C\u4EC5\u91CD\u8BD5\u5931\u8D25\u7247\u6BB5\u300D\u3002" : "\u672C\u8F6E\u7EC8\u5BA1\u5B8C\u6210 \xB7 \u8BF7\u67E5\u770B\u89E3\u6790\u7ED3\u679C\u5E76\u786E\u8BA4\u3002", !!failed);
+      if (failed) {
+        showErrorBanner(first || "\u6709 " + failed + " \u7EC4\u89E3\u6790\u5931\u8D25", "\u672C\u8F6E\u89E3\u6790\u90E8\u5206\u5931\u8D25\uFF08" + failed + " \u7EC4\uFF09", [
+          { label: "\u4EC5\u91CD\u8BD5\u5931\u8D25\u7247\u6BB5", attr: 'data-do="retryFailedQuick"', primary: true },
+          { label: "\u67E5\u770B\u672C\u8F6E\u62A5\u544A", attr: 'data-do="reportQuick"' }
+        ]);
+      } else {
+        clearErrorBanner();
+      }
+      status2(failed ? "\u5931\u8D25 " + failed + " \u7EC4 \xB7 " + friendlyStageSummary(first) + "\u3002\u53EF\u9009\u300C\u4EC5\u91CD\u8BD5\u5931\u8D25\u7247\u6BB5\u300D\u3002" : "\u672C\u8F6E\u7EC8\u5BA1\u5B8C\u6210 \xB7 \u8BF7\u67E5\u770B\u89E3\u6790\u7ED3\u679C\u5E76\u786E\u8BA4\u3002", !!failed);
     } catch (e) {
       rec?.finish({ outcome: signal.aborted ? "cancelled" : "failed", where: "atlas_check", reason: clean(e.message), notes: [], revision });
       throw e;
@@ -74858,7 +79047,21 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     if (!selected) return;
     const u = selected, b = cache[u.hash];
     if (!b?.reviewed || b.omitted) return;
-    const rows = [...editor.querySelectorAll(".at-entry")].map((el) => {
+    clearFieldErrors(editor);
+    const entryEls = [...editor.querySelectorAll(".at-entry")];
+    let firstInvalid;
+    for (const el of entryEls) {
+      const res = validateEditorEntry(el, u, true);
+      if (!res.ok && !firstInvalid) firstInvalid = res.firstBad;
+    }
+    if (firstInvalid) {
+      clearErrorBanner();
+      firstInvalid.scrollIntoView({ block: "center", behavior: "smooth" });
+      firstInvalid.focus();
+      status2("\u8BF7\u5148\u4FEE\u6B63\u53F3\u4FA7\u6807\u7EA2\u7684\u5FC5\u586B\u9879\u6216\u9010\u5B57\u5F15\u6587\u540E\u518D\u4FDD\u5B58\u786E\u8BA4\u3002", true);
+      return;
+    }
+    const rows = entryEls.map((el) => {
       const raw2 = {};
       for (const f of el.querySelectorAll("[data-key]")) {
         const k = f.dataset.key;
@@ -74883,6 +79086,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
       await localRecord(owner, key2, "write", cache);
       throw e;
     }
+    clearErrorBanner();
     draw();
     status2("\u5DF2\u5728\u672C\u673A\u786E\u8BA4 \xB7 \u4FDD\u7559 " + rows.filter((r) => !r.exclude).length + " \u9879\u3002");
     pane(1);
@@ -74909,46 +79113,28 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     });
   }
   function bulkAuto() {
-    const readyUnits = units.filter((u) => {
-      const b = cache[u.hash];
-      return !!b?.reviewed && !b.omitted && !b.approved && !errors2.has(u.hash) && !sync?.blocked(u.hash) && !u.gate;
+    const autoPlan = planBulkAuto(units, cache, {
+      hasError: (h) => errors2.has(h),
+      isBlocked: (h) => !!sync?.blocked(h),
+      isFlagged: flagged
     });
-    const clean3 = [], soft = [], partial = [], emptySkip = [], allBad = [];
-    let keptItems = 0, droppedItems = 0, softHistoryFilled = 0;
-    for (const u of readyUnits) {
-      const b = cache[u.hash], active3 = b.items.filter((i) => !i.exclude);
-      if (!active3.length) {
-        if (b.skip) emptySkip.push(u);
-        continue;
-      }
-      let bad = 0;
-      for (const i of active3) {
-        if (blockingProblems(i, u).length) bad++;
-        else {
-          keptItems++;
-          if (i.kind === "history" && !i.result && i.text.trim()) softHistoryFilled++;
-        }
-      }
-      if (!bad) {
-        if (flagged(u)) soft.push(u);
-        else clean3.push(u);
-      } else if (bad < active3.length) {
-        partial.push(u);
-        droppedItems += bad;
-      } else allBad.push(u);
+    const { clean: clean3, soft, partial, emptySkip, reviewIssues, allBad, gated, toApprove, touched, keptItems, droppedItems, softHistoryFilled } = autoPlan;
+    if (!touched.length) {
+      const skipNotes = [];
+      if (reviewIssues.length) skipNotes.push(reviewIssues.length + " \u6BB5\u542B\u5F85\u590D\u6838\u7EC8\u5BA1\u5F02\u8BAE");
+      if (allBad.length) skipNotes.push(allBad.length + " \u6BB5\u5168\u90E8\u6761\u76EE\u5747\u7F3A\u5F15\u6587\u6216\u5FC5\u586B\u9879");
+      if (gated.length) skipNotes.push(gated.length + " \u6BB5\u5E26\u89E3\u9501\u6761\u4EF6");
+      throw Error("\u6CA1\u6709\u53EF\u4E00\u952E\u901A\u8FC7\u7684\u5DF2\u7EC8\u5BA1\u7247\u6BB5" + (skipNotes.length ? "\uFF08\u53E6\u6709 " + skipNotes.join("\u3001") + "\uFF0C\u8BF7\u4EBA\u5DE5\u6838\u5BF9\uFF09\u3002" : "\u3002"));
     }
-    const toApprove = [...clean3, ...soft, ...partial];
-    const touched = [...toApprove, ...emptySkip];
-    if (!touched.length) throw Error("\u6CA1\u6709\u53EF\u4E00\u952E\u901A\u8FC7\u7684\u5DF2\u7EC8\u5BA1\u7247\u6BB5" + (allBad.length ? "\uFF08\u53E6\u6709 " + allBad.length + " \u6BB5\u5168\u90E8\u6761\u76EE\u5747\u7F3A\u5F15\u6587\u6216\u5FC5\u586B\u9879\uFF0C\u8BF7\u5355\u72EC\u6838\u5BF9\uFF09\u3002" : "\u3002"));
-    const gatedCount = units.filter((u) => u.gate && cache[u.hash]?.reviewed && !cache[u.hash]?.omitted && !cache[u.hash]?.approved).length;
     ask("\u4E00\u952E\u901A\u8FC7 " + toApprove.length + " \u6BB5" + (emptySkip.length ? " \xB7 \u6392\u9664 " + emptySkip.length + " \u6BB5\u7A7A\u6BB5" : ""), [
-      "\u5C06\u81EA\u52A8\u901A\u8FC7 " + toApprove.length + " \u6BB5\u5DF2\u7EC8\u5BA1\u7247\u6BB5\uFF0C\u4FDD\u7559 " + keptItems + " \u6761\u6709\u6548\u8D44\u6599\uFF1A",
+      "\u5C06\u81EA\u52A8\u901A\u8FC7 " + toApprove.length + " \u6BB5\u65E0\u7EC8\u5BA1\u5F02\u8BAE\u7684\u5DF2\u7EC8\u5BA1\u7247\u6BB5\uFF0C\u4FDD\u7559 " + keptItems + " \u6761\u6709\u6548\u8D44\u6599\uFF1A",
       "\xB7 \u65E0\u786C\u4F24\u76F4\u63A5\u901A\u8FC7\uFF1A" + clean3.length + " \u6BB5",
-      ...soft.length ? ["\xB7 \u542B\u8F6F\u63D0\u793A\u901A\u8FC7\uFF08\u6761\u6570\u4E0A\u9650\u3001\u540C\u540D\u63D0\u9192\u6216\u6DA6\u8272\u5EFA\u8BAE\uFF09\uFF1A" + soft.length + " \u6BB5"] : [],
+      ...soft.length ? ["\xB7 \u542B\u7EAF\u7A0B\u5E8F\u8F6F\u63D0\u9192\u901A\u8FC7\uFF08\u540C\u540D/\u540C\u5173\u7CFB\u63D0\u9192\u6216\u5386\u53F2\u7ED3\u679C\u81EA\u52A8\u8865\u5168\uFF09\uFF1A" + soft.length + " \u6BB5"] : [],
       ...partial.length ? ["\xB7 \u90E8\u5206\u5254\u9664\u540E\u901A\u8FC7\uFF1A" + partial.length + " \u6BB5\uFF08\u4EC5\u52FE\u9009\u6392\u9664 " + droppedItems + " \u6761\u7F3A\u5F15\u6587/\u7F3A\u5FC5\u586B\u9879\u7684\u5355\u9879\uFF0C\u5176\u4F59\u597D\u8D44\u6599\u5168\u90E8\u4FDD\u7559\uFF09"] : [],
       ...softHistoryFilled ? ["\xB7 \u5176\u4E2D " + softHistoryFilled + " \u6761\u5386\u53F2\u8D44\u6599\u539F\u6587\u672A\u5355\u5217\u7ED3\u679C\u680F\uFF0C\u5165\u5E93\u65F6\u4F1A\u81EA\u52A8\u590D\u7528\u5176\u7ECF\u8FC7\u63CF\u8FF0\uFF0C\u4E0D\u6539\u52A8\u7F13\u5B58\u3002"] : [],
-      ...emptySkip.length ? ["\xB7 \u81EA\u52A8\u6392\u9664\u7EAF\u6307\u4EE4\u7A7A\u6BB5\uFF1A" + emptySkip.length + " \u6BB5"] : [],
-      ...gatedCount ? ["\xB7 \u8DF3\u8FC7 " + gatedCount + " \u6BB5\u5E26\u89E3\u9501\u6761\u4EF6\u7684\u7247\u6BB5\uFF08\u4FDD\u7559\u5F85\u5355\u72EC\u786E\u8BA4\uFF09\u3002"] : [],
+      ...emptySkip.length ? ["\xB7 \u81EA\u52A8\u6392\u9664\u65E0\u7EC8\u5BA1\u5F02\u8BAE\u7684\u7EAF\u6307\u4EE4\u7A7A\u6BB5\uFF1A" + emptySkip.length + " \u6BB5"] : [],
+      ...reviewIssues.length ? ["\xB7 \u8DF3\u8FC7 " + reviewIssues.length + " \u6BB5\u300C\u5F85\u590D\u6838\u7EC8\u5BA1\u5F02\u8BAE\u300D\uFF08\u7EC8\u5BA1\u62A5\u544A\u4E86\u9519\u6F0F\u6216\u7591\u70B9\uFF0C\u4E25\u7981\u4E00\u952E\u653E\u884C\u6216\u81EA\u52A8\u6392\u9664\uFF0C\u8BF7\u4EBA\u5DE5\u590D\u6838\uFF09\u3002"] : [],
+      ...gated.length ? ["\xB7 \u8DF3\u8FC7 " + gated.length + " \u6BB5\u5E26\u89E3\u9501\u6761\u4EF6\u7684\u7247\u6BB5\uFF08\u4FDD\u7559\u5F85\u5355\u72EC\u786E\u8BA4\uFF09\u3002"] : [],
       ...allBad.length ? ["\xB7 \u8DF3\u8FC7 " + allBad.length + " \u6BB5\u5168\u90E8\u6761\u76EE\u5747\u7F3A\u5F15\u6587/\u7F3A\u5FC5\u586B\u9879\u7684\u7247\u6BB5\u3002"] : [],
       "\u4EE5\u4E0A\u6539\u52A8\u5747\u53EF\u968F\u65F6\u5728\u300C\u6838\u5BF9\u539F\u6587\u300D\u91CC\u64A4\u9500\u6216\u6062\u590D\uFF0C\u4E0D\u4F1A\u8C03\u7528\u6A21\u578B\u3002"
     ].join("\n"), "\u786E\u8BA4\u4E00\u952E\u901A\u8FC7", async () => {
@@ -74981,7 +79167,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
       pool = void 0;
       showRange();
       draw();
-      status2("\u5DF2\u4E00\u952E\u901A\u8FC7 " + toApprove.length + " \u6BB5\uFF08\u4FDD\u7559 " + keptItems + " \u6761" + (droppedItems ? "\uFF0C\u6392\u9664 " + droppedItems + " \u6761\u7F3A\u9677\u5355\u9879" : "") + (emptySkip.length ? "\uFF0C\u6392\u9664 " + emptySkip.length + " \u6BB5\u7A7A\u6BB5" : "") + "\uFF09\u3002");
+      status2("\u5DF2\u4E00\u952E\u901A\u8FC7 " + toApprove.length + " \u6BB5\uFF08\u4FDD\u7559 " + keptItems + " \u6761" + (droppedItems ? "\uFF0C\u6392\u9664 " + droppedItems + " \u6761\u7F3A\u9677\u5355\u9879" : "") + (emptySkip.length ? "\uFF0C\u6392\u9664 " + emptySkip.length + " \u6BB5\u7A7A\u6BB5" : "") + (reviewIssues.length ? "\uFF0C\u8DF3\u8FC7 " + reviewIssues.length + " \u6BB5\u5F85\u590D\u6838\u7EC8\u5BA1\u5F02\u8BAE" : "") + "\uFF09\u3002");
     });
   }
   function close() {
@@ -75007,6 +79193,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
       check3();
       return result;
     } catch (e) {
+      if (isAtlasDowngradeError2(e)) throw e;
       throw Error("\u8D44\u6599\u5E93\u8BF7\u6C42\u5931\u8D25 \xB7 " + e.message + "\u3002\u8BF7\u68C0\u67E5\u672C\u673A\u670D\u52A1\u7AEF\u7248\u672C\u548C\u8D26\u6237\u6388\u6743\uFF0C\u4ECD\u53EF\u76F4\u63A5\u751F\u6210\u8349\u7A3F\u3002");
     }
   }
@@ -75155,7 +79342,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     btn7("yes").hidden = true;
     const wrap = document.createElement("div");
     wrap.className = "at-coverage-panel";
-    wrap.innerHTML = '<div class="ws-audit" style="display:flex;flex-wrap:wrap;gap:8px"><span>\u603B\u542F\u7528 <b>' + sum.totalEntries + "</b></span><span>\u5267\u60C5\u6761\u76EE <b>" + sum.storyEntries + "</b></span><span>\u5DF2\u5165\u987A\u4F4D <b>" + sum.ordered + "</b></span><span>\u5DF2\u5165\u652F\u7EBF <b>" + sum.side + "</b></span>" + (sum.pending > 0 ? "<span>\u5F85\u89E3\u6790 <b>" + sum.pending + "</b></span><span>\u6761\u4EF6\u6682\u5B58 <b>" + (sum.held - sum.pending) + "</b></span>" : "<span>\u6682\u5B58 <b>" + sum.held + "</b></span>") + "<span>\u8DF3\u8FC7 <b>" + sum.dropped + "</b></span><span>\u544A\u8B66 <b>" + sum.warningCount + '</b></span></div><label class="at-tick" style="margin:8px 0"><input type="checkbox" id="at-cov-story-only" checked>\u4EC5\u770B\u5267\u60C5\u7AE0\u8282\u544A\u8B66\uFF08\u9690\u85CF\u7EAF\u5730\u70B9/\u77ED\u6761\u76EE\uFF09</label><div id="at-cov-warnings"></div><hr style="margin:10px 0"><div class="ws-row"><strong>\u8DF3\u8FC7/\u6682\u5B58\u6E05\u5355\uFF08' + sum.totalDrops + ' \u6761\uFF09</strong><select id="at-cov-drop-filter" aria-label="\u6309\u8DF3\u8FC7\u539F\u56E0\u7B5B\u9009">' + dropCodes.map((c) => '<option value="' + esc16(c) + '">' + esc16(dropLabels[c] || c) + "</option>").join("") + '</select></div><small>\u4EC5\u663E\u793A\u6761\u76EE\u6807\u9898\u4E0E\u539F\u56E0\uFF0C\u4E0D\u5C55\u793A\u6B63\u6587\u3002</small><div id="at-cov-drops"></div><div class="ws-row" id="at-cov-pages"><button type="button" data-cnav="-1">\u4E0A\u4E00\u9875</button><small id="at-cov-page"></small><button type="button" data-cnav="1">\u4E0B\u4E00\u9875</button></div>';
+    wrap.innerHTML = '<div class="ws-audit" style="display:flex;flex-wrap:wrap;gap:8px"><span>\u603B\u542F\u7528 <b>' + sum.totalEntries + "</b></span><span>\u5267\u60C5\u6761\u76EE <b>" + sum.storyEntries + "</b></span><span>\u5DF2\u5165\u987A\u4F4D <b>" + sum.ordered + "</b></span><span>\u5DF2\u5165\u652F\u7EBF <b>" + sum.side + "</b></span>" + (sum.pending > 0 ? "<span>\u5F85\u89E3\u6790 <b>" + sum.pending + "</b></span><span>\u6761\u4EF6\u6682\u5B58 <b>" + (sum.held - sum.pending) + "</b></span>" : "<span>\u6682\u5B58 <b>" + sum.held + "</b></span>") + "<span>\u8DF3\u8FC7 <b>" + sum.dropped + "</b></span><span>\u544A\u8B66 <b>" + sum.warningCount + '</b></span></div><label class="at-tick" style="margin:8px 0"><input type="checkbox" id="at-cov-story-only" checked>\u4EC5\u770B\u5267\u60C5\u7AE0\u8282\u544A\u8B66\uFF08\u9690\u85CF\u7EAF\u5730\u70B9/\u77ED\u6761\u76EE\uFF09</label><div id="at-cov-warnings"></div><hr style="margin:10px 0"><div class="ws-row"><strong>\u8DF3\u8FC7/\u6682\u5B58\u6E05\u5355\uFF08' + sum.totalDrops + ' \u6761\uFF09</strong><select id="at-cov-drop-filter" aria-label="\u6309\u8DF3\u8FC7\u539F\u56E0\u7B5B\u9009">' + dropCodes.map((c) => '<option value="' + esc19(c) + '">' + esc19(dropLabels[c] || c) + "</option>").join("") + '</select></div><small>\u4EC5\u663E\u793A\u6761\u76EE\u6807\u9898\u4E0E\u539F\u56E0\uFF0C\u4E0D\u5C55\u793A\u6B63\u6587\u3002</small><div id="at-cov-drops"></div><div class="ws-row" id="at-cov-pages"><button type="button" data-cnav="-1">\u4E0A\u4E00\u9875</button><small id="at-cov-page"></small><button type="button" data-cnav="1">\u4E0B\u4E00\u9875</button></div>';
     find(".ws-message").replaceChildren(wrap);
     const storyOnly2 = wrap.querySelector("#at-cov-story-only");
     const dropFilter = wrap.querySelector("#at-cov-drop-filter");
@@ -75169,7 +79356,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
         const e = entryByKey.get(JSON.stringify([w.book, w.uid]));
         return !!e && e.storyLike && e.chars >= 1500;
       }) : sum.warnings;
-      warnBox.innerHTML = shown.length ? shown.slice(0, 200).map((w) => '<div class="ws-audit" style="margin:4px 0"><b>' + esc16(w.title || "#" + w.uid) + "</b><small>" + esc16(w.detail) + "</small></div>").join("") : "<small>\u5F53\u524D\u7B5B\u9009\u4E0B\u65E0 0 \u5165\u987A\u4F4D\u544A\u8B66\u3002</small>";
+      warnBox.innerHTML = shown.length ? shown.slice(0, 200).map((w) => '<div class="ws-audit" style="margin:4px 0"><b>' + esc19(w.title || "#" + w.uid) + "</b><small>" + esc19(w.detail) + "</small></div>").join("") : "<small>\u5F53\u524D\u7B5B\u9009\u4E0B\u65E0 0 \u5165\u987A\u4F4D\u544A\u8B66\u3002</small>";
     };
     const renderDrops = (reset2 = false) => {
       if (reset2) dPage = 0;
@@ -75178,7 +79365,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
       const pages = Math.max(1, Math.ceil(records.length / 40));
       dPage = Math.max(0, Math.min(dPage, pages - 1));
       const slice = records.slice(dPage * 40, dPage * 40 + 40);
-      dropBox.innerHTML = slice.length ? slice.map((d) => '<div style="padding:3px 0;border-bottom:1px solid rgba(255,255,255,.08)"><b>' + esc16(d.title || (d.uid ? "#" + d.uid : "\u672A\u547D\u540D\u6761\u76EE")) + "</b> <small>[" + esc16(dropLabels[d.code] || d.code) + "] " + esc16(d.detail) + "</small></div>").join("") : "<small>\u5F53\u524D\u7B5B\u9009\u4E0B\u65E0\u8DF3\u8FC7/\u6682\u5B58\u8BB0\u5F55\u3002</small>";
+      dropBox.innerHTML = slice.length ? slice.map((d) => '<div style="padding:3px 0;border-bottom:1px solid rgba(255,255,255,.08)"><b>' + esc19(d.title || (d.uid ? "#" + d.uid : "\u672A\u547D\u540D\u6761\u76EE")) + "</b> <small>[" + esc19(dropLabels[d.code] || d.code) + "] " + esc19(d.detail) + "</small></div>").join("") : "<small>\u5F53\u524D\u7B5B\u9009\u4E0B\u65E0\u8DF3\u8FC7/\u6682\u5B58\u8BB0\u5F55\u3002</small>";
       pageLabel.textContent = dPage + 1 + " / " + pages + " \u9875 \xB7 " + records.length + " \u6761";
       prevBtn.disabled = dPage <= 0;
       nextBtn.disabled = dPage + 1 >= pages;
@@ -75274,7 +79461,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
         const slice = matchedIdx.slice(origPage * 50, origPage * 50 + 50);
         items3.innerHTML = slice.map((i) => {
           const { row: row2, quote: quote2, when: when2, issues: issues2 } = list3[i], id2 = row2.id;
-          return '<label><input type="checkbox" data-oid="' + esc16(id2) + '"' + (selectedIds.has(id2) ? " checked" : "") + (lockedIds.has(id2) ? " disabled" : "") + "><span><b>" + (row2.story ? storyLabels[row2.story.kind] + " \xB7 " : "") + esc16(when2) + " \xB7 " + esc16(row2.title) + "</b><small>" + esc16(row2.timeNote) + " \xB7 " + esc16(row2.source) + "</small>" + esc16(row2.summary) + "<small>\u539F\u6587 \xB7 " + esc16(quote2) + "</small>" + (issues2 ? "<strong>\u5F85\u6838\u5BF9 \xB7 " + esc16(issues2) + "</strong>" : "") + "</span></label>";
+          return '<label><input type="checkbox" data-oid="' + esc19(id2) + '"' + (selectedIds.has(id2) ? " checked" : "") + (lockedIds.has(id2) ? " disabled" : "") + "><span><b>" + (row2.story ? storyLabels[row2.story.kind] + " \xB7 " : "") + esc19(when2) + " \xB7 " + esc19(row2.title) + "</b><small>" + esc19(row2.timeNote) + " \xB7 " + esc19(row2.source) + "</small>" + esc19(row2.summary) + "<small>\u539F\u6587 \xB7 " + esc19(quote2) + "</small>" + (issues2 ? "<strong>\u5F85\u6838\u5BF9 \xB7 " + esc19(issues2) + "</strong>" : "") + "</span></label>";
         }).join("") || "<small>\u5F53\u524D\u7B5B\u9009\u4E0B\u6CA1\u6709\u5339\u914D\u7684\u539F\u4F5C\u4E8B\u4EF6\u3002</small>";
         syncCounter();
         pageInfo.textContent = origPage + 1 + " / " + pages + " \u9875 \xB7 " + matchedIdx.length + " \u6761";
@@ -75336,6 +79523,51 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     const selectedUnits = subset || approvedUnits();
     if (!selectedUnits.length) throw Error("\u8BF7\u5148\u786E\u8BA4\u8981\u4F7F\u7528\u7684\u7247\u6BB5\u3002");
     const d = atlasDraft(set.title, selectedUnits, cache, include, origin, supplement?.base), w = d.world, text2 = encodeWorld(d);
+    const performSave = async (force = false) => {
+      await sync?.beforeEdit(selectedUnits.map((u) => u.hash));
+      check3();
+      if (new Blob([text2]).size > 64 * 1024 * 1024) throw Error("\u8D44\u6599\u5305\u8D85\u8FC7 64 MiB\uFF0C\u8BF7\u7F29\u5C0F\u6765\u6E90\u540E\u518D\u4FDD\u5B58\u3002");
+      let res;
+      try {
+        res = await database(force ? { action: "save", text: text2, force: true } : { action: "save", text: text2 });
+      } catch (e) {
+        if (!force && isAtlasDowngradeError2(e)) {
+          const cur = e.current ?? e.data?.current;
+          const inc = e.incoming ?? e.data?.incoming;
+          const reasonText = e.serverMessage || typeof e.data?.message === "string" && e.data.message || "\u65B0\u8D44\u6599\u5305\u6BD4\u5F53\u524D\u6570\u636E\u5E93\u7248\u672C\u660E\u663E\u66F4\u5C0F\uFF0C\u5DF2\u89E6\u53D1\u9632\u964D\u7EA7\u4FDD\u62A4\u3002";
+          status2("\u4FDD\u5B58\u5DF2\u6682\u505C\uFF1A\u68C0\u6D4B\u5230\u8D44\u6599\u5E93\u964D\u7EA7\u98CE\u9669\uFF0C\u8BF7\u6838\u5BF9\u65B0\u65E7\u6761\u6570\u540E\u786E\u8BA4\u662F\u5426\u5F3A\u5236\u8986\u76D6\u3002", true);
+          ask("\u68C0\u6D4B\u5230\u8D44\u6599\u5E93\u964D\u7EA7\u98CE\u9669 \xB7 \u786E\u8BA4\u8986\u76D6\uFF1F", [
+            reasonText,
+            formatPackCounts("\u5F53\u524D\u6570\u636E\u5E93\u7248\u672C", cur),
+            formatPackCounts("\u672C\u6B21\u51C6\u5907\u5199\u5165", inc),
+            "\u5982\u786E\u7CFB\u6709\u610F\u7CBE\u7B80\u4E16\u754C\u4E66\u6216\u4EC5\u4FDD\u7559\u6240\u9009\u5185\u5BB9\uFF0C\u53EF\u70B9\u51FB\u4E0B\u65B9\u6309\u94AE\u5F3A\u5236\u8986\u76D6\uFF1B\u5426\u5219\u8BF7\u8FD4\u56DE\u53D6\u6D88\uFF0C\u6570\u636E\u5E93\u4FDD\u6301\u539F\u5B8C\u6574\u7248\u672C\u3002"
+          ].join("\n"), "\u786E\u8BA4\u5F3A\u5236\u8986\u76D6\u6570\u636E\u5E93", () => performSave(true));
+          return;
+        }
+        showErrorBanner(e, "\u4FDD\u5B58\u5230\u6570\u636E\u5E93\u5931\u8D25", [{ label: "\u6539\u4E3A\u751F\u6210\u672C\u5730\u8349\u7A3F", attr: 'data-do="draftQuick"', primary: true }]);
+        status2(formatFooterError(e), true);
+        return;
+      }
+      if (res.digest !== sha256(JSON.stringify(text2))) throw Error("\u6570\u636E\u5E93\u8FD4\u56DE\u7684\u6821\u9A8C\u503C\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u91CD\u65B0\u8F7D\u5165\u6838\u5BF9\u3002");
+      try {
+        await timeIndex(owner, text2, d.checks);
+      } catch {
+        status2("\u8D44\u6599\u5DF2\u5165\u5E93\uFF0C\u672C\u673A\u672A\u80FD\u4FDD\u5B58\u65F6\u95F4\u6765\u6E90\u6807\u8BB0\u3002", true);
+        return;
+      }
+      clearErrorBanner();
+      status2("\u8D44\u6599\u5DF2\u4FDD\u5B58\u5230\u6570\u636E\u5E93 \xB7 \u53EF\u5728\u672C\u89D2\u8272\u5361\u70B9\u51FB\u300C\u8F7D\u5165\u5DF2\u6709\u8D44\u6599\u5E93\u300D\uFF0C\u6216\u540C\u6B65\u5230\u5F53\u524D\u804A\u5929\u3002");
+      if (host2.getCampaign()?.enabled && onSavedToDb) {
+        ask("\u5DF2\u4FDD\u5B58\u5230\u6570\u636E\u5E93 \xB7 \u662F\u5426\u540C\u6B65\u5230\u5F53\u524D\u804A\u5929\uFF1F", [
+          "\u672C\u6B21\u5171\u4FDD\u5B58 " + (w.entities.length - 1) + " \u4E2A\u5B9E\u4F53\u3001" + (w.relations?.length || 0) + " \u7EC4\u5173\u7CFB\u3001" + w.events.length + " \u4E2A\u5386\u53F2\u4E8B\u4EF6\u5230 PostgreSQL \u8D44\u6599\u5E93\u3002",
+          "\u5F53\u524D\u804A\u5929\u7ED1\u5B9A\u7684\u4ECD\u662F\u65E7\u5386\u53F2\u5305\uFF0C\u6240\u4EE5\u4E16\u754C\u7EBF\u91CC\u7684\u539F\u4F5C\u4EBA\u7269/\u5173\u7CFB\u548C\u67E5\u5E93\u7ED3\u679C\u8FD8\u770B\u4E0D\u5230\u65B0\u4FDD\u5B58\u7684\u8BBE\u5B9A\u3002",
+          "\u70B9\u51FB\u300C\u540C\u6B65\u8BBE\u5B9A\u4E0E\u4EBA\u7269\u5230\u5F53\u524D\u804A\u5929\u300D\u5C06\u6253\u5F00\u5B89\u5168\u5DEE\u5F02\u9884\u89C8\u5E76\u5148\u5BFC\u51FA\u5907\u4EFD\uFF0C\u4E0D\u4F1A\u8986\u76D6\u5DF2\u6E38\u73A9\u7684\u804A\u5929\u8BB0\u5F55\u6216\u539F\u4F5C\u987A\u4F4D\u3002\u4E0D\u70B9\u5219\u4EC5\u4FDD\u7559\u5728\u6570\u636E\u5E93\u4E2D\u3002"
+        ].join("\n"), "\u540C\u6B65\u8BBE\u5B9A\u4E0E\u4EBA\u7269\u5230\u5F53\u524D\u804A\u5929", () => {
+          close();
+          onSavedToDb(text2);
+        });
+      }
+    };
     ask(save ? "\u4FDD\u5B58\u6B64\u5361\u8D44\u6599\u5230 PostgreSQL" : "\u9001\u5165\u4E16\u754C\u7EBF\u5DE5\u4F5C\u53F0", [
       ...subset ? ["\u4EC5\u5199\u5165\u9009\u4E2D\u4E14\u5DF2\u901A\u8FC7\u7684\u7247\u6BB5\uFF0C\u8DF3\u8FC7 " + (picked.size - selectedUnits.length) + " \u6BB5\u3002\u5C06\u6210\u4E3A\u6B64\u5361\u6700\u65B0\u8D44\u6599\u5305\u3002"] : [],
       "\u4EC5\u91C7\u7528\u5DF2\u786E\u8BA4\u7684 " + selectedUnits.length + " / " + units.length + " \u6BB5\uFF0C\u672A\u9009\u5165 " + (units.length - selectedUnits.length) + " \u6BB5\u3002" + (!w.events.length ? "\u672C\u5305\u6CA1\u6709\u5B9A\u65F6\u4E8B\u4EF6\uFF0C\u542F\u7528\u540E\u539F\u4F5C\u7EBF\u5C06\u4E3A\u7A7A\u3002" : ""),
@@ -75352,28 +79584,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
         receive(d);
         return;
       }
-      await sync?.beforeEdit(selectedUnits.map((u) => u.hash));
-      check3();
-      if (new Blob([text2]).size > 64 * 1024 * 1024) throw Error("\u8D44\u6599\u5305\u8D85\u8FC7 64 MiB\uFF0C\u8BF7\u7F29\u5C0F\u6765\u6E90\u540E\u518D\u4FDD\u5B58\u3002");
-      const res = await database({ action: "save", text: text2 });
-      if (res.digest !== sha256(JSON.stringify(text2))) throw Error("\u6570\u636E\u5E93\u8FD4\u56DE\u7684\u6821\u9A8C\u503C\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u91CD\u65B0\u8F7D\u5165\u6838\u5BF9\u3002");
-      try {
-        await timeIndex(owner, text2, d.checks);
-      } catch {
-        status2("\u8D44\u6599\u5DF2\u5165\u5E93\uFF0C\u672C\u673A\u672A\u80FD\u4FDD\u5B58\u65F6\u95F4\u6765\u6E90\u6807\u8BB0\u3002", true);
-        return;
-      }
-      status2("\u8D44\u6599\u5DF2\u4FDD\u5B58\u5230\u6570\u636E\u5E93 \xB7 \u53EF\u5728\u672C\u89D2\u8272\u5361\u70B9\u51FB\u300C\u8F7D\u5165\u8D44\u6599\u5E93\u300D\uFF0C\u6216\u540C\u6B65\u5230\u5F53\u524D\u804A\u5929\u3002");
-      if (host2.getCampaign()?.enabled && onSavedToDb) {
-        ask("\u5DF2\u4FDD\u5B58\u5230\u6570\u636E\u5E93 \xB7 \u662F\u5426\u540C\u6B65\u5230\u5F53\u524D\u804A\u5929\uFF1F", [
-          "\u672C\u6B21\u5171\u4FDD\u5B58 " + (w.entities.length - 1) + " \u4E2A\u5B9E\u4F53\u3001" + (w.relations?.length || 0) + " \u7EC4\u5173\u7CFB\u3001" + w.events.length + " \u4E2A\u5386\u53F2\u4E8B\u4EF6\u5230 PostgreSQL \u8D44\u6599\u5E93\u3002",
-          "\u5F53\u524D\u804A\u5929\u7ED1\u5B9A\u7684\u4ECD\u662F\u65E7\u5386\u53F2\u5305\uFF0C\u6240\u4EE5\u4E16\u754C\u7EBF\u91CC\u7684\u539F\u4F5C\u4EBA\u7269/\u5173\u7CFB\u548C\u67E5\u5E93\u7ED3\u679C\u8FD8\u770B\u4E0D\u5230\u65B0\u4FDD\u5B58\u7684\u8BBE\u5B9A\u3002",
-          "\u70B9\u51FB\u300C\u540C\u6B65\u8BBE\u5B9A\u4E0E\u4EBA\u7269\u5230\u5F53\u524D\u804A\u5929\u300D\u5C06\u6253\u5F00\u5B89\u5168\u5DEE\u5F02\u9884\u89C8\u5E76\u5148\u5BFC\u51FA\u5907\u4EFD\uFF0C\u4E0D\u4F1A\u8986\u76D6\u5DF2\u6E38\u73A9\u7684\u804A\u5929\u8BB0\u5F55\u6216\u539F\u4F5C\u987A\u4F4D\u3002\u4E0D\u70B9\u5219\u4EC5\u4FDD\u7559\u5728\u6570\u636E\u5E93\u4E2D\u3002"
-        ].join("\n"), "\u540C\u6B65\u8BBE\u5B9A\u4E0E\u4EBA\u7269\u5230\u5F53\u524D\u804A\u5929", () => {
-          close();
-          onSavedToDb(text2);
-        });
-      }
+      await performSave(false);
     });
   }
   function resolveConflict(local) {
@@ -75482,18 +79693,55 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     original,
     close,
     scan: rescan,
+    rescanQuick: rescan,
     run: prepare,
     reviewOnly: () => prepare(void 0, "review"),
     failedOnly: () => prepare(void 0, "failed"),
+    retryFailed: () => prepare(void 0, "failed"),
+    retryFailedQuick: () => prepare(void 0, "failed"),
     auditFailed: () => prepare(void 0, "auditFailed"),
+    auditFailedQuick: () => prepare(void 0, "auditFailed"),
     single: () => prepare(selected),
+    singleRetry: () => prepare(selected),
     bulk,
     bulkAuto,
     approve,
     partialDraft: () => compile(false),
     partialSave: () => compile(true),
     draft: () => compile(false),
+    draftQuick: () => compile(false),
     save: () => compile(true),
+    dismissError: clearErrorBanner,
+    doubtQuick: () => showFilter("doubt"),
+    reportQuick: () => {
+      task.handle("report");
+    },
+    readQuick: () => actions.read(),
+    clearFilter: () => {
+      if (findTimer !== void 0) {
+        clearTimeout(findTimer);
+        findTimer = void 0;
+      }
+      tick2("find").value = "";
+      find("#at-filter").value = "";
+      picked.clear();
+      page = 0;
+      drawList();
+      list2.scrollTop = 0;
+      tick2("find").focus();
+    },
+    gotoApply: () => step2("apply"),
+    gotoStep1: () => {
+      pane(0);
+      const books = dialog.querySelector(".at-books");
+      if (books) books.open = true;
+      find(".ws-input").scrollTop = 0;
+    },
+    showDone: () => showFilter("done"),
+    fullQuick: () => {
+      focus2.enabled = false;
+      return applyFocus();
+    },
     omit: () => ask("\u6392\u9664\u5F53\u524D\u7247\u6BB5", "\u672C\u6BB5\u4E0D\u4F1A\u53C2\u52A0\u540E\u7EED\u63D0\u53D6\u6216\u7EC8\u5BA1\uFF0C\u4E5F\u4E0D\u4F1A\u5199\u5165\u8D44\u6599\u5305\u3002\u53EF\u6E05\u9664\u6B64\u6BB5\u7ED3\u679C\u91CD\u65B0\u6392\u961F\u3002", "\u6392\u9664\u6B64\u6BB5", async () => {
       await sync?.beforeEdit([selected.hash]);
       check3();
@@ -75566,7 +79814,15 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
       status2("\u672C\u673A\u89E3\u6790\u7F13\u5B58\u5DF2\u6E05\u9664\u3002");
     }),
     read: async () => {
-      const { text: text2 } = await database({ action: "read" });
+      let data;
+      try {
+        data = await database({ action: "read" });
+      } catch (e) {
+        showErrorBanner(e, "\u8F7D\u5165\u8D44\u6599\u5E93\u5931\u8D25", [{ label: "\u91CD\u8BD5\u8F7D\u5165\u8D44\u6599\u5E93", attr: 'data-do="readQuick"', primary: true }]);
+        status2(formatFooterError(e), true);
+        return;
+      }
+      const { text: text2 } = data;
       if (!text2) throw Error("\u5F53\u524D\u8D26\u6237\u5728\u8FD9\u5F20\u5361\u4E0B\u6CA1\u6709\u5DF2\u4FDD\u5B58\u7684\u8D44\u6599\u3002");
       const d = loadWorld(text2);
       if (!d.world.sandbox) throw Error("\u8D44\u6599\u5E93\u8FD4\u56DE\u7684\u5185\u5BB9\u4E0D\u5C5E\u4E8E\u6C99\u76D2\u4E16\u754C\u3002");
@@ -75584,8 +79840,15 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
   }
   dialog.oninput = (e) => {
     const el = e.target;
-    if (live()) rememberField(el);
-    if (editor.contains(el)) dirty = true;
+    if (live()) {
+      rememberField(el);
+      if (["at-parallel", "at-audit", "at-usd", "at-rpm"].includes(el.id)) schedule();
+    }
+    if (editor.contains(el)) {
+      dirty = true;
+      const entryEl = el.closest(".at-entry");
+      if (entryEl && selected) validateEditorEntry(entryEl, selected, false);
+    }
     if (el.id === "at-find") {
       if (findTimer !== void 0) clearTimeout(findTimer);
       findTimer = setTimeout(flushFind, 180);
@@ -75603,6 +79866,10 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
   dialog.onchange = (e) => {
     const el = e.target;
     if (!live()) return;
+    if (editor.contains(el)) {
+      const entryEl = el.closest(".at-entry");
+      if (entryEl && selected) validateEditorEntry(entryEl, selected, false);
+    }
     if (el.dataset.pick) {
       if (el.checked) picked.add(el.dataset.pick);
       else picked.delete(el.dataset.pick);
@@ -75669,7 +79936,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
       coverage();
       return;
     }
-    if (["at-merge", "at-fill", "at-parallel", "at-audit"].includes(el.id)) {
+    if (["at-merge", "at-fill", "at-parallel", "at-audit", "at-model", "at-review", "at-usd", "at-rpm"].includes(el.id) || el.id.startsWith("at-lane")) {
       schedule();
       return;
     }
@@ -75683,6 +79950,13 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
       void run2(() => guard2(() => {
         focus2[k] = checked2;
         return applyFocus();
+      }));
+      return;
+    }
+    if (el.id === "at-include-disabled") {
+      void run2(() => guard2(async () => {
+        reset();
+        await rescan();
       }));
       return;
     }
@@ -75709,6 +79983,10 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
       status2("\u6B63\u5728\u505C\u6B62\uFF0C\u7B49\u5F85\u5DF2\u5B8C\u6210\u7684\u7ED3\u679C\u4FDD\u5B58\u2026");
       return;
     }
+    if (op === "dismissError") {
+      clearErrorBanner();
+      return;
+    }
     if (op === "help" || task.handle(op)) return;
     if (op === "back") {
       dismiss();
@@ -75724,11 +80002,12 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
           } catch (err) {
             let notice = layer.querySelector(".ws-options [role=alert]");
             if (!notice) {
-              notice = document.createElement("small");
+              notice = document.createElement("div");
+              notice.className = "at-layer-err";
               notice.setAttribute("role", "alert");
               find(".ws-options").prepend(notice);
             }
-            notice.textContent = clean(err?.message || "\u4FDD\u5B58\u5931\u8D25\uFF0C\u4FEE\u6539\u4ECD\u4FDD\u7559");
+            notice.innerHTML = renderErrorCard(err, { titlePrefix: "\u5E94\u7528\u539F\u4F5C\u7EBF\u5931\u8D25", compact: true });
           }
         });
         return;
@@ -75761,7 +80040,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
       }));
       return;
     }
-    if (op && actions[op]) void run2(() => ["approve", "add", "next", "prev", "saveChannel", "exportPrefs", "resetPrefs", "coverageCheck"].includes(op) ? actions[op]() : guard2(actions[op]));
+    if (op && actions[op]) void run2(() => ["approve", "add", "next", "prev", "saveChannel", "exportPrefs", "resetPrefs", "coverageCheck", "dismissError", "clearFilter", "gotoApply", "gotoStep1", "showDone", "reportQuick"].includes(op) ? actions[op]() : guard2(actions[op]));
   };
   dialog.oncancel = (e) => {
     e.preventDefault();
@@ -75908,8 +80187,8 @@ async function runBatch(d, items3, signal, ask, progress) {
 }
 
 // src/hosts/sillytavern/world-studio.ts
-var esc17 = (v) => String(v ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
-var option5 = (id2, name4) => `<option value="${esc17(id2)}">${esc17(name4)}</option>`;
+var esc20 = (v) => String(v ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+var option5 = (id2, name4) => `<option value="${esc20(id2)}">${esc20(name4)}</option>`;
 var labels4 = { precedes: "\u5148\u4E8E", motivates: "\u4FC3\u6210", enables: "\u4F7F\u4E4B\u6210\u4E3A\u53EF\u80FD", related: "\u5173\u8054" };
 var state2 = { ready: "\u5F85\u5904\u7406", failed: "\u5931\u8D25", done: "\u5B8C\u6210" };
 var referenceLabels = [storyLabels.side, storyLabels.past, storyLabels.fiction, storyLabels.rule, storyLabels.unknown];
@@ -76025,7 +80304,7 @@ function openWorldStudio(host2, engine2, actions, initial) {
     find(".ws-layer h3").textContent = title3;
     find(".ws-message").textContent = message;
     choices3 = options2;
-    find(".ws-options").innerHTML = '<button data-action="back">\u8FD4\u56DE</button>' + options2.map(([name4], i) => `<button data-action="${i}" class="${i === options2.length - 1 ? "ws-primary" : ""}">${esc17(name4)}</button>`).join("");
+    find(".ws-options").innerHTML = '<button data-action="back">\u8FD4\u56DE</button>' + options2.map(([name4], i) => `<button data-action="${i}" class="${i === options2.length - 1 ? "ws-primary" : ""}">${esc20(name4)}</button>`).join("");
     layer.hidden = false;
     lock2();
     find("article").scrollTop = 0;
@@ -76138,8 +80417,8 @@ function openWorldStudio(host2, engine2, actions, initial) {
       page = Math.min(pages - 1, Math.max(0, page));
       command("review").hidden = true;
       find("#ws-stats").textContent = reading ? lines2.length + " \u6761\u53EA\u8BFB\u8D44\u6599 \xB7 \u5C55\u5F00\u67E5\u770B\uFF0C\u4E0D\u8BA1\u5165\u4E8B\u4EF6" : lines2.length + " \u6761\u539F\u6587\u7EBF\u7D22 \xB7 \u672A\u4F5C\u4E3A\u5DF2\u53D1\u751F\u4E8B\u4EF6 \xB7 \u70B9\u51FB\u8865\u5168";
-      list2.innerHTML = lines2.slice(page * 80, page * 80 + 80).map((s) => reading ? `<details class="ws-proof" style="overflow-wrap:anywhere;margin-bottom:10px"><summary>${esc17(s.title)}</summary><small>${esc17(s.locator)}</small><p>${esc17(s.notes)}</p></details>` : `<button class="ws-node" data-expand="${briefId(s)}">
-        <small>${esc17(s.locator)} <em>\u8865\u5168</em></small><strong>${esc17(s.title)}</strong><span>${esc17(s.notes)}</span></button>`).join("") + (pages > 1 ? `<div class="ws-row"><button data-do="prev" ${page ? "" : "disabled"}>\u4E0A\u4E00\u9875</button>${page + 1} / ${pages}<button data-do="next" ${page + 1 < pages ? "" : "disabled"}>\u4E0B\u4E00\u9875</button></div>` : "");
+      list2.innerHTML = lines2.slice(page * 80, page * 80 + 80).map((s) => reading ? `<details class="ws-proof" style="overflow-wrap:anywhere;margin-bottom:10px"><summary>${esc20(s.title)}</summary><small>${esc20(s.locator)}</small><p>${esc20(s.notes)}</p></details>` : `<button class="ws-node" data-expand="${briefId(s)}">
+        <small>${esc20(s.locator)} <em>\u8865\u5168</em></small><strong>${esc20(s.title)}</strong><span>${esc20(s.notes)}</span></button>`).join("") + (pages > 1 ? `<div class="ws-row"><button data-do="prev" ${page ? "" : "disabled"}>\u4E0A\u4E00\u9875</button>${page + 1} / ${pages}<button data-do="next" ${page + 1 < pages ? "" : "disabled"}>\u4E0B\u4E00\u9875</button></div>` : "");
       return;
     }
     const all = d.world.events, items3 = visible(), per = 80;
@@ -76150,8 +80429,8 @@ function openWorldStudio(host2, engine2, actions, initial) {
     list2.innerHTML = items3.length ? items3.slice(page * per, (page + 1) * per).map((e) => {
       const details = entities([...e.entity_ids, ...e.location_ids]);
       const label4 = !e.when.earliest && e.when.label !== "\u65F6\u95F4\u5F85\u5B9A" ? " \xB7 " + e.when.label : "";
-      return `<button class="ws-node" data-id="${esc17(e.id)}" aria-pressed="${!adding && e.id === selected}"><small>${esc17(sceneTime(e) + label4)} ${d.pending.includes(e.id) ? "<em>\u5F85\u6838\u5BF9</em>" : ""}</small>
-        <strong>${esc17(e.title)}</strong>${d.checks?.[e.id] ? '<span class="ws-clock" data-estimate="' + hasEstimate(d.checks[e.id]) + '">' + esc17(checkLabel(d.checks[e.id])) + "</span>" : ""}<span>${esc17(details || e.when.label)}</span></button>`;
+      return `<button class="ws-node" data-id="${esc20(e.id)}" aria-pressed="${!adding && e.id === selected}"><small>${esc20(sceneTime(e) + label4)} ${d.pending.includes(e.id) ? "<em>\u5F85\u6838\u5BF9</em>" : ""}</small>
+        <strong>${esc20(e.title)}</strong>${d.checks?.[e.id] ? '<span class="ws-clock" data-estimate="' + hasEstimate(d.checks[e.id]) + '">' + esc20(checkLabel(d.checks[e.id])) + "</span>" : ""}<span>${esc20(details || e.when.label)}</span></button>`;
     }).join("") + (items3.length > per ? `<div class="ws-row"><button data-do="prev" ${page ? "" : "disabled"}>\u4E0A\u4E00\u9875</button>${page + 1} / ${Math.ceil(items3.length / per)}<button data-do="next" ${(page + 1) * per < items3.length ? "" : "disabled"}>\u4E0B\u4E00\u9875</button></div>` : "") : `<div class="ws-empty">${symbol("graph")}<strong>${all.length ? "\u6CA1\u6709\u7B26\u5408\u6761\u4EF6\u7684\u4E8B\u4EF6" : "\u4ECE\u7B2C\u4E00\u4E2A\u4E8B\u4EF6\u5F00\u59CB"}</strong>
     <p>${all.length ? "\u6362\u4E2A\u641C\u7D22\u8BCD\u6216\u7B5B\u9009\u6761\u4EF6\u3002" : "\u5BFC\u5165\u4E66\u7A3F\u4EA4\u7ED9 AI \u6574\u7406\uFF0C\u6216\u4EB2\u624B\u5199\u4E0B\u4E00\u4E2A\u6545\u4E8B\u8282\u70B9\u3002"}</p>${!all.length ? '<button data-do="add" class="ws-primary">\u624B\u52A8\u521B\u5EFA\u4E8B\u4EF6</button>' : ""}</div>`;
   }
@@ -76170,7 +80449,7 @@ function openWorldStudio(host2, engine2, actions, initial) {
       <label>\u672C\u6B21\u8BF7\u6C42\u4E0A\u9650<select id="ws-count">${limits2.map((x) => option5(String(x), x + " \u6BB5" + (x > 8 ? " \xB7 \u8FDE\u7EED\u6574\u7406" : ""))).join("")}</select></label>
       <button class="ws-primary" data-do="extract" ${n ? "" : "disabled"}>${n ? "AI \u6574\u7406\u63A5\u4E0B\u6765\u7684 " + n + " \u6BB5" : "\u6CA1\u6709\u5F85\u5904\u7406\u6BB5\u843D"}</button>
       ${errors2.length ? `<button data-do="retry">\u91CD\u8BD5\u5931\u8D25\u6BB5 \xB7 ${Math.min(errors2.length, count2)}</button>` : ""}
-      <details><summary>\u67E5\u770B\u5404\u6BB5\u4E0E\u539F\u6587</summary><div class="ws-parts">${ps.map((p, i) => `<button data-part="${i}">${i + 1} \xB7 ${esc17(p.chapter)} \xB7 ${state2[p.status]} ${p.count != null ? p.count + " \u9879" : ""}</button>`).join("")}</div></details>`;
+      <details><summary>\u67E5\u770B\u5404\u6BB5\u4E0E\u539F\u6587</summary><div class="ws-parts">${ps.map((p, i) => `<button data-part="${i}">${i + 1} \xB7 ${esc20(p.chapter)} \xB7 ${state2[p.status]} ${p.count != null ? p.count + " \u9879" : ""}</button>`).join("")}</div></details>`;
     selectModelId(find("#ws-model"), model);
     field3("count").value = String(count2);
   }
@@ -76184,20 +80463,20 @@ function openWorldStudio(host2, engine2, actions, initial) {
     const s = e.summary, a = e.when.earliest, b = e.when.latest, exact = e.when.precision === "minute", whole = e.when.precision === "day";
     const proof = d.proof[e.id], src = d.world.sources.filter((x) => e.source_refs.includes(x.id));
     const marks2 = d.checks?.[e.id];
-    const input2 = (id2, title4, text2, kind = "text", placeholder2 = "") => `<label>${title4}<input id="ws-${id2}" type="${kind}" value="${esc17(text2)}" placeholder="${esc17(placeholder2)}"></label>`;
-    const area = (id2, title4, text2, rows = 2) => `<label>${title4}<textarea id="ws-${id2}" rows="${rows}">${esc17(text2)}</textarea></label>`;
+    const input2 = (id2, title4, text2, kind = "text", placeholder2 = "") => `<label>${title4}<input id="ws-${id2}" type="${kind}" value="${esc20(text2)}" placeholder="${esc20(placeholder2)}"></label>`;
+    const area = (id2, title4, text2, rows = 2) => `<label>${title4}<textarea id="ws-${id2}" rows="${rows}">${esc20(text2)}</textarea></label>`;
     const people = e.entity_ids.filter((id2) => d.world.entities.find((x) => x.id === id2)?.kind === "person");
     const other = d.world.events.filter((x) => x !== e);
     const links = d.world.edges.filter((x) => x.to === e.id || x.from === e.id);
     const title3 = (id2) => d.world.events.find((x) => x.id === id2)?.title || id2;
     editor.innerHTML = `<div class="ws-row"><h3>${adding ? "\u65B0\u4E8B\u4EF6" : "\u7F16\u8F91\u4E8B\u4EF6"}</h3>${adding ? "" : '<button class="ws-remove" data-do="delete">\u5220\u9664</button>'}</div>
       ${!adding ? `<details class="ws-proof" ${d.pending.includes(e.id) ? "open" : ""}><summary>${proof?.creative ? "\u521B\u4F5C\u63D0\u6848" : proof && proof.offset < 0 ? "\u5F15\u6587\u672A\u5339\u914D \xB7 \u9700\u6838\u5BF9" : "\u6765\u6E90\u4E0E\u4F9D\u636E"}</summary>
-        <small>${esc17(src.map((x) => x.title + " \xB7 " + x.locator).join(" / "))}</small>${proof?.editorial ? `<small>${esc17(proof.editorial)}</small>` : ""}${proof?.quote ? `<blockquote>${esc17(proof.quote)}</blockquote>` : ""}
+        <small>${esc20(src.map((x) => x.title + " \xB7 " + x.locator).join(" / "))}</small>${proof?.editorial ? `<small>${esc20(proof.editorial)}</small>` : ""}${proof?.quote ? `<blockquote>${esc20(proof.quote)}</blockquote>` : ""}
         ${proof ? '<button data-do="source">\u67E5\u770B\u7D20\u6750\u4E0A\u4E0B\u6587</button>' : ""}</details>` : ""}
       ${input2("event", "\u4E8B\u4EF6\u6807\u9898 *", e.title)}
       ${marks2 ? `<div class="ws-clock ws-audit" data-estimate="${hasEstimate(marks2)}">
-        <strong>${esc17(checkLabel(marks2))}</strong>
-        ${marks2.wording ? "<small>\u539F\u6587\u6458\u5F55\u3000" + esc17(marks2.wording) + "</small>" : ""}
+        <strong>${esc20(checkLabel(marks2))}</strong>
+        ${marks2.wording ? "<small>\u539F\u6587\u6458\u5F55\u3000" + esc20(marks2.wording) + "</small>" : ""}
         <small>\u6765\u6E90\u6807\u8BB0\u4EC5\u4F9B\u4F60\u548C\u65F6\u95F4\u68C0\u4FEE AI \u67E5\u770B\u3002\u5267\u60C5\u4F7F\u7528\u4E0B\u65B9\u7684\u5B9E\u9645\u65F6\u95F4\u3002</small>
         ${hasEstimate(marks2) ? '<button data-do="audit">AI \u68C0\u4FEE\u65F6\u95F4</button>' : ""}
       </div>` : ""}
@@ -76214,7 +80493,7 @@ function openWorldStudio(host2, engine2, actions, initial) {
       <label>\u77E5\u60C5\u8303\u56F4<select id="ws-visibility"><option value="secret">\u4FDD\u5BC6</option><option value="restricted">\u6307\u5B9A\u4EBA\u7269</option><option value="public">\u516C\u5F00</option></select></label></div>
       ${input2("know", "\u77E5\u60C5\u4EBA\u7269", entities(e.visibility.knower_ids))}
       <div class="ws-row ws-apply"><button data-do="cancel">\u53D6\u6D88</button><button class="ws-primary" data-do="apply">${adding ? "\u6DFB\u52A0\u5230\u65F6\u95F4\u7EBF" : d.pending.includes(e.id) ? "\u786E\u8BA4\u5E76\u5E94\u7528" : "\u5E94\u7528\u4FEE\u6539"}</button></div>
-      ${!adding && other.length ? `<h3>\u4E8B\u4EF6\u8054\u7CFB</h3>${links.map((l) => `<button class="ws-link" data-unlink="${esc17(l.id)}">${esc17(title3(l.from))} \u2192 ${labels4[l.relation]} \u2192 ${esc17(title3(l.to))}\u3000\xD7</button>`).join("")}
+      ${!adding && other.length ? `<h3>\u4E8B\u4EF6\u8054\u7CFB</h3>${links.map((l) => `<button class="ws-link" data-unlink="${esc20(l.id)}">${esc20(title3(l.from))} \u2192 ${labels4[l.relation]} \u2192 ${esc20(title3(l.to))}\u3000\xD7</button>`).join("")}
       <label>\u4ECE\u8FD9\u4E2A\u4E8B\u4EF6\u51FA\u53D1<select id="ws-from">${other.map((x) => option5(x.id, x.title)).join("")}</select></label>
       <label>\u4E0E\u5F53\u524D\u4E8B\u4EF6\u7684\u5173\u7CFB<select id="ws-rel">${Object.entries(labels4).map(([k, v]) => option5(k, v)).join("")}</select></label>
       ${input2("why", "\u8054\u7CFB\u8BF4\u660E", "")}<button data-do="link">\u6DFB\u52A0\u8054\u7CFB</button>` : ""}`;
@@ -76765,7 +81044,7 @@ var inspector = null;
 var graphPanel = null;
 var resumeStudio;
 var packPreview = null;
-var esc18 = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+var esc21 = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 var confirmSeq = 0;
 function confirmDialog(message, title3 = "\u8BF7\u786E\u8BA4") {
   const fallback2 = () => Promise.resolve(typeof globalThis.confirm === "function" ? globalThis.confirm(message) : false);
@@ -76831,6 +81110,7 @@ function mountUi(engine2, host2, settings, lock2) {
   H = host2;
   getSettings = settings;
   getLock = lock2;
+  ensureFeedbackStyle();
   host2.promptPolicy = () => activePrompts(host2, settings());
   host2.cardDate = (floor) => {
     const c = ctx();
@@ -76874,7 +81154,7 @@ function mountUi(engine2, host2, settings, lock2) {
   overview?.destroy();
   overview = memoryBinding() ? mountOverview2(
     E,
-    (target) => openWorkshop(H, E, getSettings, true, target, () => openGraph()),
+    (target) => openWorkshop(H, E, getSettings, true, target, () => openGraph(), workshopOpts()),
     () => host2.cardBridge?.(),
     () => openCardBridge(H, E, getSettings, refreshUi),
     () => {
@@ -77021,6 +81301,41 @@ function studio(draft) {
     openGraph();
   } }, draft);
 }
+function openCheckupPanel() {
+  void openCheckup(H, E, {
+    settings: getSettings,
+    saveSettings: () => ctx().saveSettingsDebounced?.(),
+    openBridge: () => openCardBridge(H, E, getSettings, refreshUi),
+    openLoreManager: () => openLorePanel(),
+    onSyncPack: (text2) => void updateOrRelink(text2),
+    onChanged: refreshUi
+  }).catch((e) => reportError("checkup", e));
+}
+function openLorePanel() {
+  void openLoreManager(H, E, { onChanged: refreshUi }).catch((e) => reportError("lore-manager", e));
+}
+function workshopOpts() {
+  return {
+    openCheckup: openCheckupPanel,
+    openLore: openLorePanel,
+    onSyncPack: (text2) => void updateOrRelink(text2),
+    applyPromptPatch: (patch) => {
+      const c = ctx(), card3 = c.characters?.[c.characterId], camp = H.getCampaign();
+      const keys4 = scopeKeys(H.isGroup() ? "" : card3?.avatar || "", H.isGroup() ? null : camp);
+      const chatKey = keys4.find((k) => k.startsWith("chat-"));
+      if (!chatKey) return;
+      const s = getSettings();
+      const cur = structuredClone(s.promptBook?.[chatKey]?.current ?? {});
+      if (patch.mode !== void 0) cur.mode = patch.mode;
+      if (patch.scene !== void 0) cur.scene = patch.scene;
+      if (patch.status !== void 0) cur.status = patch.status;
+      if (patch.exclude !== void 0) cur.exclude = patch.exclude;
+      s.promptBook = savePage(s.promptBook, chatKey, cur);
+      c.saveSettingsDebounced?.();
+      refreshUi();
+    }
+  };
+}
 function showHub() {
   const folded = document.getElementById("ce-atlas-resume");
   if (folded) {
@@ -77038,20 +81353,23 @@ function showHub() {
   const orderDesc = camp?.originalOrder ? nextRank ? "\u4E0B\u4E00\u5E55 \u7B2C " + nextRank + " \u5E55 \xB7 \u542B\u5267\u900F" : "\u987A\u4F4D\u5DF2\u8D70\u5B8C \xB7 \u542B\u5267\u900F" : "\u6309\u65E5\u5386\u53C2\u8003 \xB7 \u542B\u5267\u900F";
   const monWarn = !!monitor?.needsAttention;
   const monRun = !!(monitor?.latest && !monitor.latest.ended);
-  const act = (key2, label4, action3 = key2, desc2 = "", extra = "") => `<button type="button" data-act="${action3}" ${extra}>${symbol(key2)}<span>${esc18(label4)}${desc2 ? "<small>" + esc18(desc2) + "</small>" : ""}</span></button>`;
-  const setupButtons = `${act("graph", "\u4E16\u754C\u4E66\u89E3\u6790", "atlas", "\u9009\u62E9\u6A21\u578B \u2192 \u89E3\u6790 \u2192 \u5BA1\u6838 \u2192 \u5165\u5E93")}
-      ${act("graph", "\u4E16\u754C\u7EBF\u5DE5\u4F5C\u53F0", "studio", "\u5BFC\u5165\u6216\u7F16\u8F91\u8D44\u6599\u5305\u8349\u7A3F")}
-      ${act("workshop", camp ? "\u4F7F\u7528\u6559\u7A0B" : "\u542F\u7528\u672C\u5C40", "guide", "\u65B0\u624B\u5F15\u5BFC\u4E0E\u8FDE\u63A5\u8BBE\u7F6E")}`;
-  const playButtons = camp ? `${act("graph", t("wlTitle"), "graph", "\u65F6\u95F4\u8F74\u3001\u56E0\u679C\u56FE\u3001\u4EBA\u7269\u4E0E\u5173\u7CFB")}
-    ${camp.enabled ? act("clock", "\u539F\u4F5C\u987A\u4F4D", "original-order", orderDesc) + act("inspect", "\u73A9\u5BB6\u8EAB\u4EFD", "player-identity", piMatches ? "\u6709 " + piMatches + " \u4F4D\u540C\u540D\u4EBA\u7269\u5F85\u6838\u5BF9" : camp.playerIdentity ? "\u5DF2\u5173\u8054 \xB7 \u67E5\u770B\u6216\u89E3\u9664" : "\u6838\u5BF9\u672C\u5C40\u4E0E\u5386\u53F2\u540C\u540D", piMatches ? 'data-attention="yes"' : "") : ""}
-    ${monitor ? act("monitor", monWarn ? "\u8FD0\u884C\u76D1\u63A7 \xB7 \u6709\u5F02\u5E38" : monRun ? "\u8FD0\u884C\u76D1\u63A7 \xB7 \u8FD0\u884C\u4E2D" : "\u8FD0\u884C\u76D1\u63A7", "monitor", monWarn ? "\u67E5\u770B\u62E6\u622A\u539F\u56E0\u4E0E\u6392\u67E5\u5EFA\u8BAE" : "\u8BF7\u6C42\u8017\u65F6\u3001\u65E5\u5FD7\u4E0E\u8BCA\u65AD", monWarn ? 'data-attention="yes"' : "") + act("assets", "\u8D44\u4EA7", "assets", "\u4F59\u989D\u3001\u968F\u8EAB\u7269\u54C1\u4E0E\u6D41\u6C34") + act("workshop", "AI \u5DE5\u4F5C\u53F0", "workshop", "\u8BA9 AI \u67E5\u5267\u60C5\u5E76\u63D0\u6848\u4FEE\u6539") + act("recall", recallLabel(), "recall", "\u67E5\u5E93\u6D4B\u8BD5\u4E0E\u4E13\u9879\u53EC\u56DE\u8BBE\u7F6E") : ""}
-    ${act("inspect", t("inspect"), "inspect", "\u73A9\u5BB6\u6863\u6848\u3001\u4E8B\u5B9E\u3001\u654C\u5BF9\u4E0E\u8C03\u8BD5")}
-    ${!E.isBusy() && camp.enabled && (getLock()?.isOwner() ?? true) ? (E.pendingLeap() ? act("leap", t("leapNext"), "leap-next", "\u7EE7\u7EED\u5206\u6BB5\u8DF3\u8DC3") : "") + act("leap", t("leap"), "leap", "\u5FEB\u8FDB\u6545\u4E8B\u65F6\u95F4\u5E76\u603B\u7ED3\u7ECF\u8FC7") : ""}` : "";
-  const prefsButtons = `${act("prompts", "\u63D0\u793A\u8BCD\u7BA1\u7406", "prompts", "\u53D9\u4E8B\u65B9\u6848\u4E0E\u9884\u8BBE\u6807\u7B7E\u8BC6\u522B")}
-    ${act("graph", "\u53D8\u91CF\u6865\u63A5", "bridge", "\u8BFB\u53D6\u539F\u5361\u72B6\u6001\u680F\u4E0E MVU")}
-    ${monitor ? act("overview", "\u672C\u5C40\u901F\u89C8", "overview", "\u53F3\u4FA7\u60AC\u6D6E\u65F6\u95F4\u3001\u5728\u573A\u4EBA\u7269\u4E0E\u80CC\u5305") + act("power", overview?.enabled ? "\u5173\u95ED\u60AC\u6D6E\u7A97" : "\u542F\u7528\u60AC\u6D6E\u7A97", "overview-switch", overview?.enabled ? "\u5F53\u524D\u5DF2\u663E\u793A\u5728\u5C4F\u5E55\u4FA7\u8FB9" : "\u6253\u5F00\u5E38\u9A7B\u60AC\u6D6E\u901F\u89C8") : ""}`;
+  const act = (key2, label4, action3 = key2, desc2 = "", extra = "") => `<button type="button" data-act="${action3}" ${extra}>${symbol(key2)}<span>${esc21(label4)}${desc2 ? "<small>" + esc21(desc2) + "</small>" : ""}</span></button>`;
+  const mutedCount = (camp?.worldSettings?.overrides || []).filter((o) => o.kind === "lore" && o.action === "disable").length;
+  const isEn = getLang() === "en";
+  const setupButtons = `${act("graph", "\u89E3\u6790\u4E16\u754C\u4E66", "atlas", "\u914D\u7F6E \u2192 \u89E3\u6790 \u2192 \u5BA1\u6838 \u2192 \u5E94\u7528\u5165\u5E93")}
+      ${!camp?.enabled ? act("recall", "\u7BA1\u7406\u4E16\u754C\u4E66\u6761\u76EE", "lore-manager", "\u5206\u7C7B\u67E5\u770B\u4E0E\u9759\u9ED8\u5C4F\u853D\uFF08\u4E0D\u6539\u539F\u4E66\uFF09") : ""}
+      ${act("graph", "\u7F16\u8F91\u4E16\u754C\u7EBF\u8349\u7A3F", "studio", "\u5BFC\u5165\u3001\u6838\u5BF9\u6216\u5BFC\u51FA\u4E16\u754C\u7EBF\u8D44\u6599\u5305")}
+      ${act("workshop", camp ? "\u67E5\u770B\u4F7F\u7528\u6559\u7A0B" : "\u542F\u52A8\u672C\u5C40\u5411\u5BFC", "guide", "\u65B0\u624B\u914D\u7F6E\u6D41\u7A0B\u4E0E\u5206\u6790\u6A21\u578B\u8FDE\u63A5")}`;
+  const playButtons = camp ? `${act("graph", isEn ? t("wlTitle") : "\u67E5\u770B\u4E16\u754C\u7EBF\u4E0E\u56E0\u679C\u56FE", "graph", "\u65F6\u95F4\u8F74\u3001\u56E0\u679C\u56FE\u3001\u4EBA\u7269\u6863\u6848\u4E0E\u5173\u7CFB\u7F51")}
+    ${camp.enabled ? act("inspect", "\u6267\u884C\u672C\u5C40\u4F53\u68C0", "checkup", "\u67E5\u6807\u7B7E\u3001SQL \u540C\u6B65\u4E0E\u4E66\u6E90\u51B2\u7A81") + act("recall", "\u7BA1\u7406\u4E16\u754C\u4E66\u5C4F\u853D", "lore-manager", mutedCount ? `\u5DF2\u672C\u5C40\u9759\u9ED8\u5C4F\u853D ${mutedCount} \u6761\uFF08\u4E0D\u6539\u539F\u4E66\uFF09` : "\u672C\u5C40\u9759\u9ED8\u5C4F\u853D\u5197\u4F59\u5267\u60C5\u4E0E\u51B2\u7A81") + act("clock", "\u8C03\u6574\u539F\u4F5C\u987A\u4F4D", "original-order", orderDesc) + act("inspect", "\u6838\u5BF9\u73A9\u5BB6\u8EAB\u4EFD", "player-identity", piMatches ? "\u6709 " + piMatches + " \u4F4D\u540C\u540D\u4EBA\u7269\u5F85\u6838\u5BF9" : camp.playerIdentity ? "\u5DF2\u5173\u8054 \xB7 \u67E5\u770B\u6216\u89E3\u9664\u7ED1\u5B9A" : "\u6838\u5BF9\u672C\u5C40\u4E0E\u5386\u53F2\u540C\u540D\u4EBA\u7269", piMatches ? 'data-attention="yes"' : "") : ""}
+    ${monitor ? act("monitor", monWarn ? "\u6392\u67E5\u8FD0\u884C\u5F02\u5E38" : monRun ? "\u67E5\u770B\u8FD0\u884C\u76D1\u63A7 \xB7 \u8FD0\u884C\u4E2D" : "\u67E5\u770B\u8FD0\u884C\u76D1\u63A7", "monitor", monWarn ? "\u67E5\u770B\u62E6\u622A\u539F\u56E0\u4E0E\u4FEE\u590D\u5EFA\u8BAE" : "\u8BF7\u6C42\u8017\u65F6\u3001\u9636\u6BB5\u65E5\u5FD7\u4E0E\u8BCA\u65AD", monWarn ? 'data-attention="yes"' : "") + act("assets", "\u7BA1\u7406\u89D2\u8272\u8D44\u4EA7", "assets", "\u4F59\u989D\u3001\u968F\u8EAB\u7269\u54C1\u4E0E\u6536\u652F\u6D41\u6C34") + act("workshop", "\u6253\u5F00 AI \u5DE5\u4F5C\u53F0", "workshop", "\u8BA9 AI \u67E5\u5267\u60C5\u5E76\u63D0\u6848\u4FEE\u6539\u72B6\u6001") + act("recall", isEn ? recallLabel() : "\u914D\u7F6E\u8BB0\u5FC6\u53EC\u56DE", "recall", `${recallLabel()} \xB7 \u6D4B\u8BD5\u67E5\u5E93\u4E0E\u4E13\u9879\u53EC\u56DE`) : ""}
+    ${act("inspect", isEn ? t("inspect") : "\u68C0\u67E5\u672C\u5C40\u72B6\u6001", "inspect", "\u73A9\u5BB6\u6863\u6848\u3001\u4E8B\u5B9E\u3001\u654C\u5BF9\u4E0E\u8C03\u8BD5")}
+    ${!E.isBusy() && camp.enabled && (getLock()?.isOwner() ?? true) ? (E.pendingLeap() ? act("leap", isEn ? t("leapNext") : "\u7EE7\u7EED\u65F6\u95F4\u8DF3\u8DC3", "leap-next", "\u7EE7\u7EED\u4E0B\u4E00\u6BB5\u6545\u4E8B\u8DF3\u8DC3") : "") + act("leap", isEn ? t("leap") : "\u53D1\u8D77\u65F6\u95F4\u8DF3\u8DC3", "leap", "\u5FEB\u8FDB\u6545\u4E8B\u65F6\u95F4\u5E76\u603B\u7ED3\u7ECF\u8FC7") : ""}` : "";
+  const prefsButtons = `${act("prompts", "\u7BA1\u7406\u63D0\u793A\u8BCD\u4E0E\u6807\u7B7E", "prompts", "\u53D9\u4E8B\u65B9\u6848\u4E0E\u9884\u8BBE\u6B63\u6587/\u72B6\u6001\u6807\u7B7E")}
+    ${act("graph", "\u914D\u7F6E\u53D8\u91CF\u6865\u63A5", "bridge", "\u8BFB\u53D6\u539F\u5361\u72B6\u6001\u680F\u4E0E MVU \u53D8\u91CF")}
+    ${monitor ? act("overview", "\u5C55\u5F00\u672C\u5C40\u901F\u89C8", "overview", "\u67E5\u770B\u65F6\u95F4\u3001\u5728\u573A\u4EBA\u7269\u4E0E\u968F\u8EAB\u80CC\u5305") + act("power", overview?.enabled ? "\u5173\u95ED\u60AC\u6D6E\u901F\u89C8\u7A97" : "\u5F00\u542F\u60AC\u6D6E\u901F\u89C8\u7A97", "overview-switch", overview?.enabled ? "\u5F53\u524D\u5DF2\u5E38\u9A7B\u663E\u793A\u5728\u5C4F\u5E55\u4FA7\u8FB9" : "\u6253\u5F00\u5E38\u9A7B\u4FA7\u8FB9\u60AC\u6D6E\u901F\u89C8") : ""}`;
   dialog.innerHTML = `<header><b>\u4E16\u754C\u7EC7\u673A</b><span>${camp?.enabled ? "\u5DF2\u542F\u7528 \xB7 \u672C\u5C40" : "\u672A\u542F\u7528"}</span><button type="button" data-act="close" aria-label="\u5173\u95ED">${symbol("close")}</button></header>
-    ${camp?.enabled ? `<div class="ch-main">${playButtons}</div><h4>\u51C6\u5907\u4E0E\u8D44\u6599</h4><div>${setupButtons}</div><h4>\u504F\u597D\u4E0E\u5DE5\u5177</h4><div>${prefsButtons}</div>` : `<div class="ch-main">${setupButtons}</div>${camp ? `<h4>\u672C\u5C40</h4><div>${playButtons}</div>` : ""}<h4>\u504F\u597D\u4E0E\u5DE5\u5177</h4><div>${prefsButtons}</div>`}`;
+    ${camp?.enabled ? `<div class="ch-main">${playButtons}</div><h4>\u4E16\u754C\u4E66\u4E0E\u8D44\u6599\u51C6\u5907</h4><div>${setupButtons}</div><h4>\u504F\u597D\u4E0E\u60AC\u6D6E\u5DE5\u5177</h4><div>${prefsButtons}</div>` : `<div class="ch-main">${setupButtons}</div>${camp ? `<h4>\u5F53\u524D\u672C\u5C40</h4><div>${playButtons}</div>` : ""}<h4>\u504F\u597D\u4E0E\u60AC\u6D6E\u5DE5\u5177</h4><div>${prefsButtons}</div>`}`;
   const toggle = dialog.querySelector("[data-act=overview-switch]");
   if (toggle) {
     toggle.setAttribute("role", "switch");
@@ -77101,13 +81419,15 @@ function mountStatus() {
         reportError("original-order", err);
       }
     }
+    if (act === "checkup") openCheckupPanel();
+    if (act === "lore-manager") openLorePanel();
     if (act === "bridge") openCardBridge(H, E, getSettings, refreshUi);
     if (act === "graph") openGraph();
     if (act === "recall") showRecall(H, E);
-    if (act === "workshop") openWorkshop(H, E, getSettings, false, void 0, () => openGraph());
+    if (act === "workshop") openWorkshop(H, E, getSettings, false, void 0, () => openGraph(), workshopOpts());
     if (act === "overview") overview?.open();
     if (act === "overview-switch") overview?.toggle();
-    if (act === "assets") openWorkshop(H, E, getSettings, true, void 0, () => openGraph());
+    if (act === "assets") openWorkshop(H, E, getSettings, true, void 0, () => openGraph(), workshopOpts());
     if (act === "monitor") {
       const m = monitorCenter(H);
       if (m) {
@@ -77147,12 +81467,12 @@ function openLeapDialog(prefill) {
   const now = E.storyNow() ?? st.clock.lo;
   const label4 = (tick2) => formatTick(tick2, origin).replace(/ \(D-?\d+\)$/, "");
   const el = modal(`<h3>${t(prefill ? "leapNextTitle" : "leapTitle")}</h3>
-    <div>${t("leapNow")}: <b>${esc18(label4(now))}</b></div>
-    <label>${t("leapTo")} <input class="text_pole canon-leap-to" value="${esc18(label4(prefill?.final ?? now))}" placeholder="${esc18(t("leapToPh"))}"></label>
+    <div>${t("leapNow")}: <b>${esc21(label4(now))}</b></div>
+    <label>${t("leapTo")} <input class="text_pole canon-leap-to" value="${esc21(label4(prefill?.final ?? now))}" placeholder="${esc21(t("leapToPh"))}"></label>
     <div class="canon-leap-check canon-hint"></div>
     <div class="canon-leap-chapters"></div>
-    <label>${t("leapDesc")} <textarea class="text_pole canon-leap-desc" rows="5" placeholder="${esc18(t("leapDescPh"))}">${esc18(prefill?.description || "")}</textarea></label>
-    <div class="canon-hint">${esc18(t("leapHint"))}</div>
+    <label>${t("leapDesc")} <textarea class="text_pole canon-leap-desc" rows="5" placeholder="${esc21(t("leapDescPh"))}">${esc21(prefill?.description || "")}</textarea></label>
+    <div class="canon-hint">${esc21(t("leapHint"))}</div>
     <div class="canon-row"><button class="menu_button canon-leap-ok" disabled>${t("leapInsert")}</button><button class="menu_button" data-close>${t("close")}</button></div>`);
   const to = el.querySelector(".canon-leap-to");
   const check3 = el.querySelector(".canon-leap-check");
@@ -77172,8 +81492,8 @@ function openLeapDialog(prefill) {
     ok.disabled = !!bad;
     const was = chapters.length > 1 ? split() : true;
     chapters = bad ? [] : E.leapPlan(tick2)?.chapters || [];
-    chEl.innerHTML = chapters.length > 1 ? `<label class="checkbox_label"><input type="checkbox" class="canon-leap-split" ${was ? "checked" : ""}> ${esc18(t("leapSplit").replace("{n}", String(chapters.length)))}</label>
-        <ol class="canon-list">${chapters.map((c) => `<li>\u2192 ${esc18(label4(c.to))}${c.after ? ` <small>\uFF08${esc18(t("leapAfter").replace("{x}", c.after))}\uFF09</small>` : ""}</li>`).join("")}</ol>` : "";
+    chEl.innerHTML = chapters.length > 1 ? `<label class="checkbox_label"><input type="checkbox" class="canon-leap-split" ${was ? "checked" : ""}> ${esc21(t("leapSplit").replace("{n}", String(chapters.length)))}</label>
+        <ol class="canon-list">${chapters.map((c) => `<li>\u2192 ${esc21(label4(c.to))}${c.after ? ` <small>\uFF08${esc21(t("leapAfter").replace("{x}", c.after))}\uFF09</small>` : ""}</li>`).join("")}</ol>` : "";
   };
   to.addEventListener("input", update);
   update();
@@ -77239,46 +81559,46 @@ function renderStatus() {
     rp.outputTokens ? `${t("outTokens")} ${rp.outputTokens}${rp.reasoningTokens ? ` (${t("thinking")} ${rp.reasoningTokens})` : ""}${rp.maxTokens ? ` / ${t("limit")} ${rp.maxTokens}` : ""}` : "",
     rp.finish ? `finish_reason: ${rp.finish}` : ""
   ].filter(Boolean).join("\n") : "";
-  const replyPart = rp ? ` \xB7 <span class="canon-reply${rp.finish === "length" ? " cut" : ""}" title="${esc18(replyBits)}">${t("replyLen")} ${rp.chars}${t("charsUnit")}${rp.finish === "length" ? ` ${t("cutOff")}` : ""}</span>` : "";
+  const replyPart = rp ? ` \xB7 <span class="canon-reply${rp.finish === "length" ? " cut" : ""}" title="${esc21(replyBits)}">${t("replyLen")} ${rp.chars}${t("charsUnit")}${rp.finish === "length" ? ` ${t("cutOff")}` : ""}</span>` : "";
   const tk = tm?.tokens;
-  const tokenPart = tk && tk.calls && tk.input + tk.output > 0 ? ` \xB7 <span class="canon-tokens" title="${esc18([`${t("tokIn")} ${tk.input.toLocaleString()} \xB7 ${t("tokOut")} ${tk.output.toLocaleString()} \xB7 ${tk.calls} ${t("tokCalls")}`, ...tk.storyInput !== void 0 ? [`${t("tokStory")} ${((tk.storyInput || 0) + (tk.storyOutput || 0)).toLocaleString()} \xB7 ${t("tokAnalysis")} ${(tk.input + tk.output - (tk.storyInput || 0) - (tk.storyOutput || 0)).toLocaleString()}`] : [], ...tk.unreported ? [t("tokUnreported").replace("{n}", String(tk.unreported))] : [], ...costLines(tk), ...tk.backup?.length ? [t("backupUsed").replace("{n}", String(tk.backup.length)), ...tk.backup] : [], t("tokNote")].join("\n"))}">${t("tokUsed")} ${(tk.input + tk.output).toLocaleString()} Token${tk.unreported ? "+" : ""}${costPart(tk)}${tk.backup?.length ? ` \xB7 ${t("backupShort").replace("{n}", String(tk.backup.length))}` : ""}</span>` : "";
-  const memoPart = (tm?.memo ? ` \xB7 <span class="canon-memo" title="${esc18(t("memoNote"))}">${t("memoUsed").replace("{n}", String(tm.memo))}</span>` : "") + (tm?.memoStale?.length ? ` \xB7 <span class="canon-memo" title="${esc18(t("memoStaleNote"))}">${t("memoStale").replace("{steps}", tm.memoStale.map((s) => t("step_" + s)).join("\u3001"))}</span>` : "");
+  const tokenPart = tk && tk.calls && tk.input + tk.output > 0 ? ` \xB7 <span class="canon-tokens" title="${esc21([`${t("tokIn")} ${tk.input.toLocaleString()} \xB7 ${t("tokOut")} ${tk.output.toLocaleString()} \xB7 ${tk.calls} ${t("tokCalls")}`, ...tk.storyInput !== void 0 ? [`${t("tokStory")} ${((tk.storyInput || 0) + (tk.storyOutput || 0)).toLocaleString()} \xB7 ${t("tokAnalysis")} ${(tk.input + tk.output - (tk.storyInput || 0) - (tk.storyOutput || 0)).toLocaleString()}`] : [], ...tk.unreported ? [t("tokUnreported").replace("{n}", String(tk.unreported))] : [], ...costLines(tk), ...tk.backup?.length ? [t("backupUsed").replace("{n}", String(tk.backup.length)), ...tk.backup] : [], t("tokNote")].join("\n"))}">${t("tokUsed")} ${(tk.input + tk.output).toLocaleString()} Token${tk.unreported ? "+" : ""}${costPart(tk)}${tk.backup?.length ? ` \xB7 ${t("backupShort").replace("{n}", String(tk.backup.length))}` : ""}</span>` : "";
+  const memoPart = (tm?.memo ? ` \xB7 <span class="canon-memo" title="${esc21(t("memoNote"))}">${t("memoUsed").replace("{n}", String(tm.memo))}</span>` : "") + (tm?.memoStale?.length ? ` \xB7 <span class="canon-memo" title="${esc21(t("memoStaleNote"))}">${t("memoStale").replace("{steps}", tm.memoStale.map((s) => t("step_" + s)).join("\u3001"))}</span>` : "");
   const monitor = monitorCenter(H);
   if (monitor) monitor.onOpenPrompts = () => openPrompts(H, E, getSettings);
-  const timing2 = !busy && !conflict && tm && tm.steps.length ? `<span class="canon-timing" title="${esc18([...tm.steps.map((s) => `${t("step_" + s.step)}: ${dur(s.ms)}${s.count > 1 ? ` \xD7${s.count}` : ""}${s.retries ? ` (${t("resent")} ${s.retries})` : ""}`), ...E.settings.debug && tm.repairs?.length ? tm.repairs.flatMap((v, i) => ["", `${t("repairWhy").replace("{n}", String(i + 1))}:`, ...v.map((x) => `- ${x}`)]) : [], ...tm.rejects?.length ? ["", `${t("resentWhy")}:`, ...tm.rejects] : [], ...tm.fixes?.length ? ["", `${t("fixedWhy")}:`, ...tm.fixes] : []].join("\n"))}"><span class="canon-timing-title">${getLang() === "en" ? "By first start \xB7 repeated steps combined" : "\u6309\u9996\u6B21\u5F00\u59CB\u6392\u5E8F \xB7 \u540C\u4E00\u6B65\u9AA4\u5408\u5E76\u663E\u793A"}</span>${tm.steps.map((s, i) => `<span class="canon-time-row"><small>${String(i + 1).padStart(2, "0")}</small><span>${esc18(t("step_" + s.step))}${s.count > 1 ? " \xD7" + s.count : ""}${s.retries ? " \xB7 " + esc18(t("resent")) + " " + s.retries : ""}</span><b>${dur(s.ms)}</b></span>`).join("")}${replyPart}${tokenPart}${memoPart}${monitor ? `<div class="canon-timing-foot"><button type="button" class="canon-btn" data-act="monitor">${symbol("monitor")}<span>${monitor.needsAttention ? "\u67E5\u770B\u8FD0\u884C\u76D1\u63A7\uFF08\u6709\u5F02\u5E38\uFF09" : "\u67E5\u770B\u8FD0\u884C\u76D1\u63A7\u8BE6\u60C5"}</span></button></div>` : ""}</span>` : "";
+  const timing2 = !busy && !conflict && tm && tm.steps.length ? `<span class="canon-timing" title="${esc21([...tm.steps.map((s) => `${t("step_" + s.step)}: ${dur(s.ms)}${s.count > 1 ? ` \xD7${s.count}` : ""}${s.retries ? ` (${t("resent")} ${s.retries})` : ""}`), ...E.settings.debug && tm.repairs?.length ? tm.repairs.flatMap((v, i) => ["", `${t("repairWhy").replace("{n}", String(i + 1))}:`, ...v.map((x) => `- ${x}`)]) : [], ...tm.rejects?.length ? ["", `${t("resentWhy")}:`, ...tm.rejects] : [], ...tm.fixes?.length ? ["", `${t("fixedWhy")}:`, ...tm.fixes] : []].join("\n"))}"><span class="canon-timing-title">${getLang() === "en" ? "By first start \xB7 repeated steps combined" : "\u6309\u9996\u6B21\u5F00\u59CB\u6392\u5E8F \xB7 \u540C\u4E00\u6B65\u9AA4\u5408\u5E76\u663E\u793A"}</span>${tm.steps.map((s, i) => `<span class="canon-time-row"><small>${String(i + 1).padStart(2, "0")}</small><span>${esc21(t("step_" + s.step))}${s.count > 1 ? " \xD7" + s.count : ""}${s.retries ? " \xB7 " + esc21(t("resent")) + " " + s.retries : ""}</span><b>${dur(s.ms)}</b></span>`).join("")}${replyPart}${tokenPart}${memoPart}${monitor ? `<div class="canon-timing-foot"><button type="button" class="canon-btn" data-act="monitor">${symbol("monitor")}<span>${monitor.needsAttention ? "\u67E5\u770B\u8FD0\u884C\u76D1\u63A7\uFF08\u6709\u5F02\u5E38\uFF09" : "\u67E5\u770B\u8FD0\u884C\u76D1\u63A7\u8BE6\u60C5"}</span></button></div>` : ""}</span>` : "";
   el.dataset.phase = conflict ? "conflict" : phase;
   overview?.update(monitor);
-  const act = (key2, label4, extra = "", action3 = key2) => `<button type="button" class="canon-btn" data-act="${action3}" ${extra}>${symbol(key2)}<span>${esc18(label4)}</span></button>`;
+  const act = (key2, label4, extra = "", action3 = key2) => `<button type="button" class="canon-btn" data-act="${action3}" ${extra}>${symbol(key2)}<span>${esc21(label4)}</span></button>`;
   let quickPills = "";
   if (camp.enabled && !busy && !conflict && !err && E.current) {
     const now = E.storyNow() ?? E.current.replay.state.clock.lo;
     const clockText = formatTick(now, camp.binding.originDate).split(" ").slice(0, 2).join(" ");
-    quickPills += `<button type="button" class="canon-btn canon-quick-pill" data-act="graph" title="\u6253\u5F00\u4E16\u754C\u7EBF">${symbol("clock")}<span>${esc18(clockText)}</span></button>`;
+    quickPills += `<button type="button" class="canon-btn canon-quick-pill" data-act="graph" title="\u6253\u5F00\u4E16\u754C\u7EBF">${symbol("clock")}<span>${esc21(clockText)}</span></button>`;
     if (camp.originalOrder) {
       const prog = E.originalProgress();
       const nextIdx = prog && prog.at < camp.originalOrder.ids.length ? prog.at : -1;
       const nextRow = nextIdx >= 0 ? camp.originalLine?.find((r) => r.id === camp.originalOrder.ids[nextIdx]) : void 0;
       if (nextRow) {
         const shortTitle = [...nextRow.title].length > 11 ? [...nextRow.title].slice(0, 10).join("") + "\u2026" : nextRow.title;
-        quickPills += `<button type="button" class="canon-btn canon-quick-pill canon-next-pill" data-act="original-order" title="${esc18("\u4E0B\u4E00\u5E55\uFF1A\u7B2C " + (nextIdx + 1) + " \u5E55 " + nextRow.title)}"><span>${esc18("\u7B2C " + (nextIdx + 1) + " \u5E55 \xB7 " + shortTitle)}</span></button>`;
+        quickPills += `<button type="button" class="canon-btn canon-quick-pill canon-next-pill" data-act="original-order" title="${esc21("\u4E0B\u4E00\u5E55\uFF1A\u7B2C " + (nextIdx + 1) + " \u5E55 " + nextRow.title)}"><span>${esc21("\u7B2C " + (nextIdx + 1) + " \u5E55 \xB7 " + shortTitle)}</span></button>`;
       }
     }
   }
   const actions = `${busy && st.canCancel !== false ? act("close", t("cancel"), "", "cancel") : ""}
     ${!busy && (err || conflict) ? `<button class="canon-btn" data-act="retry">${t("retry")}</button>
-      <button class="canon-btn" data-act="diagnostic" title="${esc18(t("diagnostic"))}">${t("reportOpen")}</button>` : ""}
+      <button class="canon-btn" data-act="diagnostic" title="${esc21(t("diagnostic"))}">${t("reportOpen")}</button>` : ""}
     ${monitor ? `<button class="canon-btn" data-act="monitor-copy" style="display:${monitor.needsAttention ? "inline-flex" : "none"}">\u590D\u5236\u8BCA\u65AD</button>` : ""}`;
   const focus2 = el.contains(document.activeElement) ? document.activeElement.dataset.act : void 0;
   el.innerHTML = `${launch}<div class="canon-line">
-    <span class="canon-flag"><span class="canon-dot"></span><span class="canon-phase">${esc18(t("phase_" + (conflict ? "conflict" : phase)))}</span></span>
+    <span class="canon-flag"><span class="canon-dot"></span><span class="canon-phase">${esc21(t("phase_" + (conflict ? "conflict" : phase)))}</span></span>
     ${quickPills}
-    <span class="canon-msg" role="status" title="${esc18(msg)}"><span data-stage>${esc18(monitor?.liveLabel() || "")}</span><span>${esc18(msg)}</span></span>
+    <span class="canon-msg" role="status" title="${esc21(msg)}"><span data-stage>${esc21(monitor?.liveLabel() || "")}</span><span>${esc21(msg)}</span></span>
     ${!camp.enabled ? '<small class="ce-welcome"></small>' : ""}
     ${timing2 && tm ? `<details class="canon-stats" ${el.querySelector(".canon-stats[open]") ? "open" : ""}><summary title="${t("wlDuration")}">${t("lastTurn")} ${dur(tm.totalMs)}${rp?.finish === "length" ? " \xB7 " + t("cutOff") : ""}</summary>${timing2}</details>` : ""}
     ${actions}
       ${!busy && (err && camp.recoveryState.details || conflict && camp.recoveryState.reason || E.settings.debug && E.lastReport) ? `<button class="menu_button canon-btn" data-act="details">${t("details")}</button>` : ""}
       ${conflict ? `<button class="menu_button canon-btn" data-act="goto">${t("editIt")}</button><button class="menu_button canon-btn" data-act="branch">${t("branchRegen")}</button>` : ""}
-      ${E.copilot.phase !== "idle" || !busy && E.stuck() ? `<button class="menu_button canon-btn${E.copilot.phase === "pending" ? " canon-cp-wait" : ""}" data-act="copilot" title="${esc18(t("cpTip"))}">${t(E.copilot.phase === "pending" ? "cpPendingBtn" : "cpBtn")}</button>` : ""}
+      ${E.copilot.phase !== "idle" || !busy && E.stuck() ? `<button class="menu_button canon-btn${E.copilot.phase === "pending" ? " canon-cp-wait" : ""}" data-act="copilot" title="${esc21(t("cpTip"))}">${t(E.copilot.phase === "pending" ? "cpPendingBtn" : "cpBtn")}</button>` : ""}
     </div>
     ${monitor ? '<div class="canon-track" aria-label="\u672C\u8F6E\u751F\u6210\u9636\u6BB5">' + monitor.stages() + "</div>" : ""}
     `;
@@ -77318,11 +81638,11 @@ function renderSettings() {
   const out = [];
   if (H.isGroup()) out.push(`<div class="canon-note warn">${t("groupUnsupported")}</div>`);
   const comp = detectCompetingLore();
-  if (comp.books.length) out.push(`<div class="canon-note warn">${t("competing")} ${comp.books.map(esc18).join(", ")} ${tip("competingHint")}</div>`);
+  if (comp.books.length) out.push(`<div class="canon-note warn">${t("competing")} ${comp.books.map(esc21).join(", ")} ${tip("competingHint")}</div>`);
   if (comp.gmRule) out.push(`<div class="canon-note warn">${t("gmConflictShort")} ${tip("gmConflict")}</div>`);
-  if (hd.version && !hd.ok) out.push(`<div class="canon-note warn">${t("unsupportedHorae")}: ${esc18(hd.missing.join(", "))}</div>`);
+  if (hd.version && !hd.ok) out.push(`<div class="canon-note warn">${t("unsupportedHorae")}: ${esc21(hd.missing.join(", "))}</div>`);
   const lib = listLibrary();
-  const libRows = (mode) => lib.map((e, i) => `<div class="canon-lib-row"><span class="canon-lib-name" title="${esc18(e.file)}"><b>${esc18(e.title)}</b> v${esc18(e.version)} \xB7 ${Math.round(e.size / 1024)} KB</span>
+  const libRows = (mode) => lib.map((e, i) => `<div class="canon-lib-row"><span class="canon-lib-name" title="${esc21(e.file)}"><b>${esc21(e.title)}</b> v${esc21(e.version)} \xB7 ${Math.round(e.size / 1024)} KB</span>
       <button class="menu_button canon-btn" data-act="lib-view" data-i="${i}" title="${t("libViewTip")}">${t("libView")}</button>
       ${mode === "update" ? `<button class="menu_button canon-btn" data-act="lib-update" data-i="${i}">${t("libUpdate")}</button>` : ""}
       ${mode === "enable" ? `<button class="menu_button canon-btn" data-act="lib-enable" data-i="${i}" ${profileOk ? "" : "disabled"}>${t("libEnable")}</button>` : ""}
@@ -77340,11 +81660,11 @@ function renderSettings() {
     chat.push(`<div class="canon-lib"><div class="canon-lib-head">${t("library")} ${tip("libraryTip")}</div>${lib.length ? libRows("enable") : `<div class="canon-hint">${t("libEmpty")}</div>`}</div>`);
     chat.push(`<div class="canon-btns"><button class="menu_button" data-act="enable" ${profileOk ? "" : "disabled"}>${t("enable")}</button></div>`);
   } else {
-    chat.push(`<div class="canon-pack"><b>${esc18(E.packInfo()?.title || "")}</b> <span>v${esc18(camp.packVersion)}</span>${camp.enabled ? "" : ` <span class="canon-tag">${t("phase_disabled")}</span>`}</div>`);
+    chat.push(`<div class="canon-pack"><b>${esc21(E.packInfo()?.title || "")}</b> <span>v${esc21(camp.packVersion)}</span>${camp.enabled ? "" : ` <span class="canon-tag">${t("phase_disabled")}</span>`}</div>`);
     if (!profileOk) chat.push(`<div class="canon-note warn">${t("needProfileTurns")}</div>`);
     if (E.packMissing()) chat.push(`<div class="canon-note err">${t("packMissing")}</div><div class="canon-btns"><button class="menu_button" data-act="update">${t("packRelink")}</button></div>`);
     else if (E.packOutdated()) chat.push(`<div class="canon-note err">${t("packOutdated")}</div><div class="canon-btns"><button class="menu_button" data-act="update">${t("updatePack")}</button></div>`);
-    const btn7 = (act, label4, tipKey, cls = "") => `<button class="menu_button ${cls}" data-act="${act}" title="${esc18(t(tipKey))}">${label4}</button>`;
+    const btn7 = (act, label4, tipKey, cls = "") => `<button class="menu_button ${cls}" data-act="${act}" title="${esc21(t(tipKey))}">${label4}</button>`;
     chat.push(`<div class="canon-btns">
       ${btn7("graph", t("wlTitle"), "graphCurrentNote")}${btn7("inspect", t("inspect"), "inspectTip")}</div>
       <div class="canon-btns">${btn7("retry", t("retry"), "retryTip")}${btn7("rebuild", t("rebuild"), "rebuildTip")}</div>
@@ -77355,12 +81675,12 @@ function renderSettings() {
   out.push(card2(t("secChat"), "secChatTip", chat.join("")));
   const category = (zh, en) => out.push('<div class="canon-category">' + (getLang() === "en" ? en : zh) + "</div>");
   category("\u8FDE\u63A5\u4E0E\u751F\u6210", "Connection & generation");
-  out.push(sectionCard("secModel", "", '<div class="canon-btns"><button class="menu_button canon-btn" type="button" data-act="prompts">\u63D0\u793A\u8BCD\u7BA1\u7406\u4E2D\u5FC3</button></div>' + profileField(s.taskProfileId || "") + check2("mindPlans", s.mindPlans !== false, t("mindPlans"), "mindPlansTip") + (s.mindPlans !== false ? mindField() : "") + field2(t("replyLength"), "replyLengthTip", `<input type="text" class="text_pole" data-set="replyLength" value="${esc18(String(s.replyLength || ""))}" placeholder="${esc18(t("replyLengthPlaceholder"))}">`, t("replyLengthShort")) + field2(t("oocKeyword"), "oocKeywordTip", `<input type="text" class="text_pole" data-set="oocKeyword" value="${esc18(String(s.oocKeyword ?? "OOC"))}" placeholder="OOC">`, t("oocKeywordShort")) + check2("recordPanelTies", s.recordPanelTies !== false, t("recordPanelTies"), "recordPanelTiesTip") + field2(t("affinityTags"), "affinityTagsTip", `<input type="text" class="text_pole" data-set="affinityTags" maxlength="320" value="${esc18(String(s.affinityTags ?? ""))}" placeholder="affinity">`, t("affinityTagsShort")) + check2("notifyDone", s.notifyDone !== false, t("notifyDone"), "notifyDoneTip") + (s.notifyDone !== false ? check2("notifySound", s.notifySound !== false, t("notifySound"), "notifySoundTip") + notifyNote() : "")));
+  out.push(sectionCard("secModel", "", '<div class="canon-btns"><button class="menu_button canon-btn" type="button" data-act="prompts">\u63D0\u793A\u8BCD\u7BA1\u7406\u4E2D\u5FC3</button></div>' + profileField(s.taskProfileId || "") + check2("mindPlans", s.mindPlans !== false, t("mindPlans"), "mindPlansTip") + (s.mindPlans !== false ? mindField() : "") + field2(t("replyLength"), "replyLengthTip", `<input type="text" class="text_pole" data-set="replyLength" value="${esc21(String(s.replyLength || ""))}" placeholder="${esc21(t("replyLengthPlaceholder"))}">`, t("replyLengthShort")) + field2(t("oocKeyword"), "oocKeywordTip", `<input type="text" class="text_pole" data-set="oocKeyword" value="${esc21(String(s.oocKeyword ?? "OOC"))}" placeholder="OOC">`, t("oocKeywordShort")) + check2("recordPanelTies", s.recordPanelTies !== false, t("recordPanelTies"), "recordPanelTiesTip") + field2(t("affinityTags"), "affinityTagsTip", `<input type="text" class="text_pole" data-set="affinityTags" maxlength="320" value="${esc21(String(s.affinityTags ?? ""))}" placeholder="affinity">`, t("affinityTagsShort")) + check2("notifyDone", s.notifyDone !== false, t("notifyDone"), "notifyDoneTip") + (s.notifyDone !== false ? check2("notifySound", s.notifySound !== false, t("notifySound"), "notifySoundTip") + notifyNote() : "")));
   out.push(sectionCard("cpTitle", "cpCardTip", copilotFields()));
   category("\u4EBA\u7269\u4E0E\u5267\u60C5", "Characters & story");
   out.push(sectionCard("secPersona", "", check2("ignorePersonaSections", !!s.ignorePersonaSections, t("ignorePersonaSections"), "ignorePersonaSectionsTip") + check2("quietDayJobs", s.quietDayJobs !== false, t("quietDayJobs"), "quietDayJobsTip") + check2("dangers", s.dangers !== false, t("hoDangers"), "hoDangersTip")));
   const pv = playerVoice(s.playerVoice);
-  out.push(`<details class="canon-card canon-voice"${s.voiceOpen ? " open" : ""}><summary class="canon-card-title">${t("secVoice")} ${tip("secVoiceTip")} <span class="canon-sub">${esc18(VOICE_KINDS.filter((k) => pv[k]).map((k) => t("voice_" + k)).join("\u3001") || t("voiceNone"))}</span></summary>` + VOICE_KINDS.map((k) => check2("voice:" + k, pv[k], t("voice_" + k), "voice_" + k + "Tip")).join("") + `<div class="canon-hint">${t("voiceHint")}</div>` + check2("secretsReadable", s.secretsReadable !== false, t("secretsReadable"), "secretsReadableTip") + `</details>`);
+  out.push(`<details class="canon-card canon-voice"${s.voiceOpen ? " open" : ""}><summary class="canon-card-title">${t("secVoice")} ${tip("secVoiceTip")} <span class="canon-sub">${esc21(VOICE_KINDS.filter((k) => pv[k]).map((k) => t("voice_" + k)).join("\u3001") || t("voiceNone"))}</span></summary>` + VOICE_KINDS.map((k) => check2("voice:" + k, pv[k], t("voice_" + k), "voice_" + k + "Tip")).join("") + `<div class="canon-hint">${t("voiceHint")}</div>` + check2("secretsReadable", s.secretsReadable !== false, t("secretsReadable"), "secretsReadableTip") + `</details>`);
   out.push(sectionCard("secEvents", "", check2("ignoreFirstMessage", !!s.ignoreFirstMessage, t("ignoreFirstMessage"), "ignoreFirstMessageTip") + check2("sceneGrouping", !!s.sceneGrouping, t("sceneGrouping"), "sceneGroupingTip") + check2("followTrackerTime", s.followTrackerTime !== false, t("followHoraeTime"), "followHoraeTimeTip")));
   const adv = [
     num2("maxRepairs", s.maxRepairs),
@@ -77395,7 +81715,7 @@ function renderSettings() {
   if (libOpen) body2.querySelector("details.canon-lib")?.setAttribute("open", "");
 }
 function tip(key2) {
-  return key2 ? `<span class="canon-info" tabindex="0" role="button" aria-label="${esc18(t(key2))}" data-tip="${esc18(t(key2))}"><i class="fa-solid fa-circle-info"></i></span>` : "";
+  return key2 ? `<span class="canon-info" tabindex="0" role="button" aria-label="${esc21(t(key2))}" data-tip="${esc21(t(key2))}"><i class="fa-solid fa-circle-info"></i></span>` : "";
 }
 function sectionCard(key2, tipKey, inner) {
   return `<details class="canon-card" data-section="${key2}"><summary class="canon-card-title">${t(key2)} ${tip(tipKey)}</summary>${inner}</details>`;
@@ -77409,10 +81729,10 @@ function field2(label4, tipKey, control, hint = "") {
 var CHROME_FLAG = "chrome://flags/#unsafely-treat-insecure-origin-as-secure";
 function notifyNote() {
   if (!systemNotificationsAvailable()) {
-    const row2 = (label4, value) => `<div class="canon-copyrow"><span>${esc18(label4)}</span><code>${esc18(value)}</code><button class="menu_button canon-btn" data-act="copyValue" data-value="${esc18(value)}">${t("copy")}</button></div>`;
-    return `<div class="canon-note">${esc18(t("notifyInsecure"))}${row2(t("notifyFlagPage"), CHROME_FLAG)}${row2(t("notifyFlagValue"), location.origin)}</div>`;
+    const row2 = (label4, value) => `<div class="canon-copyrow"><span>${esc21(label4)}</span><code>${esc21(value)}</code><button class="menu_button canon-btn" data-act="copyValue" data-value="${esc21(value)}">${t("copy")}</button></div>`;
+    return `<div class="canon-note">${esc21(t("notifyInsecure"))}${row2(t("notifyFlagPage"), CHROME_FLAG)}${row2(t("notifyFlagValue"), location.origin)}</div>`;
   }
-  if (Notification.permission === "denied") return `<div class="canon-note warn">${esc18(t("notifyBlocked"))}</div>`;
+  if (Notification.permission === "denied") return `<div class="canon-note warn">${esc21(t("notifyBlocked"))}</div>`;
   return "";
 }
 function check2(key2, on, label4, tipKey) {
@@ -77429,7 +81749,7 @@ function profileOptions(current) {
     profiles = [];
   }
   const missing = current && current !== CHAT_PROFILE && !profiles.some((p) => p.id === current);
-  const opts = [`<option value="" ${current ? "" : "selected"} disabled>${t("taskProfilePick")}</option>`].concat(profiles.map((p) => `<option value="${esc18(p.id)}" ${p.id === current ? "selected" : ""}>${esc18(p.name)}${p.model ? ` \xB7 ${esc18(p.model)}` : ""}</option>`)).concat(missing ? [`<option value="${esc18(current)}" selected>\u26A0 ${esc18(current)}</option>`] : []).concat([`<option value="${CHAT_PROFILE}" ${current === CHAT_PROFILE ? "selected" : ""}>${t("taskProfileSame")}</option>`]);
+  const opts = [`<option value="" ${current ? "" : "selected"} disabled>${t("taskProfilePick")}</option>`].concat(profiles.map((p) => `<option value="${esc21(p.id)}" ${p.id === current ? "selected" : ""}>${esc21(p.name)}${p.model ? ` \xB7 ${esc21(p.model)}` : ""}</option>`)).concat(missing ? [`<option value="${esc21(current)}" selected>\u26A0 ${esc21(current)}</option>`] : []).concat([`<option value="${CHAT_PROFILE}" ${current === CHAT_PROFILE ? "selected" : ""}>${t("taskProfileSame")}</option>`]);
   return { profiles, opts: opts.join("") };
 }
 function profileField(current) {
@@ -77439,7 +81759,7 @@ function profileField(current) {
   const profileUsed = current && current !== CHAT_PROFILE;
   return `<div class="canon-field canon-profile${current ? "" : " canon-required"}"><div class="canon-lbl">${t("taskProfile")} ${tip("taskProfileTip")}</div>
     <select class="text_pole" data-set="taskProfileId">${opts}</select>${hint}</div>
-    ${profileUsed ? field2(t("taskExtraBody"), "taskExtraBodyTip", `<textarea class="text_pole canon-extra" rows="1" data-set="taskExtraBody" placeholder="venice_parameters: {disable_thinking: true}">${esc18(extra)}</textarea>`, t("taskExtraBodyShort")) : ""}
+    ${profileUsed ? field2(t("taskExtraBody"), "taskExtraBodyTip", `<textarea class="text_pole canon-extra" rows="1" data-set="taskExtraBody" placeholder="venice_parameters: {disable_thinking: true}">${esc21(extra)}</textarea>`, t("taskExtraBodyShort")) : ""}
     ${current ? backupField(profiles, current) : ""}`;
 }
 function mindField() {
@@ -77451,15 +81771,15 @@ function mindField() {
     profiles = [];
   }
   const missing = cur && !profiles.some((p) => p.id === cur);
-  const opts = [`<option value="" ${cur ? "" : "selected"}>${t("mindProfileSame")}</option>`].concat(profiles.map((p) => `<option value="${esc18(p.id)}" ${p.id === cur ? "selected" : ""}>${esc18(p.name)}${p.model ? ` \xB7 ${esc18(p.model)}` : ""}</option>`)).concat(missing ? [`<option value="${esc18(cur)}" selected>\u26A0 ${esc18(cur)}</option>`] : []);
+  const opts = [`<option value="" ${cur ? "" : "selected"}>${t("mindProfileSame")}</option>`].concat(profiles.map((p) => `<option value="${esc21(p.id)}" ${p.id === cur ? "selected" : ""}>${esc21(p.name)}${p.model ? ` \xB7 ${esc21(p.model)}` : ""}</option>`)).concat(missing ? [`<option value="${esc21(cur)}" selected>\u26A0 ${esc21(cur)}</option>`] : []);
   return field2(t("mindProfile"), "mindProfileTip", `<select class="text_pole" data-set="mindProfileId">${opts.join("")}</select>`, t("mindProfileShort"));
 }
 function backupField(profiles, main) {
   const s = getSettings();
   const cur = String(s.taskBackupProfileId || "");
   const missing = cur && !profiles.some((p) => p.id === cur);
-  const opts = [`<option value="" ${cur ? "" : "selected"}>${t("taskBackupNone")}</option>`].concat(profiles.filter((p) => p.id !== main).map((p) => `<option value="${esc18(p.id)}" ${p.id === cur ? "selected" : ""}>${esc18(p.name)}${p.model ? ` \xB7 ${esc18(p.model)}` : ""}</option>`)).concat(missing ? [`<option value="${esc18(cur)}" selected>\u26A0 ${esc18(cur)}</option>`] : []);
-  return field2(t("taskBackup"), "taskBackupTip", `<select class="text_pole" data-set="taskBackupProfileId">${opts.join("")}</select>`, t("taskBackupShort")) + (cur ? field2(t("taskBackupExtraBody"), "taskExtraBodyTip", `<textarea class="text_pole canon-extra" rows="1" data-set="taskBackupExtraBody" placeholder="venice_parameters: {disable_thinking: true}">${esc18(String(s.taskBackupExtraBody || ""))}</textarea>`, t("taskExtraBodyShort")) : "");
+  const opts = [`<option value="" ${cur ? "" : "selected"}>${t("taskBackupNone")}</option>`].concat(profiles.filter((p) => p.id !== main).map((p) => `<option value="${esc21(p.id)}" ${p.id === cur ? "selected" : ""}>${esc21(p.name)}${p.model ? ` \xB7 ${esc21(p.model)}` : ""}</option>`)).concat(missing ? [`<option value="${esc21(cur)}" selected>\u26A0 ${esc21(cur)}</option>`] : []);
+  return field2(t("taskBackup"), "taskBackupTip", `<select class="text_pole" data-set="taskBackupProfileId">${opts.join("")}</select>`, t("taskBackupShort")) + (cur ? field2(t("taskBackupExtraBody"), "taskExtraBodyTip", `<textarea class="text_pole canon-extra" rows="1" data-set="taskBackupExtraBody" placeholder="venice_parameters: {disable_thinking: true}">${esc21(String(s.taskBackupExtraBody || ""))}</textarea>`, t("taskExtraBodyShort")) : "");
 }
 var tipEl = null;
 var tipFor = null;
@@ -77676,7 +81996,7 @@ function openBindWizard(text2) {
   const existing = chatLen > 1;
   const horae = H.sceneTracker?.status().scene;
   if (!p.ok || !p.summary) {
-    modal(`<h3>${t("wizardTitle")}</h3><div class="canon-note err">${t("validation")}: ${t("failed")}</div><ul class="canon-list">${p.errors.slice(0, 40).map((e) => `<li><code>${esc18(e.path)}</code> ${esc18(e.message)}</li>`).join("")}</ul><button class="menu_button" data-close>${t("close")}</button>`);
+    modal(`<h3>${t("wizardTitle")}</h3><div class="canon-note err">${t("validation")}: ${t("failed")}</div><ul class="canon-list">${p.errors.slice(0, 40).map((e) => `<li><code>${esc21(e.path)}</code> ${esc21(e.message)}</li>`).join("")}</ul><button class="menu_button" data-close>${t("close")}</button>`);
     return;
   }
   const S = p.summary;
@@ -77685,18 +82005,18 @@ function openBindWizard(text2) {
   const defTick = covStart <= 480 ? 480 : covStart;
   const startDefault = formatTick(defTick, origin0).replace(/ \(D-?\d+\)$/, "");
   const originDefault = origin0 ? `${origin0.y}-${String(origin0.m).padStart(2, "0")}-${String(origin0.d).padStart(2, "0")}` : "";
-  const evOptions = E.previewEvents(text2).map((e) => `<option value="${e.lo - 1}">${esc18(e.title)} (${esc18(formatTick(e.lo, origin0))})</option>`).join("");
+  const evOptions = E.previewEvents(text2).map((e) => `<option value="${e.lo - 1}">${esc21(e.title)} (${esc21(formatTick(e.lo, origin0))})</option>`).join("");
   const el = modal(`<h3>${t("wizardTitle")}</h3>
-    <div><b>${esc18(S.title)}</b> v${esc18(S.version)} <small>(${esc18(S.packId)}, ${esc18(S.hash.slice(0, 12))})</small></div>
-    <div>${t("validation")}: <b>${t("ok")}</b> \xB7 ${t("coverage")}: ${esc18(S.coverage)} \xB7 ${t("hardCount")}: ${S.hardCount}</div>
-    ${p.warnings.length ? `<details><summary>${t("warnings")} (${p.warnings.length})</summary><ul class="canon-list">${p.warnings.map((w) => `<li>${esc18(w.path)} ${esc18(w.message)}</li>`).join("")}</ul></details>` : ""}
-    ${horae && (horae.date || horae.time) ? `<div class="canon-note">${t("horaeDetected")}: ${esc18(horae.date || "")} ${esc18(horae.time || "")} ${esc18(horae.location || "")}</div>` : ""}
+    <div><b>${esc21(S.title)}</b> v${esc21(S.version)} <small>(${esc21(S.packId)}, ${esc21(S.hash.slice(0, 12))})</small></div>
+    <div>${t("validation")}: <b>${t("ok")}</b> \xB7 ${t("coverage")}: ${esc21(S.coverage)} \xB7 ${t("hardCount")}: ${S.hardCount}</div>
+    ${p.warnings.length ? `<details><summary>${t("warnings")} (${p.warnings.length})</summary><ul class="canon-list">${p.warnings.map((w) => `<li>${esc21(w.path)} ${esc21(w.message)}</li>`).join("")}</ul></details>` : ""}
+    ${horae && (horae.date || horae.time) ? `<div class="canon-note">${t("horaeDetected")}: ${esc21(horae.date || "")} ${esc21(horae.time || "")} ${esc21(horae.location || "")}</div>` : ""}
     ${existing ? `<div class="canon-note">${t("existingChat")}</div>` : ""}
-    <div class="canon-note warn">${esc18(intendedChat)} \xB7 ${chatLen} \u6761\u6D88\u606F\u3002\u786E\u8BA4\u540E\u4F1A\u5199\u5165\u672C\u5C40\u3002${existing ? "\u5982\u6709\u73A9\u5BB6\u4EBA\u8BBE\uFF0C\u5C06\u5148\u8BA9\u6A21\u578B\u8BFB\u53D6\u4EBA\u8BBE\uFF0C\u518D\u5206\u6790\u65E7\u6D88\u606F\uFF0C\u53EF\u80FD\u4EA7\u751F\u591A\u6B21\u6A21\u578B\u8D39\u7528\u3002" : ""}\u5F00\u5C40\u65F6\u95F4\u6309\u7B2C\u4E00\u6BB5\u5267\u60C5\u586B\u5199\u3002</div>
-    <label>${t("startTime")} <input class="text_pole canon-start" value="${esc18(startDefault)}" placeholder="${esc18(t("startPlaceholder"))}"></label>
+    <div class="canon-note warn">${esc21(intendedChat)} \xB7 ${chatLen} \u6761\u6D88\u606F\u3002\u786E\u8BA4\u540E\u4F1A\u5199\u5165\u672C\u5C40\u3002${existing ? "\u5982\u6709\u73A9\u5BB6\u4EBA\u8BBE\uFF0C\u5C06\u5148\u8BA9\u6A21\u578B\u8BFB\u53D6\u4EBA\u8BBE\uFF0C\u518D\u5206\u6790\u65E7\u6D88\u606F\uFF0C\u53EF\u80FD\u4EA7\u751F\u591A\u6B21\u6A21\u578B\u8D39\u7528\u3002" : ""}\u5F00\u5C40\u65F6\u95F4\u6309\u7B2C\u4E00\u6BB5\u5267\u60C5\u586B\u5199\u3002</div>
+    <label>${t("startTime")} <input class="text_pole canon-start" value="${esc21(startDefault)}" placeholder="${esc21(t("startPlaceholder"))}"></label>
     <label>${t("startBefore")} <select class="canon-start-ev"><option value="">\u2014</option>${evOptions}</select></label>
-    <label>${t("originDate")} <input class="text_pole canon-origin" placeholder="YYYY-MM-DD" value="${esc18(originDefault)}"></label>
-    ${S.originLabel ? `<div class="canon-note">${t("packOrigin")}: ${esc18(S.originLabel)}</div>` : ""}
+    <label>${t("originDate")} <input class="text_pole canon-origin" placeholder="YYYY-MM-DD" value="${esc21(originDefault)}"></label>
+    ${S.originLabel ? `<div class="canon-note">${t("packOrigin")}: ${esc21(S.originLabel)}</div>` : ""}
     <div class="canon-row"><button class="menu_button canon-confirm">${t("confirmBind")}</button><button class="menu_button" data-close>${t("close")}</button></div>
     <div class="canon-wizard-status"></div>`);
   el.id = "ce-binding";
@@ -77733,10 +82053,10 @@ function openBindWizard(text2) {
       const insp = E.inspector(false);
       const camp = E.campaign();
       el.querySelector(".canon-modal").innerHTML = `<h3>${t("bindingSummary")}</h3>
-        <div>${t("startTime")}: ${esc18(camp.binding.startLabel)} \xB7 ${esc18(E.packInfo()?.packId || "")}@${esc18(camp.packVersion)}</div>
+        <div>${t("startTime")}: ${esc21(camp.binding.startLabel)} \xB7 ${esc21(E.packInfo()?.packId || "")}@${esc21(camp.packVersion)}</div>
         <div>${t("examined")}: ${camp.manifest.length} / ${res.examined}</div>
-        <div>${t("deviations")}: ${insp?.deviations.length ? insp.deviations.map((d) => esc18(`${d.title}: ${d.disposition}`)).join("; ") : "\u2014"}</div>
-        <div>${t("unresolved")}: ${[...res.unresolved, camp.recoveryState.status !== "ok" ? camp.recoveryState.reason : ""].filter(Boolean).map(esc18).join("; ") || "\u2014"}</div>
+        <div>${t("deviations")}: ${insp?.deviations.length ? insp.deviations.map((d) => esc21(`${d.title}: ${d.disposition}`)).join("; ") : "\u2014"}</div>
+        <div>${t("unresolved")}: ${[...res.unresolved, camp.recoveryState.status !== "ok" ? camp.recoveryState.reason : ""].filter(Boolean).map(esc21).join("; ") || "\u2014"}</div>
         <div class="canon-row">${E.playerIdentityView()?.candidates.some((p2) => p2.matched) ? '<button class="menu_button canon-identify">\u6838\u5BF9\u4E0E\u73A9\u5BB6\u540C\u540D\u7684\u4EBA\u7269</button>' : ""}<button class="menu_button" data-close>${t("keep")}</button><button class="menu_button canon-follow">\u4FDD\u7559\u5E76\u7EE7\u7EED\u6559\u7A0B</button><button class="menu_button canon-undo">${t("undoBind")}</button></div>`;
       el.querySelector(".canon-identify")?.addEventListener("click", () => {
         if (E.campaign() === camp) openPlayerIdentity(E);
@@ -77754,7 +82074,7 @@ function openBindWizard(text2) {
     } catch (e) {
       const confirm = el.querySelector(".canon-confirm");
       if (confirm && !H.getCampaign()) confirm.disabled = false;
-      status2.innerHTML = `<div class="canon-note err">${esc18(e.message)}</div>`;
+      status2.innerHTML = `<div class="canon-note err">${esc21(e.message)}</div>`;
     }
     refreshUi();
   });
@@ -77782,12 +82102,12 @@ async function updateOrRelink(text2) {
 function openUpdateWizard(text2) {
   const d = E.diffPack(text2);
   if (!d.ok) {
-    modal(`<div class="canon-note err">${d.errors.map((e) => esc18(e.message)).join("<br>")}</div><button class="menu_button" data-close>${t("close")}</button>`);
+    modal(`<div class="canon-note err">${d.errors.map((e) => esc21(e.message)).join("<br>")}</div><button class="menu_button" data-close>${t("close")}</button>`);
     return;
   }
   const el = modal(`<h3>${t("updatePack")}</h3><div class="canon-note">${t("updatePreview")}</div>
-    <div>changed: ${esc18(d.changed.join(", ") || "\u2014")}</div><div>deleted: ${esc18(d.deleted.join(", ") || "\u2014")}</div><div>added: ${esc18(d.added.join(", ") || "\u2014")}</div>
-    <div><b>HARD contract changes:</b> ${esc18(d.hardChanged.join(", ") || "\u2014")}</div>
+    <div>changed: ${esc21(d.changed.join(", ") || "\u2014")}</div><div>deleted: ${esc21(d.deleted.join(", ") || "\u2014")}</div><div>added: ${esc21(d.added.join(", ") || "\u2014")}</div>
+    <div><b>HARD contract changes:</b> ${esc21(d.hardChanged.join(", ") || "\u2014")}</div>
     <div class="canon-row"><button class="menu_button canon-exp">${t("exportBackup")}</button><button class="menu_button canon-apply" disabled>${t("applyUpdate")}</button><button class="menu_button" data-close>${t("close")}</button></div>`);
   el.querySelector(".canon-exp").addEventListener("click", () => {
     download2(`canon-backup-before-update-${Date.now()}.json`, E.exportBackup());
@@ -77975,28 +82295,28 @@ function renderCopilot() {
   if (sig === copilotSig) return;
   const wish = box.querySelector(".canon-wish")?.value ?? "";
   copilotSig = sig;
-  const li = (xs) => `<ul class="canon-cp-list">${xs.map((x) => `<li>${esc18(x)}</li>`).join("")}</ul>`;
+  const li = (xs) => `<ul class="canon-cp-list">${xs.map((x) => `<li>${esc21(x)}</li>`).join("")}</ul>`;
   const parts2 = [];
   if (st) parts2.push(`<div class="canon-cp-sec"><b>${t("cpProblem")}</b>${st.kind === "conflict" ? ` <span class="canon-hint">${t("conflictAt")} #${st.index}</span>` : ""}${li(st.reasons.slice(0, 4).map((x) => x.slice(0, 500)))}</div>`);
   if (v.phase === "working") {
-    parts2.push(`<div class="canon-cp-sec"><i class="fa-solid fa-spinner fa-spin"></i> ${esc18(v.message || "")}</div><div class="canon-cp-actions"><button class="menu_button canon-btn" data-c="stop">${t("cancel")}</button></div>`);
+    parts2.push(`<div class="canon-cp-sec"><i class="fa-solid fa-spinner fa-spin"></i> ${esc21(v.message || "")}</div><div class="canon-cp-actions"><button class="menu_button canon-btn" data-c="stop">${t("cancel")}</button></div>`);
   } else if (v.phase === "pending" && v.proposal) {
     const p = v.proposal;
     parts2.push(`<div class="canon-cp-sec canon-cp-ok"><b>${t("cpVerified")}</b> <span class="canon-hint">${t(p.kind === "turn" ? "cpVerifiedTurn" : "cpVerifiedCopy")}</span></div>`);
-    if (p.diagnosis) parts2.push(`<div class="canon-cp-sec"><b>${t("cpDiagnosis")}</b><div>${esc18(p.diagnosis)}</div></div>`);
-    if (p.lines.length) parts2.push(`<div class="canon-cp-sec"><b>${t("cpChanges")}</b>${li(p.lines.map((l) => `${l.name} \xB7 ${l.predicate}\uFF1A ${l.from} \u2192 ${l.to}${l.why ? `\uFF08${l.why}\uFF09` : ""}`))}${p.statement ? `<div class="canon-hint">${t("cpStatement")} ${esc18(p.statement)}</div>` : ""}</div>`);
+    if (p.diagnosis) parts2.push(`<div class="canon-cp-sec"><b>${t("cpDiagnosis")}</b><div>${esc21(p.diagnosis)}</div></div>`);
+    if (p.lines.length) parts2.push(`<div class="canon-cp-sec"><b>${t("cpChanges")}</b>${li(p.lines.map((l) => `${l.name} \xB7 ${l.predicate}\uFF1A ${l.from} \u2192 ${l.to}${l.why ? `\uFF08${l.why}\uFF09` : ""}`))}${p.statement ? `<div class="canon-hint">${t("cpStatement")} ${esc21(p.statement)}</div>` : ""}</div>`);
     if (p.accept) parts2.push(`<div class="canon-cp-sec"><b>${t(p.kind === "turn" ? "cpAcceptTurn" : "cpAcceptMsg").replace("{n}", String(p.messageIndex ?? ""))}</b>${p.waived.length ? `<div class="canon-hint">${t("cpWaived")}</div>${li(p.waived.map((x) => x.slice(0, 400)))}` : ""}</div>`);
     if (p.reply) parts2.push(`<div class="canon-cp-sec"><b>${t("cpReply")}</b><pre class="canon-report-text canon-cp-reply"></pre></div>`);
     parts2.push(`<div class="canon-hint">${t("cpWhole")}</div><div class="canon-cp-actions"><button class="menu_button canon-btn" data-c="approve">${t("cpApprove")}</button><button class="menu_button canon-btn" data-c="refuse">${t("cpRefuse")}</button></div>`);
   } else {
-    if (v.message) parts2.push(`<div class="canon-cp-sec${v.phase === "failed" ? " canon-cp-bad" : ""}">${esc18(v.message)}${v.refusals?.length ? `<div class="canon-hint">${t("cpRefusals")}</div>${li(v.refusals)}` : ""}</div>`);
+    if (v.message) parts2.push(`<div class="canon-cp-sec${v.phase === "failed" ? " canon-cp-bad" : ""}">${esc21(v.message)}${v.refusals?.length ? `<div class="canon-hint">${t("cpRefusals")}</div>${li(v.refusals)}` : ""}</div>`);
     if (st && !E.isBusy()) {
-      parts2.push(`<div class="canon-cp-sec"><b>${t("cpWish")}</b><textarea class="text_pole canon-wish" rows="3" placeholder="${esc18(t("cpWishPlaceholder"))}"></textarea>
+      parts2.push(`<div class="canon-cp-sec"><b>${t("cpWish")}</b><textarea class="text_pole canon-wish" rows="3" placeholder="${esc21(t("cpWishPlaceholder"))}"></textarea>
         <div class="canon-hint">${t("cpHow")}</div></div>
-        <div class="canon-cp-actions"><button class="menu_button canon-btn" data-c="wish">${t("cpAsk")}</button><button class="menu_button canon-btn" data-c="accept" title="${esc18(t("cpAcceptTip"))}">${t("cpAcceptOnly")}</button></div>`);
+        <div class="canon-cp-actions"><button class="menu_button canon-btn" data-c="wish">${t("cpAsk")}</button><button class="menu_button canon-btn" data-c="accept" title="${esc21(t("cpAcceptTip"))}">${t("cpAcceptOnly")}</button></div>`);
     } else if (!st) parts2.push(`<div class="canon-cp-sec canon-hint">${t("cpNotStuck")}</div>`);
   }
-  if (fixes.length) parts2.push(`<div class="canon-cp-sec"><b>${t("cpDone")}</b>${fixes.map((f) => `<div class="canon-cp-fix"><span>${esc18(f.statement || f.changes.join("; "))}<span class="canon-hint"> ${esc18(f.changes.join("; "))}</span></span><button class="menu_button canon-btn" data-c="undo" data-id="${esc18(f.id)}" ${v.phase === "working" || v.phase === "pending" || E.isBusy() ? "disabled" : ""}>${t("cpUndo")}</button></div>`).join("")}</div>`);
+  if (fixes.length) parts2.push(`<div class="canon-cp-sec"><b>${t("cpDone")}</b>${fixes.map((f) => `<div class="canon-cp-fix"><span>${esc21(f.statement || f.changes.join("; "))}<span class="canon-hint"> ${esc21(f.changes.join("; "))}</span></span><button class="menu_button canon-btn" data-c="undo" data-id="${esc21(f.id)}" ${v.phase === "working" || v.phase === "pending" || E.isBusy() ? "disabled" : ""}>${t("cpUndo")}</button></div>`).join("")}</div>`);
   box.innerHTML = `<div class="canon-report-card canon-cp"><div class="canon-report-head"><b>${t("cpTitle")}</b><span><button class="menu_button canon-btn" data-c="close">${t("close")}</button></span></div><div class="canon-cp-body">${parts2.join("")}</div></div>`;
   const ta = box.querySelector(".canon-wish");
   if (ta) ta.value = wish;
@@ -78034,8 +82354,8 @@ function copilotFields() {
     profiles = [];
   }
   const missing = cur && !profiles.some((p) => p.id === cur);
-  const opts = [`<option value="" ${cur ? "" : "selected"}>${t("mindProfileSame")}</option>`].concat(profiles.map((p) => `<option value="${esc18(p.id)}" ${p.id === cur ? "selected" : ""}>${esc18(p.name)}${p.model ? ` \xB7 ${esc18(p.model)}` : ""}</option>`)).concat(missing ? [`<option value="${esc18(cur)}" selected>\u26A0 ${esc18(cur)}</option>`] : []);
-  return field2(t("cpProfile"), "cpProfileTip", `<select class="text_pole" data-set="copilotProfileId">${opts.join("")}</select>`, t("mindProfileShort")) + field2(t("cpPrompt"), "cpPromptTip", `<textarea class="text_pole canon-cp-prompt" rows="5" data-set="copilotPrompt" placeholder="${esc18(getLang() === "en" ? COPILOT_GUIDE_EN : COPILOT_GUIDE_ZH)}">${esc18(String(s.copilotPrompt || ""))}</textarea>`, t("cpPromptShort")) + `<div class="canon-frow"><button class="menu_button canon-btn" data-act="copilot-open">${t("cpOpen")}</button></div>`;
+  const opts = [`<option value="" ${cur ? "" : "selected"}>${t("mindProfileSame")}</option>`].concat(profiles.map((p) => `<option value="${esc21(p.id)}" ${p.id === cur ? "selected" : ""}>${esc21(p.name)}${p.model ? ` \xB7 ${esc21(p.model)}` : ""}</option>`)).concat(missing ? [`<option value="${esc21(cur)}" selected>\u26A0 ${esc21(cur)}</option>`] : []);
+  return field2(t("cpProfile"), "cpProfileTip", `<select class="text_pole" data-set="copilotProfileId">${opts.join("")}</select>`, t("mindProfileShort")) + field2(t("cpPrompt"), "cpPromptTip", `<textarea class="text_pole canon-cp-prompt" rows="5" data-set="copilotPrompt" placeholder="${esc21(getLang() === "en" ? COPILOT_GUIDE_EN : COPILOT_GUIDE_ZH)}">${esc21(String(s.copilotPrompt || ""))}</textarea>`, t("cpPromptShort")) + `<div class="canon-frow"><button class="menu_button canon-btn" data-act="copilot-open">${t("cpOpen")}</button></div>`;
 }
 function conflictReport(rs) {
   const nl = String.fromCharCode(10);
@@ -78051,17 +82371,24 @@ function conflictReport(rs) {
 }
 function showFailureReport(text2, diagnostic = false) {
   if (!text2) return;
+  ensureFeedbackStyle();
   document.getElementById("canon-report")?.remove();
   const box = document.createElement("div");
   box.id = "canon-report";
   box.className = "canon-report";
+  const canRetry = !!(E && !E.isBusy() && E.campaign()?.enabled);
   box.innerHTML = `<div class="canon-report-card" role="dialog" aria-labelledby="canon-report-title"><div class="canon-report-head"><b id="canon-report-title">${t(diagnostic ? "diagnostic" : "details")}</b>
     <span><button class="menu_button canon-btn" data-r="copy">${t(diagnostic ? "reportCopy" : "copy")}</button>
       ${diagnostic ? `<button class="menu_button canon-btn" data-r="download">${t("reportDownload")}</button>` : ""}
       <button class="menu_button canon-btn" data-r="close">${t("close")}</button></span></div>
     ${diagnostic ? `<div class="canon-report-note">${t("reportPrivacy")}</div>` : ""}
     <div class="canon-report-feedback" role="status"></div>
-    <pre class="canon-report-text" tabindex="0"></pre></div>`;
+    <div class="canon-report-summary"></div>
+    <details class="canon-report-raw"><summary>\u5C55\u5F00\u5B8C\u6574\u8BCA\u65AD\u6587\u672C\uFF08\u590D\u5236\u6216\u4E0B\u8F7D\u65F6\u5305\u542B\u5168\u6587\uFF09</summary><pre class="canon-report-text" tabindex="0"></pre></details></div>`;
+  box.querySelector(".canon-report-summary").innerHTML = renderErrorCard(text2, {
+    titlePrefix: diagnostic ? "\u8FD0\u884C\u8BCA\u65AD" : "\u5F02\u5E38\u8BE6\u60C5",
+    actions: canRetry ? [{ label: "\u91CD\u8BD5\u4E0A\u4E00\u8F6E\u64CD\u4F5C", attr: 'data-r="retry"', primary: true }] : []
+  });
   box.querySelector(".canon-report-text").textContent = text2;
   const feedback = box.querySelector(".canon-report-feedback");
   const prior = document.activeElement;
@@ -78078,7 +82405,10 @@ function showFailureReport(text2, diagnostic = false) {
   box.addEventListener("click", async (ev) => {
     const r = ev.target.closest("[data-r]");
     if (ev.target === box || r?.dataset.r === "close") close();
-    else if (r?.dataset.r === "copy") {
+    else if (r?.dataset.r === "retry") {
+      close();
+      void E.retry().catch((e) => reportError("retry", e)).finally(refreshUi);
+    } else if (r?.dataset.r === "copy") {
       const ok = await copyText(text2);
       feedback.textContent = ok ? t("copied") : t("reportCopyFailed");
       r.focus();
@@ -78156,7 +82486,9 @@ function applyLoreScan(lists, scan, template2) {
     for (const e of arr) {
       const o = scan.overrides.get(`${e?.world}|${e?.uid}`);
       if (!o) continue;
-      if (textHash(String(e.content || "")) !== o.originalHash) {
+      const raw2 = String(e.content || "");
+      const normalized = raw2.replace(/\r\n?/g, "\n");
+      if (textHash(raw2) !== o.originalHash && (normalized === raw2 || textHash(normalized) !== o.originalHash)) {
         stale4.push(o.title);
         continue;
       }
@@ -78227,6 +82559,37 @@ function getEngine() {
 }
 function getLock2() {
   return lock;
+}
+function closeChatDialogs() {
+  document.querySelector("#ce-hub")?.close();
+  document.getElementById("ce-prompts")?.remove();
+  document.querySelector("#ce-bridge")?.close();
+  const atlas = document.querySelector("#ce-atlas");
+  atlas?.dispatchEvent(new Event("ce-leave"));
+  document.getElementById("ce-atlas-resume")?.remove();
+  atlas?.close?.();
+  atlas?.remove();
+  const studio2 = document.querySelector("#ce-studio");
+  studio2?.close?.();
+  studio2?.remove();
+  leaveCheckup();
+  const checkup = document.querySelector("#ce-checkup");
+  checkup?.dispatchEvent(new Event("ce-leave"));
+  checkup?.close?.();
+  checkup?.remove();
+  leaveLoreManager();
+  const loreMgr = document.querySelector("#ce-lore-manager");
+  loreMgr?.dispatchEvent(new Event("ce-leave"));
+  loreMgr?.close?.();
+  loreMgr?.remove();
+  const origOrder = document.querySelector("#ce-original-order");
+  origOrder?.close?.();
+  origOrder?.remove();
+  const playerIdentity = document.querySelector("#ce-player-identity");
+  playerIdentity?.close?.();
+  playerIdentity?.remove();
+  leaveWorkshop();
+  leaveCheckpoint();
 }
 function scheduleReconcile(reason) {
   if (!engine) return;
@@ -78477,19 +82840,7 @@ async function init() {
     reconcileTimer = null;
     forgetPrompts();
     gen.lastDraftPrompt = null;
-    document.querySelector("#ce-hub")?.close();
-    document.getElementById("ce-prompts")?.remove();
-    document.querySelector("#ce-bridge")?.close();
-    const atlas = document.querySelector("#ce-atlas");
-    atlas?.dispatchEvent(new Event("ce-leave"));
-    document.getElementById("ce-atlas-resume")?.remove();
-    atlas?.close();
-    atlas?.remove();
-    const studio2 = document.querySelector("#ce-studio");
-    studio2?.close();
-    studio2?.remove();
-    leaveWorkshop();
-    leaveCheckpoint();
+    closeChatDialogs();
     if (!engine) return;
     document.getElementById("canon-report")?.remove();
     engine.sourceChanged("chat_changed");
@@ -78544,6 +82895,7 @@ async function init() {
 })();
 export {
   NS,
+  closeChatDialogs,
   getEngine,
   getLock2 as getLock,
   globalSettings
