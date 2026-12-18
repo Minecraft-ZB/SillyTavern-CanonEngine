@@ -17,8 +17,57 @@ const userField=/^(graph|monitor|atlas\.global|atlas\.card\.[a-f0-9]{64}|studio\
 const part=/^(focus|channels|(cache|scout|failed|doubt|line)\.[a-f0-9]{64})$/;
 const leaseSeconds=90;
 const liveJobPhases=new Set(['running','pausing','cancelling','paused']);
+const aliasKinds=new Set(['person','organization','place']);
+const aliasConfigKeys=new Set(['version','merges','dismissed']);
+const aliasMergeKeys=new Set(['kind','from','to','auto','reason']);
+const aliasDismissKeys=new Set(['kind','a','b','auto','reason']);
+const unsafeAliasText=/<\s*\/?\s*(?:script|iframe|style)\b|<%|\{\{|\[CANON_ENGINE_TASK|[\r\n\x00-\x1f]/i;
+function hasCredential(raw){
+  return /(?:\b(?:sk-|xai-)[a-z0-9_-]{16,}|\b(?:gsk_|ghp_)[a-z0-9_-]{16,}|\bxoxb-[a-z0-9-]{6,}|\bbearer\s+[^\s"]{10,}|"(?:api_?key|secret_id|access_token|authorization|proxy_password|password)"\s*:)/i.test(raw)||
+    /(?:\bAIza[0-9A-Za-z_-]{20,}|\bAKIA[0-9A-Z]{16}|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/.test(raw);
+}
 function requireValue(ok,code='invalid',status=400){
   if(!ok)throw Object.assign(Error(code),{publicCode:code,status});
+}
+function validAliasStr(v,max){
+  requireValue(typeof v==='string'&&!unsafeAliasText.test(v));
+  const t=v.trim();
+  requireValue(t.length>0&&t.length<=max);
+}
+function validAliasMeta(entry){
+  if(entry.auto!==undefined)requireValue(typeof entry.auto==='boolean');
+  if(entry.reason!==undefined){
+    requireValue(typeof entry.reason==='string'&&!unsafeAliasText.test(entry.reason));
+    const t=entry.reason.trim();
+    requireValue(t.length<=100);
+  }
+}
+function validFocusAliases(aliases){
+  if(aliases===undefined)return;
+  requireValue(aliases&&typeof aliases==='object'&&!Array.isArray(aliases));
+  requireValue(Object.keys(aliases).every(k=>aliasConfigKeys.has(k)));
+  requireValue(aliases.version===1);
+  requireValue(Array.isArray(aliases.merges)&&aliases.merges.length<=2000);
+  requireValue(Array.isArray(aliases.dismissed)&&aliases.dismissed.length<=4000);
+  for(const m of aliases.merges){
+    requireValue(m&&typeof m==='object'&&!Array.isArray(m));
+    requireValue(Object.keys(m).every(k=>aliasMergeKeys.has(k)));
+    requireValue(aliasKinds.has(m.kind));
+    validAliasStr(m.from,80);
+    validAliasStr(m.to,80);
+    validAliasMeta(m);
+  }
+  for(const d of aliases.dismissed){
+    requireValue(d&&typeof d==='object'&&!Array.isArray(d));
+    requireValue(Object.keys(d).every(k=>aliasDismissKeys.has(k)));
+    requireValue(aliasKinds.has(d.kind));
+    validAliasStr(d.a,80);
+    validAliasStr(d.b,80);
+    validAliasMeta(d);
+  }
+  const raw=JSON.stringify(aliases);
+  requireValue(Buffer.byteLength(raw)<=512*1024,'size',413);
+  requireValue(!hasCredential(raw),'credential');
 }
 function validRow(user,name,value){
   requireValue(typeof name==='string'&&(user?userField:part).test(name));
@@ -27,14 +76,16 @@ function validRow(user,name,value){
   requireValue(value&&typeof value==='object'&&!Array.isArray(value));
   if(name.startsWith('cache.'))requireValue(Array.isArray(value.items)&&Array.isArray(value.issues)&&typeof value.reviewed==='boolean');
   if(name.startsWith('scout.'))requireValue(typeof value.stamp==='string'&&Array.isArray(value.links));
-  if(name==='focus')requireValue(Array.isArray(value.focus?.pins)&&Array.isArray(value.focus?.ranges));
+  if(name==='focus'){
+    requireValue(Array.isArray(value.focus?.pins)&&Array.isArray(value.focus?.ranges));
+    validFocusAliases(value.aliases);
+  }
   if(user&&!name.startsWith('dates.')||name==='channels'){
     // Deliberately exclude connection bodies, authorization headers and keys.
     const allowed=/^(?:model|mode|order|temporal|table|labels|light|enabled|maxCalls|connection|count|method|review|scout-model|lane[0-4]|parallel|audit|merge|reviewChars|workers|limit|round|output|reviewOutput|scoutOutput|timeout|retries|rpm|calls|usd|size|brief|limitAll|roundAll|split|isolate|fill|(?:effort|prefix|tools)-(?:extract|review|scout))$/;
     if(user)requireValue(Object.entries(value).every(([k,v])=>allowed.test(k)&&['string','boolean','number'].includes(typeof v)));
     const raw=JSON.stringify(value);
-    requireValue(!/(?:\b(?:sk-|xai-)[a-z0-9_-]{16,}|\b(?:gsk_|ghp_)[a-z0-9_-]{16,}|\bxoxb-[a-z0-9-]{6,}|\bbearer\s+[^\s"]{10,}|"(?:api_?key|secret_id|access_token|authorization|proxy_password|password)"\s*:)/i.test(raw)&&
-      !/(?:\bAIza[0-9A-Za-z_-]{20,}|\bAKIA[0-9A-Z]{16}|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/.test(raw),'credential');
+    requireValue(!hasCredential(raw),'credential');
   }
 }
 function progress(v){

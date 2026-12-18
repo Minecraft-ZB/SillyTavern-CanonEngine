@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.93.0 — 2026-12-18
+
+- **实体别名归并与去重治理 · 第二层（源头提取公开 `aliases`、打包期 4 条件自动归并闸门与服务端结构校验，需重打 `--server` 并重启 Luker）**：
+  - **源头提取公开 `aliases` 与三道卫生护栏（零额外模型调用、旧缓存零强制重跑）**：[atlas-pipeline.ts](src/hosts/sillytavern/atlas-pipeline.ts) 为 `Item` 新增纯可选字段 `aliases?: string[]`（仅 `person`/`org`/`place` 生效，单条 `<= 40` 字、最多 8 条，经 `isUnsafePackAlias`、占位词/裸职务、共享句级保密身份判定 `isAliasSecretGuised`、防凭据/控制字符及去重清洗）；`BLOCK_SCHEMA_VERSION` 维持 `2`，`ENRICH_FIELDS` 与 [server/canon-memory/jobs.mjs](server/canon-memory/jobs.mjs) 增量补全同步补入 `aliases`；在提取车道、`instructions`、`audit` 与 [atlas-channel.ts](src/hosts/sillytavern/atlas-channel.ts) Tool Schema 写入三道源头护栏：① `aliases` 仅限原文明确公开的全名/简称/代号/外号（严禁写入保密表里身份、变身马甲或卧底双身份）；② `person.name` 必须为纯人物名（禁把设定分段小标题拆成独立人物）；③ `relation.people` 必须为两个不同真实人物（禁混入组织/阵营/地点）。
+  - **打包期 4 条件源头自动归并安全闸门与主名方向修正**：[atlas-aliases.ts](src/hosts/sillytavern/atlas-aliases.ts) 新增 `computeSourceAutoAliases()` 并接入 [atlas-pack.ts](src/hosts/sillytavern/atlas-pack.ts)，仅在同时满足「全书同类型唯一归属且非泛称/非保密身份」「同 `kind` 实体 `B` 名称匹配」「原始缓存无直接 `relation(A, B)`」「未入 `dismissed` 黑名单且不覆盖用户/AI 显式 `merges`」4 个硬条件时自动归并 `B → A`（条件锁定与虚构/梦境条目不参与、双向互指确定性破环），冲突项自动交由第一层人工/AI 复核而不进入 0 费用自动合并；新增 `isAnnotatedHeadingName` / `preferCanonicalDirection`，干净人名默认优于带长括号/主题后缀的分段标题。
+  - **核对编辑器保真、第一层可拆回与服务端 `sync.mjs` 补强**：[atlas-ui.ts](src/hosts/sillytavern/atlas-ui.ts) 新增 `renderAliasesField` 与 `withPreservedItemMeta`，仅在有 `aliases` 时紧凑展示并允许编辑/清空（旧缓存零占位、改其他字段不丢失），并在「整理重名与别名」弹层以 `源头自动` 绿标展示当前生效的源头自动归并且支持一键「拆回并忽略」；[server/canon-memory/sync.mjs](server/canon-memory/sync.mjs) 为 `focus.aliases` 补齐严格结构、长度、标签、512 KiB 体积与凭据校验（兼容缺省 `aliases` 老客户端）；[scripts/build.mjs](scripts/build.mjs) 将 `src/core/domain/entity-id.ts` 纳入 `__CANON_SERVER_RULES__` 哈希校验。
+
 ## 1.92.1 — 2026-12-18
 
 - **人物重名与别名治理（纯前端更新、免重启酒馆，服务端规则哈希与 1.92.0 完全一致）**：

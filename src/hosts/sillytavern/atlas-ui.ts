@@ -27,7 +27,7 @@ import {booksForCard,cardKey,scanBooks,lanes,type Scan,type Unit,type Lane} from
 import {plan,possibleRevisions,execute,needsCheck,crossIndex,peers,kinds,item,problems,requestCount,type Size,type Cache,type Item,type Batch,type Block} from './atlas-pipeline';
 import {axes,customRange,formatRange,readOutline,periods,chooseDetail,emptyFocus,overviewRows,matches,possible,dateText,type Axis,type Focus,type Range} from './atlas-outline';
 import {atlasDraft,blockingProblems,included} from './atlas-pack';
-import {addAliasMerge,dismissAliasPair,findDuplicatePersonCandidates,isHighConfidenceAliasCandidate,mergeHighConfidenceCandidates,normalizeAliasConfig,readCardPeriodState,removeAliasMerge,removeAllAutoAliasRules,undismissAliasPair,updateCardPeriodState,type AliasMergeConfig,type DuplicateScanResult} from './atlas-aliases';
+import {addAliasMerge,computeSourceAutoAliases,dismissAliasPair,emptyAliasConfig,findDuplicatePersonCandidates,isHighConfidenceAliasCandidate,mergeHighConfidenceCandidates,normalizeAliasConfig,readCardPeriodState,removeAliasMerge,removeAllAutoAliasRules,undismissAliasPair,updateCardPeriodState,type AliasMergeConfig,type DuplicateScanResult,type SourceAutoAliasResult} from './atlas-aliases';
 import {aliasReviewMessages,applyAliasReviewDecisions,buildAliasReviewBatches,formatAliasAiSummary,parseAliasReviewResponse,type AliasReviewDecision,type AliasReviewPlan} from './atlas-alias-ai';
 import {candidates,hintFor,recommend,scopes,strengths,scoutPlan,scout,type Candidate,type Notebook} from './atlas-triage';
 
@@ -305,6 +305,31 @@ export function withPreservedRelationMeta(raw:Record<string,unknown>,orig?:Item)
   return next;
 }
 
+export function renderAliasesField(r:Item):string{
+  if((r.kind!=='person'&&r.kind!=='org'&&r.kind!=='place')||!r.aliases?.length)return '';
+  const v=esc(r.aliases.join('、'));
+  return `<label class="at-alias-field"><span>公开别名 · 顿号分隔（不含保密身份，清空可移除）</span><input data-key="aliases" value="${v}" placeholder="例如：简称、公开代号"></label>`;
+}
+
+export function withPreservedItemMeta(raw:Record<string,unknown>,orig?:Item):Record<string,unknown>{
+  const next=withPreservedRelationMeta(raw,orig);
+  const kind=String(next.kind||'');
+  if(kind==='person'||kind==='org'||kind==='place'){
+    if(next.aliases===undefined){
+      if(orig?.aliases?.length)return {...next,aliases:[...orig.aliases]};
+    }else if(Array.isArray(next.aliases)&&!next.aliases.length){
+      const copy={...next};
+      delete copy.aliases;
+      return copy;
+    }
+  }else if('aliases' in next){
+    const copy={...next};
+    delete copy.aliases;
+    return copy;
+  }
+  return next;
+}
+
 const fields=(r:Item,i:number)=>{
   const control=(key:keyof Item,label:string,area=false,required=false)=>{
     const val=r[key];
@@ -315,7 +340,7 @@ const fields=(r:Item,i:number)=>{
   return `<div class="at-entry" data-index="${i}">
   <div class="ws-row"><strong>资料 ${i+1}</strong><label class="at-tick"><input type="checkbox" data-key="exclude" ${r.exclude?'checked':''}>排除这项</label></div>
   <label>分类<select data-key="kind">${choices(r.kind)}</select></label>
-  ${control('name','名称或标题',false,true)}${control('text','具体内容',true,true)}${control('quote','逐字引文 · 最多 120 字',true,true)}
+  ${control('name','名称或标题',false,true)}${renderAliasesField(r)}${control('text','具体内容',true,true)}${control('quote','逐字引文 · 最多 120 字',true,true)}
   ${control('people','人物 · 关系填双方，秘密只填知情人')}
   ${renderRelationMeta(r)}
   ${control('keys','触发词 · 顿号分隔')}${control('condition','触发条件 · 历史填此项将转为条件事件')}
@@ -343,6 +368,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   let focus=supplement?{...emptyFocus(),enabled:true}:prefs?.focus??emptyFocus();
   let aliases:AliasMergeConfig=normalizeAliasConfig(prefs?.aliases);
   let lastAliasScan:DuplicateScanResult={candidates:[],persons:[],directRelations:{}};
+  let lastSourceAuto:SourceAutoAliasResult={autoMerges:[],effectiveConfig:emptyAliasConfig(),entityExtraAliases:new Map(),skippedConflicts:[],unmergedPersonPairs:new Map()};
   let lastAliasScanSig='';
   const existing=included(supplement?.base);
   let expand=supplement?.hash;
@@ -538,15 +564,18 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     if(!aliasBtn)return;
     const sig=units.length+':'+(units[0]?.hash||'')+':'+(units[units.length-1]?.hash||'')+':'+Object.keys(cache).length+':'+aliases.merges.length+':'+aliases.dismissed.length+':'+JSON.stringify(aliases.merges.map(m=>m.from+'->'+m.to))+':'+JSON.stringify(aliases.dismissed.map(d=>d.a+'!='+d.b));
     if(forceRescan||sig!==lastAliasScanSig){
+      lastSourceAuto=units.length?computeSourceAutoAliases(units,cache,aliases):{autoMerges:[],effectiveConfig:aliases,entityExtraAliases:new Map(),skippedConflicts:[],unmergedPersonPairs:new Map()};
       lastAliasScan=units.length?findDuplicatePersonCandidates(units,cache,aliases):{candidates:[],persons:[],directRelations:{}};
       lastAliasScanSig=sig;
     }
     const cCount=lastAliasScan.candidates.length;
     const mCount=aliases.merges.length;
-    if(cCount||mCount){
+    const sCount=lastSourceAuto.autoMerges.length;
+    if(cCount||mCount||sCount){
       const parts:string[]=[];
       if(cCount)parts.push('发现 '+cCount+' 组疑似');
       if(mCount)parts.push('已合并 '+mCount+' 条');
+      if(sCount)parts.push('源头自动 '+sCount+' 条');
       aliasBtn.textContent='整理重名与别名（'+parts.join(' · ')+'）';
     }else{
       aliasBtn.textContent='整理重名与别名';
@@ -660,7 +689,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       const raw:Record<string,unknown>={};
       for(const f of el.querySelectorAll<HTMLInputElement>('[data-key]')){
         const k=f.dataset.key!;
-        raw[k]=k==='day'?f.value.trim()?Number(f.value):null:k==='keys'||k==='people'?names(f.value):f.value;
+        raw[k]=k==='day'?f.value.trim()?Number(f.value):null:k==='keys'||k==='people'||k==='aliases'?names(f.value):f.value;
       }
       const r=item(raw),allIssues=problems(r,u);
       const dayEl=el.querySelector<HTMLInputElement>('[data-key=day]');
@@ -1503,10 +1532,10 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       const raw:Record<string,unknown>={};
       for(const f of el.querySelectorAll<HTMLInputElement>('[data-key]')){
         const k=f.dataset.key!;
-        raw[k]=k==='day'?f.value.trim()?Number(f.value):null:k==='keys'||k==='people'?names(f.value):f.value;
+        raw[k]=k==='day'?f.value.trim()?Number(f.value):null:k==='keys'||k==='people'||k==='aliases'?names(f.value):f.value;
       }
       if(el.querySelector<HTMLInputElement>('[data-key=exclude]')!.checked)return {...orig||item({kind:'person'}),exclude:true};
-      const r=item(withPreservedRelationMeta(raw,orig)),issues=problems(r,u);
+      const r=item(withPreservedItemMeta(raw,orig)),issues=problems(r,u);
       if(issues.length)throw Error((r.name||'本项')+' · '+issues.join('，'));
       return r;
     });
@@ -1878,14 +1907,24 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
         :'<div class="at-alias-empty">当前未发现本地高疑似重复人物。如需排查字面完全不同的代号与真名，可使用上方「AI 一键自动整理重名」或下方「手动合并」。</div>';
 
       const personOptions=scanRes.persons.map(p=>`<option value="${esc(p.name)}">${esc(p.name)}${p.relations?' · 关系 '+p.relations:''}</option>`).join('');
-      const rulesHtml=aliases.merges.length
-        ?aliases.merges.map(m=>`<div class="at-alias-rule-row">
+      const sourceAutoMerges=lastSourceAuto.autoMerges;
+      const savedRulesRows=aliases.merges.map(m=>`<div class="at-alias-rule-row">
             <div class="at-alias-rule-main">
               <span><small class="at-alias-kind">${esc(kindLabels[m.kind]||m.kind)}</small>${m.auto?'<small class="at-alias-auto-badge">AI 自动</small>':''} <b>${esc(m.from)}</b> → <b>${esc(m.to)}</b></span>
               ${m.reason?`<small class="at-alias-reason">${esc(m.reason)}</small>`:''}
             </div>
             <button type="button" data-alias-act="undoMerge" data-kind="${esc(m.kind)}" data-from="${esc(m.from)}"${dis}>撤销拆分</button>
-          </div>`).join('')
+          </div>`);
+      const sourceAutoRows=sourceAutoMerges.map(m=>`<div class="at-alias-rule-row">
+            <div class="at-alias-rule-main">
+              <span><small class="at-alias-kind">${esc(kindLabels[m.kind]||m.kind)}</small><small class="at-alias-source-badge">源头自动</small> <b>${esc(m.from)}</b> → <b>${esc(m.to)}</b></span>
+              <small class="at-alias-reason">源头提取公开别名（唯一归属、无直接关系冲突）${m.sourceQuote?' · 引文：'+esc(m.sourceQuote.slice(0,48)):''}</small>
+            </div>
+            <button type="button" data-alias-act="dismissSourceAuto" data-kind="${esc(m.kind)}" data-from="${esc(m.from)}" data-to="${esc(m.to)}"${dis}>拆回并忽略</button>
+          </div>`);
+      const totalEffectiveMerges=aliases.merges.length+sourceAutoMerges.length;
+      const rulesHtml=totalEffectiveMerges
+        ?[...savedRulesRows,...sourceAutoRows].join('')
         :'<div class="at-alias-empty">尚未添加任何合并规则。</div>';
 
       const dismissedHtml=aliases.dismissed.length
@@ -1900,7 +1939,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
           </details>`
         :'';
 
-      const canSaveNow=!supplement&&aliases.merges.length>0&&approvedUnits().length>0;
+      const canSaveNow=!supplement&&totalEffectiveMerges>0&&approvedUnits().length>0;
       const undoAutoLabel=autoMergeCount>0
         ?`一键撤销全部 AI 合并（${autoMergeCount}）`
         :`一键撤销 AI 自动跳过（${autoDismissCount}）`;
@@ -1940,7 +1979,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
         </section>
         <section class="at-alias-section">
           <div class="at-alias-sec-head">
-            <h4>已生效的合并规则（${aliases.merges.length} 条${autoMergeCount?' · AI 自动 '+autoMergeCount+' 条':''}）</h4>
+            <h4>已生效的合并规则（${totalEffectiveMerges} 条${autoMergeCount?' · AI 自动 '+autoMergeCount+' 条':''}${sourceAutoMerges.length?' · 源头自动 '+sourceAutoMerges.length+' 条':''}）</h4>
             ${autoMergeCount>0||autoDismissCount>0?`<button type="button" class="at-alias-undo-auto" data-alias-act="undoAllAuto" title="仅撤销带「AI 自动」标记的合并与自动跳过，完整保留你手动添加的规则与忽略项。"${dis}>${esc(undoAutoLabel)}</button>`:''}
           </div>
           <div class="at-alias-rules">${rulesHtml}</div>
@@ -2106,6 +2145,12 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
             const next=removeAliasMerge(aliases,kind,from);
             await saveAliases(next);
             feedbackText=`已撤销「${from}」的合并规则，下次保存入库或生成草稿时将恢复独立节点。`;
+          }else if(act==='dismissSourceAuto'){
+            const kind=(el.dataset.kind||'person') as 'person'|'organization'|'place';
+            const from=el.dataset.from||'',to=el.dataset.to||'';
+            const next=dismissAliasPair(aliases,kind,from,to,{reason:'手动拆回源头自动归并'});
+            await saveAliases(next);
+            feedbackText=`已拆回并忽略源头自动归并「${from}」≠「${to}」，打包与入库时将保持为两个独立节点。`;
           }else if(act==='undismiss'){
             const kind=(el.dataset.kind||'person') as 'person'|'organization'|'place';
             const a=el.dataset.a||'',b=el.dataset.b||'';

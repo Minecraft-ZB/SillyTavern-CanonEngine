@@ -1,5 +1,5 @@
 import {sha256,validatePackText,gateLabel,classifyStory,storyLabels,cleanAddress,mergeAddress,ADDRESS_USES,normalizeName,packedEntityId,isUnsafePackAlias,type PackEntity,type CanonPack,type AddressForm,type AddressUse,type RelationView,type RelationStage,type PackRelation} from '../../core';
-import {aliasesForCanonical,normalizeAliasConfig,resolveCanonicalName,type AliasEntityKind,type AliasMergeConfig} from './atlas-aliases';
+import {aliasesForCanonical,computeSourceAutoAliases,resolveCanonicalName,type AliasEntityKind,type AliasMergeConfig} from './atlas-aliases';
 import {blankScene,emptyWorld,encodeWorld,type Passage,type Draft} from './world-draft';
 type DraftEvent=Draft['world']['events'][number];
 import {fillTime} from './world-time';
@@ -160,7 +160,8 @@ export function atlasDraft(
   aliasConfig?:AliasMergeConfig,
 ){
   const d=base?structuredClone(base):emptyWorld(),w=d.world;
-  const normalizedAliases=normalizeAliasConfig(aliasConfig);
+  const sourceAuto=computeSourceAutoAliases(units,cache,aliasConfig);
+  const normalizedAliases=sourceAuto.effectiveConfig;
   const aliasKind=(k:PackEntity['kind']):AliasEntityKind|null=>k==='person'||k==='organization'||k==='place'?k:null;
   const canonicalNameFor=(kind:PackEntity['kind'],rawName:string)=>{
     const trimmed=String(rawName||'').trim();
@@ -516,7 +517,8 @@ export function atlasDraft(
     for(const ent of w.entities){
       const ak=aliasKind(ent.kind);
       const configured=ak?aliasesForCanonical(normalizedAliases,ak,ent.name):[];
-      const raw=[...ent.aliases,...(pendingAliases.get(ent.id)||[]),...configured];
+      const extraFromSource=ak?sourceAuto.entityExtraAliases.get(`${ak}|${normalizeName(ent.name)}`)||[]:[];
+      const raw=[...ent.aliases,...(pendingAliases.get(ent.id)||[]),...configured,...extraFromSource];
       const selfNorm=normalizeName(ent.name);
       const seenNorm=new Set<string>();
       const cleaned:string[]=[];

@@ -32,7 +32,7 @@ export { membershipView, natureView, type MembershipView, type NatureViewData } 
 
 // history packs and the world
 export { validatePackText, lintPack, normalizeName, GENERIC_ALIASES, type LoadedPack, type LintIssue, type PackValidationResult } from './domain/pack';
-export { packedEntityId, isGenericOrShortAlias, isUnsafePackAlias } from './domain/entity-id';
+export { packedEntityId, isGenericOrShortAlias, isUnsafePackAlias, SECRET_GUISE_RE, hasSecretGuiseCue, isAliasSecretGuised } from './domain/entity-id';
 export { cleanAddress, mergeAddress, ADDRESS_USES } from './domain/address';
 export { buildBootstrap } from './domain/schedule';
 export { reduce, type WorldState } from './domain/reducer';

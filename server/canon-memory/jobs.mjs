@@ -136,7 +136,7 @@ function readRequest(messages,status,stage,settings,prior){
     if(rows.length===1&&rows[0].body===prior.body){
       const targets=prior.old.items.map(r=>({kind:r.kind,name:r.name,quote:r.quote})).filter(r=>r.quote&&prior.body.includes(r.quote));
       if(targets.length){
-        const advice='增量补全模式：保持 targets 中既有条目的 kind、name、quote 不变，仅补齐缺失的可选字段（reality、domain、trackKind、ruleScope、trigger、course、beats、stateChanges、locations、referencedTimes、views、together、relationTiming）。'+(status.repair?'\n'+status.repair:'');
+        const advice='增量补全模式：保持 targets 中既有条目的 kind、name、quote 不变，仅补齐缺失的可选字段（reality、domain、trackKind、ruleScope、trigger、course、beats、stateChanges、locations、referencedTimes、views、together、relationTiming、aliases）。'+(status.repair?'\n'+status.repair:'');
         return [{...messages[0],content:messages[0].content+'\n'+advice},
           {...messages[1],content:JSON.stringify([{...rows[0],targets}])}];
       }

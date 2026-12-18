@@ -2,12 +2,14 @@
 // Layer 1 strictly scans `person` entities for duplicate candidates while keeping the data model
 // extensible for `organization` and `place`. All persistence uses read-merge-write on `periods:`
 // so sibling `focus`, `size`, and `aliases` fields never overwrite each other.
-import { isUnsafePackAlias, normalizeName } from '../../core';
+import { hasSecretGuiseCue, isAliasSecretGuised, isUnsafePackAlias, normalizeName, SECRET_GUISE_RE } from '../../core';
 import { clean } from './monitor-model';
 import { emptyFocus, type Focus } from './atlas-outline';
 import type { Cache, Size } from './atlas-pipeline';
 import type { Unit } from './atlas-source';
 import { localRecord } from './world-files';
+
+export { SECRET_GUISE_RE, hasSecretGuiseCue };
 
 export type AliasEntityKind = 'person' | 'organization' | 'place';
 
@@ -57,13 +59,40 @@ export interface AliasCandidate {
   from: string;
   to: string;
   score: number;
-  signals: ('explicit_alias' | 'shared_relations' | 'title_variant' | 'name_contains' | 'same_entry' | 'desc_overlap')[];
+  signals: ('explicit_alias' | 'source_alias_conflict' | 'shared_relations' | 'title_variant' | 'name_contains' | 'same_entry' | 'desc_overlap')[];
   reasons: string[];
   fromDesc: string;
   toDesc: string;
   sharedNeighbors: string[];
   evidenceQuote?: string;
   directRelationWarning?: string;
+}
+
+export interface SourceAutoAliasRule {
+  kind: AliasEntityKind;
+  from: string;
+  to: string;
+  sourceQuote?: string;
+}
+
+export interface SourceAutoAliasConflict {
+  kind: AliasEntityKind;
+  alias: string;
+  owners: string[];
+  reason: 'multi_owner' | 'direct_relation' | 'dismissed' | 'secret_guise' | 'unsafe_alias' | 'cycle' | 'manual_override';
+}
+
+export interface SourceAutoAliasResult {
+  /** Safe auto-merges `B -> A` that passed all 4 hard conditions. */
+  autoMerges: SourceAutoAliasRule[];
+  /** Effective in-memory config combining user/AI rules + safe source auto-merges (user/AI always wins). */
+  effectiveConfig: AliasMergeConfig;
+  /** Extra unique, non-secret, non-unsafe source aliases per canonical entity (`kind|normCanonical -> string[]`). */
+  entityExtraAliases: Map<string, string[]>;
+  /** Conflicted or blocked source alias claims kept out of auto-merge. */
+  skippedConflicts: SourceAutoAliasConflict[];
+  /** Unmerged same-kind person pairs declared by source `item.aliases` (surfaced for Layer 1 review). */
+  unmergedPersonPairs: Map<string, { from: string; to: string; reason: string; quote?: string }>;
 }
 
 export interface DuplicateScanResult {
@@ -82,13 +111,6 @@ const MAX_ALIASES_BYTES = 512 * 1024;
 
 const UNSAFE_ALIAS_TEXT_RE = /<\s*\/?\s*(?:script|iframe|style)\b|<%|\{\{|\[CANON_ENGINE_TASK|[\r\n\x00-\x1f]/i;
 const CREDENTIAL_TEXT_RE = /(?:\b(?:sk-|xai-)[a-z0-9_-]{16,}|\b(?:gsk_|ghp_)[a-z0-9_-]{16,}|\bxoxb-[a-z0-9-]{6,}|\bbearer\s+[^\s"]{10,}|"(?:api_?key|secret_id|access_token|authorization|proxy_password|password)"\s*:|\bAIza[0-9A-Za-z_-]{20,}|\bAKIA[0-9A-Z]{16}|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/i;
-
-/** Patterns indicating a canonically secret/hidden/undercover dual identity that must NOT be auto-merged. */
-export const SECRET_GUISE_RE = /(?:秘密身份|隐藏身份|隐秘身份|真实身份(?:不为人知|保密|隐瞒|未知|尚未公开|极少人知)|伪装|暗地里是|化名潜伏|秘密潜伏|秘密马甲|表里身份|双重身份|卧底|隐瞒(?:了)?身份|蒙面身份|不为人知的(?:真实)?身份|secret\s+identity|hidden\s+identity|undercover|in\s+disguise|disguised\s+as|secret\s+alias|alter\s+ego)/i;
-
-export function hasSecretGuiseCue(text: string): boolean {
-  return SECRET_GUISE_RE.test(String(text || ''));
-}
 
 export function emptyAliasConfig(): AliasMergeConfig {
   return { version: 1, merges: [], dismissed: [] };
@@ -533,6 +555,385 @@ export async function updateCardPeriodState(
 
 const TITLE_SUFFIX_RE = /(?:警官|长官|队长|博士|老师|教授|医师|医生|殿下|阁下|将军|司令|督察|主任|局长|院长|校长|会长|老板|大叔|大姐|哥哥|姐姐|少爷|大小姐|先生|小姐|女士|大人|总督|指挥官|舰长|执政官|领主)$/u;
 const TITLE_PREFIX_RE = /^(?:dr\.?|mr\.?|mrs\.?|ms\.?|miss|sir|lady|lord|captain|capt\.?|officer|agent|chief|director|professor|prof\.?|commander|cmdr\.?|general|gen\.?|inspector|detective|master|saint)\s*/i;
+const HEADING_TOPIC_KW = '(?:服装|外形|外貌|外观|衣着|着装|穿搭|装扮|装束|装备|武器|能力|技能|天赋|法术|异能|特性|性格|个性|心态|心理|自我认知|行动方式|行动模式|行为模式|行事风格|身份档案|人物档案|个人档案|基础档案|档案|资料|基础信息|基本信息|简介|背景|身世|经历|履历|过往|往事|人际|关系|评价|定位|战斗|作战|战术|设定|补充|详情|说明|笔记|备注|概况|概览|剧情|表现|状态|日常|习惯|喜好|弱点|秘密|appearance|abilities|ability|skills|personality|background|profile|bio|biography|combat|equipment|gear|weapons|relationships|overview|notes|lore|traits|behavior|mindset|details)';
+const ANNOTATED_PAREN_RE = new RegExp(`[（(]\\s*(?:[^）)]{0,24}${HEADING_TOPIC_KW}[^）)]{0,24}|[^）)]{6,}(?:与|及|和|、|，|/|：)[^）)]{1,})\\s*[）)]$`, 'i');
+const ANNOTATED_SUFFIX_RE = new RegExp(`(?:的\\s*${HEADING_TOPIC_KW}(?:[与及和、，/]\\S+)?|[：:\\-—·]\\s*${HEADING_TOPIC_KW}(?:[与及和、，/]\\S+)?)$`, 'i');
+const PLACEHOLDER_SOURCE_ALIAS_RE = /^(?:主角|主人公|反派|路人|神秘人|未知|未知人物|无名氏|该人物|该角色|本人|此角色|无|暂无|none|unknown|n\/a|anonymous)$/i;
+const BARE_ROLE_SOURCE_ALIAS_RE = /^(?:警官|长官|队长|老师|教授|医师|医生|殿下|阁下|将军|司令|督察|主任|局长|院长|校长|会长|老板|先生|小姐|女士|大人|总督|指挥官|舰长|执政官|领主|职员|干员|成员|士兵|守卫|护卫|侍卫|特工|官员|首领|领袖|队员|部下|下属|上司|officer|captain|commander|director|professor|chief|leader|member|agent|guard|soldier|sir|madam|lord|lady)$/i;
+
+/** True when a name looks like a character-bio section heading (e.g. `某某（自我认知与行动方式）`, `某某（能力）`, `某某的衣着与装备`). */
+export function isAnnotatedHeadingName(name: string): boolean {
+  const s = String(name || '').trim();
+  if (!s) return false;
+  return ANNOTATED_PAREN_RE.test(s) || ANNOTATED_SUFFIX_RE.test(s);
+}
+
+/** Decide preferred canonical target (`to`) between two names (clean name always beats section-heading annotated suffix). */
+export function preferCanonicalDirection<T extends { name: string; descLen?: number; mentions?: number }>(
+  a: T,
+  b: T,
+  titleVariant = false,
+): { to: T; from: T } {
+  const aHead = isAnnotatedHeadingName(a.name);
+  const bHead = isAnnotatedHeadingName(b.name);
+  if (aHead !== bHead) {
+    return aHead ? { to: b, from: a } : { to: a, from: b };
+  }
+  const aStripped = stripTitle(a.name) !== a.name;
+  const bStripped = stripTitle(b.name) !== b.name;
+  if (titleVariant && aStripped !== bStripped) {
+    return aStripped ? { to: b, from: a } : { to: a, from: b };
+  }
+  if (b.name.length !== a.name.length) {
+    return b.name.length > a.name.length ? { to: b, from: a } : { to: a, from: b };
+  }
+  const ad = a.descLen ?? 0, bd = b.descLen ?? 0;
+  if (bd !== ad) {
+    return bd > ad ? { to: b, from: a } : { to: a, from: b };
+  }
+  const am = a.mentions ?? 0, bm = b.mentions ?? 0;
+  if (bm !== am) {
+    return bm > am ? { to: b, from: a } : { to: a, from: b };
+  }
+  return a.name.localeCompare(b.name, 'zh') <= 0 ? { to: a, from: b } : { to: b, from: a };
+}
+
+function bodySentencesMentioning(body: string | undefined, alias: string): string[] {
+  if (!body || !alias) return [];
+  const lower = alias.toLowerCase();
+  const norm = normalizeName(alias);
+  const hits: string[] = [];
+  for (const raw of body.split(/[\r\n。！？!?；;]+/)) {
+    const s = raw.trim();
+    if (!s) continue;
+    if (s.toLowerCase().includes(lower) || (norm.length >= 2 && normalizeName(s).includes(norm))) {
+      hits.push(s);
+    }
+  }
+  return hits;
+}
+
+/**
+ * Layer 2 pack-time 4-condition source `item.aliases` auto-merge gate.
+ * Auto-merges `B -> A` ONLY when ALL 4 hard conditions hold simultaneously:
+ *   1. `alias` uniquely belongs to `A` across the entire book for that `kind`, passes `isUnsafePackAlias`, and has no secret-guise cue;
+ *   2. `B` has the same `kind` as `A` and `normalizeName(B) === normalizeName(alias)`;
+ *   3. Raw cache contains NO direct `relation(A, B)`;
+ *   4. Pair `(A, B)` is NOT in card-level `dismissed` blacklist (manual & AI decisions always override source auto-merge),
+ *      does not override explicit `merges`, and creates no cycle.
+ */
+export function computeSourceAutoAliases(
+  units: readonly Unit[],
+  cache: Cache,
+  config?: AliasMergeConfig,
+): SourceAutoAliasResult {
+  const base = normalizeAliasConfig(config);
+  const entityExtraAliases = new Map<string, string[]>();
+  const skippedConflicts: SourceAutoAliasConflict[] = [];
+  const unmergedPersonPairs = new Map<string, { from: string; to: string; reason: string; quote?: string }>();
+
+  const manualMergeFrom = new Set(base.merges.map((m) => `${m.kind}|${normalizeName(m.from)}`));
+  const dismissedKeys = new Set(base.dismissed.map((d) => pairNormKey(d.kind, d.a, d.b)));
+
+  interface PresentEntity {
+    name: string;
+    norm: string;
+    mentions: number;
+    descLen: number;
+  }
+  const presentByKind: Record<AliasEntityKind, Map<string, PresentEntity>> = {
+    person: new Map(),
+    organization: new Map(),
+    place: new Map(),
+  };
+  const touchPresent = (kind: AliasEntityKind, rawName: string, weight: number, descLen = 0) => {
+    const canon = resolveCanonicalName(base, kind, rawName).trim();
+    const norm = normalizeName(canon);
+    if (!canon || !norm) return;
+    const map = presentByKind[kind];
+    const cur = map.get(norm);
+    if (!cur) {
+      map.set(norm, { name: canon, norm, mentions: weight, descLen });
+    } else {
+      cur.mentions += weight;
+      if (descLen > cur.descLen) cur.descLen = descLen;
+    }
+  };
+
+  const directPersonPairs = new Set<string>();
+  const secretBlockedKeys = new Set<string>(); // `${kind}|${aliasNorm}`
+  const claimsByKey = new Map<
+    string,
+    {
+      kind: AliasEntityKind;
+      aliasNorm: string;
+      owners: Map<string, { ownerName: string; ownerNorm: string; alias: string; quote?: string }>;
+    }
+  >();
+
+  for (const u of units) {
+    if (u.gate) continue;
+    const b = cache[u.hash];
+    if (!b || b.omitted || b.deleted) continue;
+    for (const r of b.items) {
+      if (r.exclude) continue;
+      if (r.reality === 'in_world_fiction' || r.reality === 'dream_vision') continue;
+
+      if (r.kind === 'person' || r.kind === 'org' || r.kind === 'place') {
+        const ak: AliasEntityKind = r.kind === 'org' ? 'organization' : r.kind;
+        touchPresent(ak, r.name, 2, (r.text || '').trim().length);
+        const ownerName = resolveCanonicalName(base, ak, r.name).trim();
+        const ownerNorm = normalizeName(ownerName);
+        if (!ownerName || !ownerNorm || !Array.isArray(r.aliases) || !r.aliases.length) continue;
+
+        for (const rawAlias of r.aliases) {
+          if (typeof rawAlias !== 'string') continue;
+          const alias = rawAlias.replace(/\s+/g, ' ').trim();
+          const aliasNorm = normalizeName(alias);
+          if (!alias || !aliasNorm || aliasNorm === ownerNorm) continue;
+
+          if (
+            alias.length > 40 ||
+            UNSAFE_ALIAS_TEXT_RE.test(rawAlias) ||
+            CREDENTIAL_TEXT_RE.test(alias) ||
+            isUnsafePackAlias(alias) ||
+            PLACEHOLDER_SOURCE_ALIAS_RE.test(alias) ||
+            BARE_ROLE_SOURCE_ALIAS_RE.test(alias)
+          ) {
+            skippedConflicts.push({ kind: ak, alias, owners: [ownerName], reason: 'unsafe_alias' });
+            continue;
+          }
+
+          const bodyHits = bodySentencesMentioning(u.body, alias);
+          const secretByItem = isAliasSecretGuised(alias, [r.text, r.quote]);
+          const secretByBody = bodyHits.some((s) => hasSecretGuiseCue(s));
+          const key = `${ak}|${aliasNorm}`;
+          if (secretByItem || secretByBody) {
+            secretBlockedKeys.add(key);
+            skippedConflicts.push({ kind: ak, alias, owners: [ownerName], reason: 'secret_guise' });
+            continue;
+          }
+
+          // If user/AI already manually merged `alias -> ownerName`, keep as extra alias without creating a duplicate auto rule.
+          const resolvedAlias = resolveCanonicalName(base, ak, alias);
+          if (normalizeName(resolvedAlias) === ownerNorm) {
+            const ek = `${ak}|${ownerNorm}`;
+            const list = entityExtraAliases.get(ek) || [];
+            if (!list.some((x) => normalizeName(x) === aliasNorm)) {
+              list.push(alias);
+              entityExtraAliases.set(ek, list);
+            }
+            continue;
+          }
+          // If user/AI already explicitly merged `alias` to a different entity, never override or collide with its aliases.
+          if (manualMergeFrom.has(key)) {
+            skippedConflicts.push({ kind: ak, alias, owners: [ownerName], reason: 'manual_override' });
+            continue;
+          }
+
+          let bucket = claimsByKey.get(key);
+          if (!bucket) {
+            bucket = { kind: ak, aliasNorm, owners: new Map() };
+            claimsByKey.set(key, bucket);
+          }
+          if (!bucket.owners.has(ownerNorm)) {
+            bucket.owners.set(ownerNorm, { ownerName, ownerNorm, alias, quote: r.quote?.trim() || undefined });
+          }
+        }
+      } else if (r.kind === 'relation' && r.people.length === 2) {
+        const [p0, p1] = r.people;
+        touchPresent('person', p0, 1);
+        touchPresent('person', p1, 1);
+        directPersonPairs.add(pairNormKey('person', p0, p1));
+        const c0 = resolveCanonicalName(base, 'person', p0);
+        const c1 = resolveCanonicalName(base, 'person', p1);
+        if (normalizeName(c0) !== normalizeName(c1)) {
+          directPersonPairs.add(pairNormKey('person', c0, c1));
+        }
+      } else if (r.kind === 'history') {
+        for (const who of r.people || []) touchPresent('person', who, 1);
+        if (r.place?.trim()) touchPresent('place', r.place, 1);
+      }
+    }
+  }
+
+  interface RawEdge {
+    kind: AliasEntityKind;
+    from: string;
+    fromNorm: string;
+    to: string;
+    toNorm: string;
+    quote?: string;
+  }
+  const candidateEdges = new Map<string, RawEdge>(); // `${kind}|${fromNorm}`
+
+  for (const [key, bucket] of claimsByKey) {
+    if (secretBlockedKeys.has(key)) continue;
+    const { kind, aliasNorm, owners } = bucket;
+    const presentB = presentByKind[kind].get(aliasNorm);
+
+    // Condition 1: unique owner across the entire book for this kind.
+    if (owners.size > 1) {
+      const ownerList = [...owners.values()].map((o) => o.ownerName);
+      const sampleAlias = owners.values().next().value!.alias;
+      skippedConflicts.push({ kind, alias: sampleAlias, owners: ownerList, reason: 'multi_owner' });
+      if (kind === 'person' && presentB) {
+        for (const o of owners.values()) {
+          if (o.ownerNorm === presentB.norm) continue;
+          const pk = pairNormKey('person', presentB.name, o.ownerName);
+          if (!unmergedPersonPairs.has(pk)) {
+            unmergedPersonPairs.set(pk, {
+              from: presentB.name,
+              to: o.ownerName,
+              reason: `源头别名「${o.alias}」同时归属多位人物（${ownerList.join('、')}），存在重名歧义未自动合并`,
+              quote: o.quote,
+            });
+          }
+        }
+      }
+      continue;
+    }
+
+    const owner = owners.values().next().value!;
+    // Condition 2: check if a separate same-kind entity B exists with normalizeName(B) === aliasNorm.
+    if (!presentB || presentB.norm === owner.ownerNorm) {
+      if (dismissedKeys.has(pairNormKey(kind, owner.alias, owner.ownerName))) {
+        skippedConflicts.push({ kind, alias: owner.alias, owners: [owner.ownerName], reason: 'dismissed' });
+        continue;
+      }
+      // No separate B entity to merge; keep as unique extra alias on owner A.
+      const ek = `${kind}|${owner.ownerNorm}`;
+      const list = entityExtraAliases.get(ek) || [];
+      if (!list.some((x) => normalizeName(x) === aliasNorm)) {
+        list.push(owner.alias);
+        entityExtraAliases.set(ek, list);
+      }
+      continue;
+    }
+
+    // Condition 3: no direct relation(A, B) in raw cache.
+    if (kind === 'person' && directPersonPairs.has(pairNormKey('person', presentB.name, owner.ownerName))) {
+      skippedConflicts.push({ kind, alias: owner.alias, owners: [owner.ownerName], reason: 'direct_relation' });
+      const pk = pairNormKey('person', presentB.name, owner.ownerName);
+      if (!unmergedPersonPairs.has(pk)) {
+        unmergedPersonPairs.set(pk, {
+          from: presentB.name,
+          to: owner.ownerName,
+          reason: `源头提取声明别名「${owner.alias}」，但原文存在直接关系，已拦截自动合并`,
+          quote: owner.quote,
+        });
+      }
+      continue;
+    }
+
+    // Condition 4: respect dismissed blacklist & explicit user/AI merge rules.
+    if (dismissedKeys.has(pairNormKey(kind, presentB.name, owner.ownerName))) {
+      skippedConflicts.push({ kind, alias: owner.alias, owners: [owner.ownerName], reason: 'dismissed' });
+      continue;
+    }
+    if (manualMergeFrom.has(`${kind}|${presentB.norm}`)) {
+      skippedConflicts.push({ kind, alias: owner.alias, owners: [owner.ownerName], reason: 'manual_override' });
+      continue;
+    }
+
+    candidateEdges.set(`${kind}|${presentB.norm}`, {
+      kind,
+      from: presentB.name,
+      fromNorm: presentB.norm,
+      to: owner.ownerName,
+      toNorm: owner.ownerNorm,
+      quote: owner.quote,
+    });
+  }
+
+  // Break symmetric mutual claims (A claims B AND B claims A) deterministically into a single clean direction.
+  const droppedMutual = new Set<string>();
+  for (const [k, edge] of candidateEdges) {
+    if (droppedMutual.has(k)) continue;
+    const revKey = `${edge.kind}|${edge.toNorm}`;
+    const rev = candidateEdges.get(revKey);
+    if (!rev || rev.toNorm !== edge.fromNorm) continue;
+    const fromEnt = presentByKind[edge.kind].get(edge.fromNorm) ?? { name: edge.from, norm: edge.fromNorm, mentions: 0, descLen: 0 };
+    const toEnt = presentByKind[edge.kind].get(edge.toNorm) ?? { name: edge.to, norm: edge.toNorm, mentions: 0, descLen: 0 };
+    const dir = preferCanonicalDirection(fromEnt, toEnt);
+    if (dir.to.norm === edge.toNorm) {
+      droppedMutual.add(revKey);
+    } else {
+      droppedMutual.add(k);
+    }
+  }
+  for (const k of droppedMutual) candidateEdges.delete(k);
+
+  // Resolve chains against both user/AI merges and remaining source edges, dropping any cycle or transitive violation.
+  const combinedLookup = new Map<string, string>();
+  for (const m of base.merges) {
+    combinedLookup.set(`${m.kind}|${normalizeName(m.from)}`, m.to);
+  }
+  for (const [k, e] of candidateEdges) {
+    if (!combinedLookup.has(k)) combinedLookup.set(k, e.to);
+  }
+
+  const autoMerges: SourceAutoAliasRule[] = [];
+  for (const edge of candidateEdges.values()) {
+    let curTo = edge.to;
+    const visited = new Set<string>([`${edge.kind}|${edge.fromNorm}`]);
+    let cyclic = false;
+    for (let step = 0; step < 32; step++) {
+      const nextKey = `${edge.kind}|${normalizeName(curTo)}`;
+      if (visited.has(nextKey)) {
+        cyclic = true;
+        break;
+      }
+      const next = combinedLookup.get(nextKey);
+      if (!next) break;
+      visited.add(nextKey);
+      curTo = next;
+    }
+    if (cyclic || normalizeName(curTo) === edge.fromNorm) {
+      skippedConflicts.push({ kind: edge.kind, alias: edge.from, owners: [edge.to], reason: 'cycle' });
+      continue;
+    }
+    if (
+      dismissedKeys.has(pairNormKey(edge.kind, edge.from, curTo)) ||
+      (edge.kind === 'person' && directPersonPairs.has(pairNormKey('person', edge.from, curTo)))
+    ) {
+      skippedConflicts.push({ kind: edge.kind, alias: edge.from, owners: [curTo], reason: 'dismissed' });
+      continue;
+    }
+    autoMerges.push({
+      kind: edge.kind,
+      from: edge.from,
+      to: curTo,
+      ...(edge.quote ? { sourceQuote: edge.quote } : {}),
+    });
+  }
+
+  autoMerges.sort((a, b) => a.kind.localeCompare(b.kind) || a.to.localeCompare(b.to, 'zh') || a.from.localeCompare(b.from, 'zh'));
+
+  const effectiveConfig = autoMerges.length
+    ? normalizeAliasConfig({
+        version: 1,
+        merges: [
+          ...base.merges,
+          ...autoMerges.map((m) => ({
+            kind: m.kind,
+            from: m.from,
+            to: m.to,
+            reason: '源头提取公开别名自动归并',
+          })),
+        ],
+        dismissed: base.dismissed,
+      })
+    : base;
+
+  return {
+    autoMerges,
+    effectiveConfig,
+    entityExtraAliases,
+    skippedConflicts,
+    unmergedPersonPairs,
+  };
+}
 const ALIAS_CUE_RE = /(?:原名|本名|真名|全名|全称|代号|简称|又称|亦称|别名|外号|绰号|昵称|人称|俗称|化名|实名|真名为|本名为|原名为|代号为|real\s+name|true\s+name|full\s+name|codename|code\s+name|alias|a\.k\.a\.|aka|known\s+as|nicknamed|called)/i;
 const KINSHIP_OR_DISTINCT_RE = /(?:父子|母女|父女|母子|父亲|母亲|爸爸|妈妈|女儿|儿子|兄妹|姐弟|兄弟|姐妹|哥哥|姐姐|弟弟|妹妹|双胞胎|孪生|夫妻|配偶|丈夫|妻子|师徒|师傅|师父|徒弟|上司|下属|上下级|宿敌|对手|敌对|死敌|搭档|同僚|挚友|恋人|情侣|部下|长辈|晚辈|father|mother|son|daughter|brother|sister|twin|spouse|husband|wife|mentor|apprentice|rival|enemy|boss|subordinate|partner|couple)/i;
 const PAREN_KINSHIP_RE = /^(?:之|的)?(?:父|母|兄|弟|姐|妹|子|女|妻|夫|师|徒|部下|下属|上司|对手|宿敌|朋友|挚友|搭档|儿子|女儿|父亲|母亲|哥哥|姐姐|弟弟|妹妹)/u;
@@ -730,11 +1131,13 @@ export function findDuplicatePersonCandidates(
   config?: AliasMergeConfig,
 ): DuplicateScanResult {
   const normalized = normalizeAliasConfig(config);
+  const sourceAuto = computeSourceAutoAliases(units, cache, normalized);
+  const normalizedEff = sourceAuto.effectiveConfig;
   const unitByHash = new Map<string, Unit>(units.map((u) => [u.hash, u]));
   const profiles = new Map<string, PersonProfile>();
   const nonPersonNames = new Set<string>();
 
-  const canonPerson = (raw: string) => resolveCanonicalName(normalized, 'person', raw);
+  const canonPerson = (raw: string) => resolveCanonicalName(normalizedEff, 'person', raw);
 
   const ensureProfile = (rawName: string): PersonProfile | null => {
     const name = canonPerson(rawName).trim();
@@ -868,7 +1271,9 @@ export function findDuplicatePersonCandidates(
     for (let j = i + 1; j < allProfiles.length; j++) {
       const b = allProfiles[j];
       if (isUnsafePackAlias(b.name)) continue;
-      if (dismissedSet.has(pairNormKey('person', a.name, b.name))) continue;
+      const pairKey = pairNormKey('person', a.name, b.name);
+      if (dismissedSet.has(pairKey)) continue;
+      const sourceConflict = sourceAuto.unmergedPersonPairs.get(pairKey);
 
       const sB = strippedByNorm.get(b.norm)!;
       const titleVariant = Boolean(sA.normStripped && sA.normStripped === sB.normStripped && a.norm !== b.norm);
@@ -888,7 +1293,7 @@ export function findDuplicatePersonCandidates(
       }
       const descMentions = a.descJoined.includes(b.name) || b.descJoined.includes(a.name);
 
-      if (!titleVariant && !contained && !sharedUnitHit && !descMentions) continue;
+      if (!titleVariant && !contained && !sharedUnitHit && !descMentions && !sourceConflict) continue;
 
       let evidenceQuote: string | undefined;
       if (descMentions) {
@@ -923,7 +1328,7 @@ export function findDuplicatePersonCandidates(
       }
 
       const hasExplicit = Boolean(evidenceQuote);
-      if (!hasExplicit && !titleVariant && !contained) continue;
+      if (!hasExplicit && !titleVariant && !contained && !sourceConflict) continue;
 
       const sharedNeighbors: string[] = [];
       if (a.neighbors.size && b.neighbors.size) {
@@ -941,7 +1346,7 @@ export function findDuplicatePersonCandidates(
       }
 
       let descOverlapCount = 0;
-      if (sameEntry || contained || titleVariant || sharedNeighbors.length > 0) {
+      if (sameEntry || contained || titleVariant || sharedNeighbors.length > 0 || sourceConflict) {
         const ta = tokensOf(a), tb = tokensOf(b);
         if (ta.size && tb.size) {
           for (const tok of ta) if (tb.has(tok)) descOverlapCount++;
@@ -962,12 +1367,13 @@ export function findDuplicatePersonCandidates(
       //   (alien-spelling codenames without local explicit quotes are handled semantically by AI review).
       const passesGate =
         hasExplicit ||
+        Boolean(sourceConflict) ||
         (titleVariant && (sharedNeighbors.length >= 1 || sameEntry || descOverlapCount >= 2)) ||
         (contained && (sharedNeighbors.length >= 1 || (sameEntry && descOverlapCount >= 2)));
       if (!passesGate) continue;
 
-      // Suppress weak kinship/distinct-person false positives unless explicit alias evidence exists.
-      if (hasKinship && !hasExplicit && sharedNeighbors.length < 2) continue;
+      // Suppress weak kinship/distinct-person false positives unless explicit alias evidence or source conflict exists.
+      if (hasKinship && !hasExplicit && !sourceConflict && sharedNeighbors.length < 2) continue;
 
       let score = 0;
       const signals: AliasCandidate['signals'] = [];
@@ -977,6 +1383,10 @@ export function findDuplicatePersonCandidates(
         score += 60;
         signals.push('explicit_alias');
         reasons.push('原文含显式别名/全称表述');
+      } else if (sourceConflict) {
+        score += 35;
+        signals.push('source_alias_conflict');
+        reasons.push(sourceConflict.reason);
       }
       if (sharedNeighbors.length > 0) {
         score += Math.min(55, sharedNeighbors.length * 25);
@@ -1006,24 +1416,16 @@ export function findDuplicatePersonCandidates(
         score -= hasKinship ? 65 : 45;
       }
 
-      // Suggest canonical target (`to`): prefer un-padded full name, then longer name, richer desc, higher mentions.
-      const aStripped = stripTitle(a.name) !== a.name;
-      const bStripped = stripTitle(b.name) !== b.name;
-      let toProf = a, fromProf = b;
-      if (titleVariant && aStripped !== bStripped) {
-        // Prefer bare name without title suffix (e.g. "陈" over "陈警官" when only title differs)
-        toProf = aStripped ? b : a;
-        fromProf = aStripped ? a : b;
-      } else if (b.name.length !== a.name.length) {
-        toProf = b.name.length > a.name.length ? b : a;
-        fromProf = toProf === b ? a : b;
-      } else if ((b.descriptions[0]?.length || 0) !== (a.descriptions[0]?.length || 0)) {
-        toProf = (b.descriptions[0]?.length || 0) > (a.descriptions[0]?.length || 0) ? b : a;
-        fromProf = toProf === b ? a : b;
-      } else if (b.mentions > a.mentions) {
-        toProf = b;
-        fromProf = a;
-      }
+      // Suggest canonical target (`to`): clean name always beats section-heading annotated suffix,
+      // then un-padded full name, longer name, richer desc, higher mentions.
+      const dir = preferCanonicalDirection(
+        { name: a.name, descLen: a.descriptions[0]?.length || 0, mentions: a.mentions, prof: a },
+        { name: b.name, descLen: b.descriptions[0]?.length || 0, mentions: b.mentions, prof: b },
+        titleVariant,
+      );
+      const toProf = dir.to.prof;
+      const fromProf = dir.from.prof;
+      const quoteOut = evidenceQuote || sourceConflict?.quote;
 
       candidates.push({
         kind: 'person',
@@ -1035,7 +1437,7 @@ export function findDuplicatePersonCandidates(
         fromDesc: (fromProf.descriptions[0] || '').slice(0, 120),
         toDesc: (toProf.descriptions[0] || '').slice(0, 120),
         sharedNeighbors: sharedNeighbors.slice(0, 6),
-        ...(evidenceQuote ? { evidenceQuote } : {}),
+        ...(quoteOut ? { evidenceQuote: quoteOut } : {}),
         ...(hasDirect
           ? {
               directRelationWarning: `原文存在两人独立关系（${(directText || '已建关系').slice(0, 60)}），请核对是否为亲属/不同人物，切勿误合并`,
