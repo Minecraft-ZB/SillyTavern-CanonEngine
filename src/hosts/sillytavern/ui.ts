@@ -226,9 +226,9 @@ function mountTopButton() {
       toast('info', `第 #${floor} 层尚未加载到当前聊天视图中，可先向上滚动聊天记录后再定位。`);
     }
   };
-  graphPanel.onOpenAtlas = () => {
+  graphPanel.onOpenAtlas = (opts) => {
     if (graphPanel?.isOpen()) graphPanel.toggle(false);
-    void openAtlas(H, E, studio, undefined, undefined, (text) => void updateOrRelink(text)).catch((e) => reportError('atlas', e));
+    void openAtlas(H, E, studio, undefined, undefined, (text) => void updateOrRelink(text), opts?.view ? { initialView: opts.view } : undefined).catch((e) => reportError('atlas', e));
   };
   graphPanel.onOpenCheckup = () => {
     if (graphPanel?.isOpen()) graphPanel.toggle(false);

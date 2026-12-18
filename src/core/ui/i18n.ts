@@ -106,6 +106,8 @@ const D: Record<string, { zh: string; en: string }> = {
   relEmptyOldAtlas: { zh: '当前历史包已收录人物或事件，但尚未提取出原作人物关系（常见于旧版解析包或原书未明确写明人际关系）。可前往世界解析中心补充或重跑关系提取。', en: 'This pack contains people or events, but no canon relationships were extracted yet. Open the Atlas Center to enrich or re-extract relationships.' },
   relOpenCheckup: { zh: '一键体检检查同步 ›', en: 'Check sync via Checkup ›' },
   relOpenAtlas: { zh: '打开世界解析中心 ›', en: 'Open Atlas Center ›' },
+  mergeAliasesJump: { zh: '合并重名人物 ↗', en: 'Merge aliases ↗' },
+  mergeAliasesTip: { zh: '打开世界解析中心整理重名与别名（0 费用，合并后保存入库即可合并分裂节点）', en: 'Open Atlas Center to merge duplicate character aliases (0 cost)' },
   netEnded: { zh: '已结束', en: 'Ended' },
   netFuture: { zh: '后续关系', en: 'Later' },
   netSearch: { zh: '搜索事件、人物、地点…', en: 'Find events, people or places…' },

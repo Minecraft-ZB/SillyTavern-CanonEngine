@@ -7,15 +7,15 @@ import { ENGINE_RELEASE } from '../../src/core/runtime/types';
 const read = (...parts: string[]) => readFileSync(join(ROOT, ...parts), 'utf8');
 
 describe('1.92.x release metadata, docs, attribution, hygiene, and CI', () => {
-  it('keeps package.json, package-lock.json, manifest.json, and ENGINE_RELEASE aligned at 1.92.0', () => {
+  it('keeps package.json, package-lock.json, manifest.json, and ENGINE_RELEASE aligned at 1.92.1', () => {
     const pkg = JSON.parse(read('package.json'));
     const lock = JSON.parse(read('package-lock.json'));
     const manifest = JSON.parse(read('manifest.json'));
-    expect(pkg.version).toBe('1.92.0');
-    expect(lock.version).toBe('1.92.0');
-    expect(lock.packages?.['']?.version).toBe('1.92.0');
-    expect(manifest.version).toBe('1.92.0');
-    expect(ENGINE_RELEASE).toBe('1.92.0');
+    expect(pkg.version).toBe('1.92.1');
+    expect(lock.version).toBe('1.92.1');
+    expect(lock.packages?.['']?.version).toBe('1.92.1');
+    expect(manifest.version).toBe('1.92.1');
+    expect(ENGINE_RELEASE).toBe('1.92.1');
   });
 
   it('preserves TaihouKai attribution without falsely stating the upstream stopped maintenance', () => {

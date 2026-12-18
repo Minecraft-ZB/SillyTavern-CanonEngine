@@ -770,7 +770,7 @@ export class GraphPanel {
   isOpen() { return this.el.style.display !== 'none'; }
   onToggle?: (open: boolean) => void;
   onJumpFloor?: (floor: number) => void;
-  onOpenAtlas?: () => void;
+  onOpenAtlas?: (opts?: { view?: 'aliases' }) => void;
   onOpenCheckup?: () => void;
   openAt(opts: { mode?: 'current' | 'pack'; panel?: 'overview' | 'list' | 'map' | 'members' | 'nature' | 'relations'; query?: string; comparing?: boolean } = {}) {
     if (!this.isOpen()) this.toggle(true);
@@ -1030,10 +1030,14 @@ export class GraphPanel {
           + `</div>`;
       }
     }
+    const aliasJump = this.panel === 'relations' && this.onOpenAtlas
+      ? `<button type="button" class="cg-alias-jump" data-act="open-atlas-aliases" title="${esc(t('mergeAliasesTip'))}">${esc(t('mergeAliasesJump'))}</button>`
+      : '';
     return `<div class="cn-bar">
       <div class="cn-views"><button data-act="web" aria-pressed="${this.web}">${t('netGraph')}</button>
       <button data-act="classic" aria-pressed="${!this.web}">${t(this.panel==='map'?'netTime':'netTable')}</button></div>
       ${relModeSeg}
+      ${aliasJump}
       ${this.web ? `<button data-act="layers" aria-expanded="${!this.netSettings.fold}">${t('netOptions')}</button>`:''}
       <button data-act="net-focus">${t(focus ? 'netExit':'netFocus')}</button>
     </div>`;
@@ -1471,7 +1475,10 @@ export class GraphPanel {
       return `<div class="cg-nver cg-nver-${x.state}"><div class="cg-nhead">${esc(head)} <span class="cg-key cg-nstate-${x.state}">${t('natureState_' + x.state)}</span>${x.why ? `<span class="cg-nwhy">${esc(x.why)}</span>` : ''}</div>${field('habits', x.habits)}${field('uses', x.uses)}${field('others', x.others)}${field('limits', x.limits)}${x.perceives?.kinds.length ? field('perceives', x.perceives.kinds.map((k) => t('perceive_' + k)).join('、') + (x.perceives.how ? `（${x.perceives.how}）` : '')) : ''}</div>`;
     };
     const mind = (m: NonNullable<NatureView['people'][number]['mind']>) => `<div class="cg-nver cg-nmind"><div class="cg-nhead">${t('mindTitle')} <span class="cg-key">${t('mindDelib_' + m.deliberation)} · ${t('mindSharp_' + m.sharpness)}</span></div>${(['approach', 'thinks_hard_about', 'pushed', 'notices', 'blind', 'speaks'] as const).map((k) => field('mind_' + k, m[k] || '')).join('')}</div>`;
-    return `<div class="cg-memberswrap cg-naturewrap"><div class="cg-hint">${t('natureNote').replace('{n}', String(people.length))}${zh ? ' · 点「看相关事件」可直接跳转到该人物的时间轴记录。' : ''}</div>${people.map((p) => {
+    const aliasJump = this.onOpenAtlas
+      ? `<button type="button" class="cg-alias-jump" data-act="open-atlas-aliases" title="${esc(t('mergeAliasesTip'))}">${esc(t('mergeAliasesJump'))}</button>`
+      : '';
+    return `<div class="cg-memberswrap cg-naturewrap"><div class="cg-nature-head"><div class="cg-hint">${t('natureNote').replace('{n}', String(people.length))}${zh ? ' · 点「看相关事件」可直接跳转到该人物的时间轴记录。' : ''}</div>${aliasJump}</div>${people.map((p) => {
       const body = profileBody(p.brief);
       if (!p.versions.length && !p.mind && !body) return `<div class="cg-nperson cg-nperson-row"><span>${esc(p.name)}${profileLabel(p.brief)}</span>${jumpBtn(p.name)}</div>`;
       return `<details class="cg-nperson"${people.length <= 3 ? ' open' : ''}><summary>${esc(p.name)}${p.player ? ` <span class="cg-hint">${t('naturePlayer')}</span>` : ''}${p.versions.length > 1 ? ` <span class="cg-hint">${t('natureVersions').replace('{n}', String(p.versions.length))}</span>` : ''}${profileLabel(p.brief)}</summary>${body}<div class="cg-nactions">${jumpBtn(p.name)}</div>${p.versions.map((x) => ver(x, !!p.player)).join('')}${p.mind ? mind(p.mind) : ''}</details>`;
@@ -1945,6 +1952,7 @@ export class GraphPanel {
       return;
     }
     if (act === 'open-atlas') { this.onOpenAtlas?.(); return; }
+    if (act === 'open-atlas-aliases') { this.onOpenAtlas?.({ view: 'aliases' }); return; }
     if (act === 'open-checkup') { this.onOpenCheckup?.(); return; }
     if (act === 'net-paged' || act === 'net-show-all') {
       const wantAll = act === 'net-show-all';

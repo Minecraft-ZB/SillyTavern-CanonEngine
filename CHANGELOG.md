@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.92.1 — 2026-12-18
+
+- **人物重名与别名治理（纯前端更新、免重启酒馆，服务端规则哈希与 1.92.0 完全一致）**：
+  - **0 费用本地扫描与一键合并高置信项**：新增 [atlas-aliases.ts](src/hosts/sillytavern/atlas-aliases.ts)，仅聚焦扫描 `person` 实体（自动过滤纯 `org`/`place` 误入项），支持主语简介显式代号匹配、严格左右词边界与归属动词护栏（防斜杠多人列举、长括号子串、组织动词与同阵营同事误报），并对 900+ 人物大卡做前置索引与弹窗签名缓存（交互响应 `< 250ms`）；疑似候选区提供 **「一键合并高置信项（N 组 · 0 费用）」**，自动跳过含直接关系/亲属警告或保密表里身份词的配对。
+  - **AI 一键自动整理全卡重名与代号**：新增 [atlas-alias-ai.ts](src/hosts/sillytavern/atlas-alias-ai.ts) 并在 [workshop-model.ts](src/hosts/sillytavern/workshop-model.ts) 补齐 `atlas_alias` 纯 JSON 通道；紧凑打包全卡人物（`人名 | 精简简介 ≤80 字 | 关系前 5 位`，覆盖异字代号与称号），发送前在内联确认卡展示实际模型、人物总数、预估请求次数与费用粗估（绝不静默扣费，支持 `AbortController` 随时取消）；按 `merge` / `secret_guise` / `distinct` / `unsure` 严格四分类裁决，程序侧强制校验人名防捏造、保护已有手动规则与手动忽略、拦截无显式别名铁证的直接关系自动合并、自动将含保密词的误判降级为 `secret_guise` 隔离，并提供 `AI 自动` 徽标与 **「一键撤销全部 AI 合并」**（只撤 `auto: true`，完整保留手动规则）。
+  - **可逆卡片级存储与全链路打包归并**：规则经 `updateCardPeriodState()` 安全 read-merge-write 写入 `periods:` 并支持 PostgreSQL 跨设备同步（同级 `focus` / `size` 零覆写，首次写同步失败自动清理回滚，内置凭据与标签拦截）；[atlas-pack.ts](src/hosts/sillytavern/atlas-pack.ts) 覆盖全部 3 处 `atlasDraft()` 入口，共享唯一实体 ID 公式 [entity-id.ts](src/core/domain/entity-id.ts)，打包期归并实体 `aliases`（自动过滤泛称/短别名与重名称呼以通过 `validatePackText`）、重映射并去重事件 `entity_ids`/`location_ids`/`sandbox.hints.knowers`，保留 `event.id` 稳定不漂移，自动剔除自环关系并合并阶段二 `views`/`address`/`together` 与多阶段演进；世界线「角色」「关系」页新增 **`合并重名人物 ↗`** 快捷直达。
+  - **旧存档无损读时投影与玩家身份迁移**：新增 [canonical-entities.ts](src/core/runtime/canonical-entities.ts)（`projectCanonicalEntities`、`CanonicalIndex` 完整转发旧 ID 查询、`resolveUpdatedPlayerIdentity`），在不篡改原始账本、`interpretations` 与 `stateHash` 的前提下，将旧包合并掉的旧 ID 与空壳期临时 `rt.entity.*` 无损投影至新规范实体，按时间合并 `facts`、保留私密 `knower_ids`、激活旧局「叠加已出场角色的原作基础关系」，并在 `applyPackUpdate` 时自动迁移有效 `playerIdentity` 绑定。
+
 ## 1.92.0 — 2026-12-18
 
 - **世界线「两线对照 → 因果图」顺位因果流、0 费用本地推测与空轨自适应**：

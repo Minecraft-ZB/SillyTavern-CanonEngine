@@ -27,6 +27,8 @@ import {booksForCard,cardKey,scanBooks,lanes,type Scan,type Unit,type Lane} from
 import {plan,possibleRevisions,execute,needsCheck,crossIndex,peers,kinds,item,problems,requestCount,type Size,type Cache,type Item,type Batch,type Block} from './atlas-pipeline';
 import {axes,customRange,formatRange,readOutline,periods,chooseDetail,emptyFocus,overviewRows,matches,possible,dateText,type Axis,type Focus,type Range} from './atlas-outline';
 import {atlasDraft,blockingProblems,included} from './atlas-pack';
+import {addAliasMerge,dismissAliasPair,findDuplicatePersonCandidates,isHighConfidenceAliasCandidate,mergeHighConfidenceCandidates,normalizeAliasConfig,readCardPeriodState,removeAliasMerge,removeAllAutoAliasRules,undismissAliasPair,updateCardPeriodState,type AliasMergeConfig,type DuplicateScanResult} from './atlas-aliases';
+import {aliasReviewMessages,applyAliasReviewDecisions,buildAliasReviewBatches,formatAliasAiSummary,parseAliasReviewResponse,type AliasReviewDecision,type AliasReviewPlan} from './atlas-alias-ai';
 import {candidates,hintFor,recommend,scopes,strengths,scoutPlan,scout,type Candidate,type Notebook} from './atlas-triage';
 
 const esc=(v:unknown)=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
@@ -322,7 +324,7 @@ const fields=(r:Item,i:number)=>{
   <small>缺失的时间在生成草稿时补全，只在工作台内标记来源。</small></details></div>`;
 };
 
-export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)=>void,supplement?:{hash:string;base:Draft},preserveBooks?:Set<string>,onSavedToDb?:(text:string)=>void){
+export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)=>void,supplement?:{hash:string;base:Draft},preserveBooks?:Set<string>,onSavedToDb?:(text:string)=>void,openOpts?:{initialView?:'aliases'}){
   if(document.getElementById('ce-atlas'))return;
   const owner=account(),chat=host.chatId(),set=await booksForCard();
   if(preserveBooks)for(const b of set.books)b.selected=preserveBooks.has(b.name);
@@ -335,11 +337,13 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   const priorScout=await localRecord<Record<string,string>>(owner,'sync-doubt:'+key,'read');
   const scoutKey='scout-v1:'+key;
   const notes=await localRecord<Notebook>(owner,scoutKey,'read')||{};
-  const prefKey='periods:'+key;
   const channelKey='atlas-channels:'+key;
   const channels=await localRecord<ChannelPrefs>(owner,channelKey,'read');
-  const prefs=await localRecord<{focus:Focus;size:Size}>(owner,prefKey,'read');
+  const prefs=await readCardPeriodState(owner,set.card);
   let focus=supplement?{...emptyFocus(),enabled:true}:prefs?.focus??emptyFocus();
+  let aliases:AliasMergeConfig=normalizeAliasConfig(prefs?.aliases);
+  let lastAliasScan:DuplicateScanResult={candidates:[],persons:[],directRelations:{}};
+  let lastAliasScanSig='';
   const existing=included(supplement?.base);
   let expand=supplement?.hash;
   if(owner!==account()||chat!==host.chatId()||set.card!==cardKey())return;
@@ -451,6 +455,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     <button data-do="original">手选原作时间线</button>
     <button data-do="partialSave" hidden>仅保存已确认片段到 SQL 数据库</button>
     <button data-do="partialDraft" hidden>仅用已确认片段生成草稿</button>
+    <button type="button" id="at-aliases-btn" data-do="aliases" data-hint="0 费用本地扫描同人全名与简称/代号，勾选确认后在保存到数据库或生成草稿时自动合并人物、事件与关系；不改动原解析缓存，可随时撤销。">整理重名与别名</button>
     <button class="${sync?.card.manifest?.jobs?'at-accent-btn':'ws-primary'}" data-do="save">保存到 SQL 数据库</button>
     <button data-do="draft">生成世界线草稿</button>
     <button data-do="read">载入已有资料库</button>
@@ -514,11 +519,40 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   const tick=(k:string)=>find<HTMLInputElement>('#at-'+k);
   const remember=async()=>{
     if(supplement)return;
-    await sync?.beforeEdit([]);
-    const state={focus,size:prefs?.size};
-    await localRecord(owner,prefKey,'write',state);
-    await sync?.save({focus:state});
+    const saved=await updateCardPeriodState(owner,set.card,{focus,size:prefs?.size},{
+      beforeEdit:()=>sync?sync.beforeEdit([]):Promise.resolve(),
+      syncSave:state=>sync?sync.save({focus:state}):Promise.resolve(),
+    });
+    if(saved.aliases)aliases=normalizeAliasConfig(saved.aliases);
   };
+  const saveAliases=async(nextAliases:AliasMergeConfig)=>{
+    const saved=await updateCardPeriodState(owner,set.card,{aliases:nextAliases},{
+      beforeEdit:()=>sync?sync.beforeEdit([]):Promise.resolve(),
+      syncSave:state=>sync?sync.save({focus:state}):Promise.resolve(),
+    });
+    aliases=normalizeAliasConfig(saved.aliases);
+    updateAliasButton();
+  };
+  function updateAliasButton(forceRescan=false){
+    const aliasBtn=dialog.querySelector<HTMLButtonElement>('#at-aliases-btn');
+    if(!aliasBtn)return;
+    const sig=units.length+':'+(units[0]?.hash||'')+':'+(units[units.length-1]?.hash||'')+':'+Object.keys(cache).length+':'+aliases.merges.length+':'+aliases.dismissed.length+':'+JSON.stringify(aliases.merges.map(m=>m.from+'->'+m.to))+':'+JSON.stringify(aliases.dismissed.map(d=>d.a+'!='+d.b));
+    if(forceRescan||sig!==lastAliasScanSig){
+      lastAliasScan=units.length?findDuplicatePersonCandidates(units,cache,aliases):{candidates:[],persons:[],directRelations:{}};
+      lastAliasScanSig=sig;
+    }
+    const cCount=lastAliasScan.candidates.length;
+    const mCount=aliases.merges.length;
+    if(cCount||mCount){
+      const parts:string[]=[];
+      if(cCount)parts.push('发现 '+cCount+' 组疑似');
+      if(mCount)parts.push('已合并 '+mCount+' 条');
+      aliasBtn.textContent='整理重名与别名（'+parts.join(' · ')+'）';
+    }else{
+      aliasBtn.textContent='整理重名与别名';
+    }
+    aliasBtn.classList.toggle('at-alias-badge-hit',cCount>0);
+  }
   if(supplement){
     btn('read').hidden=btn('save').hidden=true;
     btn('draft').textContent='补入原草稿';
@@ -676,11 +710,16 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     schedule();coverage();step('run');
     status(fastPlan.statusMessage,fastPlan.cappedByNoUsdLimit);
   }
+  let onLayerDismiss:(()=>void)|undefined;
   function ask(title:string,message:string,label:string,fn:()=>unknown){
+    const prev=onLayerDismiss;onLayerDismiss=undefined;prev?.();
     action=fn;layer.hidden=false;find('article h3').textContent=title;find('.ws-message').textContent=message;
     btn('yes').hidden=false;btn('yes').disabled=false;btn('yes').textContent=label;lock();btn('back').focus();
   }
-  function dismiss(){layer.hidden=true;action=undefined;btn('yes').hidden=false;layer.querySelector('.ws-options [role=alert]')?.remove();layer.querySelector('.at-line')?.remove();layer.querySelector('.at-coverage-panel')?.remove();lock();}
+  function dismiss(){
+    const cb=onLayerDismiss;onLayerDismiss=undefined;cb?.();
+    layer.hidden=true;action=undefined;btn('yes').hidden=false;layer.querySelector('.ws-options [role=alert]')?.remove();layer.querySelector('.at-line')?.remove();layer.querySelector('.at-coverage-panel')?.remove();layer.querySelector('.at-alias-panel')?.remove();lock();
+  }
   function guard(fn:()=>unknown){
     if(!dirty)return fn();
     ask('核对内容尚未保存','请返回点击「保存并确认本段」，或放弃未保存的编辑。','放弃编辑',()=>{dirty=false;drawEditor();return fn();});
@@ -1163,6 +1202,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     ].filter(Boolean).join('\n'):'请勾选来源后扫描世界书。';
     const repeats=[...index.values()].filter(matches=>matches.some(v=>v.hash!==matches[0].hash)).length;
     detailStatus='终审 '+reviewedCount+' / '+units.length+' · 排除 '+blocks.filter(b=>b?.omitted).length+' 段 · 待核对 '+units.filter(u=>!errors.has(u.hash)&&flagged(u)).length+' 段 · 失败 '+failures+' 段 · 已确认 '+ok+' · 保留 '+blocks.reduce((n,b)=>n+(b&&!b.omitted?b.items.filter(r=>!r.exclude).length:0),0)+' 项'+(repeats?' · 本机查到 '+repeats+' 处跨段同名或同一关系，请核对':'');
+    updateAliasButton(true);
     drawList();drawEditor();
   }
   function reset(){
@@ -1739,6 +1779,350 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     renderWarnings();
     renderDrops(true);
   }
+  function openAliasesModal(){
+    ask('整理重名与别名 · 可随时撤销','','',()=>{});
+    btn('yes').hidden=true;
+    const wrap=document.createElement('div');
+    wrap.className='at-alias-panel';
+    find('.ws-message').replaceChildren(wrap);
+    const swapped=new Set<string>();
+    const kindLabels:Record<string,string>={person:'人物',organization:'组织',place:'地点'};
+    let feedbackText='',feedbackErr=false,aiJustFinished=false;
+    let aiPending:{modelId:string;modelLabel:string;modelSource:string;plan:AliasReviewPlan}|null=null;
+    let aiAc:AbortController|undefined;
+    let aiProgress:{step:number;total:number;text:string}|null=null;
+
+    onLayerDismiss=()=>{
+      aiAc?.abort();
+      aiAc=undefined;
+      aiProgress=null;
+      aiPending=null;
+    };
+
+    const resolveAliasAiModel=()=>{
+      const reviewId=value('review'),reviewName=label(reviewId);
+      if(reviewId&&reviewName)return {id:reviewId,label:reviewName,source:'独立终审模型'};
+      const extractId=value('model'),extractName=label(extractId);
+      if(extractId&&extractName)return {id:extractId,label:extractName,source:'提取模型'};
+      return null;
+    };
+
+    const renderPanel=()=>{
+      updateAliasButton();
+      const scanRes=lastAliasScan;
+      const aiRunning=!!aiAc;
+      const chosenModel=resolveAliasAiModel();
+      const highConfList=scanRes.candidates.filter(isHighConfidenceAliasCandidate);
+      const autoMergeCount=aliases.merges.filter(m=>m.auto).length;
+      const autoDismissCount=aliases.dismissed.filter(d=>d.auto).length;
+      const dis=aiRunning?' disabled':'';
+
+      const heroModelText=chosenModel
+        ?`复用${chosenModel.source}：${chosenModel.label}（发送前先确认，绝不静默扣费）`
+        :'尚未配置可用模型，请先在第 1 步选择「独立终审模型」或「提取模型」';
+
+      const confirmHtml=aiPending&&!aiRunning?`
+        <div class="at-alias-confirm" role="region" aria-label="确认 AI 重名整理">
+          <strong>确认发送人物清单给 AI 自动整理重名</strong>
+          <ul class="at-alias-confirm-meta">
+            <li><span>实际调用模型：</span><b>${esc(aiPending.modelLabel)}</b>（${esc(aiPending.modelSource)}）</li>
+            <li><span>待审人物总数：</span><b>${aiPending.plan.personCount} 位</b>（仅发送人名、精简简介 ≤80 字与前 5 位关系对象）</li>
+            <li><span>预计请求次数：</span><b>${aiPending.plan.batchCount} 次</b>（共约 ${aiPending.plan.totalChars.toLocaleString('en-US')} 字）</li>
+          </ul>
+          <small class="at-alias-confirm-cost">${esc(estimateRunCost(aiPending.modelLabel,aiPending.plan.totalChars,aiPending.plan.batchCount).note)}</small>
+          <small class="at-alias-confirm-note">安全护栏：仅自动合并高置信公开重名/代号；原文标明的保密表里身份、亲属与直接关系会自动跳过或拦截，绝不覆盖你的手动规则，完成后可一键撤销。</small>
+          <div class="at-alias-actions">
+            <button type="button" class="ws-primary" data-alias-act="aiConfirm">确认开始 AI 整理</button>
+            <button type="button" data-alias-act="aiCancelConfirm">取消</button>
+          </div>
+        </div>`
+        :'';
+
+      const progressHtml=aiRunning&&aiProgress?`
+        <div class="at-alias-progress" role="status">
+          <div class="at-alias-progress-top">
+            <span>${esc(aiProgress.text)}</span>
+            <button type="button" class="ws-danger" data-alias-act="aiAbort">取消分析</button>
+          </div>
+          <progress max="${Math.max(1,aiProgress.total)}" value="${Math.min(aiProgress.step,aiProgress.total)}"></progress>
+        </div>`
+        :'';
+
+      const candHtml=scanRes.candidates.length
+        ?scanRes.candidates.map((c,idx)=>{
+          const pairId=JSON.stringify([c.from,c.to]);
+          const flip=swapped.has(pairId);
+          const fromName=flip?c.to:c.from;
+          const toName=flip?c.from:c.to;
+          const fromDesc=flip?c.toDesc:c.fromDesc;
+          const toDesc=flip?c.fromDesc:c.toDesc;
+          const isHigh=isHighConfidenceAliasCandidate(c);
+          return `<div class="at-alias-card${c.directRelationWarning?' has-warn':''}" data-cand-idx="${idx}">
+            <div class="at-alias-card-head">
+              <div class="at-alias-pair">${isHigh?'<small class="at-alias-high-tag">高置信</small> ':''}将 <b>${esc(fromName)}</b> 合并为 <b>${esc(toName)}</b> 的别名</div>
+              <button type="button" class="at-alias-swap" data-alias-act="swap" data-pair-id="${esc(pairId)}"${dis}>对调主副</button>
+            </div>
+            ${c.directRelationWarning?`<div class="at-alias-warn" role="alert">⚠ ${esc(c.directRelationWarning)}</div>`:''}
+            <div class="at-alias-reasons">${c.reasons.map(r=>`<span>${esc(r)}</span>`).join('')}</div>
+            ${c.evidenceQuote?`<div class="at-alias-quote">原文依据：${esc(c.evidenceQuote)}</div>`:''}
+            <div class="at-alias-descs">
+              <div><small>保留主名 · ${esc(toName)}</small><p>${esc(toDesc||'（暂无独立简介，来自事件或关系引用）')}</p></div>
+              <div><small>并入别名 · ${esc(fromName)}</small><p>${esc(fromDesc||'（暂无独立简介，来自事件或关系引用）')}</p></div>
+            </div>
+            <div class="at-alias-actions">
+              <button type="button" class="ws-primary" data-alias-act="mergeCand" data-from="${esc(fromName)}" data-to="${esc(toName)}"${dis}>确认合并</button>
+              <button type="button" data-alias-act="dismissCand" data-a="${esc(c.from)}" data-b="${esc(c.to)}"${dis}>不是同一人</button>
+            </div>
+          </div>`;
+        }).join('')
+        :'<div class="at-alias-empty">当前未发现本地高疑似重复人物。如需排查字面完全不同的代号与真名，可使用上方「AI 一键自动整理重名」或下方「手动合并」。</div>';
+
+      const personOptions=scanRes.persons.map(p=>`<option value="${esc(p.name)}">${esc(p.name)}${p.relations?' · 关系 '+p.relations:''}</option>`).join('');
+      const rulesHtml=aliases.merges.length
+        ?aliases.merges.map(m=>`<div class="at-alias-rule-row">
+            <div class="at-alias-rule-main">
+              <span><small class="at-alias-kind">${esc(kindLabels[m.kind]||m.kind)}</small>${m.auto?'<small class="at-alias-auto-badge">AI 自动</small>':''} <b>${esc(m.from)}</b> → <b>${esc(m.to)}</b></span>
+              ${m.reason?`<small class="at-alias-reason">${esc(m.reason)}</small>`:''}
+            </div>
+            <button type="button" data-alias-act="undoMerge" data-kind="${esc(m.kind)}" data-from="${esc(m.from)}"${dis}>撤销拆分</button>
+          </div>`).join('')
+        :'<div class="at-alias-empty">尚未添加任何合并规则。</div>';
+
+      const dismissedHtml=aliases.dismissed.length
+        ?`<details class="at-alias-dismissed"><summary>已忽略的非同人/保密身份配对（${aliases.dismissed.length} 组${autoDismissCount?' · 含 AI 自动 '+autoDismissCount+' 组':''}）</summary>
+            ${aliases.dismissed.map(d=>`<div class="at-alias-rule-row">
+              <div class="at-alias-rule-main">
+                <span>${d.auto?'<small class="at-alias-auto-badge">AI 自动</small> ':''}${esc(d.a)} ≠ ${esc(d.b)}</span>
+                ${d.reason?`<small class="at-alias-reason">${esc(d.reason)}</small>`:''}
+              </div>
+              <button type="button" data-alias-act="undismiss" data-kind="${esc(d.kind)}" data-a="${esc(d.a)}" data-b="${esc(d.b)}"${dis}>恢复检测</button>
+            </div>`).join('')}
+          </details>`
+        :'';
+
+      const canSaveNow=!supplement&&aliases.merges.length>0&&approvedUnits().length>0;
+      const undoAutoLabel=autoMergeCount>0
+        ?`一键撤销全部 AI 合并（${autoMergeCount}）`
+        :`一键撤销 AI 自动跳过（${autoDismissCount}）`;
+
+      wrap.innerHTML=`
+        <div class="at-alias-hero">
+          <div class="at-alias-hero-text">
+            <strong>AI 一键自动整理全卡重名与代号</strong>
+            <small>${esc(heroModelText)}</small>
+          </div>
+          <button type="button" class="ws-primary at-alias-ai-btn" data-alias-act="aiAuto"${dis}>${aiRunning?'AI 整理进行中…':'AI 一键自动整理重名'}</button>
+        </div>
+        ${confirmHtml}
+        ${progressHtml}
+        <div id="at-alias-feedback" class="at-alias-feedback${feedbackErr?' ws-error':''}" role="status"${feedbackText?'':' hidden'}>
+          <span>${esc(feedbackText)}</span>
+          ${aiJustFinished&&canSaveNow&&!feedbackErr?'<button type="button" class="ws-primary at-alias-inline-cta" data-alias-act="gotoSave">规则已就绪 · 关闭并去保存入库</button>':''}
+        </div>
+        <div class="ws-audit at-alias-intro">
+          仅扫描<b>人物</b>；规则按卡片保存并支持跨设备同步，不改动原始解析缓存，可随时撤销；保存规则后请点「保存到 SQL 数据库」或「生成世界线草稿」生效。
+        </div>
+        <section class="at-alias-section">
+          <div class="at-alias-sec-head">
+            <h4>疑似重复人物（${scanRes.candidates.length} 组 · 0 费用本地扫描）</h4>
+            ${highConfList.length?`<button type="button" class="at-alias-high-btn" data-alias-act="mergeHighConf"${dis}>一键合并高置信项（${highConfList.length} 组 · 0 费用）</button>`:''}
+          </div>
+          <div class="at-alias-list">${candHtml}</div>
+        </section>
+        <section class="at-alias-section">
+          <h4>手动合并任意两位人物</h4>
+          <datalist id="at-alias-persons">${personOptions}</datalist>
+          <div class="at-alias-manual">
+            <label><span>被合并人物（作为别名）</span><input type="text" id="at-alias-from" list="at-alias-persons" placeholder="输入或选择简称/代号"${dis}></label>
+            <label><span>保留主人物（主名称）</span><input type="text" id="at-alias-to" list="at-alias-persons" placeholder="输入或选择完整主名"${dis}></label>
+            <button type="button" class="ws-primary" data-alias-act="manualMerge"${dis}>添加合并规则</button>
+          </div>
+        </section>
+        <section class="at-alias-section">
+          <div class="at-alias-sec-head">
+            <h4>已生效的合并规则（${aliases.merges.length} 条${autoMergeCount?' · AI 自动 '+autoMergeCount+' 条':''}）</h4>
+            ${autoMergeCount>0||autoDismissCount>0?`<button type="button" class="at-alias-undo-auto" data-alias-act="undoAllAuto" title="仅撤销带「AI 自动」标记的合并与自动跳过，完整保留你手动添加的规则与忽略项。"${dis}>${esc(undoAutoLabel)}</button>`:''}
+          </div>
+          <div class="at-alias-rules">${rulesHtml}</div>
+          ${dismissedHtml}
+        </section>
+        ${canSaveNow?'<div class="at-alias-footer-cta"><button type="button" class="ws-primary" data-alias-act="gotoSave"'+dis+'>规则已就绪 · 关闭并去保存入库</button></div>':''}
+      `;
+    };
+
+    const runAiReview=async(pending:{modelId:string;modelLabel:string;modelSource:string;plan:AliasReviewPlan})=>{
+      if(aiAc||ac||!live())return;
+      const center=monitorCenter(host),camp=host.getCampaign();
+      if(engine.isBusy()||engine.status.phase==='reconciling'||center?.current&&!center.current.entry.ended){
+        feedbackErr=true;feedbackText='当前已有正在执行的任务，请等待完成后再运行 AI 重名整理。';renderPanel();return;
+      }
+      if(label(pending.modelId)!==pending.modelLabel){
+        feedbackErr=true;feedbackText='所选模型连接已发生变化，请重新点击「AI 一键自动整理重名」确认。';aiPending=null;renderPanel();return;
+      }
+      aiPending=null;
+      aiJustFinished=false;
+      feedbackText='';feedbackErr=false;
+      const controller=new AbortController();
+      aiAc=controller;
+      const total=pending.plan.batchCount;
+      aiProgress={step:0,total,text:`正在准备调用「${pending.modelLabel}」分析 ${pending.plan.personCount} 位人物…`};
+      renderPanel();
+
+      const revision=camp?.revision??0;
+      const rec=center?.begin({id:newId('alias'),op:'studio',started:Date.now(),messages:camp?.manifest.length??0,revision,pack:camp?.packVersion??''});
+      try{
+        const send=await openAI(controller.signal,rec,{model:pending.modelId,mode:'json'});
+        const allDecisions:AliasReviewDecision[]=[];
+        for(const batch of pending.plan.batches){
+          controller.signal.throwIfAborted();
+          if(!live()||layer.hidden)return;
+          aiProgress={step:batch.index-1,total,text:`正在调用「${pending.modelLabel}」分析第 ${batch.index} / ${total} 批人物（共 ${pending.plan.personCount} 位）…`};
+          renderPanel();
+          const raw=await send('atlas_alias',aliasReviewMessages(batch),0,controller.signal);
+          controller.signal.throwIfAborted();
+          if(!live()||layer.hidden)return;
+          const parsed=parseAliasReviewResponse(raw);
+          allDecisions.push(...parsed);
+          aiProgress={step:batch.index,total,text:`已完成第 ${batch.index} / ${total} 批人物分析…`};
+        }
+        controller.signal.throwIfAborted();
+        if(!live()||layer.hidden)return;
+        const applied=applyAliasReviewDecisions(aliases,allDecisions,{
+          allowedNames:pending.plan.allowedNames,
+          directRelations:pending.plan.directRelations,
+          explicitSafePairs:pending.plan.explicitSafePairs,
+        });
+        await saveAliases(applied.config);
+        rec?.finish({outcome:'committed',notes:[`AI 重名整理 · 合并 ${applied.stats.merged} · 跳过 ${applied.stats.distinct+applied.stats.secretGuise}`],revision});
+        aiJustFinished=true;
+        feedbackErr=false;
+        feedbackText=formatAliasAiSummary(applied.stats);
+        status(feedbackText);
+      }catch(err){
+        const aborted=controller.signal.aborted;
+        rec?.finish({outcome:aborted?'cancelled':'failed',where:'atlas_alias',reason:clean((err as Error)?.message||''),notes:[],revision});
+        if(aborted){
+          feedbackErr=false;
+          feedbackText='已取消 AI 重名整理，未改动已有规则。';
+        }else{
+          feedbackErr=true;
+          feedbackText='AI 重名整理失败：'+formatFooterError(err);
+        }
+      }finally{
+        if(aiAc===controller){aiAc=undefined;aiProgress=null;}
+        if(live()&&!layer.hidden){renderPanel();find('.ws-message').scrollTop=0;}
+      }
+    };
+
+    wrap.onclick=ev=>{
+      const el=(ev.target as HTMLElement).closest<HTMLButtonElement>('[data-alias-act]');
+      if(!el)return;
+      const act=el.dataset.aliasAct;
+      if(act==='aiAbort'){
+        aiAc?.abort();
+        return;
+      }
+      if(aiAc)return;
+      if(act==='swap'){
+        const pid=el.dataset.pairId||'';
+        if(swapped.has(pid))swapped.delete(pid);else swapped.add(pid);
+        renderPanel();return;
+      }
+      if(act==='gotoSave'){
+        dismiss();step('apply');
+        status('别名规则已保存，点击「保存到 SQL 数据库」并同步到当前聊天即可生效。');
+        return;
+      }
+      if(act==='aiAuto'){
+        aiJustFinished=false;
+        const m=resolveAliasAiModel();
+        if(!m){
+          aiPending=null;feedbackErr=true;
+          feedbackText='请先在第 1 步「来源与模型」中选择可用的独立终审模型或提取模型，再使用 AI 自动整理。';
+          renderPanel();return;
+        }
+        const planRes=buildAliasReviewBatches(units,cache,aliases,{scanResult:lastAliasScan});
+        if(planRes.personCount<2||!planRes.batchCount){
+          aiPending=null;feedbackErr=false;
+          feedbackText='当前已解析的人物不足 2 位，无需 AI 整理重名。';
+          renderPanel();return;
+        }
+        feedbackErr=false;feedbackText='';
+        aiPending={modelId:m.id,modelLabel:m.label,modelSource:m.source,plan:planRes};
+        renderPanel();find('.ws-message').scrollTop=0;return;
+      }
+      if(act==='aiCancelConfirm'){
+        aiPending=null;renderPanel();return;
+      }
+      if(act==='aiConfirm'){
+        if(!aiPending)return;
+        void runAiReview(aiPending);
+        return;
+      }
+      void run(async()=>{
+        aiPending=null;
+        aiJustFinished=false;
+        feedbackErr=false;
+        try{
+          if(act==='mergeHighConf'){
+            const res=mergeHighConfidenceCandidates(aliases,lastAliasScan.candidates);
+            if(!res.mergedCount){
+              feedbackText='当前没有可直接合并的高置信原文别名项（已跳过含直接关系警告或保密表里身份的配对）。';
+            }else{
+              await saveAliases(res.config);
+              feedbackText=`已 0 费用一键合并 ${res.mergedCount} 组高置信原文别名（自动跳过含关系警告或保密身份项，可随时撤销）。`;
+            }
+          }else if(act==='undoAllAuto'){
+            const res=removeAllAutoAliasRules(aliases);
+            if(!res.removedMerges&&!res.removedDismissed){
+              feedbackText='当前没有可撤销的 AI 自动规则。';
+            }else{
+              await saveAliases(res.config);
+              const detail=[
+                res.removedMerges?`${res.removedMerges} 条 AI 自动合并`:'',
+                res.removedDismissed?`${res.removedDismissed} 组 AI 自动跳过`:'',
+              ].filter(Boolean).join('与 ');
+              feedbackText=`已撤销 ${detail}，全部手动规则与手动忽略项均已保留。`;
+            }
+          }else if(act==='mergeCand'){
+            const from=el.dataset.from||'',to=el.dataset.to||'';
+            const next=addAliasMerge(aliases,{kind:'person',from,to});
+            await saveAliases(next);
+            feedbackText=`已保存规则：将「${from}」归并入「${to}」（保存入库后生效，可随时撤销）。`;
+          }else if(act==='dismissCand'){
+            const a=el.dataset.a||'',b=el.dataset.b||'';
+            const next=dismissAliasPair(aliases,'person',a,b);
+            await saveAliases(next);
+            feedbackText=`已将「${a}」与「${b}」标记为不同人物，不再提示。`;
+          }else if(act==='manualMerge'){
+            const from=wrap.querySelector<HTMLInputElement>('#at-alias-from')?.value||'';
+            const to=wrap.querySelector<HTMLInputElement>('#at-alias-to')?.value||'';
+            const next=addAliasMerge(aliases,{kind:'person',from,to});
+            await saveAliases(next);
+            feedbackText=`已添加手动合并规则：「${from.trim()}」→「${to.trim()}」。`;
+          }else if(act==='undoMerge'){
+            const kind=(el.dataset.kind||'person') as 'person'|'organization'|'place';
+            const from=el.dataset.from||'';
+            const next=removeAliasMerge(aliases,kind,from);
+            await saveAliases(next);
+            feedbackText=`已撤销「${from}」的合并规则，下次保存入库或生成草稿时将恢复独立节点。`;
+          }else if(act==='undismiss'){
+            const kind=(el.dataset.kind||'person') as 'person'|'organization'|'place';
+            const a=el.dataset.a||'',b=el.dataset.b||'';
+            const next=undismissAliasPair(aliases,kind,a,b);
+            await saveAliases(next);
+            feedbackText=`已恢复对「${a}」与「${b}」的重复检测。`;
+          }
+        }catch(err){
+          feedbackErr=true;
+          feedbackText=(err as Error)?.message||'操作失败，请检查输入。';
+        }
+        renderPanel();
+        if(act==='mergeHighConf'||act==='undoAllAuto'||feedbackErr)find('.ws-message').scrollTop=0;
+      });
+    };
+    renderPanel();
+  }
   function original(){
     const camp=host.getCampaign();
     if(camp&&(!camp.enabled||!engine.current))throw Error('请等本局就绪后再补入原作线。');
@@ -1771,7 +2155,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
           subset[hash]??={...cache[hash],approved:true,items:[]};
           subset[hash].items.push(cache[hash].items[index]);
         }
-        const draft=atlasDraft(set.title,units.filter(u=>subset[u.hash]),subset,[],origin);
+        const draft=atlasDraft(set.title,units.filter(u=>subset[u.hash]),subset,[],origin,undefined,aliases);
         close();receive(draft);return;
       }
       checkOriginal();
@@ -1852,7 +2236,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     const include=!subset&&!supplement&&focus.enabled&&tick('brief').checked?brief:[];
     const selectedUnits=subset||approvedUnits();
     if(!selectedUnits.length)throw Error('请先确认要使用的片段。');
-    const d=atlasDraft(set.title,selectedUnits,cache,include,origin,supplement?.base),w=d.world,text=encodeWorld(d);
+    const d=atlasDraft(set.title,selectedUnits,cache,include,origin,supplement?.base,aliases),w=d.world,text=encodeWorld(d);
     const performSave=async(force=false)=>{
       await sync?.beforeEdit(selectedUnits.map(u=>u.hash));check();
       if(new Blob([text]).size>64*1024*1024)throw Error('资料包超过 64 MiB，请缩小来源后再保存。');
@@ -1944,7 +2328,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     selectAll:()=>select('all'),reverse:()=>select('reverse'),selectNone:()=>select('clear'),selectPeopleOrg,
     acceptMany:()=>batchEdit('accept'),deleteMany:()=>batchEdit('delete'),restoreMany:()=>batchEdit('restore'),
     writeMany:()=>{flushFind();return compile(true,approvedUnits().filter(u=>picked.has(u.hash)));},
-    fast,coverageCheck:showCoverage,includeChatBooks:()=>guard(async()=>{
+    fast,coverageCheck:showCoverage,aliases:openAliasesModal,includeChatBooks:()=>guard(async()=>{
       let changed=false;
       set.books.forEach((b,i)=>{
         if(b.role==='本聊天'&&!b.selected){
@@ -2131,12 +2515,13 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     if(n!==undefined){pane(+n);return;}
     if(el.dataset.drop!==undefined){void run(()=>guard(()=>{focus.ranges.splice(Number(el.dataset.drop),1);return applyFocus();}));return;}
     if(unit){void run(()=>guard(()=>{selected=scan?.units.find(u=>u.hash===unit);drawList();drawEditor();pane(2);}));return;}
-    if(op&&actions[op])void run(()=>['approve','add','next','prev','saveChannel','exportPrefs','resetPrefs','coverageCheck','dismissError','clearFilter','selectPeopleOrg','gotoApply','gotoStep1','showDone','reportQuick'].includes(op)?actions[op]():guard(actions[op]));
+    if(op&&actions[op])void run(()=>['approve','add','next','prev','saveChannel','exportPrefs','resetPrefs','coverageCheck','aliases','dismissError','clearFilter','selectPeopleOrg','gotoApply','gotoStep1','showDone','reportQuick'].includes(op)?actions[op]():guard(actions[op]));
   };
   dialog.oncancel=e=>{e.preventDefault();if(task.running)task.fold();else if(ac)ac.abort();else if(!layer.hidden)dismiss();else void run(()=>guard(close));};
-  dialog.onclose=()=>{if(!task.folded&&!dialog.open)ac?.abort();};
-  dialog.addEventListener('ce-leave',()=>ac?.abort());
+  dialog.onclose=()=>{if(!task.folded&&!dialog.open){onLayerDismiss?.();onLayerDismiss=undefined;ac?.abort();}};
+  dialog.addEventListener('ce-leave',()=>{onLayerDismiss?.();onLayerDismiss=undefined;ac?.abort();});
   document.body.append(dialog);dialog.showModal();pane(0);await run(rescan);
+  if(openOpts?.initialView==='aliases'&&live()){step('apply');openAliasesModal();}
   let interacted=false;
   dialog.addEventListener('input',()=>{interacted=true;});
   job?.poll();

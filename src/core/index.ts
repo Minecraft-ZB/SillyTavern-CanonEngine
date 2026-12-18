@@ -9,6 +9,7 @@ export type { HostPort, PanelRelation, Persona, PublishRequest, LorePort, SceneT
 export { TASK_TAG, isTransient, type ChatMsg, type DraftRequest, type ModelPort, type TaskName, type TokenUsage, type DraftInfo } from './runtime/model';
 export * from './runtime/assets';
 export { playerIdentityId, playerIdentitySource } from './runtime/player-identity';
+export { canonicalEntityId, canonicalEntityMap, projectCanonicalEntities, buildCanonicalEntityMap, buildLegacyPackEntityMap, resolveUpdatedPlayerIdentity, type CanonicalProjectionOptions } from './runtime/canonical-entities';
 export {gateLabel,unlocked,type Gate,type Scalar,type SharedValues} from './runtime/unlock';
 export * from './runtime/card-bridge';
 export { fixedDate, makeOrder, compactScenes } from './runtime/original-order';
@@ -30,7 +31,8 @@ export { interpretationsFor, baseKey } from './runtime/replay';
 export { membershipView, natureView, type MembershipView, type NatureViewData } from './runtime/views';
 
 // history packs and the world
-export { validatePackText, lintPack, normalizeName, type LoadedPack, type LintIssue, type PackValidationResult } from './domain/pack';
+export { validatePackText, lintPack, normalizeName, GENERIC_ALIASES, type LoadedPack, type LintIssue, type PackValidationResult } from './domain/pack';
+export { packedEntityId, isGenericOrShortAlias, isUnsafePackAlias } from './domain/entity-id';
 export { cleanAddress, mergeAddress, ADDRESS_USES } from './domain/address';
 export { buildBootstrap } from './domain/schedule';
 export { reduce, type WorldState } from './domain/reducer';

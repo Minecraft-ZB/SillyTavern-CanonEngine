@@ -29639,10 +29639,42 @@ function lintCombat(pack2, err, warn) {
   }
 }
 
+// src/core/domain/entity-id.ts
+var GENERIC_ALIASES = /* @__PURE__ */ new Set([
+  "magic",
+  "city",
+  "school",
+  "man",
+  "woman",
+  "girl",
+  "boy",
+  "he",
+  "she",
+  "it",
+  "\u4ED6",
+  "\u5979",
+  "\u5B83",
+  "\u57CE\u5E02",
+  "\u9B54\u6CD5",
+  "\u5B66\u6821",
+  "\u4EBA"
+]);
+function normalizeEntityName(s) {
+  return String(s).normalize("NFKC").toLowerCase().replace(/[\s·・._\-'"“”‘’「」『』]+/g, "");
+}
+function isGenericOrShortAlias(raw) {
+  const trimmed = String(raw || "").trim();
+  const k = normalizeEntityName(trimmed);
+  if (!k) return true;
+  if (GENERIC_ALIASES.has(k) && !/^[A-Z][A-Z0-9 .&-]+$/.test(trimmed)) return true;
+  if (k.length < 2 && !/[㐀-鿿]/.test(k)) return true;
+  return false;
+}
+
 // src/core/domain/pack.ts
 var pairKey = (a, b) => a < b ? `${a}|${b}` : `${b}|${a}`;
 function normalizeName(s) {
-  return String(s).normalize("NFKC").toLowerCase().replace(/[\s·・._\-'"“”‘’「」『』]+/g, "");
+  return normalizeEntityName(s);
 }
 function normalizeValue(v) {
   return Array.isArray(v) ? [...v].sort() : v;
@@ -29706,7 +29738,6 @@ function dedupeIssues(list) {
     return true;
   });
 }
-var GENERIC_ALIASES = /* @__PURE__ */ new Set(["magic", "city", "school", "man", "woman", "girl", "boy", "he", "she", "it", "\u4ED6", "\u5979", "\u5B83", "\u57CE\u5E02", "\u9B54\u6CD5", "\u5B66\u6821", "\u4EBA"]);
 var TEMPORAL_CLAIM_RE = /\b(is dead|died|was killed|currently|has become|now leads|imprisoned)\b|已死|死亡|已经|现在是|目前|成为了|被杀/i;
 function normalizeSummaries(pack2) {
   const zh = /^zh/i.test(pack2.language);
@@ -29818,7 +29849,7 @@ function lintPack(input) {
     for (const a of [e.name, ...e.aliases]) {
       const k = normalizeName(a);
       if (!k) continue;
-      if (GENERIC_ALIASES.has(k) && !/^[A-Z][A-Z0-9 .&-]+$/.test(a.trim()) || k.length < 2 && !/[㐀-鿿]/.test(k)) warn(`/entities/${i}`, `generic or very short alias "${a}"`);
+      if (isGenericOrShortAlias(a)) warn(`/entities/${i}`, `generic or very short alias "${a}"`);
       const owners = aliasOwners.get(k) || [];
       if (!owners.includes(e.id)) owners.push(e.id);
       aliasOwners.set(k, owners);

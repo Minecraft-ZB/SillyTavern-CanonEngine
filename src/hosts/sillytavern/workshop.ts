@@ -15,6 +15,7 @@ import {modelChoices,preferences,type ModelChoice} from './workshop-model';
 import {storyForRetainedReview} from './story';
 import {booksForCard,cardKey,scanBooks} from './atlas-source';
 import {atlasDraft} from './atlas-pack';
+import {readCardPeriodState} from './atlas-aliases';
 import {encodeWorld} from './world-draft';
 import {account,localRecord} from './world-files';
 import type {Cache} from './atlas-pipeline';
@@ -660,7 +661,8 @@ export function openWorkshop(host:StHost,engine:CanonEngine,global:()=>Partial<E
         }
         let localSaveNote='';
         if(approvedUnits.length&&!dbReadErr){
-          const draftPack=atlasDraft(set.title,approvedUnits,localCache,[]);
+          const periodState=await readCardPeriodState(owner,ck);
+          const draftPack=atlasDraft(set.title,approvedUnits,localCache,[],undefined,undefined,periodState?.aliases);
           const text=encodeWorld(draftPack);
           const parsed=validatePackText(text);
           if(parsed.ok&&parsed.loaded&&parsed.loaded.hash!==dbPackHash){

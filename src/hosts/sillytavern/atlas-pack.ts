@@ -1,4 +1,5 @@
-import {sha256,validatePackText,gateLabel,classifyStory,storyLabels,cleanAddress,mergeAddress,ADDRESS_USES,normalizeName,type PackEntity,type CanonPack,type AddressForm,type AddressUse,type RelationView,type RelationStage,type PackRelation} from '../../core';
+import {sha256,validatePackText,gateLabel,classifyStory,storyLabels,cleanAddress,mergeAddress,ADDRESS_USES,normalizeName,packedEntityId,isUnsafePackAlias,type PackEntity,type CanonPack,type AddressForm,type AddressUse,type RelationView,type RelationStage,type PackRelation} from '../../core';
+import {aliasesForCanonical,normalizeAliasConfig,resolveCanonicalName,type AliasEntityKind,type AliasMergeConfig} from './atlas-aliases';
 import {blankScene,emptyWorld,encodeWorld,type Passage,type Draft} from './world-draft';
 type DraftEvent=Draft['world']['events'][number];
 import {fillTime} from './world-time';
@@ -43,18 +44,34 @@ function cleanFormsForTarget(list:ItemRelationAddress[]|undefined,otherName:stri
   return cleaned.length>1?cleaned.map(f=>f.use==='always'?{...f,use:'usually' as const}:f):cleaned;
 }
 
-function resolveViewWho(who:string,people:[string,string],peopleNames:[string,string]):string|null{
+function resolveViewWho(
+  who:string,
+  people:[string,string],
+  peopleNames:[string,string],
+  resolvePersonId?:(raw:string)=>string,
+):string|null{
   const k=normalizeName(who);
   if(!k)return null;
   if(who===people[0]||k===normalizeName(peopleNames[0]))return people[0];
   if(who===people[1]||k===normalizeName(peopleNames[1]))return people[1];
+  if(resolvePersonId){
+    const mapped=resolvePersonId(who);
+    if(mapped===people[0])return people[0];
+    if(mapped===people[1])return people[1];
+  }
   return null;
 }
 
-function mergeStageViews(existing:RelationView[],incoming:ItemRelationView[]|undefined,people:[string,string],peopleNames:[string,string]):RelationView[]{
+function mergeStageViews(
+  existing:RelationView[],
+  incoming:ItemRelationView[]|undefined,
+  people:[string,string],
+  peopleNames:[string,string],
+  resolvePersonId?:(raw:string)=>string,
+):RelationView[]{
   const out:RelationView[]=existing.map(v=>({...v,...(v.address?{address:v.address.map(a=>({...a}))}:{})}));
   for(const iv of incoming||[]){
-    const whoId=resolveViewWho(iv.who,people,peopleNames);
+    const whoId=resolveViewWho(iv.who,people,peopleNames,resolvePersonId);
     if(!whoId)continue;
     const otherName=whoId===people[0]?peopleNames[1]:peopleNames[0];
     const selfName=whoId===people[0]?peopleNames[0]:peopleNames[1];
@@ -133,8 +150,33 @@ export function blockingProblems(r:Item,u:Unit){
   return problems(r,u).filter(p=>!(r.kind==='history'&&r.text.trim()&&p==='历史缺少实际结果'));
 }
 // Supplement only a copy of the author's draft. Keep its manual edits, origin and links.
-export function atlasDraft(title:string,units:Unit[],cache:Cache,brief:{u:Unit;m:Mark}[]=[],origin?:number,base?:Draft){
+export function atlasDraft(
+  title:string,
+  units:Unit[],
+  cache:Cache,
+  brief:{u:Unit;m:Mark}[]=[],
+  origin?:number,
+  base?:Draft,
+  aliasConfig?:AliasMergeConfig,
+){
   const d=base?structuredClone(base):emptyWorld(),w=d.world;
+  const normalizedAliases=normalizeAliasConfig(aliasConfig);
+  const aliasKind=(k:PackEntity['kind']):AliasEntityKind|null=>k==='person'||k==='organization'||k==='place'?k:null;
+  const canonicalNameFor=(kind:PackEntity['kind'],rawName:string)=>{
+    const trimmed=String(rawName||'').trim();
+    const ak=aliasKind(kind);
+    return ak?resolveCanonicalName(normalizedAliases,ak,trimmed):trimmed;
+  };
+  const resolvePersonId=(rawName:string)=>packedEntityId('person',canonicalNameFor('person',rawName));
+  const hintAliasKeys=(names:string[])=>{
+    const extra:string[]=[];
+    for(const raw of names){
+      const canon=canonicalNameFor('person',raw);
+      if(canon&&canon!==raw)extra.push(canon);
+      for(const a of aliasesForCanonical(normalizedAliases,'person',canon))extra.push(a);
+    }
+    return extra;
+  };
   if(base){
     if(!w.sandbox)throw Error('只支持补全世界解析中心的草稿。');
     d.expand=true;
@@ -150,17 +192,26 @@ export function atlasDraft(title:string,units:Unit[],cache:Cache,brief:{u:Unit;m
   const sandbox=w.sandbox??(w.sandbox={hints:[]});w.relations??=[];d.checks??={};
   const existing=included(base);
   const entities=new Map<string,PackEntity>(),pairs=new Map<string,NonNullable<CanonPack['relations']>[number]>();
+  const pendingAliases=new Map<string,Set<string>>();
+  const aliasMergedPairs=new Set<string>();
   for(const ent of w.entities)entities.set(ent.id,ent);
   for(const pair of w.relations)pairs.set([...pair.people].sort().join('/'),pair);
-  function entity(kind:PackEntity['kind'],name:string,refs:string[],text=''){
-    const key=id(kind,name);
+  function entity(kind:PackEntity['kind'],rawName:string,refs:string[],text=''){
+    const rawTrim=String(rawName||'').trim();
+    const name=canonicalNameFor(kind,rawTrim)||rawTrim;
+    const key=packedEntityId(kind,name);
     let ent=entities.get(key);
     if(!ent){
       ent={id:key,kind,name,aliases:[],static_description:text||name,source_refs:refs};
       entities.set(key,ent);w.entities.push(ent);
     }else{
-      if(text)ent.static_description=ent.static_description===name?text:join(ent.static_description,text);
+      if(text)ent.static_description=ent.static_description===ent.name?text:join(ent.static_description,text);
       ent.source_refs=union(ent.source_refs,refs);
+    }
+    if(rawTrim&&normalizeName(rawTrim)!==normalizeName(name)){
+      let set=pendingAliases.get(key);
+      if(!set){set=new Set();pendingAliases.set(key,set);}
+      set.add(rawTrim);
     }
     return key;
   }
@@ -229,7 +280,7 @@ export function atlasDraft(title:string,units:Unit[],cache:Cache,brief:{u:Unit;m
         const notes=JSON.stringify({version:1,gate:u.gate,keys,record});
         w.sources.push({id:gateId,kind:'editorial',title:'条件资料',locator:gateLabel(u.gate),notes});
         const hint={kind:kind==='secret'?'secret' as const:'rule' as const,title:r.name,text:r.text,
-          condition:r.condition,keys:[],knowers:kind==='secret'?r.people:[],source_refs:[...refs,gateId]};
+          condition:r.condition,keys:[],knowers:kind==='secret'?union([],r.people.map(n=>canonicalNameFor('person',n)).filter(Boolean)).slice(0,24):[],source_refs:[...refs,gateId]};
         w.sandbox.hints.push(hint);seen.set(gateId,hint);continue;
       }
       // An optional gated quest still needs its original activation conditions.
@@ -283,8 +334,8 @@ export function atlasDraft(title:string,units:Unit[],cache:Cache,brief:{u:Unit;m
       if(kind==='history'){
         const e=blankScene(refs[0]);
         e.id=key;e.title=r.name;e.summary={course:r.text,result:r.result||r.text};
-        e.source_refs=refs;e.entity_ids=r.people.map(n=>entity('person',n,refs));
-        e.location_ids=r.place?[entity('place',r.place,refs)]:[];
+        e.source_refs=refs;e.entity_ids=union([],r.people.map(n=>entity('person',n,refs)));
+        e.location_ids=r.place?union([],[entity('place',r.place,refs)]):[];
         const p:Passage={id:u.hash,hash:u.hash,source:refs[0],chapter:u.refs[0].title,offset:0,body:u.body,creative:false,status:'done'};
         const stamp=marks(r.quote).find(m=>m.axis==='date'&&m.lo===m.hi);
         const day=r.day??(origin!==undefined&&stamp?stamp.lo-origin:null);
@@ -292,7 +343,9 @@ export function atlasDraft(title:string,units:Unit[],cache:Cache,brief:{u:Unit;m
         e.when=when;d.checks[e.id]=check;
         w.events.push(e);seen.set(key,e);eventsById.set(e.id,e);recordUnitEvent(u.hash,e);
       }else{
-        const hint={kind,title:r.name,text:r.text,keys:r.keys,condition:r.condition,knowers:kind==='secret'?r.people:[],source_refs:refs};
+        const hintKeys=union(r.keys,hintAliasKeys(r.people)).filter(Boolean).map(k=>k.slice(0,120)).slice(0,24);
+        const hintKnowers=kind==='secret'?union([],r.people.map(n=>canonicalNameFor('person',n)).filter(Boolean)).slice(0,24):[];
+        const hint={kind,title:r.name,text:r.text,keys:hintKeys,condition:r.condition,knowers:hintKnowers,source_refs:refs};
         w.sandbox.hints.push(hint);seen.set(key,hint);
       }
     }
@@ -306,7 +359,7 @@ export function atlasDraft(title:string,units:Unit[],cache:Cache,brief:{u:Unit;m
     const condition=(r.condition.trim()||r.trigger?.trim()||'后续剧情触发关系变化').slice(0,240);
     const title=(r.name.trim()||`${peopleNames[0]}与${peopleNames[1]}的关系变化`).slice(0,120);
     const text=formatRelationHintText(r,peopleNames)||title;
-    const keys=union(r.keys,peopleNames).filter(Boolean).map(k=>k.slice(0,120)).slice(0,24);
+    const keys=union(r.keys,[...peopleNames,...hintAliasKeys(peopleNames)]).filter(Boolean).map(k=>k.slice(0,120)).slice(0,24);
     const hintKey=id('rel_hint',people,condition,text);
     const priorHint=seen.get(hintKey);
     if(priorHint){priorHint.source_refs=union(priorHint.source_refs,refs);return;}
@@ -316,21 +369,25 @@ export function atlasDraft(title:string,units:Unit[],cache:Cache,brief:{u:Unit;m
 
   // Branch A: initial relations (from_event: null)
   for(const {r,refs} of initialRels){
-    const people=r.people.map(n=>entity('person',n,refs)) as [string,string];
+    const rawAliased=r.people.some(n=>normalizeName(canonicalNameFor('person',n))!==normalizeName(n));
+    const mapped=r.people.map(n=>entity('person',n,refs));
+    if(mapped.length!==2||mapped[0]===mapped[1])continue;
+    const people=mapped as [string,string];
     const peopleNames:[string,string]=[entities.get(people[0])!.name,entities.get(people[1])!.name];
     const pairKeySorted=[...people].sort().join('/');
+    if(rawAliased)aliasMergedPairs.add(pairKeySorted);
     const rel=pairs.get(pairKeySorted);
     if(rel){
       rel.source_refs=union(rel.source_refs,refs);
       if(rel.stages[0].from_event===null){
         const st0=rel.stages[0];
         st0.bond=join(st0.bond,r.text);
-        st0.views=mergeStageViews(st0.views,r.views,rel.people,[entities.get(rel.people[0])!.name,entities.get(rel.people[1])!.name]);
+        st0.views=mergeStageViews(st0.views,r.views,rel.people,[entities.get(rel.people[0])!.name,entities.get(rel.people[1])!.name],resolvePersonId);
         if(r.together?.trim())st0.together=st0.together?mergeCompact(st0.together,r.together.trim(),240):r.together.trim();
       }else if(rel.stages.length<6){
         const st0:RelationStage={
           from_event:null,bond:r.text,
-          views:mergeStageViews([],r.views,rel.people,[entities.get(rel.people[0])!.name,entities.get(rel.people[1])!.name]),
+          views:mergeStageViews([],r.views,rel.people,[entities.get(rel.people[0])!.name,entities.get(rel.people[1])!.name],resolvePersonId),
           ...(r.together?.trim()?{together:r.together.trim()}:{}),
         };
         if(!rel.stages[0].why?.trim())rel.stages[0].why=rel.stages[0].bond;
@@ -342,7 +399,7 @@ export function atlasDraft(title:string,units:Unit[],cache:Cache,brief:{u:Unit;m
       const stage:RelationStage={
         from_event:null,
         bond:r.text,
-        views:mergeStageViews([],r.views,people,peopleNames),
+        views:mergeStageViews([],r.views,people,peopleNames,resolvePersonId),
         ...(r.together?.trim()?{together:r.together.trim()}:{}),
       };
       const pair:PackRelation={people,source_refs:refs,stages:[stage]};
@@ -380,7 +437,10 @@ export function atlasDraft(title:string,units:Unit[],cache:Cache,brief:{u:Unit;m
   };
 
   for(const {u,r,refs} of afterRels){
-    const people=r.people.map(n=>entity('person',n,refs)) as [string,string];
+    const rawAliased=r.people.some(n=>normalizeName(canonicalNameFor('person',n))!==normalizeName(n));
+    const mapped=r.people.map(n=>entity('person',n,refs));
+    if(mapped.length!==2||mapped[0]===mapped[1])continue;
+    const people=mapped as [string,string];
     const peopleNames:[string,string]=[entities.get(people[0])!.name,entities.get(people[1])!.name];
     const matchedEv=matchUniqueDualEvent(u,r,people);
     if(!matchedEv){
@@ -388,10 +448,21 @@ export function atlasDraft(title:string,units:Unit[],cache:Cache,brief:{u:Unit;m
       continue;
     }
     const pairKeySorted=[...people].sort().join('/');
+    if(rawAliased)aliasMergedPairs.add(pairKeySorted);
     const rel=pairs.get(pairKeySorted);
     if(rel){
-      // Guard against duplicate from_event, maxItems: 6, or chronological inversion
-      const dup=rel.stages.some(s=>s.from_event===matchedEv.id);
+      const relNames:[string,string]=[entities.get(rel.people[0])!.name,entities.get(rel.people[1])!.name];
+      const why=(r.condition.trim()||r.trigger?.trim()||`${matchedEv.title}后关系变化`).slice(0,240);
+      const existingStage=rel.stages.find(s=>s.from_event===matchedEv.id);
+      if(existingStage){
+        // Two merged aliases reported the same transition event: combine their evidence in place.
+        rel.source_refs=union(rel.source_refs,refs);
+        existingStage.bond=join(existingStage.bond,r.text);
+        if(why)existingStage.why=existingStage.why?mergeCompact(existingStage.why,why,240):why;
+        existingStage.views=mergeStageViews(existingStage.views,r.views,rel.people,relNames,resolvePersonId);
+        if(r.together?.trim())existingStage.together=existingStage.together?mergeCompact(existingStage.together,r.together.trim(),240):r.together.trim();
+        continue;
+      }
       const newLo=eventLo(matchedEv);
       let lastLo=-Infinity;
       for(const s of rel.stages){
@@ -400,31 +471,71 @@ export function atlasDraft(title:string,units:Unit[],cache:Cache,brief:{u:Unit;m
         if(lo!==null&&lo>lastLo)lastLo=lo;
       }
       const inverted=newLo!==null&&lastLo!==-Infinity&&newLo<lastLo;
-      if(dup||rel.stages.length>=6||inverted){
+      if(rel.stages.length>=6||(inverted&&!aliasMergedPairs.has(pairKeySorted))){
         pushHintBranchC(r,people,peopleNames,refs);
         continue;
       }
-      const relNames:[string,string]=[entities.get(rel.people[0])!.name,entities.get(rel.people[1])!.name];
-      const why=(r.condition.trim()||r.trigger?.trim()||`${matchedEv.title}后关系变化`).slice(0,240);
-      rel.source_refs=union(rel.source_refs,refs);
-      rel.stages.push({
+      const newStage:RelationStage={
         from_event:matchedEv.id,
         why,
         bond:r.text,
-        views:mergeStageViews([],r.views,rel.people,relNames),
+        views:mergeStageViews([],r.views,rel.people,relNames,resolvePersonId),
         ...(r.together?.trim()?{together:r.together.trim()}:{}),
-      });
+      };
+      // For alias-merged pairs arriving from separate entries, insert in chronological order (keeping from_event: null at 0).
+      let insertAt=rel.stages.length;
+      if(newLo!==null&&inverted){
+        for(let idx=0;idx<rel.stages.length;idx++){
+          const s=rel.stages[idx];
+          if(s.from_event===null)continue;
+          const sev=eventsById.get(s.from_event);
+          const lo=sev?eventLo(sev):null;
+          if(lo!==null&&newLo<lo){insertAt=idx;break;}
+        }
+      }
+      rel.source_refs=union(rel.source_refs,refs);
+      rel.stages.splice(insertAt,0,newStage);
     }else{
       const why=(r.condition.trim()||r.trigger?.trim()||`${matchedEv.title}后建立关系`).slice(0,240);
       const stage:RelationStage={
         from_event:matchedEv.id,
         why,
         bond:r.text,
-        views:mergeStageViews([],r.views,people,peopleNames),
+        views:mergeStageViews([],r.views,people,peopleNames,resolvePersonId),
         ...(r.together?.trim()?{together:r.together.trim()}:{}),
       };
       const pair:PackRelation={people,source_refs:refs,stages:[stage]};
       pairs.set(pairKeySorted,pair);w.relations.push(pair);
+    }
+  }
+  // Attach deduplicated, collision-free, non-generic aliases onto canonical entities.
+  {
+    const primaryNames=new Set(w.entities.map(e=>normalizeName(e.name)).filter(Boolean));
+    const perEntityRaw=new Map<string,string[]>();
+    const claimOwners=new Map<string,Set<string>>();
+    for(const ent of w.entities){
+      const ak=aliasKind(ent.kind);
+      const configured=ak?aliasesForCanonical(normalizedAliases,ak,ent.name):[];
+      const raw=[...ent.aliases,...(pendingAliases.get(ent.id)||[]),...configured];
+      const selfNorm=normalizeName(ent.name);
+      const seenNorm=new Set<string>();
+      const cleaned:string[]=[];
+      for(const a of raw){
+        const trimmed=String(a||'').trim();
+        const nk=normalizeName(trimmed);
+        if(!trimmed||!nk||nk===selfNorm||seenNorm.has(nk))continue;
+        if(isUnsafePackAlias(trimmed)||primaryNames.has(nk))continue;
+        seenNorm.add(nk);
+        cleaned.push(trimmed);
+        let owners=claimOwners.get(nk);
+        if(!owners){owners=new Set();claimOwners.set(nk,owners);}
+        owners.add(ent.id);
+      }
+      perEntityRaw.set(ent.id,cleaned);
+    }
+    for(const ent of w.entities){
+      const list=perEntityRaw.get(ent.id)||[];
+      ent.aliases=list.filter(a=>(claimOwners.get(normalizeName(a))?.size||0)===1);
     }
   }
   // Outside the play range, keep author-approved navigation notes separate from facts.

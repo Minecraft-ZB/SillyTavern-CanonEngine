@@ -10,6 +10,7 @@ import { MAIN_FRAME, indexFrames, parseLocal, type FrameIndex } from './frames';
 import { ADDRESS_USES, cleanAddress } from './address';
 import { indexCombat, lintCombat, type CombatIndex } from '../combat/graph';
 import { lintAspects } from './aspects';
+import { GENERIC_ALIASES, isGenericOrShortAlias, normalizeEntityName } from './entity-id';
 
 export interface LintIssue { level: 'error' | 'warning'; path: string; message: string }
 
@@ -47,7 +48,7 @@ export interface LoadedPack {
 export const pairKey = (a: Id, b: Id) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
 export function normalizeName(s: string): string {
-  return String(s).normalize('NFKC').toLowerCase().replace(/[\s·・._\-'"“”‘’「」『』]+/g, '');
+  return normalizeEntityName(s);
 }
 
 /** Entity sets compare and hash order-independently. */
@@ -129,7 +130,7 @@ function dedupeIssues(list: LintIssue[]): LintIssue[] {
   });
 }
 
-const GENERIC_ALIASES = new Set(['magic', 'city', 'school', 'man', 'woman', 'girl', 'boy', 'he', 'she', 'it', '他', '她', '它', '城市', '魔法', '学校', '人']);
+export { GENERIC_ALIASES };
 const TEMPORAL_CLAIM_RE = /\b(is dead|died|was killed|currently|has become|now leads|imprisoned)\b|已死|死亡|已经|现在是|目前|成为了|被杀/i;
 
 /** A structured summary is kept as `sections` and rendered into `summary`, the text every reader uses (idempotent). */
@@ -237,7 +238,7 @@ export function lintPack(input: CanonPack): { errors: LintIssue[]; warnings: Lin
       const k = normalizeName(a);
       if (!k) continue;
       // a name in capitals is a proper name (the organization SCHOOL), not the word "school"
-      if ((GENERIC_ALIASES.has(k) && !/^[A-Z][A-Z0-9 .&-]+$/.test(a.trim())) || k.length < 2 && !/[㐀-鿿]/.test(k)) warn(`/entities/${i}`, `generic or very short alias "${a}"`);
+      if (isGenericOrShortAlias(a)) warn(`/entities/${i}`, `generic or very short alias "${a}"`);
       const owners = aliasOwners.get(k) || [];
       if (!owners.includes(e.id)) owners.push(e.id);
       aliasOwners.set(k, owners);

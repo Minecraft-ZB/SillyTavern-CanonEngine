@@ -1145,19 +1145,21 @@ describe('M8 server hygiene fixes (items 10-13)', () => {
       expect(compat).toContain('atlas-pipeline.ts');
       expect(compat).toContain('atlas-channel.ts');
       expect(compat).toContain('仅选人物与组织');
-      const compatLine5 = compat.split(/\r?\n/)[4] || '';
-      expect(compatLine5).toContain('__CANON_SERVER_RULES__');
-      expect(compatLine5).toContain('atlas-pipeline.ts');
-      expect(compatLine5).toContain('atlas-channel.ts');
-      expect(compatLine5).toContain('--server');
-      expect(compatLine5).not.toContain('remains compatible');
-      expect(compatLine5).not.toContain('remains identical');
+      const compatLines = compat.split(/\r?\n/);
+      const compat1920 = compatLines.find((l) => l.startsWith('> **1.92.0 verification status**')) || '';
+      expect(compat1920).toContain('__CANON_SERVER_RULES__');
+      expect(compat1920).toContain('atlas-pipeline.ts');
+      expect(compat1920).toContain('atlas-channel.ts');
+      expect(compat1920).toContain('--server');
+      expect(compat1920).not.toContain('remains compatible');
+      expect(compat1920).not.toContain('remains identical');
 
-      const nextLine7 = next.split(/\r?\n/)[6] || '';
-      expect(nextLine7).toContain('--server');
-      expect(nextLine7).not.toContain('SERVER_SAME: true');
-      expect(nextLine7).not.toContain('无需重启酒馆');
-      expect(nextLine7).not.toContain('仅前端更新');
+      const nextLines = next.split(/\r?\n/);
+      const next1920 = nextLines.find((l) => l.startsWith('**1.92.0（')) || '';
+      expect(next1920).toContain('--server');
+      expect(next1920).not.toContain('SERVER_SAME: true');
+      expect(next1920).not.toContain('无需重启酒馆');
+      expect(next1920).not.toContain('仅前端更新');
 
       for (const f of [
         'src/hosts/sillytavern/atlas-pipeline.ts',

@@ -1,4 +1,5 @@
 import { playerIdentityId } from './player-identity';
+import { canonicalEntityId } from './canonical-entities';
 import { normalizeName, pairKey } from '../domain/pack';
 import { mergeRelation, type RelationBody, type WorldIndex } from '../domain/world-query';
 import type { RelationChange, RelationView, Id } from '../domain/types';
@@ -285,7 +286,10 @@ export function relationshipMap(
       rows.set(key,{...row,playerId:player,source:changes.get(key)?.fromPanel?'panel':row.source,shared:shared.get(key)?.evidence});
     }
     for(const {people:raw,bond} of previous.slice().reverse()){
-      const people:[Id,Id]=[playerIdentityId(idx,raw[0]),playerIdentityId(idx,raw[1])];
+      const people:[Id,Id]=[
+        playerIdentityId(idx,canonicalEntityId(idx,raw[0])),
+        playerIdentityId(idx,canonicalEntityId(idx,raw[1])),
+      ];
       if(people[0]===people[1])continue;
       const key=pairKey(...people);
       if(!bond||rows.has(key)||changes.has(key)||!people.every(id=>idx.entityKind(id)==='person'))continue;

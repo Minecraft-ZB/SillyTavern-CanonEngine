@@ -12,6 +12,7 @@ import { applyPrompt, analysisPrompt, narrativePrompt } from './prompt-policy';
 // Canon Engine controller: binding, reconciliation, one foreground operation (stage -> validate ->
 // commit), journal recovery, backup. Host-independent (see host.ts).
 import { identityCandidates, playerIdentityId, playerIdentitySource, projectPlayerIdentity } from './player-identity';
+import { canonicalEntityId, canonicalEntityMap, projectCanonicalEntities, resolveUpdatedPlayerIdentity, unprojectedState } from './canonical-entities';
 import { ledgerContext } from './card-bridge';
 import { loreFor, type LoreBackground, type LoreEntry } from './lore';
 import type { Persona } from './host';
@@ -1233,8 +1234,9 @@ export class CanonEngine {
   private stampBasis(interp: Interpretation, index: WorldIndex, text: string) {
     const named = uniq(index.scanEntities(text).map((m) => m.id)).filter((x) => !interp.sceneEntities.includes(x));
     if (named.length) interp.named = named;
-    interp.basisStateHash = stateHash(index.state);
-    interp.basisScope = scopeOf(index.state, interp);
+    const rawState = unprojectedState(index);
+    interp.basisStateHash = stateHash(rawState);
+    interp.basisScope = scopeOf(rawState, interp);
   }
 
   private async interpretMessage(entry: SourceEntry, idx: number, entries: SourceEntry[], r: ReplayResult, signal: AbortSignal | undefined, reevalReasons: string[] | null, accept = false): Promise<Interpretation> {
@@ -3207,9 +3209,19 @@ export class CanonEngine {
   }
 
   // Build read models after replay, without changing the evidence used by the transcript and SQL index.
+  private readIndexForIdentity(pack: LoadedPack, state: WorldState, identity: CampaignData['playerIdentity'], packHash?: string) {
+    const raw = new WorldIndex(pack, state);
+    const protectedIds: Id[] = [];
+    if (raw.playerId) protectedIds.push(raw.playerId);
+    if (identity?.playerId) protectedIds.push(identity.playerId);
+    if (identity?.sourceId) protectedIds.push(identity.sourceId);
+    const canonical = projectCanonicalEntities(raw, { protectedIds });
+    return identity ? projectPlayerIdentity(canonical, { packHash: packHash ?? pack.hash, playerIdentity: identity }) : canonical;
+  }
+
   private readIndex(pack: LoadedPack, state: WorldState) {
-    const raw = new WorldIndex(pack, state), c = this.campaign();
-    return c?.playerIdentity ? projectPlayerIdentity(raw, c) : raw;
+    const c = this.campaign();
+    return this.readIndexForIdentity(pack, state, c?.playerIdentity, c?.packHash);
   }
 
   playerIdentityView() {
@@ -3244,7 +3256,7 @@ export class CanonEngine {
       if (view.sourceId === (sourceId ?? undefined)) return;
       if (sourceId && view.sourceId) throw Error('请先解除已有的身份关联。');
       const next = sourceId ? { playerId: view.playerId, sourceId, packHash: c.packHash } : undefined;
-      const index = projectPlayerIdentity(current.index, { packHash: c.packHash, playerIdentity: next });
+      const index = this.readIndexForIdentity(current.index.pack, current.replay.state, next, c.packHash);
       if (playerIdentitySource(index) !== next?.sourceId) throw Error('无法匹配本局身份，请重新打开。');
       const oldLog = c.configRevisions;
       if (next) c.playerIdentity = next;
@@ -3266,8 +3278,10 @@ export class CanonEngine {
 
   /** Previous swipes and saved interpretations always keep their original IDs. */
   private sceneView<T extends Interpretation | null | undefined>(value: T, index: WorldIndex): T {
-    if (!value || !playerIdentitySource(index)) return value;
-    const map = (ids: Id[]) => uniq(ids.map(id => playerIdentityId(index, id)));
+    if (!value) return value;
+    const hasCanon = Boolean(canonicalEntityMap(index)?.size);
+    if (!hasCanon && !playerIdentitySource(index)) return value;
+    const map = (ids: Id[]) => uniq(ids.map(id => playerIdentityId(index, canonicalEntityId(index, id))));
     return { ...value, sceneEntities: map(value.sceneEntities), present: value.present && map(value.present) };
   }
 
@@ -3656,10 +3670,16 @@ export class CanonEngine {
     if (!c) return;
     const r = validatePackText(newText);
     if (!r.ok || !r.loaded) throw new EngineError('invalid_pack', r.errors.map((e) => e.message).join('; '));
+    const oldPackHash = c.packHash;
+    const prevState = this.current?.replay.state;
     if (this.host.packStore) { c.packRef = await this.storePack(r.loaded, newText); delete c.packSnapshot; }
     else c.packSnapshot = deepClone(r.loaded.pack);
     c.packHash = r.loaded.hash;
     c.packVersion = r.loaded.pack.pack_version;
+    if (c.playerIdentity) {
+      const migrated = resolveUpdatedPlayerIdentity(oldPackHash, r.loaded, prevState, c.playerIdentity);
+      if (migrated) c.playerIdentity = migrated;
+    }
     c.bootstrapRecords = buildBootstrap(r.loaded, c.binding.startTick).records;
     c.configRevisions.push({ at: this.host.now(), summary: `pack updated to ${r.loaded.pack.pack_id}@${r.loaded.pack.pack_version}` });
     c.planRevisions.forEach((p) => (p.status = 'stale'));
