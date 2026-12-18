@@ -18,6 +18,20 @@ export function hasSecretGuiseCue(text: string): boolean {
   return SECRET_GUISE_RE.test(String(text || ''));
 }
 
+/** Genre-agnostic cues for a shared-mind avatar / remote body sharing one consciousness and memory (linked_mind). */
+export const LINKED_MIND_RE = /(?:神念分身|神识分身|灵体分身|意识分身|精神分身|同念分身|神念同体|意识共享|共享意识|共享记忆|同步记忆|思维共享|精神连线|心智链接|念头相通|一体双身|一魂双体|一心二用分身|远程化身|精神化身|灵能化身|本体与分身|本体与化身|分身与本体|化身与本体|linked\s+mind|shared\s+(?:mind|consciousness|memory|memories)|hive\s+mind|telepathic(?:ally)?\s+(?:linked|connected)|remote\s+avatar|mental\s+link|psychic\s+link|soul[- ]linked|one\s+mind\s+in\s+(?:two|multiple)\s+bodies)/i;
+
+export function hasLinkedMindCue(text: string): boolean {
+  return LINKED_MIND_RE.test(String(text || ''));
+}
+
+/** Genre-agnostic cues for distinct/independent-mind clones, twins, or doubles that do NOT share one mind. */
+export const INDEPENDENT_MIND_RE = /(?:独立意识|独立人格|独立思维|独立记忆|各自独立|不共享记忆|记忆不互通|记忆不相通|记忆独立|无意识链接|脱离本体|拥有自我意识的克隆|独立克隆体|独立复制体|普通双胞胎|亲生双胞胎|同卵双胞胎|只是长得像|毫无血缘|independent\s+(?:mind|consciousness|memory|memories|will|personality|clone)|separate\s+(?:mind|consciousness|memory|memories|person|individuals?)|do(?:es)?\s+not\s+share\s+(?:mind|memories|consciousness)|unshared\s+memor(?:y|ies)|autonomous\s+clone)/i;
+
+export function hasIndependentMindCue(text: string): boolean {
+  return INDEPENDENT_MIND_RE.test(String(text || ''));
+}
+
 /**
  * True when an alias itself carries secret-guise wording, or appears inside a sentence
  * describing a secret/hidden/undercover dual identity.

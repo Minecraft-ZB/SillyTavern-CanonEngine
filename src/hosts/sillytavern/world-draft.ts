@@ -62,15 +62,41 @@ export function encodeWorld(d:Draft){
     if(d.fresh||hi>=p.coverage.end.day)p.coverage.end={day:hi,minute:1439};
   }
   if(d.fresh&&!p.sandbox){
-    // Remove abandoned names and citations only from new, studio-created worlds.
-    const used=new Set(['world',...p.events.flatMap(e=>[...e.entity_ids,...e.location_ids,...e.visibility.knower_ids])]);
+    // Remove abandoned names and citations only from new, studio-created worlds,
+    // while keeping entities and sources referenced by valid identity_links intact.
+    const existingPeople=new Set(p.entities.filter(e=>e.kind==='person').map(e=>e.id));
+    const existingSources=new Set(p.sources.map(s=>s.id));
+    if(p.identity_links?.length){
+      p.identity_links=p.identity_links
+        .filter(l=>l.people.length===2&&l.people[0]!==l.people[1]&&existingPeople.has(l.people[0])&&existingPeople.has(l.people[1]))
+        .map(l=>{
+          const knower_ids=l.secrecy==='public'?[]:l.knower_ids.filter(id=>existingPeople.has(id)&&id!==l.people[0]&&id!==l.people[1]);
+          const secrecy=l.secrecy==='restricted'&&!knower_ids.length?'secret':l.secrecy;
+          const source_refs=l.source_refs?.filter(id=>existingSources.has(id));
+          const next={...l,secrecy,knower_ids};
+          if(source_refs?.length)next.source_refs=source_refs;else delete next.source_refs;
+          return next;
+        });
+      if(!p.identity_links.length)delete p.identity_links;
+    }
+    const used=new Set([
+      'world',
+      ...p.events.flatMap(e=>[...e.entity_ids,...e.location_ids,...e.visibility.knower_ids]),
+      ...(p.identity_links||[]).flatMap(l=>[...l.people,...l.knower_ids]),
+    ]);
     p.entities=p.entities.filter(e=>used.has(e.id));
-    const refs=new Set(['author',...p.events.flatMap(e=>e.source_refs),...p.edges.flatMap(e=>e.source_refs)]);
+    const refs=new Set([
+      'author',
+      ...p.events.flatMap(e=>e.source_refs),
+      ...p.edges.flatMap(e=>e.source_refs),
+      ...(p.identity_links||[]).flatMap(l=>l.source_refs||[]),
+    ]);
     for(const entity of p.entities){
       entity.source_refs=entity.source_refs.filter(id=>refs.has(id));
       if(!entity.source_refs.length){
         const event=p.events.find(e=>[...e.entity_ids,...e.location_ids,...e.visibility.knower_ids].includes(entity.id));
-        entity.source_refs=event?.source_refs||['author'];
+        const link=p.identity_links?.find(l=>l.people.includes(entity.id)||l.knower_ids.includes(entity.id));
+        entity.source_refs=event?.source_refs||link?.source_refs||['author'];
       }
     }
     p.sources=p.sources.filter(s=>refs.has(s.id));

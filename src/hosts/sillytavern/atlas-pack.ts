@@ -1,10 +1,10 @@
-import {sha256,validatePackText,gateLabel,classifyStory,storyLabels,cleanAddress,mergeAddress,ADDRESS_USES,normalizeName,packedEntityId,isUnsafePackAlias,type PackEntity,type CanonPack,type AddressForm,type AddressUse,type RelationView,type RelationStage,type PackRelation} from '../../core';
+import {sha256,validatePackText,gateLabel,classifyStory,storyLabels,cleanAddress,mergeAddress,ADDRESS_USES,normalizeName,packedEntityId,isUnsafePackAlias,identityLinkPairKey,type PackEntity,type CanonPack,type AddressForm,type AddressUse,type RelationView,type RelationStage,type PackRelation,type IdentityLinkMode,type IdentityLinkSecrecy,type PackIdentityLink} from '../../core';
 import {aliasesForCanonical,computeSourceAutoAliases,resolveCanonicalName,type AliasEntityKind,type AliasMergeConfig} from './atlas-aliases';
 import {blankScene,emptyWorld,encodeWorld,type Passage,type Draft} from './world-draft';
 type DraftEvent=Draft['world']['events'][number];
 import {fillTime} from './world-time';
 import {dateText,marks,type Mark} from './atlas-outline';
-import {problems,type Cache,type Item,type ItemRelationAddress,type ItemRelationView} from './atlas-pipeline';
+import {problems,type Cache,type Item,type ItemIdentityLink,type ItemRelationAddress,type ItemRelationView} from './atlas-pipeline';
 import {linearBeat} from './atlas-original';
 import type {Unit} from './atlas-source';
 
@@ -227,6 +227,7 @@ export function atlasDraft(
   };
   for(const e of w.events){seen.set(e.id,e);eventsById.set(e.id,e);}
   const pendingRelations:{u:Unit;r:Item;refs:string[]}[]=[];
+  const pendingSourceIdentityLinks:{owner:string;link:ItemIdentityLink;refs:string[]}[]=[];
   for(const u of units){
     if(existing(u))continue;
     const b=cache[u.hash];
@@ -319,7 +320,13 @@ export function atlasDraft(
         w.sandbox.hints.push(hint);seen.set(hintKey,hint);continue;
       }
       if(kind==='person'||kind==='place'||kind==='org'||kind==='item'){
-        entity(kind==='org'?'organization':kind==='item'?'object':kind,r.name,refs,r.text);continue;
+        entity(kind==='org'?'organization':kind==='item'?'object':kind,r.name,refs,r.text);
+        if(kind==='person'&&r.identityLinks?.length){
+          for(const il of r.identityLinks){
+            pendingSourceIdentityLinks.push({owner:r.name,link:il,refs});
+          }
+        }
+        continue;
       }
       if(kind==='relation'){
         pendingRelations.push({u,r,refs});
@@ -509,9 +516,223 @@ export function atlasDraft(
       pairs.set(pairKeySorted,pair);w.relations.push(pair);
     }
   }
-  // Attach deduplicated, collision-free, non-generic aliases onto canonical entities.
+  // Pass 2.5: assemble identity_links with strict priority (Manual > AI > Base > Source),
+  // strict existence gate (never auto-create person entities), and zero same_body/linked_mind contradictions.
+  {
+    const personEntityIds=new Set(w.entities.filter(e=>e.kind==='person').map(e=>e.id));
+    const validSourceIds=new Set(w.sources.map(s=>s.id));
+    const rejectedPairs=new Set<string>();
+    for(const rej of normalizedAliases.rejectedIdentityLinks||[]){
+      const ra=resolvePersonId(rej.a),rb=resolvePersonId(rej.b);
+      if(ra&&rb&&ra!==rb)rejectedPairs.add(identityLinkPairKey(ra,rb));
+    }
+
+    type Tier=0|1|2|3; // 0=source, 1=base, 2=ai(auto), 3=manual(!auto)
+    interface StagedLink {
+      tier:Tier;
+      people:[string,string];
+      mode:IdentityLinkMode;
+      secrecy:IdentityLinkSecrecy;
+      knower_ids:string[];
+      note?:string;
+      source_refs:string[];
+    }
+    const staged=new Map<string,StagedLink>();
+
+    const normalizeKnowersById=(ids:Iterable<string>,p0:string,p1:string):string[]=>{
+      const set=new Set<string>();
+      for(const kid of ids){
+        if(kid&&kid!==p0&&kid!==p1&&personEntityIds.has(kid))set.add(kid);
+      }
+      return [...set].sort();
+    };
+    const normalizeRefs=(refs:Iterable<string>|undefined):string[]=>{
+      if(!refs)return [];
+      const set=new Set<string>();
+      for(const ref of refs)if(ref&&validSourceIds.has(ref))set.add(ref);
+      return [...set].sort();
+    };
+    const stageEntry=(entry:StagedLink)=>{
+      const pk=identityLinkPairKey(entry.people[0],entry.people[1]);
+      const prev=staged.get(pk);
+      if(!prev){
+        staged.set(pk,entry);
+        return;
+      }
+      if(entry.tier>prev.tier){
+        const mergedRefs=union(entry.source_refs,prev.source_refs).sort();
+        let secrecy=entry.secrecy;
+        let knower_ids=entry.knower_ids;
+        if(entry.tier===2&&secrecy!=='public'&&!knower_ids.length&&prev.knower_ids.length){
+          knower_ids=prev.knower_ids;
+          if(secrecy==='secret'&&prev.secrecy==='restricted')secrecy='restricted';
+        }
+        if(secrecy==='public')knower_ids=[];
+        else if(secrecy==='restricted'&&!knower_ids.length)secrecy='secret';
+        staged.set(pk,{
+          ...entry,
+          secrecy,
+          knower_ids,
+          note:entry.note||prev.note,
+          source_refs:mergedRefs,
+        });
+      }else if(entry.tier<prev.tier){
+        prev.source_refs=union(prev.source_refs,entry.source_refs).sort();
+        if(!prev.note&&entry.note)prev.note=entry.note;
+        if(prev.tier===2&&prev.secrecy!=='public'&&!prev.knower_ids.length&&entry.knower_ids.length){
+          prev.knower_ids=entry.knower_ids;
+          if(prev.secrecy==='secret'&&entry.secrecy==='restricted')prev.secrecy='restricted';
+        }
+      }else{
+        const mode:IdentityLinkMode=prev.mode==='same_body'||entry.mode==='same_body'?'same_body':'linked_mind';
+        const mergedKnowers=union(prev.knower_ids,entry.knower_ids).sort();
+        let secrecy:IdentityLinkSecrecy;
+        if(prev.secrecy==='public'&&entry.secrecy==='public')secrecy='public';
+        else if(prev.secrecy==='restricted'||entry.secrecy==='restricted')secrecy=mergedKnowers.length?'restricted':'secret';
+        else secrecy='secret';
+        prev.mode=mode;
+        prev.secrecy=secrecy;
+        prev.knower_ids=secrecy==='public'?[]:mergedKnowers;
+        prev.note=prev.note||entry.note;
+        prev.source_refs=union(prev.source_refs,entry.source_refs).sort();
+      }
+    };
+
+    const stageByNames=(
+      aName:string,
+      bName:string,
+      mode:IdentityLinkMode,
+      secrecyRaw:IdentityLinkSecrecy|undefined,
+      knowersNames:readonly string[]|undefined,
+      noteRaw:string|undefined,
+      refsRaw:readonly string[]|undefined,
+      tier:Tier,
+      checkRejected:boolean,
+    )=>{
+      if(mode!=='same_body'&&mode!=='linked_mind')return;
+      const idA=resolvePersonId(aName);
+      const idB=resolvePersonId(bName);
+      if(!idA||!idB||idA===idB)return;
+      if(!personEntityIds.has(idA)||!personEntityIds.has(idB))return;
+      const people:[string,string]=idA<idB?[idA,idB]:[idB,idA];
+      if(checkRejected&&rejectedPairs.has(identityLinkPairKey(people[0],people[1])))return;
+      let secrecy:IdentityLinkSecrecy=secrecyRaw==='public'||secrecyRaw==='restricted'||secrecyRaw==='secret'?secrecyRaw:'secret';
+      const knowerIds=secrecy==='public'?[]:normalizeKnowersById((knowersNames||[]).map(resolvePersonId),people[0],people[1]);
+      if(secrecy==='restricted'&&!knowerIds.length)secrecy='secret';
+      const note=(noteRaw||'').trim().slice(0,240)||undefined;
+      stageEntry({
+        tier,
+        people,
+        mode,
+        secrecy,
+        knower_ids:secrecy==='public'?[]:knowerIds,
+        ...(note?{note}:{}),
+        source_refs:normalizeRefs(refsRaw),
+      });
+    };
+
+    const remapBaseId=(rawId:string)=>{
+      const ent=entities.get(rawId);
+      if(!ent)return rawId;
+      const mapped=resolvePersonId(ent.name);
+      return personEntityIds.has(mapped)?mapped:rawId;
+    };
+
+    // 1) Existing base.world.identity_links (supplement mode, tier 1)
+    for(const bl of w.identity_links||[]){
+      if(!bl?.people||bl.people.length!==2)continue;
+      const idA=remapBaseId(bl.people[0]);
+      const idB=remapBaseId(bl.people[1]);
+      if(!idA||!idB||idA===idB||!personEntityIds.has(idA)||!personEntityIds.has(idB))continue;
+      const people:[string,string]=idA<idB?[idA,idB]:[idB,idA];
+      if(rejectedPairs.has(identityLinkPairKey(people[0],people[1])))continue;
+      let secrecy:IdentityLinkSecrecy=bl.secrecy==='public'||bl.secrecy==='restricted'||bl.secrecy==='secret'?bl.secrecy:'secret';
+      const knowerIds=secrecy==='public'?[]:normalizeKnowersById((bl.knower_ids||[]).map(remapBaseId),people[0],people[1]);
+      if(secrecy==='restricted'&&!knowerIds.length)secrecy='secret';
+      const note=(bl.note||'').trim().slice(0,240)||undefined;
+      stageEntry({
+        tier:1,
+        people,
+        mode:bl.mode,
+        secrecy,
+        knower_ids:secrecy==='public'?[]:knowerIds,
+        ...(note?{note}:{}),
+        source_refs:normalizeRefs(bl.source_refs),
+      });
+    }
+
+    // 2) Manual (!auto, tier 3) and AI (auto: true, tier 2) links from periods: aliasConfig
+    for(const l of normalizedAliases.identityLinks||[]){
+      stageByNames(l.a,l.b,l.mode,l.secrecy,l.knowers,l.note,undefined,l.auto?2:3,false);
+    }
+
+    // 3) Source-extracted Item.identityLinks (tier 0; skip pairs in rejectedIdentityLinks)
+    for(const {owner,link,refs} of pendingSourceIdentityLinks){
+      stageByNames(owner,link.target,link.mode,link.secrecy,link.knowers,link.note,refs,0,true);
+    }
+
+    const allStaged=[...staged.values()];
+    const sbParent=new Map<string,string>();
+    const sbFind=(x:string):string=>{
+      let cur=x;
+      while(sbParent.has(cur)&&sbParent.get(cur)!==cur)cur=sbParent.get(cur)!;
+      return cur;
+    };
+    for(const s of allStaged){
+      if(s.mode!=='same_body')continue;
+      const ra=sbFind(s.people[0]),rb=sbFind(s.people[1]);
+      if(ra!==rb)sbParent.set(ra,rb);
+    }
+    const finalLinks:PackIdentityLink[]=allStaged
+      .filter(s=>s.mode==='same_body'||sbFind(s.people[0])!==sbFind(s.people[1]))
+      .sort((x,y)=>x.people[0]===y.people[0]?x.people[1].localeCompare(y.people[1]):x.people[0].localeCompare(y.people[0]))
+      .map(s=>({
+        people:s.people,
+        mode:s.mode,
+        secrecy:s.secrecy,
+        knower_ids:s.secrecy==='public'?[]:s.knower_ids,
+        ...(s.note?{note:s.note}:{}),
+        ...(s.source_refs.length?{source_refs:s.source_refs}:{}),
+      }));
+    if(finalLinks.length)w.identity_links=finalLinks;
+    else delete w.identity_links;
+  }
+  // Pass 3: attach deduplicated, collision-free, non-generic aliases onto canonical entities.
+  // Anti-leak: never attach an alias onto entity A that matches any identity_links partner's primary name or aliases.
   {
     const primaryNames=new Set(w.entities.map(e=>normalizeName(e.name)).filter(Boolean));
+    const linkedPartners=new Map<string,Set<string>>();
+    for(const l of w.identity_links||[]){
+      const [a,b]=l.people;
+      if(!linkedPartners.has(a))linkedPartners.set(a,new Set());
+      if(!linkedPartners.has(b))linkedPartners.set(b,new Set());
+      linkedPartners.get(a)!.add(b);
+      linkedPartners.get(b)!.add(a);
+    }
+    const clusterPeersOf=(start:string):Set<string>=>{
+      const peers=new Set<string>();
+      if(!linkedPartners.has(start))return peers;
+      const queue=[start];
+      const visited=new Set<string>([start]);
+      for(let i=0;i<queue.length;i++){
+        for(const nxt of linkedPartners.get(queue[i])||[]){
+          if(!visited.has(nxt)){visited.add(nxt);peers.add(nxt);queue.push(nxt);}
+        }
+      }
+      return peers;
+    };
+    const explicitAliasNorms=new Map<string,Set<string>>();
+    for(const ent of w.entities){
+      const ak=aliasKind(ent.kind);
+      const configured=ak?aliasesForCanonical(normalizedAliases,ak,ent.name):[];
+      const pending=[...(pendingAliases.get(ent.id)||[])];
+      const set=new Set<string>([normalizeName(ent.name)]);
+      for(const a of [...configured,...pending]){
+        const nk=normalizeName(a);
+        if(nk)set.add(nk);
+      }
+      explicitAliasNorms.set(ent.id,set);
+    }
     const perEntityRaw=new Map<string,string[]>();
     const claimOwners=new Map<string,Set<string>>();
     for(const ent of w.entities){
@@ -520,13 +741,24 @@ export function atlasDraft(
       const extraFromSource=ak?sourceAuto.entityExtraAliases.get(`${ak}|${normalizeName(ent.name)}`)||[]:[];
       const raw=[...ent.aliases,...(pendingAliases.get(ent.id)||[]),...configured,...extraFromSource];
       const selfNorm=normalizeName(ent.name);
+      const selfExplicit=explicitAliasNorms.get(ent.id)!;
+      const partnerForbidden=new Set<string>();
+      for(const pid of clusterPeersOf(ent.id)){
+        const partner=entities.get(pid);
+        if(!partner)continue;
+        for(const nk of explicitAliasNorms.get(pid)||[])partnerForbidden.add(nk);
+        for(const pa of partner.aliases){
+          const nk=normalizeName(pa);
+          if(nk&&!selfExplicit.has(nk))partnerForbidden.add(nk);
+        }
+      }
       const seenNorm=new Set<string>();
       const cleaned:string[]=[];
       for(const a of raw){
         const trimmed=String(a||'').trim();
         const nk=normalizeName(trimmed);
         if(!trimmed||!nk||nk===selfNorm||seenNorm.has(nk))continue;
-        if(isUnsafePackAlias(trimmed)||primaryNames.has(nk))continue;
+        if(isUnsafePackAlias(trimmed)||primaryNames.has(nk)||partnerForbidden.has(nk))continue;
         seenNorm.add(nk);
         cleaned.push(trimmed);
         let owners=claimOwners.get(nk);
@@ -551,7 +783,7 @@ export function atlasDraft(
   if(!w.events.length&&!w.sandbox.hints.length&&!w.entities.some(e=>e.kind!=='world')&&
     w.sources.some(s=>/^(?:fiction|dream|story)_/.test(s.id)))
     throw Error('所选片段只有参考资料，无法单独作为可游玩的世界。请一并选择主线或其他世界资料。');
-  if(!base)w.pack_id=id('world',title,w.sources,w.entities,w.events,w.relations,w.sandbox);
+  if(!base)w.pack_id=id('world',title,w.sources,w.entities,w.events,w.relations,w.sandbox,...(w.identity_links?.length?[w.identity_links]:[]));
   const result=validatePackText(encodeWorld(d));
   if(!result.ok)throw Error('无法生成世界线 · '+result.errors.slice(0,3).map(e=>e.path+' '+e.message).join(' / '));
   return d;

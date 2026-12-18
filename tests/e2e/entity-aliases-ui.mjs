@@ -311,17 +311,29 @@ async function runViewport(browser, name, viewport) {
   assert.equal(await page.evaluate(() => window.__mockAiCalls), 1, `${name}: expected exactly 1 mocked AI call`);
 
   const fbText = await aliasPanel.locator('#at-alias-feedback').textContent();
-  assert.match(fbText || '', /AI 自动合并 1 组、自动跳过 2 组/);
-  assert.match(fbText || '', /1 组保密表里身份/);
+  assert.match(fbText || '', /AI 自动合并 1 组、识别身份连线 1 组（1 组表里同身，已自动防剧透生效）、自动跳过 1 组非同人/);
+  assert.ok(!(fbText || '').includes('夜面') && !(fbText || '').includes('白露'), `${name}: AI summary banner must NOT leak linked character names`);
   assert.equal(await aliasPanel.locator('.at-alias-rules .at-alias-rule-row').count(), 2);
   assert.equal(await aliasPanel.locator('.at-alias-rules .at-alias-auto-badge').count(), 1);
   assert.ok(await aliasPanel.locator('[data-alias-act="undoAllAuto"]').isVisible(), `${name}: bulk AI undo button should appear`);
 
-  // Open dismissed details to inspect AI auto-skips in screenshot
+  // Verify collapsible anti-spoiler identity-links panel is CLOSED by default without leaking names
+  const idLinkPanel = aliasPanel.locator('.at-idlink-panel');
+  assert.equal(await idLinkPanel.evaluate((el) => el.open), false, `${name}: .at-idlink-panel must be closed by default`);
+  const idSummaryText = await idLinkPanel.locator('summary').textContent();
+  assert.match(idSummaryText || '', /身份连线管理（共 1 条/);
+  assert.match(idSummaryText || '', /防剧透折叠/);
+  assert.ok(!(idSummaryText || '').includes('夜面') && !(idSummaryText || '').includes('白露'), `${name}: collapsed summary must NOT leak linked character names`);
+
+  // Open .at-idlink-panel & .at-alias-dismissed to verify M15 identity link & non-same-person skip
+  await idLinkPanel.locator('summary').click();
+  const idListText = await idLinkPanel.locator('.at-idlink-list').textContent();
+  assert.match(idListText || '', /白露\s*⇄\s*夜面|夜面\s*⇄\s*白露/);
+  assert.match(idListText || '', /表里同身/);
+
   await aliasPanel.locator('.at-alias-dismissed summary').click();
   const dismissedText = await aliasPanel.locator('.at-alias-dismissed').textContent();
-  assert.match(dismissedText || '', /夜面 ≠ 白露|白露 ≠ 夜面/);
-  assert.match(dismissedText || '', /保密表里身份|不为人知/);
+  assert.match(dismissedText || '', /陆山 ≠ 陆山河|陆山河 ≠ 陆山/);
 
   const overflowAfterAi = await page.evaluate(() => {
     const art = document.querySelector('#ce-atlas .ws-layer article');

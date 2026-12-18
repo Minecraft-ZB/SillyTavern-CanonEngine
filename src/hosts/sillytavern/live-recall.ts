@@ -1,11 +1,11 @@
 // This is the live host path. Never open an exported archive or the harbour database.
-import { epistemicRecallTag, playerIdentityId, playerIdentitySource, applyPrompt, type PromptPolicy, sha256, type HostPort, type WorldIndex } from '../../core';
+import { canonicalEntityId, epistemicRecallTag, playerIdentityId, playerIdentitySource, applyPrompt, type PromptPolicy, sha256, type HostPort, type WorldIndex } from '../../core';
 import { recallRange } from '../../v2/memory';
 import type { Category } from '../../v2/contracts';
 import { normalize as norm, tokens, searchRows, type IndexResponse, type SearchRecord } from '../../v2/search-index';
 
 export type LiveInput=Parameters<NonNullable<HostPort['recallForTurn']>>[0];
-export interface Row { id:string; title:string; detail:string; seq:number; age:number; score:number; cue:string; original?:string; epistemic?:string }
+export interface Row { id:string; title:string; detail:string; seq:number; age:number; score:number; cue:string; original?:string; epistemic?:string; sharedFrom?:string; isSecret?:boolean }
 export type Role='world'|'memory'|'assets'|'promise'|'relation'|'scene';
 export interface Lane { role:Role; actor?:string; rows:Row[] }
 export const QUESTION_MS=35000, PARALLEL_LIMIT=2, MAX_SOURCES=3, MAX_PARENTS=6;
@@ -77,17 +77,59 @@ const topics=[
   ['relation',/关系|亲密|信任|喜欢|好感|约会|告白|恋人|朋友|敌意|感情|疏远|和好|背叛|friend|trust/i],
   ['scene',/地点|附近|周围|在哪|来到|前往|出发|回到|街道|商场|环境|场景|位置|在场|离开|进入|where|nearby/i],
 ] as const;
+function mapPersonId(index:WorldIndex, id:string):string {
+  return playerIdentityId(index, canonicalEntityId(index, id));
+}
+function directKnowers(index:WorldIndex, e:{ visibility:{ mode:string; knower_ids:string[] }; anonymous?:true; actors:string[] }):string[] {
+  const out=new Set<string>();
+  for(const raw of e.visibility.knower_ids||[]){
+    if(!raw)continue;
+    const id=mapPersonId(index,raw);
+    if(id)out.add(id);
+  }
+  if(e.visibility.mode!=='public'&&(e.anonymous||!e.visibility.knower_ids?.length)){
+    for(const raw of e.actors||[]){
+      if(!raw)continue;
+      const id=mapPersonId(index,raw);
+      if(id&&index.entityKind(id)==='person')out.add(id);
+    }
+  }
+  return [...out];
+}
 export function planLanes(index:WorldIndex, text:string, scene:string[], player?:string,db?:ReturnType<typeof verifyIndex>):Lane[] {
   const q=norm(text);
   const now=index.state.clock.lo;
-  if(playerIdentitySource(index))scene=[...new Set(scene.map(id=>playerIdentityId(index,id)))];
+  const mindCluster=(id:string):string[]=>typeof index.mindClusterOf==='function'?index.mindClusterOf(id):[id];
+  const bodyCluster=(id:string):string[]=>typeof index.bodyClusterOf==='function'?index.bodyClusterOf(id):[id];
+  const isSecretShared=(dk:string[])=>dk.some(k=>mindCluster(k).length>1);
+  scene=[...new Set(scene.map(id=>mapPersonId(index,id)))];
   const events=[...index.state.occurrences.values()].filter(e=>
     e.time.lo<=now && (['player','gm'].includes(e.origin)||(e.origin==='intervention'&&e.kind==='authored_intervention'&&e.visibility.mode==='restricted')) && e.title && e.account);
-  const people=[...new Set(events.flatMap(e=>e.visibility.knower_ids))].filter(id=>id!==player && id!==playerIdentitySource(index) &&
-    !id.startsWith('rt.player.') && index.entityKind(id)==='person');
+  const playerNorm=player?mapPersonId(index,player):undefined;
+  const playerSrc=playerIdentitySource(index);
+  const playerBody=new Set<string>(playerNorm?bodyCluster(playerNorm):[]);
+  if(player)playerBody.add(player);
+  if(playerSrc){
+    playerBody.add(playerSrc);
+    for(const b of bodyCluster(playerSrc))playerBody.add(b);
+  }
+  const eligiblePeople=new Set<string>();
+  for(const e of events){
+    const dk=directKnowers(index,e);
+    if(e.visibility.mode==='secret'&&!isSecretShared(dk))continue;
+    for(const k of dk){
+      for(const m of mindCluster(k)){
+        if(!m||m.startsWith('rt.player.'))continue;
+        if(m===player||m===playerNorm||m===playerSrc)continue;
+        if(playerBody.has(m))continue;
+        if(index.entityKind(m)!=='person')continue;
+        eligiblePeople.add(m);
+      }
+    }
+  }
   const mentions=index.scanEntities(text);
-  const mentioned=mentions.map(e=>e.id);
-  const actors=[...new Set([...mentioned,...scene])].filter(id=>people.includes(id));
+  const mentioned=mentions.map(e=>mapPersonId(index,e.id));
+  const actors=[...new Set([...mentioned,...scene])].filter(id=>eligiblePeople.has(id));
   const perActor=new Map(actors.map(id=>[id,[] as Row[]]));
   const world:Row[]=[];
   const specialists=topics.filter(([,signal])=>signal.test(text)).map(([role,signal])=>({role,signal,rows:[] as Row[]}));
@@ -108,7 +150,9 @@ export function planLanes(index:WorldIndex, text:string, scene:string[], player?
   // verified database index.
   const searchable=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ');
   for(const e of events) {
-    if(e.visibility.mode==='secret')continue;
+    const isSecret=e.visibility.mode==='secret';
+    const dk=directKnowers(index,e);
+    if(isSecret&&!isSecretShared(dk))continue;
     const refs=[...new Set([...e.actors,...e.affected,...e.locations])];
     const age=Math.max(0,now-e.time.hi);
     const title=searchable(e.title), body=searchable(e.account);
@@ -145,15 +189,26 @@ export function planLanes(index:WorldIndex, text:string, scene:string[], player?
       (action.length>=4 && hits.length===1 && !action.includes(hits[0]))) continue;
     // Knowing an occurrence is not evidence of knowing every detail of the narrator's account.
     // Use only its title, and never turn a forgotten detail into a fact for the character.
-    for(const actor of e.visibility.knower_ids){
+    // Distribute across direct knowers and their transitive mind-clusters (direct wins over shared; once per actor).
+    const recipients=new Map<string,{direct:boolean;via?:string}>();
+    for(const k of dk)recipients.set(k,{direct:true});
+    for(const k of dk){
+      for(const p of mindCluster(k)){
+        if(p!==k&&!recipients.has(p))recipients.set(p,{direct:false,via:k});
+      }
+    }
+    for(const [actor,rec] of recipients){
       const target=perActor.get(actor);
       if(!target)continue;
       const memory=recallRange({owner:actor,id:e.occurrenceId,source:e.recordId,learned:e.time.lo,
         category:categoryFor(e.title),origin:'recorded',changes:[],detail:row.title},
         [{from:e.time.lo,ability:'ordinary'}],Math.max(e.time.lo,now-(e.time.hi-e.time.lo)),now,hits.length>=2?1:.5);
-      if(memory?.level==='detail')
+      if(memory?.level==='detail'){
+        const sharedFrom=!rec.direct&&rec.via?index.entityName(rec.via):undefined;
         target.push({...row,detail:'',original:undefined,cue:'标题匹配 '+hits.slice(0,4).join('、'),
-          score:hits.length*6+memory.effective*2+Number(focus.has(actor))*3+4/(1+age/360)});
+          score:hits.length*6+memory.effective*2+Number(focus.has(actor))*3+4/(1+age/360),
+          ...(sharedFrom?{sharedFrom}:{}),...(isSecret?{isSecret:true}:{})});
+      }
     }
   }
   const best=(id:string)=>Math.max(-1,...perActor.get(id)!.map(r=>r.score));
@@ -203,7 +258,7 @@ export function planLanes(index:WorldIndex, text:string, scene:string[], player?
 
 export function requestFor(lane:Lane, query:string, secretId:string,canRead=false,policy?:PromptPolicy) {
   const instruction=lane.actor
-    ? '你是人物记忆检索员。只在该人物的已知记录里挑选当前能联想到的经历。没有证据就不选。'
+    ? '你是人物记忆检索员。只在该人物的已知记录里挑选当前能联想到的经历（含标明 sharedFrom 的同脑共享记忆，仅限内部知晓，绝不向非知情第三方泄密）。没有证据就不选。'
     : ({
         world:'查找已发生、构成前因或影响当下状态的本局事件。',
         memory:'查找与当前行动间接相关的旧事。公开记录不能证明任何人知情。',
@@ -212,7 +267,7 @@ export function requestFor(lane:Lane, query:string, secretId:string,canRead=fals
         relation:'查找相关人物关系变化的直接证据，过往态度不一定是现状。',
         scene:'核对地点、人物到离场、环境变化。优先最近一条有效记录。',
       })[lane.role];
-  const rows=lane.rows.map((r,i)=>({id:i+1,ageMinutes:r.age,title:r.title,...(r.epistemic?{channel:r.epistemic}:{}),...(r.detail?{account:r.detail}:{})}));
+  const rows=lane.rows.map((r,i)=>({id:i+1,ageMinutes:r.age,title:r.title,...(r.epistemic?{channel:r.epistemic}:{}),...(r.sharedFrom?{sharedFrom:r.sharedFrom}:{}),...(r.detail?{account:r.detail}:{})}));
   const user=lane.actor ? {actor:lane.actor,entries:rows.map((r,i)=>({...r,match:lane.rows[i].cue}))}
     : {question:clean(query,480),entries:rows};
   const protocol=canRead&&!lane.actor
@@ -373,7 +428,10 @@ export async function parallel(run:Run,lanes:Lane[],query:string,secretId:string
       const key=JSON.stringify([r.actor,row.id??row.title]);
       if(included.has(key))continue;
       included.add(key);
-      if(r.actor)lines.push('仅限'+r.actor+'的已知往事（不自动说出口）'+(row.epistemic?' '+row.epistemic:'')+' · '+row.title);
+      if(r.actor){
+        if(row.sharedFrom) lines.push('仅限'+r.actor+'的内部共享记忆（来自同脑身份「'+row.sharedFrom+'」，外人不知此关联，绝不向非知情第三方泄密或主动说出口）'+(row.epistemic?' '+row.epistemic:'')+' · '+row.title);
+        else lines.push('仅限'+r.actor+'的已知往事（不自动说出口）'+(row.epistemic?' '+row.epistemic:'')+' · '+row.title);
+      }
       else appendPublic(row,laneName(r)+'（本局历史，不能据此推断人物知情）');
     }
     for(const r of run.parents||[])appendPublic(r,'直接前因（不推断角色知情）');

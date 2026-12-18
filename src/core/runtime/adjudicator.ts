@@ -96,8 +96,19 @@ export async function adjudicateInterval(args: {
     // at the start and at the end of the reply was with them in between: an event that needs one of them in that time
     // cannot go as the original story has it (a HARD event finds its own way: the gate and the forced route).
     const inReply = c.lo > args.fromExclusive && c.hi <= args.toInclusive;
-    const kept = inReply && c.event.classification !== 'HARD' && !args.leap ? c.event.entity_ids.filter((id) => args.companions?.includes(id)) : [];
-    const keptNote = kept.length ? [`${kept.map((id) => new WorldIndex(pack, scratch).entityName(id)).join(', ')} stayed with the player character the whole time from ${formatTick(args.fromExclusive)} to ${formatTick(args.toInclusive)} (with them at the start and at the end of the story's latest reply), so not at this event as the original story has it: it went otherwise without them, or did not happen.`] : [];
+    const scratchIndex = new WorldIndex(pack, scratch);
+    const companionList = args.companions || [];
+    const companionBodyOwner = new Map<Id, Id>();
+    for (const cid of companionList) {
+      for (const bid of scratchIndex.bodyClusterOf(cid)) {
+        if (!companionBodyOwner.has(bid)) companionBodyOwner.set(bid, cid);
+      }
+    }
+    const kept = inReply && c.event.classification !== 'HARD' && !args.leap ? c.event.entity_ids.filter((id) => companionBodyOwner.has(id)) : [];
+    const keptNote = kept.length ? [`${kept.map((id) => {
+      const via = companionBodyOwner.get(id);
+      return via && via !== id ? `${scratchIndex.entityName(id)} (sharing the same physical body as ${scratchIndex.entityName(via)})` : scratchIndex.entityName(id);
+    }).join(', ')} stayed with the player character the whole time from ${formatTick(args.fromExclusive)} to ${formatTick(args.toInclusive)} (with them at the start and at the end of the story's latest reply), so not at this event as the original story has it: it went otherwise without them, or did not happen.`] : [];
     // The original route assumes the original situation. When actual play has recently involved this
     // event's characters, what they know or do may no longer fit it: let the model judge from actual play
     // (falling back to the original route if it cannot).

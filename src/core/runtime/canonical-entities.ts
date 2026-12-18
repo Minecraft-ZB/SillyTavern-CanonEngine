@@ -2,6 +2,7 @@
 // and uniquely matched runtime entities (rt.entity.*) onto canonical pack entities.
 // Keeps replay ledger, interpretations, stateHash, and SQL search index untouched.
 import { packedEntityId } from '../domain/entity-id';
+import { mindClusterOf, projectIdentityLinkChanges, resolveIdentityLinks } from '../domain/identity-links';
 import { normalizeName, type LoadedPack } from '../domain/pack';
 import { factKey, splitKey, type Transition, type WorldState } from '../domain/reducer';
 import type { AddressChange, FactDelta, FactValue, Id, RelationViewChange } from '../domain/types';
@@ -116,7 +117,7 @@ export function buildLegacyPackEntityMap(pack: LoadedPack, protectedIds?: Iterab
  */
 export function buildCanonicalEntityMap(
   pack: LoadedPack,
-  state: Pick<WorldState, 'runtimeEntities'>,
+  state: Pick<WorldState, 'runtimeEntities'> & { identityLinks?: WorldState['identityLinks'] },
   opts: CanonicalProjectionOptions = {},
 ): Map<Id, Id> {
   const protectedSet = new Set<Id>(opts.protectedIds || []);
@@ -124,6 +125,22 @@ export function buildCanonicalEntityMap(
     if (rtId.startsWith(PLAYER_PREFIX)) protectedSet.add(rtId);
   }
   const remap = buildLegacyPackEntityMap(pack, protectedSet);
+  const rawLinks = resolveIdentityLinks(pack.identityLinks?.values(), state.identityLinks || []);
+  const wouldCollapseLink = (src: Id, dst: Id): boolean => {
+    if (!rawLinks.length || src === dst) return false;
+    const srcCluster = mindClusterOf(rawLinks, src);
+    if (srcCluster.length <= 1) return false;
+    if (srcCluster.includes(dst)) return true;
+    for (const peer of srcCluster) {
+      if (peer === src) continue;
+      const mappedPeer = remap.get(peer) ?? peer;
+      if (mappedPeer === dst) return true;
+    }
+    return false;
+  };
+  for (const [oldId, targetId] of [...remap.entries()]) {
+    if (wouldCollapseLink(oldId, targetId)) remap.delete(oldId);
+  }
 
   const packByKindName = new Map<string, Set<Id>>();
   for (const e of pack.entities.values()) {
@@ -155,7 +172,7 @@ export function buildCanonicalEntityMap(
     const targets = packByKindName.get(k);
     if (targets && targets.size === 1) {
       const targetId = [...targets][0];
-      if (targetId !== rtId) remap.set(rtId, targetId);
+      if (targetId !== rtId && !wouldCollapseLink(rtId, targetId)) remap.set(rtId, targetId);
     }
   }
 
@@ -173,6 +190,10 @@ class CanonicalIndex extends WorldIndex {
 
   canonId(id: Id): Id {
     return this.remap?.get(id) ?? id;
+  }
+
+  protected override mapIdentityId(id: Id): Id {
+    return this.canonId(id);
   }
 
   override entityExists(id: Id): boolean {
@@ -396,6 +417,7 @@ export function projectCanonicalEntities(index: WorldIndex, opts: CanonicalProje
   const names = state.names.map((n) => (remap.has(n.id) ? { ...n, id: mapId(n.id) } : n));
   const contacts = state.contacts.map((c) => (c.actors.some((x) => remap.has(x)) ? { ...c, actors: mapIds(c.actors) } : c));
   const ties = state.ties.map((t) => (t.who && remap.has(t.who) ? { ...t, who: mapId(t.who) } : t));
+  const identityLinks = projectIdentityLinkChanges(state.identityLinks || [], mapId);
 
   return new CanonicalIndex(base, remap, {
     ...state,
@@ -403,6 +425,7 @@ export function projectCanonicalEntities(index: WorldIndex, opts: CanonicalProje
     idleChanges,
     occurrences,
     relations,
+    identityLinks,
     runtimeEntities,
     names,
     contacts,

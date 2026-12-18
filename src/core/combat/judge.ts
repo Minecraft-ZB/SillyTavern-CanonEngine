@@ -87,7 +87,18 @@ export async function judgeFight(a: {
   const now = fightNow(a.index.state);
   if (!now.ongoing) return null;
   const fighters = now.participants.filter((id) => a.index.entityExists(id));
-  const bystanders = uniq((a.present || []).filter((id) => a.index.entityExists(id) && !fighters.includes(id) && id !== a.playerId)).slice(0, 8);
+  const fighterBodySet = new Set<Id>(fighters.flatMap((id) => a.index.bodyClusterOf(id)));
+  if (a.playerId) for (const id of a.index.bodyClusterOf(a.playerId)) fighterBodySet.add(id);
+  const rawBystanders = uniq((a.present || []).filter((id) => a.index.entityExists(id) && !fighters.includes(id) && id !== a.playerId && !fighterBodySet.has(id)));
+  const bystanders: Id[] = [];
+  const seenBystanderBody = new Set<string>();
+  for (const id of rawBystanders) {
+    const bk = a.index.bodyClusterOf(id).join('|');
+    if (seenBystanderBody.has(bk)) continue;
+    seenBystanderBody.add(bk);
+    bystanders.push(id);
+    if (bystanders.length >= 8) break;
+  }
   if (fighters.length < 1) return null;
   const notes: string[] = [];
   const name = (id: Id) => (id === a.playerId ? a.personaName || a.index.entityName(id) : a.index.entityName(id));
@@ -99,9 +110,29 @@ export async function judgeFight(a: {
   // the objects of the world someone holds now (the facts): what a ruling may hand over
   const holdsNow = (id: Id) => heldBy(L, index.state, id).map((o) => `${o} | ${a.index.entityName(o)}`);
   const statesNow = (id: Id) => statusesOf(index.state, id).map((s) => `${s.text}${s.count != null ? ` ×${s.count}` : ''}`);
+  const BODY_FACT_PREDICATES = new Set(['alive', 'condition', 'health', 'injury', 'injured', 'status', 'wounded', 'physical_state', 'state']);
+  const sameBodyConditions = (id: Id): string[] => {
+    const out: string[] = [];
+    for (const peer of index.sameBodyPeers(id)) {
+      const items: string[] = [];
+      const alive = factAt(index.state, peer, 'alive');
+      if (alive.known && alive.value === false) items.push('alive: false');
+      for (const s of statesNow(peer)) items.push(s);
+      for (const f of index.entityState(peer).facts) {
+        if (f.predicate === 'alive') continue;
+        const vt = index.pack.predicates.get(f.predicate)?.value_type;
+        if (vt === 'entity_set' || vt === 'entity_ref') continue;
+        if (BODY_FACT_PREDICATES.has(f.predicate) || /injur|wound|health|condit|body|vital|exhaust|poison|bleed|fractur|hurt|status|伤|体|状态/i.test(f.predicate)) {
+          items.push(`${f.predicate}: ${f.display}`.slice(0, 160));
+        }
+      }
+      if (items.length) out.push(`same body as ${name(peer)} [${peer}]: ${items.slice(0, 8).join('; ')}`);
+    }
+    return out;
+  };
   // what is so of someone here now (the fight's states, what they hold, the world's record): a basis that stops an
   // outcome as a mechanism does ("world:<id>"; live, "the sword is still in his hand" counted as mere judgement)
-  const recordText = (ref: string) => { const id = ref.startsWith('world:') ? ref.slice(6) : ''; return fighters.includes(id) || bystanders.includes(id) ? [...statesNow(id), ...holdsNow(id), ...worldNow(id)].join('\n') || null : null; };
+  const recordText = (ref: string) => { const id = ref.startsWith('world:') ? ref.slice(6) : ''; return fighters.includes(id) || bystanders.includes(id) ? [...statesNow(id), ...holdsNow(id), ...worldNow(id), ...sameBodyConditions(id)].join('\n') || null : null; };
   const describe = (id: Id) => (L.entities.get(id)?.static_description || a.index.state.runtimeEntities.get(id)?.description || '').slice(0, 600);
 
   // 1. what nothing says: filled in from the setting's concepts (lowest source, kept with the reply)
@@ -165,25 +196,47 @@ export async function judgeFight(a: {
     const r = index.relationNow(fighters[i], fighters[j]);
     if (r) relations.push({ people: [fighters[i], fighters[j]], bond: r.bond, views: r.views.map((v) => ({ who: v.who, sees: v.sees })) });
   }
+  const activeLinks = index.identityLinksNow();
   const knows = fighters.map((who) => ({
     who,
-    of: walk.nodes.filter((w) => w.node.kind === 'ability' && !w.from.includes(who)).flatMap((w) => (w.node.parts || [{ part: 'effect' as const, text: '' }]).filter((p) => knowsNode(L, index.state, who, w.node.id, p.part)).map((p) => `${w.node.id}:${p.part}`)),
+    of: walk.nodes.filter((w) => w.node.kind === 'ability' && !w.from.includes(who)).flatMap((w) => (w.node.parts || [{ part: 'effect' as const, text: '' }]).filter((p) => knowsNode(L, index.state, who, w.node.id, p.part, activeLinks)).map((p) => `${w.node.id}:${p.part}`)),
   }));
+  const linkedMindGroups: { members: string[]; note: string }[] = [];
+  const seenMindKey = new Set<string>();
+  const activeHere = uniq([...fighters, ...bystanders]);
+  for (const id of activeHere) {
+    const cluster = index.mindClusterOf(id);
+    const key = cluster.join('|');
+    if (seenMindKey.has(key)) continue;
+    seenMindKey.add(key);
+    const presentMembers = activeHere.filter((m) => cluster.includes(m));
+    if (presentMembers.length >= 2) {
+      linkedMindGroups.push({
+        members: presentMembers.map((m) => `${m} | ${name(m)}`),
+        note: 'shared mind across separate physical bodies: instant mutual awareness and coordination, while bodily damage/knockouts remain independent per body',
+      });
+    }
+  }
   // the words the story uses for them now (称呼: the player's 「金发混混」 is 滨面)
   const called = (id: Id) => { const w = index.namesNow().filter((n) => n.id === id).map((n) => n.words).slice(0, 4); return w.length ? { called: w } : {}; };
   const input = {
     basis: L.combat.basis,
     time: a.timeLabel,
-    fighters: fighters.map((id) => ({
-      id, name: name(id), ...called(id), ...(id === a.playerId ? { player_character: true, ...(a.playerPublic ? { known_to_all: a.playerPublic.slice(0, 600) } : {}) } : {}), description: describe(id),
-      states: statesNow(id),
-      ...(holdsNow(id).length ? { holds: holdsNow(id) } : {}),
-      // what the world says of them now (an arm cut off by the story, a condition): live, a judge that had only the
-      // fight's own states had 上条 raise the right arm the story had cut off
-      ...(worldNow(id).length ? { world_now: worldNow(id) } : {}),
-      ...(id === a.playerId ? {} : { style: styleOf(L, index.state, id)?.style || null }),
-      linked: linksOf(L, index.state, id).map(linkLine),
-    })),
+    fighters: fighters.map((id) => {
+      const carryover = sameBodyConditions(id);
+      return {
+        id, name: name(id), ...called(id), ...(id === a.playerId ? { player_character: true, ...(a.playerPublic ? { known_to_all: a.playerPublic.slice(0, 600) } : {}) } : {}), description: describe(id),
+        states: statesNow(id),
+        ...(holdsNow(id).length ? { holds: holdsNow(id) } : {}),
+        // what the world says of them now (an arm cut off by the story, a condition): live, a judge that had only the
+        // fight's own states had 上条 raise the right arm the story had cut off
+        ...(worldNow(id).length ? { world_now: worldNow(id) } : {}),
+        ...(carryover.length ? { same_body_conditions: carryover } : {}),
+        ...(id === a.playerId ? {} : { style: styleOf(L, index.state, id)?.style || null }),
+        linked: linksOf(L, index.state, id).map(linkLine),
+      };
+    }),
+    ...(linkedMindGroups.length ? { linked_mind_groups: linkedMindGroups } : {}),
     nodes: walk.nodes.map((w) => ({
       id: w.node.id, kind: w.node.owner === w.node.id ? L.entities.get(w.node.id)?.kind || w.node.kind : w.node.kind, name: w.node.name, ...(w.node.owner && w.node.owner !== w.node.id ? { of: name(w.node.owner) } : {}), ...(w.node.of ? { use_of: w.node.of } : {}), reached: w.viaFrom === w.node.id ? `at work in this fight: ${now.things.find((t) => t.node === w.node.id)?.why || ''}` : w.via,
       ...(w.full ? { text: w.node.text, ...(w.node.parts ? { parts: w.node.parts.map((p) => ({ part: p.part, text: p.text })) } : {}), ...(w.node.who ? { who: w.node.who } : {}) } : { gist: w.node.gist }),

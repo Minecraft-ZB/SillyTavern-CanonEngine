@@ -130,14 +130,17 @@ export function atlasStats(pack){
   const entities=Array.isArray(pack?.entities)?pack.entities.filter(e=>e&&e.id!=='world').length:0;
   const events=Array.isArray(pack?.events)?pack.events.length:0;
   const relations=Array.isArray(pack?.relations)?pack.relations.length:0;
+  const identityLinks=Array.isArray(pack?.identity_links)?pack.identity_links.length:0;
   const hints=Array.isArray(pack?.sandbox?.hints)?pack.sandbox.hints.length:0;
-  return {entities,events,relations,hints,total:entities+events+relations+hints};
+  return {entities,events,relations,identityLinks,hints,total:entities+events+relations+identityLinks+hints};
 }
 export function isAtlasDowngrade(current,incoming,staleStored=false){
   if(!current||current.total<=0)return false;
   if(!incoming||incoming.total<=0)return true;
+  const curLinks=current.identityLinks||0;
+  const incLinks=incoming.identityLinks||0;
   const noGrowth=incoming.entities<=current.entities&&incoming.events<=current.events&&
-    incoming.relations<=current.relations&&incoming.hints<=current.hints;
+    incoming.relations<=current.relations&&incLinks<=curLinks&&incoming.hints<=current.hints;
   if(staleStored&&noGrowth&&incoming.total<current.total)return true;
   if(current.entities>=5&&incoming.entities===0)return true;
   if(current.events>=5&&incoming.events===0)return true;

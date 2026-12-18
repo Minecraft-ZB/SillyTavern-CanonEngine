@@ -145,6 +145,8 @@ export interface CanonPack {
   edges: PackEdge[];
   /** How two people stand with each other, in stages (see PackRelation). */
   relations?: PackRelation[];
+  /** Two separate person nodes sharing one mind (same_body: mutually exclusive physical presence; linked_mind: simultaneous bodies allowed). */
+  identity_links?: PackIdentityLink[];
   /** Reviewed sandbox rules and hooks. Neither is an occurrence in the history ledger. */
   sandbox?: { hints: {kind:'quest'|'rule'|'secret'; title:string; text:string; condition:string;
     keys:string[]; knowers:string[]; source_refs:string[]}[] };
@@ -202,6 +204,28 @@ export interface CombatLink { from: Id; to: Id; label: string }
  *  applied to the relation the game has instead (WorldIndex.relationsDue). Play changes a relation from there
  *  (RelationChange), for anyone, the player too. */
 export interface PackRelation { people: [Id, Id]; stages: RelationStage[]; source_refs: Id[] }
+export type IdentityLinkMode = 'same_body' | 'linked_mind';
+export type IdentityLinkSecrecy = 'secret' | 'restricted' | 'public';
+export interface PackIdentityLink {
+  people: [Id, Id];
+  mode: IdentityLinkMode;
+  secrecy: IdentityLinkSecrecy;
+  knower_ids: Id[];
+  note?: string;
+  source_refs?: Id[];
+}
+export interface IdentityLinkChange {
+  a: Id;
+  b: Id;
+  mode?: IdentityLinkMode;
+  secrecy?: IdentityLinkSecrecy;
+  addKnowers?: Id[];
+  removeKnowers?: Id[];
+  note?: string;
+  removed?: boolean;
+  quote: string;
+  source: 'play' | 'persona' | 'ui';
+}
 export interface RelationStage { from_event: Id | null; why?: string; bond: string; views: RelationView[]; together?: string }
 /** One side of a relation: how `who` addresses the other (address) and regards and treats them (sees). */
 export interface RelationView { who: Id; address?: AddressForm[]; sees: string }
@@ -259,7 +283,8 @@ export type RecordKind =
   | 'scene_frame'
   | 'combat'
   | 'hostility'
-  | 'naming';
+  | 'naming'
+  | 'identity_link';
 
 /** What a player decision or a contact is about. event/arc: pack ids; faction: an organization entity id;
  *  contact: a world_contact record id; storyline: a free label (out-of-character "stop this line"). */
@@ -445,6 +470,8 @@ export interface LedgerRecord {
   danger?: { node: Id; place: Id | null };
   /** 称呼: whom words of the story mean, as a step that read them found (names.ts); kind naming: the panel. */
   names?: NameBinding[];
+  /** Multi-identity links (same_body / linked_mind) created, revealed, or updated in play/persona/ui. */
+  identityLinks?: IdentityLinkChange[];
 }
 
 /** 称呼: whom some words of the story mean — a description (「金发混混」, "the woman with the hook") or another name —
@@ -456,7 +483,7 @@ export interface NameBinding { words: string; id: Id; quote: string; source: 'pl
 /** Someone who holds a grudge against the player character and means to come for them. comes: the earliest story
  *  time they come (tick). ended: why it is over — avenged (they came: a fight with the player began), reconciled (the
  *  story made peace), ui (the player took it away in the panel). The latest change per holder holds. */
-export interface GrudgeChange { holder: Id; why: string; quote: string; comes: number; ended?: 'avenged' | 'reconciled' | 'ui'; source: 'play' | 'ui' }
+export interface GrudgeChange { holder: Id; target?: Id; why: string; quote: string; comes: number; ended?: 'avenged' | 'reconciled' | 'ui'; source: 'play' | 'ui' }
 
 /** Where a combat change comes from, highest first: the player's own word or the panel (ui), the Persona, play (an
  *  accepted reply, a combat ruling), and last what the combat analysis filled in where nothing said anything (fill),

@@ -28,11 +28,12 @@ export { VOICE_KINDS, playerVoice } from './runtime/voice';
 export { storyOnly } from './runtime/ooc';
 export { parseLeapTime } from './runtime/leap';
 export { interpretationsFor, baseKey } from './runtime/replay';
-export { membershipView, natureView, type MembershipView, type NatureViewData } from './runtime/views';
+export { membershipView, natureView, playerVisible, identityLinkVisible, identityLinksView, type MembershipView, type NatureViewData, type IdentityLinkViewRow } from './runtime/views';
 
 // history packs and the world
 export { validatePackText, lintPack, normalizeName, GENERIC_ALIASES, type LoadedPack, type LintIssue, type PackValidationResult } from './domain/pack';
-export { packedEntityId, isGenericOrShortAlias, isUnsafePackAlias, SECRET_GUISE_RE, hasSecretGuiseCue, isAliasSecretGuised } from './domain/entity-id';
+export { packedEntityId, isGenericOrShortAlias, isUnsafePackAlias, SECRET_GUISE_RE, hasSecretGuiseCue, isAliasSecretGuised, LINKED_MIND_RE, hasLinkedMindCue, INDEPENDENT_MIND_RE, hasIndependentMindCue } from './domain/entity-id';
+export { identityLinkPairKey, resolveIdentityLinks, mindClusterOf, bodyClusterOf, sameBodyPeers, sameMindPeers, knowsIdentityLink, projectIdentityLinkChanges, type ResolvedIdentityLink, type IdentityLinkEntry } from './domain/identity-links';
 export { cleanAddress, mergeAddress, ADDRESS_USES } from './domain/address';
 export { buildBootstrap } from './domain/schedule';
 export { reduce, type WorldState } from './domain/reducer';
@@ -40,7 +41,7 @@ export { WorldIndex } from './domain/world-query';
 export { aspectReader, aspectWritten, ASPECTS, type Ability, type Aspects, type AspectKey, type SettingLink, type Fighting } from './domain/aspects';
 export { formatTick, fromTick, parseTickLabel, parseDateLabel, parseOriginLabel } from './domain/time';
 export { newId, sha256, deepClone, EngineError, epistemicContextLabel, epistemicRecallTag, type EpistemicMeta } from './domain/util';
-export type { LedgerRecord, OccurrenceChannel, AddressForm, AddressUse, RelationView, RelationStage, PackRelation } from './domain/types';
+export type { LedgerRecord, OccurrenceChannel, AddressForm, AddressUse, RelationView, RelationStage, PackRelation, IdentityLinkMode, IdentityLinkSecrecy, PackIdentityLink, IdentityLinkChange } from './domain/types';
 export type { CanonPack, PackEvent, PackEdge, PackEntity, PackWhen } from './domain/types';
 export type { EventSummary } from './domain/summary';
 

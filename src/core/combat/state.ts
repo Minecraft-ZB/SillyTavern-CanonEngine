@@ -7,6 +7,7 @@ import { factAt } from '../domain/reducer';
 import { eventsOfNow } from '../domain/schedule';
 import { eventTime, normalizeName } from '../domain/pack';
 import { aspectReader, runtimeAbilities } from '../domain/aspects';
+import { mindClusterOf, resolveIdentityLinks, type ResolvedIdentityLink } from '../domain/identity-links';
 
 // what 战斗 reads of an entity: its abilities, its links into the setting, its 对抗倾向 (what an organization or
 // object is in a fight is in the combat index, from 战斗中); what it holds and belongs to are facts (holder, members)
@@ -209,15 +210,21 @@ export function fightNow(state: WorldState): { ongoing: boolean; participants: I
 }
 
 /** Whether `who` knows a node, or a part of an ability: public; their own (linked to them now); named as a knower; or
- *  they saw it used. */
-export function knowsNode(L: LoadedPack, state: WorldState, who: Id, nodeId: Id, part?: AbilityPart | null): boolean {
+ *  they saw it used. Knowledge is shared across `who`'s mind-cluster (same_body ∪ linked_mind), without leaking any
+ *  fighter's own secret abilities to non-knower opponents. */
+export function knowsNode(L: LoadedPack, state: WorldState, who: Id, nodeId: Id, part?: AbilityPart | null, links?: readonly ResolvedIdentityLink[]): boolean {
   const n = combatNodes(L, state).get(nodeId);
   if (!n) return false;
   const vis = (part && n.parts?.find((p) => p.part === part)?.visibility) || n.visibility;
   if (!vis || vis.mode === 'public') return true;
-  if (vis.knower_ids.includes(who)) return true;
-  if (linksOf(L, state, who).some((l) => l.node === nodeId)) return true;
-  return state.combat.witnessed.some((w) => w.node === nodeId && (!w.part || !part || w.part === part) && w.who.includes(who));
+  const activeLinks = links ?? resolveIdentityLinks(L.identityLinks?.values(), state.identityLinks || []);
+  const cluster = mindClusterOf(activeLinks, who);
+  for (const m of cluster) {
+    if (vis.knower_ids.includes(m)) return true;
+    if (linksOf(L, state, m).some((l) => l.node === nodeId)) return true;
+    if (state.combat.witnessed.some((w) => w.node === nodeId && (!w.part || !part || w.part === part) && w.who.includes(m))) return true;
+  }
+  return false;
 }
 
 export interface WalkedNode { node: CombatNode; depth: number; /** whole text (near) or only the gist (further away). */ full: boolean; /** who in the fight reaches it. */ from: Id[]; via: string;

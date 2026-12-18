@@ -35,12 +35,28 @@ export function hostileDue(a: {
   index: WorldIndex; tick: number; playerId: Id;
   /** where the player is (places of the scene) and the organizations they belong to: the dangers linked from them */
   places: Id[]; orgs: Id[];
+  /** People currently physically present in the scene: used to defer grudges whose holder shares a body with someone already present. */
+  present?: Id[];
+  /** Active identity/guise the player is currently acting under (defaults to `playerId`). */
+  activePlayerGuise?: Id;
   dangers: { on: boolean; level: DangerLevel }; seed: string;
 }): HostileDue | null {
   const st = a.index.state;
   if (a.index.pack.combat.none !== null) return null;
   if (fightNow(st).ongoing) return null;
-  const grudge = grudgesNow(st, a.tick).find((g) => g.comes <= a.tick);
+  const activeGuise = a.activePlayerGuise || a.playerId;
+  const presentSet = new Set(a.present || []);
+  const grudge = grudgesNow(st, a.tick, a.index.identityLinksNow()).find((g) => {
+    if (g.comes > a.tick) return false;
+    const targetId = g.target || a.playerId;
+    if (targetId && activeGuise && targetId !== activeGuise && !a.index.knowsIdentityLink(g.holder, activeGuise, targetId)) {
+      return false;
+    }
+    if (a.index.sameBodyPeers(g.holder).some((p) => presentSet.has(p))) {
+      return false;
+    }
+    return true;
+  });
   if (grudge) return { kind: 'grudge', grudge };
   if (!a.dangers.on) return null;
   const day = Math.floor(a.tick / 1440);
@@ -58,7 +74,8 @@ const STOP = 'Bring it after what the player does in this reply, or interrupting
 export function hostileSection(index: WorldIndex, due: HostileDue, player: { name: string; looks: string }): string {
   if (due.kind === 'grudge') {
     const g = due.grudge;
-    return `HOSTILE — REQUIRED (someone with a grudge against the player character comes for them in THIS reply): ${index.entityName(g.holder)} — ${g.why}${g.quote ? ` («${g.quote}»)` : ''}. They come where the player character is, as they can: waiting on the way, at a door, catching up with them in the street; with the others they said they would bring. Keep them in character and as strong as they are. ${STOP}`;
+    const targetNote = g.target && g.target !== index.playerId ? ` (targeting ${index.entityName(g.target)})` : '';
+    return `HOSTILE — REQUIRED (someone with a grudge against the player character comes for them in THIS reply): ${index.entityName(g.holder)}${targetNote} — ${g.why}${g.quote ? ` («${g.quote}»)` : ''}. They come where the player character is, as they can: waiting on the way, at a door, catching up with them in the street; with the others they said they would bring. Keep them in character and as strong as they are. ${STOP}`;
   }
   const n = due.node;
   return `DANGER HERE — REQUIRED (the setting's own danger at ${index.entityName(due.from)} at this hour reaches the player character in THIS reply): ${n.name}: ${n.text} Who comes is the kind of people it says — new people of that sort (describe them), not anyone already known — and they pick the player character for what they see: ${player.name}, ${player.looks}. ${STOP}`;

@@ -18,9 +18,13 @@ const part=/^(focus|channels|(cache|scout|failed|doubt|line)\.[a-f0-9]{64})$/;
 const leaseSeconds=90;
 const liveJobPhases=new Set(['running','pausing','cancelling','paused']);
 const aliasKinds=new Set(['person','organization','place']);
-const aliasConfigKeys=new Set(['version','merges','dismissed']);
+const aliasConfigKeys=new Set(['version','merges','dismissed','identityLinks','rejectedIdentityLinks']);
 const aliasMergeKeys=new Set(['kind','from','to','auto','reason']);
 const aliasDismissKeys=new Set(['kind','a','b','auto','reason']);
+const identityLinkModes=new Set(['same_body','linked_mind']);
+const identityLinkSecrecies=new Set(['secret','restricted','public']);
+const aliasIdentityLinkKeys=new Set(['a','b','mode','secrecy','knowers','note','auto']);
+const aliasRejectedLinkKeys=new Set(['a','b','reason']);
 const unsafeAliasText=/<\s*\/?\s*(?:script|iframe|style)\b|<%|\{\{|\[CANON_ENGINE_TASK|[\r\n\x00-\x1f]/i;
 function hasCredential(raw){
   return /(?:\b(?:sk-|xai-)[a-z0-9_-]{16,}|\b(?:gsk_|ghp_)[a-z0-9_-]{16,}|\bxoxb-[a-z0-9-]{6,}|\bbearer\s+[^\s"]{10,}|"(?:api_?key|secret_id|access_token|authorization|proxy_password|password)"\s*:)/i.test(raw)||
@@ -64,6 +68,39 @@ function validFocusAliases(aliases){
     validAliasStr(d.a,80);
     validAliasStr(d.b,80);
     validAliasMeta(d);
+  }
+  if(aliases.identityLinks!==undefined){
+    requireValue(Array.isArray(aliases.identityLinks)&&aliases.identityLinks.length<=1000);
+    for(const l of aliases.identityLinks){
+      requireValue(l&&typeof l==='object'&&!Array.isArray(l));
+      requireValue(Object.keys(l).every(k=>aliasIdentityLinkKeys.has(k)));
+      validAliasStr(l.a,80);
+      validAliasStr(l.b,80);
+      requireValue(identityLinkModes.has(l.mode));
+      requireValue(identityLinkSecrecies.has(l.secrecy));
+      if(l.knowers!==undefined){
+        requireValue(Array.isArray(l.knowers)&&l.knowers.length<=24);
+        for(const k of l.knowers)validAliasStr(k,80);
+      }
+      if(l.note!==undefined){
+        requireValue(typeof l.note==='string'&&!unsafeAliasText.test(l.note));
+        requireValue(l.note.trim().length<=100);
+      }
+      if(l.auto!==undefined)requireValue(typeof l.auto==='boolean');
+    }
+  }
+  if(aliases.rejectedIdentityLinks!==undefined){
+    requireValue(Array.isArray(aliases.rejectedIdentityLinks)&&aliases.rejectedIdentityLinks.length<=2000);
+    for(const r of aliases.rejectedIdentityLinks){
+      requireValue(r&&typeof r==='object'&&!Array.isArray(r));
+      requireValue(Object.keys(r).every(k=>aliasRejectedLinkKeys.has(k)));
+      validAliasStr(r.a,80);
+      validAliasStr(r.b,80);
+      if(r.reason!==undefined){
+        requireValue(typeof r.reason==='string'&&!unsafeAliasText.test(r.reason));
+        requireValue(r.reason.trim().length<=100);
+      }
+    }
   }
   const raw=JSON.stringify(aliases);
   requireValue(Buffer.byteLength(raw)<=512*1024,'size',413);

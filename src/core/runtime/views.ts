@@ -1,6 +1,7 @@
 // What the timeline window's 组织成员 and 常态 views show, worked out from a world index and the story time. The engine
 // calls these for the game in play; anything else holding a world (a pack's canon replayed to a time) calls them too.
-import type { AddressForm, Id, MindProfile, NatureVersion, Occurrence, RelationView } from '../domain/types';
+import type { AddressForm, Id, IdentityLinkMode, IdentityLinkSecrecy, MindProfile, NatureVersion, Occurrence, RelationView } from '../domain/types';
+import type { ResolvedIdentityLink } from '../domain/identity-links';
 import type { WorldIndex } from '../domain/world-query';
 import { aspectReader, aspectWritten } from '../domain/aspects';
 import { factAt } from '../domain/reducer';
@@ -9,6 +10,7 @@ import { agoLabel, formatTick } from '../domain/time';
 import { memberships } from './integration';
 import { pairKey } from '../domain/pack';
 import { SCENE_GAP } from '../domain/names';
+import { canonicalEntityId } from './canonical-entities';
 import { playerIdentityId, playerIdentitySource } from './player-identity';
 import { redactDiagnostic } from './diagnostics';
 
@@ -31,10 +33,117 @@ export interface NatureViewData {
   hidden: number;
 }
 
-function playerVisible(visibility: { mode: string; knower_ids: Id[] } | undefined, player?: Id | null): boolean {
+function normalizeViewerId(idx: WorldIndex, id: Id): Id {
+  return playerIdentityId(idx, canonicalEntityId(idx, id));
+}
+
+function playerIdSet(idx: WorldIndex, player?: Id | null): Set<Id> {
+  const out = new Set<Id>();
+  for (const raw of [player ?? idx.playerId, playerIdentitySource(idx)]) {
+    if (!raw) continue;
+    out.add(raw);
+    const canon = canonicalEntityId(idx, raw);
+    out.add(canon);
+    out.add(playerIdentityId(idx, canon));
+  }
+  return out;
+}
+
+/**
+ * True when an occurrence/record visibility is visible to the player without spoilers:
+ * `public`, OR `restricted`/`secret` whose canonicalized/projected `knower_ids` intersects the player identity set
+ * (including bound `playerIdentitySource`).
+ */
+export function playerVisible(
+  idx: WorldIndex,
+  visibility: { mode: string; knower_ids: Id[] } | undefined,
+  player?: Id | null,
+): boolean {
   if (!visibility) return false;
   if (visibility.mode === 'public') return true;
-  return visibility.mode === 'restricted' && !!player && visibility.knower_ids.includes(player);
+  if (visibility.mode !== 'restricted' && visibility.mode !== 'secret') return false;
+  const pset = playerIdSet(idx, player);
+  if (!pset.size) return false;
+  return (visibility.knower_ids || []).some((k) => pset.has(k) || pset.has(canonicalEntityId(idx, k)) || pset.has(normalizeViewerId(idx, k)));
+}
+
+/**
+ * True when an identity link is visible in the UI for the given `spoilers` flag and `player`:
+ * `spoilers` on, `public`, player (or player's mind-cluster) is an endpoint, or player (or player's mind-cluster) is in `knowerIds`.
+ */
+export function identityLinkVisible(
+  idx: WorldIndex,
+  link: ResolvedIdentityLink,
+  spoilers: boolean,
+  player?: Id | null,
+): boolean {
+  if (spoilers || link.secrecy === 'public') return true;
+  const pset = playerIdSet(idx, player);
+  if (!pset.size) return false;
+  const mindSet = new Set<Id>(pset);
+  for (const pid of pset) {
+    for (const m of idx.mindClusterOf(pid)) {
+      mindSet.add(m);
+      mindSet.add(normalizeViewerId(idx, m));
+    }
+  }
+  const has = (id: Id) => mindSet.has(id) || mindSet.has(canonicalEntityId(idx, id)) || mindSet.has(normalizeViewerId(idx, id));
+  if (has(link.a) || has(link.b)) return true;
+  return link.knowerIds.some(has);
+}
+
+export interface IdentityLinkViewRow {
+  a: Id;
+  b: Id;
+  aName: string;
+  bName: string;
+  mode: IdentityLinkMode;
+  secrecy: IdentityLinkSecrecy;
+  knowerIds: Id[];
+  knowerNames: string[];
+  knowerRedacted: boolean;
+  note?: string;
+  source: ResolvedIdentityLink['source'];
+  player?: boolean;
+}
+
+/**
+ * Spoiler-safe view of active identity links. Deliberately omits any `hidden` count so blind players
+ * never receive meta-spoiler hints that concealed identity links exist.
+ */
+export function identityLinksView(idx: WorldIndex, spoilers: boolean, player?: Id | null): IdentityLinkViewRow[] {
+  const pset = playerIdSet(idx, player);
+  const mindSet = new Set<Id>(pset);
+  for (const pid of pset) {
+    for (const m of idx.mindClusterOf(pid)) {
+      mindSet.add(m);
+      mindSet.add(normalizeViewerId(idx, m));
+    }
+  }
+  const inPlayerMind = (id: Id) => mindSet.has(id) || mindSet.has(canonicalEntityId(idx, id)) || mindSet.has(normalizeViewerId(idx, id));
+  const out: IdentityLinkViewRow[] = [];
+  for (const l of idx.identityLinksNow()) {
+    if (!identityLinkVisible(idx, l, spoilers, player)) continue;
+    const isPlayer = inPlayerMind(l.a) || inPlayerMind(l.b);
+    const exposeAllKnowers = spoilers || l.secrecy === 'public';
+    const knowerIds = exposeAllKnowers ? [...l.knowerIds] : l.knowerIds.filter(inPlayerMind);
+    const knowerRedacted = !exposeAllKnowers && knowerIds.length < l.knowerIds.length;
+    out.push({
+      a: l.a,
+      b: l.b,
+      aName: idx.entityName(l.a),
+      bName: idx.entityName(l.b),
+      mode: l.mode,
+      secrecy: l.secrecy,
+      knowerIds,
+      knowerNames: knowerIds.map((k) => idx.entityName(k)),
+      knowerRedacted,
+      ...(l.note ? { note: l.note } : {}),
+      source: l.source,
+      ...(isPlayer ? { player: true } : {}),
+    });
+  }
+  return out;
 }
 
 // Build only from the current replay. Book prose can describe future events;
@@ -48,7 +157,7 @@ function directory(idx: WorldIndex, spoilers: boolean, player = idx.playerId) {
   const safe = (text: string) => !/[<>{}`]/.test(text) && redactDiagnostic(text) === text ? text.trim() : undefined;
   for (const o of s.occurrences.values()) {
     const record = s.recordById.get(o.recordId);
-    if (!playerVisible(record?.visibility, player) || !playerVisible(o.visibility, player) || !['gm','player'].includes(o.origin)) {
+    if (!playerVisible(idx, record?.visibility, player) || !playerVisible(idx, o.visibility, player) || !['gm','player'].includes(o.origin)) {
       privateCommits.add(o.commitId);
       continue;
     }
@@ -70,7 +179,7 @@ function directory(idx: WorldIndex, spoilers: boolean, player = idx.playerId) {
   }
   for (const e of s.runtimeEntities.values()) {
     const r = s.recordById.get(e.recordId);
-    if (playerVisible(r?.visibility, player) && privateCommits.has(r!.commitId)) addMentions(e);
+    if (playerVisible(idx, r?.visibility, player) && privateCommits.has(r!.commitId)) addMentions(e);
   }
   // A visible scene can name a faction without using it as an actor.
   for (const e of pack.entities.values()) if (e.kind === 'organization') addMentions(e);
@@ -78,7 +187,7 @@ function directory(idx: WorldIndex, spoilers: boolean, player = idx.playerId) {
     const live = s.runtimeEntities.get(id);
     if (live) {
       const record = s.recordById.get(live.recordId);
-      return playerVisible(record?.visibility, player) && (record!.kind === 'persona_seed' ||
+      return playerVisible(idx, record?.visibility, player) && (record!.kind === 'persona_seed' ||
         !privateCommits.has(record!.commitId) || appearances.has(id));
     }
     const e = pack.entities.get(id);
@@ -108,7 +217,7 @@ export function membershipView(idx: WorldIndex, tick: number, origin: Origin, sp
   const roster = directory(idx, spoilers);
   const members = memberships(idx, tick);
   const player = idx.playerId;
-  const visible = (record?: Id) => !record || playerVisible(s.recordById.get(record)?.visibility, player);
+  const visible = (record?: Id) => !record || playerVisible(idx, s.recordById.get(record)?.visibility, player);
   const str = (id: Id, p: string) => { const f = factAt(s, id, p, { tick }); return f.known && visible(f.supportRecordId) && typeof f.value === 'string' ? f.value : null; };
   const orgs = [...new Set([...pack.entities.values()].filter((e) => e.kind === 'organization').map((e) => e.id).concat([...s.runtimeEntities.values()].filter((e) => e.kind === 'organization').map((e) => e.id)))];
   const now = orgs.filter(roster.allowed).map((id) => {

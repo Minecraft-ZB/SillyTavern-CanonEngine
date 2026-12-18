@@ -1,6 +1,6 @@
 // Pack loading: JSON Schema validation, semantic lint, immutable Graph A with indexes.
 import * as V from '../generated/validators.js';
-import type { CanonPack, Condition, Effect, Fact, FactValue, Id, PackEvent, PackPredicate, PackRelation } from './types';
+import type { CanonPack, Condition, Effect, Fact, FactValue, Id, PackEvent, PackIdentityLink, PackPredicate, PackRelation } from './types';
 import { EXACT_PRECISIONS } from './types';
 import { applyChange, effectTarget, effectToDelta } from './delta';
 import { toTick, whenToStoryTime } from './time';
@@ -39,6 +39,9 @@ export interface LoadedPack {
   relations: Map<string, PackRelation>;
   relationsOf: Map<Id, string[]>;
   relationsAt: Map<Id, string[]>;
+  /** The pack's identity links (same_body / linked_mind) by pair (pairKey) and by person. */
+  identityLinks: Map<string, PackIdentityLink>;
+  identityLinksOf: Map<Id, string[]>;
   /** 战斗: the combat graph (combat/graph.ts). */
   combat: CombatIndex;
   warnings: LintIssue[];
@@ -517,8 +520,75 @@ export function lintPack(input: CanonPack): { errors: LintIssue[]; warnings: Lin
   lintFrames(pack, entities, err, warn);
   lintAspects(pack, err, warn);
   lintRelations(pack, err, warn);
+  lintIdentityLinks(pack, sources, entities, err, warn);
   lintCombat(pack, err, warn);
   return { errors: dedupeIssues(errors), warnings: dedupeIssues(warnings) };
+}
+
+/** Identity links: two distinct person entities, unique pair, valid knowers/sources, no same_body vs linked_mind contradiction. */
+function lintIdentityLinks(
+  pack: CanonPack,
+  sources: Map<string, CanonPack['sources'][number]>,
+  entities: Map<string, CanonPack['entities'][number]>,
+  err: (p: string, m: string) => void,
+  warn: (p: string, m: string) => void,
+) {
+  const seen = new Set<string>();
+  const parent = new Map<Id, Id>();
+  const find = (x: Id): Id => {
+    let cur = x;
+    while (parent.has(cur) && parent.get(cur) !== cur) cur = parent.get(cur)!;
+    return cur;
+  };
+  const union = (x: Id, y: Id) => {
+    const rx = find(x), ry = find(y);
+    if (rx !== ry) parent.set(rx, ry);
+  };
+  const validLinkedMind: { idx: number; a: Id; b: Id }[] = [];
+
+  (pack.identity_links || []).forEach((l, i) => {
+    const at = `/identity_links/${i}`;
+    const [a, b] = l.people;
+    let endpointsOk = true;
+    for (const [j, id] of l.people.entries()) {
+      const ent = entities.get(id);
+      if (!ent) { err(`${at}/people/${j}`, `unknown entity "${id}"`); endpointsOk = false; }
+      else if (ent.kind !== 'person') { err(`${at}/people/${j}`, `"${id}" is a ${ent.kind}: identity_links must connect two person entities`); endpointsOk = false; }
+    }
+    if (a === b) { err(`${at}/people`, `identity link cannot link "${a}" to itself`); endpointsOk = false; }
+    if (endpointsOk) {
+      const k = pairKey(a, b);
+      if (seen.has(k)) err(`${at}/people`, `duplicate identity_link for ${a} and ${b}: one entry per pair`);
+      else {
+        seen.add(k);
+        if (l.mode === 'same_body') union(a, b);
+        else validLinkedMind.push({ idx: i, a, b });
+      }
+    }
+    if (l.source_refs) {
+      l.source_refs.forEach((r, j) => {
+        if (!sources.has(r)) err(`${at}/source_refs/${j}`, `unknown source "${r}"`);
+      });
+    }
+    l.knower_ids.forEach((k, j) => {
+      const ent = entities.get(k);
+      if (!ent) err(`${at}/knower_ids/${j}`, `unknown entity "${k}"`);
+      else if (k === a || k === b) warn(`${at}/knower_ids/${j}`, `"${k}" is one of the linked identities and inherently knows the link`);
+      else if (ent.kind !== 'person') warn(`${at}/knower_ids/${j}`, `"${k}" is a ${ent.kind}: knower_ids normally lists person entities`);
+    });
+    if (l.secrecy === 'public' && l.knower_ids.length) {
+      warn(`${at}/knower_ids`, 'public identity_link ignores knower_ids; leave knower_ids empty');
+    }
+    if (l.secrecy === 'restricted' && !l.knower_ids.length) {
+      warn(`${at}/secrecy`, 'restricted identity_link has no knower_ids; use "secret" or list knowers');
+    }
+  });
+
+  for (const { idx, a, b } of validLinkedMind) {
+    if (find(a) === find(b)) {
+      err(`/identity_links/${idx}/mode`, `linked_mind between "${a}" and "${b}" contradicts an existing same_body chain connecting them`);
+    }
+  }
 }
 
 /** Relations: two people of the pack, one entry per pair, stages at known events in story order, each side one of
@@ -639,6 +709,19 @@ function buildLoaded(pack: CanonPack, warnings: LintIssue[]): LoadedPack {
     e.outcomes.forEach(normFact);
     e.canonical_effects.forEach((ef) => { if (ef.op === 'set') normFact(ef.fact); else if (ef.op !== 'unset') normFact(ef); });
   });
+  if (normalized.identity_links?.length) {
+    normalized.identity_links = normalized.identity_links
+      .map((l) => {
+        const people: [Id, Id] = l.people[0] < l.people[1] ? [l.people[0], l.people[1]] : [l.people[1], l.people[0]];
+        return {
+          ...l,
+          people,
+          knower_ids: [...new Set(l.knower_ids)].sort(),
+          ...(l.source_refs ? { source_refs: [...new Set(l.source_refs)].sort() } : {}),
+        };
+      })
+      .sort((x, y) => pairKey(x.people[0], x.people[1]).localeCompare(pairKey(y.people[0], y.people[1])));
+  }
   return {
     pack,
     hash: hashObject(normalized),
@@ -655,9 +738,21 @@ function buildLoaded(pack: CanonPack, warnings: LintIssue[]): LoadedPack {
     coverage: { start: toTick(pack.coverage.start), end: toTick(pack.coverage.end) },
     frames: indexFrames(pack),
     ...indexRelations(pack),
+    ...indexIdentityLinks(pack),
     combat: indexCombat(pack),
     warnings,
   };
+}
+
+function indexIdentityLinks(pack: CanonPack): Pick<LoadedPack, 'identityLinks' | 'identityLinksOf'> {
+  const identityLinks = new Map<string, PackIdentityLink>();
+  const identityLinksOf = new Map<Id, string[]>();
+  for (const l of pack.identity_links || []) {
+    const k = pairKey(l.people[0], l.people[1]);
+    identityLinks.set(k, l);
+    for (const id of l.people) identityLinksOf.set(id, [...(identityLinksOf.get(id) || []), k]);
+  }
+  return { identityLinks, identityLinksOf };
 }
 
 function indexRelations(pack: CanonPack): Pick<LoadedPack, 'relations' | 'relationsOf' | 'relationsAt'> {

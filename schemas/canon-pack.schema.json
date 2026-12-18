@@ -178,6 +178,13 @@
         "$ref": "#/$defs/relation"
       }
     },
+    "identity_links": {
+      "description": "Two separate person entities sharing one mind (same_body: mutually exclusive physical presence; linked_mind: simultaneous bodies allowed). Kept as distinct nodes so secrecy and non-knower isolation hold.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/identity_link"
+      }
+    },
     "combat": {
       "description": "战斗: what confrontations are judged by. Either none (the reason the story has no fighting worth judging) or basis (what the world runs on by default) with the setting: nodes that belong to no one entity, and links between nodes. What an entity has or is, is written on it (aspects).",
       "type": "object",
@@ -1827,6 +1834,60 @@
       "required": [
         "gist",
         "text"
+      ],
+      "additionalProperties": false
+    },
+    "identity_link": {
+      "type": "object",
+      "properties": {
+        "people": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "same_body",
+            "linked_mind"
+          ]
+        },
+        "secrecy": {
+          "type": "string",
+          "enum": [
+            "secret",
+            "restricted",
+            "public"
+          ]
+        },
+        "knower_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "uniqueItems": true
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "source_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "people",
+        "mode",
+        "secrecy",
+        "knower_ids"
       ],
       "additionalProperties": false
     }

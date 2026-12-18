@@ -433,6 +433,13 @@ describe('M14 epistemic channels & knowledge boundaries', () => {
       origin: 'gm', visibility: { mode: 'restricted', knower_ids: ['tomas'] },
       channel: 'direct_message', anonymous: true,
     };
+    const anonPlayerSolo: Occurrence = {
+      occurrenceId: 'occ_anon_player_solo', title: '玩家匿名留言', account: '博士匿名留下密信，暂无他人知晓。',
+      actors: [playerId], affected: [], locations: ['harbor'],
+      time: { lo: T(1, 9, 19), hi: T(1, 9, 19), precision: 'minute' }, outcome: [], causes: [], refPhrases: [],
+      origin: 'player', visibility: { mode: 'restricted', knower_ids: [playerId] },
+      channel: 'direct_message', anonymous: true,
+    };
     const plain: Occurrence = {
       occurrenceId: 'occ_plain', title: '港口散步', account: '两人在码头散步。',
       actors: ['mira', playerId], affected: [], locations: ['harbor'],
@@ -446,7 +453,8 @@ describe('M14 epistemic channels & knowledge boundaries', () => {
       makeRecord(3, { occurrences: [rumor] }),
       makeRecord(4, { occurrences: [anonDm], visibility: anonDm.visibility }),
       makeRecord(5, { occurrences: [anonSoloKnower], visibility: anonSoloKnower.visibility }),
-      makeRecord(6, { occurrences: [plain] }),
+      makeRecord(6, { occurrences: [anonPlayerSolo], visibility: anonPlayerSolo.visibility }),
+      makeRecord(7, { occurrences: [plain] }),
     ]);
 
     // Non-spoiler currentGraph hides anonymous sender (Tomas) in both refs and detail knowers
@@ -454,7 +462,7 @@ describe('M14 epistemic channels & knowledge boundaries', () => {
     const dmNode = g.nodes.find((n) => n.id === 'occ_dm')!;
     const rumorNode = g.nodes.find((n) => n.id === 'occ_rumor')!;
     const anonDmNode = g.nodes.find((n) => n.id === 'occ_anon_dm')!;
-    const anonSoloNode = g.nodes.find((n) => n.id === 'occ_anon_solo')!;
+    const anonPlayerSoloNode = g.nodes.find((n) => n.id === 'occ_anon_player_solo')!;
     const plainNode = g.nodes.find((n) => n.id === 'occ_plain')!;
 
     expect(dmNode.epistemicBadges).toEqual(['私聊', '限知']);
@@ -469,16 +477,20 @@ describe('M14 epistemic channels & knowledge boundaries', () => {
     expect(anonDmNode.refs?.map((r) => r.name)).toEqual(expect.arrayContaining(['Harbor', '博士']));
     expect(anonDmNode.detail?.join('\n')).not.toContain('Tomas');
     expect(anonDmNode.detail).toContain('知情范围：限知（博士）');
-    // When filtering out anonymous sender leaves zero names, bare 知情范围：限知 is shown with no name
-    expect(anonSoloNode.refs?.map((r) => r.name)).not.toContain('Tomas');
-    expect(anonSoloNode.detail).toContain('知情范围：限知');
-    expect(anonSoloNode.detail?.join('\n')).not.toContain('Tomas');
+    // NPC-only restricted occurrence (player not in knower_ids) is strictly hidden under spoilers=false
+    expect(g.nodes.find((n) => n.id === 'occ_anon_solo')).toBeUndefined();
+    // When filtering out anonymous sender on a player-visible occurrence leaves zero names, bare 知情范围：限知 is shown
+    expect(anonPlayerSoloNode.refs?.map((r) => r.name)).not.toContain('博士');
+    expect(anonPlayerSoloNode.detail).toContain('知情范围：限知');
+    expect(anonPlayerSoloNode.detail?.join('\n')).not.toContain('博士');
 
-    // Under spoilers=true: Tomas is revealed in both refs and detail knowers
+    // Under spoilers=true: Tomas & NPC-only restricted occurrence are revealed in both refs and detail knowers
     const gSpoil = currentGraph(pack, state, null, true);
     const anonDmSpoil = gSpoil.nodes.find((n) => n.id === 'occ_anon_dm')!;
+    const anonSoloSpoil = gSpoil.nodes.find((n) => n.id === 'occ_anon_solo')!;
     expect(anonDmSpoil.refs?.map((r) => r.name)).toContain('Tomas');
     expect(anonDmSpoil.detail).toContain('知情范围：限知（Tomas、博士）');
+    expect(anonSoloSpoil.detail).toContain('知情范围：限知（Tomas）');
 
     // Ordinary in_person + public event has zero extra badges or lines
     expect(plainNode.epistemicBadges).toBeUndefined();

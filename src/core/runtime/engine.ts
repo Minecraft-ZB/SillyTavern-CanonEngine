@@ -17,7 +17,7 @@ import { ledgerContext } from './card-bridge';
 import { loreFor, type LoreBackground, type LoreEntry } from './lore';
 import type { Persona } from './host';
 import { latestPanel, recordPanelRelations, relationshipMap, type RelationshipScope } from './relationship-map';
-import type { AddressForm, Condition, FactDelta, FactValue, Id, LedgerRecord, MindProfile, NameBinding, NatureVersion, PackPredicate, StoryTime, Until } from '../domain/types';
+import type { AddressForm, Condition, FactDelta, FactValue, Id, IdentityLinkChange, IdentityLinkMode, IdentityLinkSecrecy, LedgerRecord, MindProfile, NameBinding, NatureVersion, Occurrence, PackPredicate, StoryTime, Until } from '../domain/types';
 import { NAMED_KINDS, bindingFrom, describes } from '../domain/names';
 import { loadPinnedPack, validatePack, validatePackText, type LoadedPack, type LintIssue } from '../domain/pack';
 import { normalizeName, valuesEqual } from '../domain/pack';
@@ -40,7 +40,7 @@ import { askEnds, needsUntil, readUntil, withUntil, type EndAsk } from './ends';
 import { checkLeapPlan, leapBatches, leapChapters, mergeLeapPlans, leapEventInput, leapEvents, leapNotes, leapProblem, leapRecord, leapSection, leapText, parseLeap, LEAP_VOICE, type CheckedLeapPlan, type LeapPlanOut } from './leap';
 import { CONTINUE_INSTRUCTION, EVAL_ORDER_NOTE, EVAL_SIDE_NOTE, EVAL_FRAMES_NOTE, EVAL_GROUPS_NOTE, EVAL_CHANCE_NOTE, EVAL_LEAP_NOTE, EXTRACT_GROUPS_NOTE, HARD_LAST_RESORT_INSTRUCTION, PROMPTS, REPAIR_INSTRUCTION, replyLengthNote } from './prompts';
 import { baseKey, earliestChange, fingerprintPrefix, interpretationsFor, replay, sameBasis, scopeOf, stateHash, type ReplayResult } from './replay';
-import { buildPacket, DELIBERATION_TEXT, MIND_FIELDS, MIND_PLAN_MAX, mindPeople, mindsSection, retrieve, sceneFrameOf, type ClaimInput, type MindOut, type RefInput, type Retrieval } from './context';
+import { buildPacket, DELIBERATION_TEXT, MIND_FIELDS, MIND_PLAN_MAX, mindsSection, retrieve, sceneFrameOf, type ClaimInput, type MindOut, type RefInput, type Retrieval } from './context';
 import { MAIN_FRAME, conversionText, frameName, localTime } from '../domain/frames';
 import { matchScope, namingRecord, runGate, toStoryTime, type EvalOutput, type GateInput, type GateResult } from './gate';
 import { checkTimeEvidence, evidenceLine, settleSceneEnd } from './scenetime';
@@ -58,17 +58,73 @@ import { DEFAULT_PLAYER_VOICE, playerVoice, voiceAllows, voiceInput, voiceTurnNo
 import { ENGINE_RELEASE, STORAGE_VERSION } from './types';
 import { oocNote, splitOoc } from './ooc';
 import { memoKey, PackMemo } from './memo';
-import { membershipView, namesView, natureView, relationsView, type MembershipView, type NamesViewData, type NatureViewData, type RelationsViewData } from './views';
+import { membershipView, namesView, natureView, playerVisible, relationsView, type MembershipView, type NamesViewData, type NatureViewData, type RelationsViewData } from './views';
 
 /** A Persona read before this release lacks what the profile has since (1.47.0: the player character's abilities,
  *  in the same aspects as anyone's; 1.48.0: a power with its uses): the 身份 page offers to read it again. */
 const PROFILE_READ_SINCE = '1.48.0';
 const olderRelease = (a: string, b: string) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); return false; };
 
-// what the planner of people's moves reads of them besides 思考方式 (mindPeople): 常态
-const READ_PEOPLE = aspectReader(['nature'] as const);
+// what the planner of people's moves reads of them: 常态 and 思考方式 (for cluster inheritance in planMinds)
+const READ_PEOPLE = aspectReader(['nature', 'mind'] as const);
 // what the 身份 page shows of the player character as a person of the world: 常态, abilities, links into the setting
 const READ_PLAYER = aspectReader(['nature', 'abilities', 'setting'] as const);
+
+/** Group mind-planning candidates by mind-cluster BEFORE slicing to MIND_PLAN_MAX (1 slot per cluster, skip player cluster,
+ *  pick best active representative, and inherit MindProfile across the cluster when the representative lacks one). */
+export function selectMindPlanTargets(
+  index: WorldIndex,
+  retrieval: Retrieval,
+  named: ReadonlySet<Id>,
+): { id: Id; mind: MindProfile; cluster: Id[] }[] {
+  const inScene = (id: Id) => !!retrieval.entities.get(id)?.has('scene');
+  const activeCandidates = uniq([
+    ...[...retrieval.entities.entries()]
+      .filter(([id, tags]) => (tags.has('scene') || named.has(id)) && index.entityKind(id) === 'person')
+      .map(([id]) => id),
+    ...[...named].filter((id) => index.entityExists(id) && index.entityKind(id) === 'person'),
+  ]);
+  const delibRank = (m: MindProfile | null | undefined) => (m?.deliberation === 'habitual' ? 2 : m?.deliberation === 'situational' ? 1 : 0);
+  const playerCluster = new Set<Id>(index.playerId ? index.mindClusterOf(index.playerId) : []);
+
+  const clusters = new Map<string, { members: Id[]; active: Id[] }>();
+  for (const id of activeCandidates) {
+    const cluster = index.mindClusterOf(id);
+    if (index.playerId && (cluster.includes(index.playerId) || cluster.some((m) => playerCluster.has(m)))) continue;
+    const key = cluster.join('|');
+    const entry = clusters.get(key) || { members: cluster, active: [] };
+    if (!entry.active.includes(id)) entry.active.push(id);
+    clusters.set(key, entry);
+  }
+
+  const selected: { id: Id; mind: MindProfile; cluster: Id[]; namedHit: boolean }[] = [];
+  for (const { members, active } of clusters.values()) {
+    const repScore = (id: Id) => {
+      const sc = inScene(id) ? 1 : 0;
+      const nm = named.has(id) ? 1 : 0;
+      const mr = delibRank(READ_PEOPLE(index, id).mind);
+      return (sc && nm ? 30 : sc ? 20 : nm ? 10 : 0) + mr;
+    };
+    const repId = [...active].sort((a, b) => repScore(b) - repScore(a) || a.localeCompare(b))[0];
+    if (!repId) continue;
+    let mind = READ_PEOPLE(index, repId).mind;
+    if (!mind) {
+      const donors = members
+        .map((m) => ({ m, mind: READ_PEOPLE(index, m).mind }))
+        .filter((x): x is { m: Id; mind: MindProfile } => !!x.mind)
+        .sort((a, b) => delibRank(b.mind) - delibRank(a.mind) || a.m.localeCompare(b.m));
+      mind = donors[0]?.mind;
+    }
+    if (!mind || mind.deliberation === 'rarely') continue;
+    const namedHit = active.some((id) => named.has(id));
+    selected.push({ id: repId, mind, cluster: members, namedHit });
+  }
+
+  return selected
+    .sort((a, b) => Number(b.namedHit) - Number(a.namedHit) || Number(b.mind.deliberation === 'habitual') - Number(a.mind.deliberation === 'habitual'))
+    .slice(0, MIND_PLAN_MAX)
+    .map(({ id, mind, cluster }) => ({ id, mind, cluster }));
+}
 
 export interface EngineSettings {
   /** Copilot: the player's own instructions for it ('' = the default text). */
@@ -469,8 +525,10 @@ export class CanonEngine {
     const ids = index.entityExists(nameOrId) ? [nameOrId] : index.whoIs(nameOrId);
     if (ids.length !== 1) return undefined;
     const id = ids[0];
-    const alive = factAt(index.state, id, 'alive', { tick });
-    if (alive.known && alive.value === false) return '已死亡';
+    for (const bodyId of index.bodyClusterOf(id)) {
+      const alive = factAt(index.state, bodyId, 'alive', { tick });
+      if (alive.known && alive.value === false) return '已死亡';
+    }
     const st = factAt(index.state, id, 'status', { tick });
     return st.known ? unavailableStatusReason(st.value) : undefined;
   }
@@ -1449,18 +1507,39 @@ export class CanonEngine {
   private async planMinds(index: WorldIndex, retrieval: Retrieval, context: () => string, userEntry: SourceEntry, prevGm: SourceEntry | null, playerName: string, involved: Id[], signal: AbortSignal, operationId: string): Promise<string> {
     const userText = this.ooc(userEntry.text).story;
     const named = new Set([...index.scanEntities(userText).map((m) => m.id), ...involved]);
-    const people = mindPeople(index, retrieval)
-      .filter((p) => p.mind.deliberation !== 'rarely' && (retrieval.entities.get(p.id)?.has('scene') || named.has(p.id)))
-      .sort((a, b) => Number(named.has(b.id)) - Number(named.has(a.id)) || Number(b.mind.deliberation === 'habitual') - Number(a.mind.deliberation === 'habitual'))
-      .slice(0, MIND_PLAN_MAX);
+    const people = selectMindPlanTargets(index, retrieval, named);
     if (!people.length) return '';
+    const allLinks = index.identityLinksNow();
+    const inScene = (id: Id) => !!retrieval.entities.get(id)?.has('scene');
     try {
       const out = await this.withTimeout(callStructured<MindOut>(this.host.model, 'mind', analysisPrompt(this.host.promptPolicy?.(),'mind'), {
-        people: people.map(({ id, mind }) => {
+        people: people.map(({ id, mind, cluster }) => {
           const n = READ_PEOPLE(index, id).nature?.version;
-          return { id, name: index.entityName(id), description: index.pack.entities.get(id)?.static_description || '',
+          const repBody = new Set(index.bodyClusterOf(id));
+          const otherIdentities = cluster.filter((m) => m !== id).map((m) => {
+            const direct = allLinks.find((l) => (l.a === id && l.b === m) || (l.a === m && l.b === id));
+            const mode = direct ? direct.mode : (repBody.has(m) ? 'same_body' : 'linked_mind');
+            const secrecy = direct ? direct.secrecy : 'secret';
+            const on = READ_PEOPLE(index, m).nature?.version;
+            const desc = index.pack.entities.get(m)?.static_description || index.state.runtimeEntities.get(m)?.description || '';
+            return {
+              id: m,
+              name: index.entityName(m),
+              mode,
+              in_scene: inScene(m) || named.has(m),
+              secrecy,
+              ...(desc ? { description: desc.slice(0, 300) } : {}),
+              ...(on ? { nature: [on.habits, on.uses, on.limits].filter(Boolean).join(' ') } : {}),
+            };
+          });
+          return {
+            id,
+            name: index.entityName(id),
+            description: index.pack.entities.get(id)?.static_description || index.state.runtimeEntities.get(id)?.description || '',
             mind: { deliberation: DELIBERATION_TEXT[mind.deliberation], sharpness: mind.sharpness, ...Object.fromEntries(MIND_FIELDS.filter(([k]) => mind[k]?.trim()).map(([k, label]) => [label, mind[k]!.trim()])) },
-            ...(n ? { nature: [n.habits, n.uses, n.limits].filter(Boolean).join(' ') } : {}) };
+            ...(n ? { nature: [n.habits, n.uses, n.limits].filter(Boolean).join(' ') } : {}),
+            ...(otherIdentities.length ? { other_identities: otherIdentities } : {}),
+          };
         }),
         context: context(),
         last_reply: prevGm ? prevGm.text.slice(-3000) : '',
@@ -1755,7 +1834,18 @@ export class CanonEngine {
       due_hard: due.map((h) => ({ event_id: h.event.id, required_description: h.event.required_description, outcomes: h.event.outcomes, earliest: h.event.when.earliest, latest: h.event.when.latest })),
       plan_steps: [...(a.plan?.steps || []).filter((s) => s.status !== 'invalidated').map((s) => ({ step_id: s.step_id, action: s.action, actors: s.actors })),
         ...orderSteps, ...sideSteps],
-      registry: this.registry(index, a.text + ' ' + (a.userEntry?.text || ''), [...retrieval.entities.keys(), ...a.sceneSeeds, ...(prof ? [prof.profile.playerId] : []), ...(a.offered?.actors || []), ...fightNow(index.state).participants, ...grudgesNow(index.state).map((g) => g.holder), ...dangerSources(index.pack).filter((x) => index.entityKind(x) === 'place')], { notes: true }),
+      registry: (() => {
+        const seedIds = uniq([
+          ...retrieval.entities.keys(),
+          ...a.sceneSeeds,
+          ...(prof ? [prof.profile.playerId] : []),
+          ...(a.offered?.actors || []),
+          ...fightNow(index.state).participants,
+          ...grudgesNow(index.state, tick, index.identityLinksNow()).flatMap((g) => (g.target ? [g.holder, g.target] : [g.holder])),
+        ]);
+        const linkedPeers = seedIds.flatMap((id) => index.sameMindPeers(id));
+        return this.registry(index, a.text + ' ' + (a.userEntry?.text || ''), [...seedIds, ...linkedPeers, ...dangerSources(index.pack).filter((x) => index.entityKind(x) === 'place')], { notes: true });
+      })(),
       reeval_reasons: a.reevalReasons || [],
       player_entity: prof ? { id: prof.profile.playerId, name: prof.profile.personaName } : null,
       grudges_now: grudgesForReview(index),
@@ -2224,6 +2314,7 @@ export class CanonEngine {
           index: rIndex, tick: jumpTo ?? cp, playerId: prof.profile.playerId,
           places: (Array.isArray(userInterp?.sceneGroups) ? userInterp!.sceneEntities : prevGmInterp?.places?.length ? prevGmInterp.places : horaeSceneIds).filter((x) => rIndex.entityExists(x) && rIndex.entityKind(x) === 'place'),
           orgs: playerOrgs(rIndex, prof.profile, cp).filter(isIn).map((o) => o.id),
+          present: uniq([...(prevGmInterp?.present || []), ...(userInterp?.sceneEntities || []).filter((id) => rIndex.entityExists(id) && rIndex.entityKind(id) === 'person')]),
           dangers: { on: this.settings.dangers !== false, level: this.settings.dangerLevel || 'medium' }, seed: c.sessionId,
         }) : null;
         (packetArgs as { hostile?: string }).hostile = hostile ? hostileSection(rIndex, hostile, { name: prof!.profile.personaName || rIndex.entityName(prof!.profile.playerId), looks: [prof!.profile.publicIdentity, prof!.profile.summary].filter(Boolean).join('; ').slice(0, 400) }) : undefined;
@@ -3644,13 +3735,14 @@ export class CanonEngine {
   // ---------------------------------------------------------------------------------------------
   // Pack update (explicit, reviewed)
 
-  diffPack(newText: string): { ok: boolean; errors: LintIssue[]; changed: string[]; deleted: string[]; added: string[]; hardChanged: string[] } {
+  diffPack(newText: string): { ok: boolean; errors: LintIssue[]; changed: string[]; deleted: string[]; added: string[]; hardChanged: string[]; identityLinksChanged?: { added: string[]; removed: string[]; modified: string[] } } {
     const c = this.campaign();
     const r = validatePackText(newText);
     if (!r.ok || !r.loaded || !c) return { ok: false, errors: r.errors, changed: [], deleted: [], added: [], hardChanged: [] };
     // an old pack this version does not read cannot be compared: every event of the new one is new to the chat
     if (this.packUnreadable) return { ok: true, errors: [], changed: [], deleted: [], added: r.loaded.pack.events.map((e) => e.id), hardChanged: [...r.loaded.hardEvents] };
-    const oldEv = new Map(this.pack().pack.events.map((e) => [e.id, e]));
+    const oldPack = this.pack();
+    const oldEv = new Map(oldPack.pack.events.map((e) => [e.id, e]));
     const newEv = new Map(r.loaded.pack.events.map((e) => [e.id, e]));
     const changed: string[] = [], deleted: string[] = [], added: string[] = [], hardChanged: string[] = [];
     for (const [id, e] of oldEv) {
@@ -3660,7 +3752,18 @@ export class CanonEngine {
       if ((e.classification === 'HARD' || n.classification === 'HARD') && hashObject([e.classification, e.required_description, e.outcomes, e.when.earliest, e.when.latest]) !== hashObject([n.classification, n.required_description, n.outcomes, n.when.earliest, n.when.latest])) hardChanged.push(id);
     }
     for (const id of newEv.keys()) if (!oldEv.has(id)) added.push(id);
-    return { ok: true, errors: [], changed, deleted, added, hardChanged };
+    const ilAdded: string[] = [], ilRemoved: string[] = [], ilModified: string[] = [];
+    for (const [k, oldLink] of oldPack.identityLinks) {
+      const newLink = r.loaded.identityLinks.get(k);
+      if (!newLink) ilRemoved.push(k);
+      else if (hashObject(oldLink) !== hashObject(newLink)) ilModified.push(k);
+    }
+    for (const k of r.loaded.identityLinks.keys()) if (!oldPack.identityLinks.has(k)) ilAdded.push(k);
+    const hasIlDiff = ilAdded.length || ilRemoved.length || ilModified.length;
+    return {
+      ok: true, errors: [], changed, deleted, added, hardChanged,
+      ...(hasIlDiff ? { identityLinksChanged: { added: ilAdded, removed: ilRemoved, modified: ilModified } } : {}),
+    };
   }
 
   /** Apply a reviewed pack update as a new binding revision (caller ensures a backup was exported). */
@@ -3681,7 +3784,8 @@ export class CanonEngine {
       if (migrated) c.playerIdentity = migrated;
     }
     c.bootstrapRecords = buildBootstrap(r.loaded, c.binding.startTick).records;
-    c.configRevisions.push({ at: this.host.now(), summary: `pack updated to ${r.loaded.pack.pack_id}@${r.loaded.pack.pack_version}` });
+    const ilCount = r.loaded.identityLinks.size;
+    c.configRevisions.push({ at: this.host.now(), summary: `pack updated to ${r.loaded.pack.pack_id}@${r.loaded.pack.pack_version}${ilCount ? ` (identity_links: ${ilCount})` : ''}` });
     c.planRevisions.forEach((p) => (p.status = 'stale'));
     this.packUnreadable = null;
     // Interpretations reference ids of the old pack; keep them and revalidate them deterministically
@@ -3689,6 +3793,7 @@ export class CanonEngine {
     // themselves did not change, so the manifest is kept: clearing it would mark every message as
     // new and force a model re-examination of every reply that names a pack entity.
     this.packCache = null;
+    this.overlayCache = null;
     await this.reconcileInner('pack_update', {});
   }
 
@@ -4392,7 +4497,15 @@ export class CanonEngine {
       const pd = pack.predicates.get(p);
       return f.known ? { entity: idx.entityName(e), entityId: e, type: pd?.value_type || (Array.isArray(f.value) ? 'entity_set' : typeof f.value), allowed: pd?.allowed_values || [], predicate: p, value: JSON.stringify(f.value), since: formatTick(f.validFrom!, origin), source: rec ? `${rec.kind}: ${rec.summary}` : '' } : null;
     }).filter(Boolean);
-    const hidden = (evId?: string) => !spoilers && !!evId && pack.events.get(evId)?.visibility.mode === 'secret';
+    const playerId = this.playerProfile()?.profile.playerId ?? idx.playerId;
+    const hidden = (o: Occurrence & { recordId?: string }) => {
+      if (spoilers) return false;
+      if (o.packEventId && pack.events.get(o.packEventId)?.visibility.mode === 'secret') return true;
+      if (!playerVisible(idx, o.visibility, playerId)) return true;
+      const parentRec = o.recordId ? s.recordById.get(o.recordId) : undefined;
+      if (parentRec && !playerVisible(idx, parentRec.visibility, playerId)) return true;
+      return false;
+    };
     return {
       factKinds: [...pack.predicates.values()].map((p) => ({ id: p.id, type: p.value_type, allowed: (p.allowed_values || []).map(String) })),
       title: `${pack.pack.title} (${pack.pack.pack_version})`,
@@ -4402,7 +4515,7 @@ export class CanonEngine {
       branchId: c.branchId,
       recovery: c.recoveryState,
       facts,
-      occurrences: [...s.occurrences.values()].filter((o) => !hidden(o.packEventId)).map((o) => ({ id: o.occurrenceId, title: o.title, time: formatStoryTime(o.time, origin), before: o.undated ? formatTick(o.time.hi, origin) : undefined, origin: o.origin, account: o.account })),
+      occurrences: [...s.occurrences.values()].filter((o) => !hidden(o)).map((o) => ({ id: o.occurrenceId, title: o.title, time: formatStoryTime(o.time, origin), before: o.undated ? formatTick(o.time.hi, origin) : undefined, origin: o.origin, account: o.account })),
       deviations: [...s.dispositions].filter(([, d]) => d.disposition !== 'occurred').map(([id, d]) => ({ id, title: pack.events.get(id)?.title, disposition: d.disposition, reason: d.reason })),
       anchors: pack.hardEvents.map((id) => {
         const e = pack.events.get(id)!;
@@ -4607,6 +4720,70 @@ export class CanonEngine {
     c.configRevisions.push({ at: this.host.now(), summary: rec.summary });
     await this.host.save();
     await this.reconcile('tie_edited');
+  }
+
+  /** Manual UI/API entry to create, update, reveal, or remove a multi-identity link (`kind: 'identity_link'`, `source: 'ui'`). */
+  async editIdentityLink(change: {
+    a: Id;
+    b: Id;
+    mode?: IdentityLinkMode;
+    secrecy?: IdentityLinkSecrecy;
+    addKnowers?: Id[];
+    removeKnowers?: Id[];
+    note?: string;
+    removed?: boolean;
+    quote?: string;
+  }): Promise<boolean> {
+    if (this.opActive) throw new EngineError('incompatible_adapter', '世界织机 is working on a reply; try again when it is done.');
+    const c = this.campaign();
+    if (!c || !this.current) return false;
+    const idx = this.current.index;
+    const a = String(change.a || '').trim();
+    const b = String(change.b || '').trim();
+    if (!a || !b || a === b) return false;
+    if (!change.removed && (!idx.entityExists(a) || !idx.entityExists(b) || idx.entityKind(a) !== 'person' || idx.entityKind(b) !== 'person')) return false;
+    const [oa, ob] = a < b ? [a, b] : [b, a];
+    const existing = idx.identityLinksNow().find((l) => (l.a === oa && l.b === ob) || (l.a === ob && l.b === oa));
+    if (!change.removed && !existing && change.mode !== 'same_body' && change.mode !== 'linked_mind') return false;
+    const addKnowers = change.addKnowers
+      ? uniq(change.addKnowers.filter((k) => k && k !== oa && k !== ob && idx.entityExists(k) && idx.entityKind(k) === 'person'))
+      : undefined;
+    const removeKnowers = change.removeKnowers
+      ? uniq(change.removeKnowers.filter((k) => k && k !== oa && k !== ob))
+      : undefined;
+    const item: IdentityLinkChange = {
+      a: oa,
+      b: ob,
+      ...(change.mode ? { mode: change.mode } : {}),
+      ...(change.secrecy ? { secrecy: change.secrecy } : {}),
+      ...(addKnowers !== undefined ? { addKnowers } : {}),
+      ...(removeKnowers !== undefined ? { removeKnowers } : {}),
+      ...(change.note !== undefined ? { note: change.note.trim().slice(0, 240) } : {}),
+      ...(change.removed ? { removed: true } : {}),
+      quote: String(change.quote || '').slice(0, 300),
+      source: 'ui',
+    };
+    const tick = this.current.replay.state.clock.lo;
+    const last = this.host.readTranscript().filter((e) => e.role !== 'system').slice(-1)[0];
+    const visMode: IdentityLinkSecrecy = item.secrecy ?? existing?.secrecy ?? 'secret';
+    const visKnowers = visMode === 'public' ? [] : uniq([oa, ob, ...(addKnowers || []), ...(existing?.knowerIds || [])]);
+    const rec: RecordDraft = {
+      recordId: newId('rec'),
+      kind: 'identity_link',
+      storyTime: { lo: tick, hi: tick, precision: 'minute' },
+      sourceRefs: [],
+      factsSetOrUnset: [],
+      eventOccurrenceIds: [],
+      visibility: { mode: visMode, knower_ids: visKnowers },
+      summary: `Identity link: ${idx.entityName(oa)} ↔ ${idx.entityName(ob)} ${change.removed ? 'removed' : (item.mode || existing?.mode || 'updated')} (Canon Engine panel)`.slice(0, 300),
+      evidenceKind: 'direct',
+      identityLinks: [item],
+    };
+    c.manualRecords = [...(c.manualRecords || []), { afterMessageId: last ? last.messageId : null, record: rec, at: this.host.now() }];
+    c.configRevisions.push({ at: this.host.now(), summary: rec.summary });
+    await this.host.save();
+    await this.reconcile('identity_link_edited');
+    return true;
   }
 
   // ---------------------------------------------------------------------------------------------

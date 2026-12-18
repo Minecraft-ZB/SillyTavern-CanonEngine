@@ -8,6 +8,7 @@ import type { LoadedPack } from './pack';
 import { normalizeValue, valuesEqual } from './pack';
 import { applyChange } from './delta';
 import { applyNames, type NameEntry } from './names';
+import type { IdentityLinkEntry } from './identity-links';
 
 export interface Transition {
   tick: number;
@@ -65,6 +66,8 @@ export interface WorldState {
   ties: TieEntry[];
   /** Relations between two people as the Persona and play set them (record order; see WorldIndex.relationNow). */
   relations: RelationEntry[];
+  /** Multi-identity links (same_body / linked_mind) created, revealed, or updated in play/persona/ui (record order). */
+  identityLinks: IdentityLinkEntry[];
   /** 战斗: this game's combat changes (combat/state.ts). */
   combat: CombatState;
   /** 主动敌对: grudges against the player and dangers that came to them (hostility/state.ts). */
@@ -101,6 +104,7 @@ export function emptyState(pack: LoadedPack): WorldState {
     contacts: [],
     ties: [],
     relations: [],
+    identityLinks: [],
     combat: emptyCombatState(),
     hostility: emptyHostilityState(),
     runtimeEntities: new Map(),
@@ -150,6 +154,7 @@ export function applyRecord(state: WorldState, rec: LedgerRecord): void {
   if (rec.contact) state.contacts.push({ ...rec.contact, recordId: rec.recordId, seq: rec.sequence, tick });
   if (rec.tie) state.ties.push({ ...rec.tie, recordId: rec.recordId, seq: rec.sequence, tick });
   for (const r of rec.relations || []) state.relations.push({ ...r, recordId: rec.recordId, seq: rec.sequence, tick });
+  for (const l of rec.identityLinks || []) state.identityLinks.push({ ...l, recordId: rec.recordId, seq: rec.sequence, tick });
   applyCombat(state.combat, rec, tick);
   applyHostility(state.hostility, rec, tick);
   // a later Persona read describes the player (and the Persona's own people, groups, places) anew: it wins

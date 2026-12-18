@@ -1,7 +1,8 @@
 // Deterministic gate over evaluator output: evidence, references, time, Hard invariants,
 // player agency, plan transitions, state contradictions, containment and coverage.
 // The evaluator's own verdicts never bypass these checks.
-import type { ContactInfo, FactDelta, FactValue, Id, NameBinding, Occurrence, OccurrenceChannel, RuntimeEntity, ScopeKind, SourceRef, StoryTime, Until } from '../domain/types';
+import type { ContactInfo, FactDelta, FactValue, Id, IdentityLinkChange, IdentityLinkMode, IdentityLinkSecrecy, NameBinding, Occurrence, OccurrenceChannel, RuntimeEntity, ScopeKind, SourceRef, StoryTime, Until } from '../domain/types';
+import { bodyClusterOf, identityLinkPairKey, mindClusterOf, resolveIdentityLinks, sameBodyPeers, type ResolvedIdentityLink } from '../domain/identity-links';
 import { NAMED_KINDS, bindingFrom, describes } from '../domain/names';
 import type { LoadedPack } from '../domain/pack';
 import { claimComparable, claimMatches, valuesEqual, coerceClaimValue } from '../domain/pack';
@@ -59,6 +60,16 @@ export interface EvalOutput extends CombatEvalOut, HostilityEvalOut {
   present?: string[];
   /** Narrative integration: what people know about the player character, changed. */
   player_knowers?: { who: string; existing_id?: string | null; level?: 'exists' | 'identity' | 'secrets'; about?: string; quote: string }[];
+  /** Multi-identity links (same_body / linked_mind) revealed or newly established in this reply. */
+  identity_links?: {
+    action: 'reveal' | 'create';
+    people: string[];
+    link_mode?: IdentityLinkMode | null;
+    secrecy?: IdentityLinkSecrecy | null;
+    knowers?: string[];
+    note?: string | null;
+    quote: string;
+  }[];
 }
 
 /** A quote that is a line of speech: a quoted span (“…” 「…」 『…』 "…" ‘…’) with at most a short attribution around it. */
@@ -171,6 +182,9 @@ export interface GateResult {
 /** How far an estimated (not stated) time may lie before a canonical event's start and still be moved up to it. */
 export const EARLY_SHIFT_MAX = 3 * 60;
 const DESTRUCTIVE = /(destroy|ruin|demolish|collaps|dead|dissolv|gone|burn|毁|废|塌|灭|亡|解散)/i;
+const GUISE_SWITCH_CUE_RE = /换装|变身|易容|卸妆|摘下(?:面具|兜帽|假发|眼镜)|戴上(?:面具|兜帽|假发|眼镜)|切换(?:身份|马甲|形态)|现出真身|显露真身|揭开身份|暴露身份|撕下面具|卸下伪装|disguis|transform|unmask|switch\w*\s+(?:identit|guise|persona|form)|shed\w*\s+(?:the\s+|their\s+|his\s+|her\s+)?(?:guise|disguise|mask)|reveal\w*\s+(?:their\s+|his\s+|her\s+|true\s+)?identit/i;
+const ILLUSION_IMPOSTOR_CUE_RE = /幻象|幻影|投影|全息|替身|假扮|冒充|傀儡|镜像|假货|伪造|仿造|illusion|hologram|projection|impostor|imposter|body\s+double|decoy|fake|doppelganger|mirage/i;
+const SECRECY_RANK: Record<IdentityLinkSecrecy, number> = { secret: 0, restricted: 1, public: 2 };
 
 /** Does a reviewer's text refer to this HARD event (id, title, or a run of its required description)? */
 export function refersToHard(text: string, id: string, title: string, required: string): boolean {
@@ -229,9 +243,16 @@ export function runGate(g: GateInput): GateResult {
     // someone already known under a description or another name, now named (live: 「初中男生」 and 「小仓航」 became two people)
     const same = ne.same_as ? String(ne.same_as).trim() : '';
     if (same && index.entityExists(same) && index.entityKind(same) === ne.kind) {
-      refToId.set(ne.ref, same);
-      refToId.set(ne.name, same);
-      if (index.state.runtimeEntities.has(same) && index.entityName(same) !== ne.name) renames.push({ id: same, name: ne.name.slice(0, 80) });
+      // Never collapse an official name/alias of a linked peer onto `same` via same_as.
+      const linkedPeer = index.sameMindPeers(same).find((peer) =>
+        index.allNames(peer).some((an) => normalizeName(an) === normalizeName(ne.name)),
+      );
+      const targetId = linkedPeer || same;
+      refToId.set(ne.ref, targetId);
+      refToId.set(ne.name, targetId);
+      if (linkedPeer) {
+        warnings.push(`new_entities.same_as "${ne.name}" -> "${same}" redirected to linked identity "${index.entityName(linkedPeer)}" (${linkedPeer})`);
+      } else if (index.state.runtimeEntities.has(same) && index.entityName(same) !== ne.name) renames.push({ id: same, name: ne.name.slice(0, 80) });
       else if (!index.isNameOf(ne.name, same) && describes(ne.name)) { const b = bindingFrom(ne.name, same, ne.quote, 'reply', 'the review: the same one'); if (b) names.push(b); }
       continue;
     }
@@ -339,6 +360,7 @@ export function runGate(g: GateInput): GateResult {
 
   // occurrences
   const occByRef = new Map<string, Occurrence>();
+  const acceptedOccs: { raw: EvalOutput['occurrences'][number]; occ: Occurrence }[] = [];
   const occRecords: RecordDraft[] = [];
   const hardFulfilled: Id[] = [];
   const transitionsByRef = new Map<string, FactDelta[]>();
@@ -539,6 +561,7 @@ export function runGate(g: GateInput): GateResult {
       } else warnings.push(`occurrence "${o.title}": continues=${o.continues} ignored (unknown or canonical box)`);
     }
     occByRef.set(o.ref, occ);
+    acceptedOccs.push({ raw: o, occ });
     occRecords.push({
       recordId: newId('rec'), kind, storyTime: occ.time, sourceRefs: [], factsSetOrUnset: deltas, eventOccurrenceIds: [occ.occurrenceId],
       occurrences: [occ], visibility: occ.visibility, summary: `${o.backstory ? 'backstory: ' : ''}${occ.title}${packEventId ? ` (${disposition} ${packEventId})` : ''}`,
@@ -778,9 +801,11 @@ export function runGate(g: GateInput): GateResult {
       // player_actions (checked above) or at least names the player character; evidence that does neither is
       // someone else's line.
       if (!act && v.quote && g.playerId) {
-        const names = uniq(g.index.allNames(g.playerId).flatMap((n) => [n, ...n.split(/[·・\s]/)]).filter((n) => n.length >= 2));
+        const playerBodyIds = g.index.bodyClusterOf(g.playerId);
+        const playerBodySet = new Set(playerBodyIds);
+        const names = uniq(playerBodyIds.flatMap((pid) => g.index.allNames(pid)).flatMap((n) => [n, ...n.split(/[·・\s]/)]).filter((n) => n.length >= 2));
         // (by a name, or by words the story uses for them: 称呼)
-        if (names.length && !names.some((n) => v.quote!.includes(n)) && !g.index.scanEntities(v.quote).some((m) => m.id === g.playerId)) { warnings.push(`reviewer complaint about the player character ignored: its evidence is not something the player character does ("${v.quote.slice(0, 80)}"): ${v.detail.slice(0, 160)}`); continue; }
+        if (names.length && !names.some((n) => v.quote!.includes(n)) && !g.index.scanEntities(v.quote).some((m) => playerBodySet.has(m.id))) { warnings.push(`reviewer complaint about the player character ignored: its evidence is not something the player character does ("${v.quote.slice(0, 80)}"): ${v.detail.slice(0, 160)}`); continue; }
       }
     }
     // a caricature is sent back once: a rewrite that still has it stands (the turn never fails over style)
@@ -1030,7 +1055,256 @@ export function runGate(g: GateInput): GateResult {
     }
   }
   const sceneEntities = uniq((ev.scene_entities || []).map(resolveId).filter(Boolean) as Id[]);
-  const present = uniq((ev.present || []).map((x) => resolveId(String(x || '').trim())).filter((x): x is Id => !!x && (index.entityExists(x) ? index.entityKind(x) === 'person' : runtimeEntities.some((r) => r.id === x && r.kind === 'person'))));
+  const entityLabel = (id: Id) => (index.entityExists(id) ? index.entityName(id) : runtimeEntities.find((r) => r.id === id)?.name || id);
+  const rawPresent = uniq((ev.present || []).map((x) => resolveId(String(x || '').trim())).filter((x): x is Id => !!x && (index.entityExists(x) ? index.entityKind(x) === 'person' : runtimeEntities.some((r) => r.id === x && r.kind === 'person'))));
+  // Strip remote-only entities from reply-end physical `present` (only appearing in remote channel occurrences in this reply).
+  const nonBackstoryOccs = acceptedOccs.filter(({ raw, occ }) => !raw.backstory && !occ.undated);
+  const inPersonActors = new Set<Id>(nonBackstoryOccs.filter(({ occ }) => !occ.unverified && (!occ.channel || occ.channel === 'in_person')).flatMap(({ occ }) => occ.actors));
+  const remoteOnlyCandidates = new Set<Id>(nonBackstoryOccs.filter(({ occ }) => occ.channel === 'direct_message' || occ.channel === 'group_channel' || occ.channel === 'public_media').flatMap(({ occ }) => [...occ.actors, ...occ.affected]));
+  const present: Id[] = [];
+  for (const id of rawPresent) {
+    if (id !== g.playerId && remoteOnlyCandidates.has(id) && !inPersonActors.has(id)) {
+      warnings.push(`present: "${entityLabel(id)}" only appeared in remote channel occurrences in this reply (stripped from physical present)`);
+      continue;
+    }
+    present.push(id);
+  }
+
+  // ---- dynamic identity_links validation (reveal & create) -------------------------------------
+  const baseLinks = index.identityLinksNow();
+  const basePackStyle = baseLinks.map((l) => ({
+    people: [l.a, l.b] as [Id, Id],
+    mode: l.mode,
+    secrecy: l.secrecy,
+    knower_ids: l.knowerIds,
+    ...(l.note ? { note: l.note } : {}),
+    ...(l.sourceRefs ? { source_refs: l.sourceRefs } : {}),
+  }));
+  const identityLinkChanges: IdentityLinkChange[] = [];
+  const validatedLinkPairs = new Set<string>();
+  const currentLinks = (): ResolvedIdentityLink[] => (
+    identityLinkChanges.length ? resolveIdentityLinks(basePackStyle, identityLinkChanges) : baseLinks
+  );
+  const overlapsSpan = (aQuote: string, bQuote: string): boolean => {
+    if (quoteInText(aQuote, bQuote) || quoteInText(bQuote, aQuote)) return true;
+    const ia = text.indexOf(aQuote), ib = text.indexOf(bQuote);
+    return ia >= 0 && ib >= 0 && ia < ib + bQuote.length && ib < ia + aQuote.length;
+  };
+  const unverifiedOccQuotes = (ev.occurrences || []).filter((o) => o.unverified === true && hasQuote(o.quote)).map((o) => o.quote);
+  const effectivePresentSet = new Set<Id>([...present, ...(g.playerId ? [g.playerId] : [])]);
+  for (const item of ev.identity_links || []) {
+    const label = (item.people || []).join(' / ');
+    if (flashback) { warnings.push(`identity_link "${label}" ignored: flashback reply`); continue; }
+    const quote = String(item.quote || '').trim();
+    if (!quote || !evidence(quote)) { warnings.push(`identity_link "${label}" ignored: verbatim evidence not found in text`); continue; }
+    const fromUnverifiedOcc = unverifiedOccQuotes.some((uq) => overlapsSpan(quote, uq));
+    const matchingClaims = (g.claims || []).filter((c) => c.quote && overlapsSpan(quote, c.quote));
+    const onlyRumorClaim = matchingClaims.length > 0 && matchingClaims.every((c) => ['belief', 'rumor', 'lie'].includes(c.assertion)) && !quoteInText(quote, g.userText || '');
+    if (fromUnverifiedOcc || onlyRumorClaim) {
+      warnings.push(`identity_link "${label}" dropped: quote comes from an unverified occurrence or rumor/belief claim`);
+      continue;
+    }
+    if (!Array.isArray(item.people) || item.people.length !== 2) continue;
+    const a = relationRef(String(item.people[0] || '').trim());
+    const b = relationRef(String(item.people[1] || '').trim());
+    if (!a || !b || a === b || !isPerson(a) || !isPerson(b)) {
+      warnings.push(`identity_link "${label}" ignored: must resolve to two distinct known people`);
+      continue;
+    }
+    const curLinks = currentLinks();
+    const pairKeyStr = identityLinkPairKey(a, b);
+    const directLink = curLinks.find((l) => identityLinkPairKey(l.a, l.b) === pairKeyStr);
+    const inSameMind = mindClusterOf(curLinks, a).includes(b);
+    const inSameBody = bodyClusterOf(curLinks, a).includes(b);
+    const abMind = new Set<Id>([...mindClusterOf(curLinks, a), ...mindClusterOf(curLinks, b)]);
+    const rawKnowers = uniq((item.knowers || []).map((x) => relationRef(String(x || '').trim())).filter((id): id is Id => !!id && isPerson(id) && !abMind.has(id)));
+    const abOccs = nonBackstoryOccs
+      .map(({ occ }) => occ)
+      .filter((o) => !o.unverified && (o.actors.includes(a) || o.actors.includes(b) || o.affected.includes(a) || o.affected.includes(b)));
+    const allSecretOrRestrictedRemote = abOccs.length > 0 && abOccs.every((o) =>
+      o.visibility.mode !== 'public' && (o.channel === 'direct_message' || o.channel === 'group_channel' || o.channel === 'public_media'));
+    const hasVerifiedPublicOcc = abOccs.some((o) => o.visibility.mode === 'public' && !o.unverified);
+    const [oa, ob] = a < b ? [a, b] : [b, a];
+    const note = item.note ? String(item.note).trim().slice(0, 200) : undefined;
+
+    if (item.action === 'reveal' || (item.action === 'create' && directLink)) {
+      if (item.action === 'create' && directLink && item.link_mode === 'linked_mind' && inSameBody) {
+        warnings.push(`identity_link create "${entityLabel(a)} / ${entityLabel(b)}" rejected: already in the same same_body cluster`);
+        continue;
+      }
+      if (!inSameMind) {
+        warnings.push(`identity_link reveal "${entityLabel(a)} / ${entityLabel(b)}" ignored: no existing identity link between them`);
+        continue;
+      }
+      let targetSecrecy: IdentityLinkSecrecy | undefined = item.secrecy ?? undefined;
+      if (targetSecrecy === 'public' && allSecretOrRestrictedRemote) {
+        targetSecrecy = 'restricted';
+        warnings.push(`identity_link reveal "${entityLabel(a)} / ${entityLabel(b)}": downgraded public -> restricted (only secret/restricted remote occurrences)`);
+      }
+      const curSecrecy: IdentityLinkSecrecy = directLink?.secrecy ?? 'secret';
+      const curKnowers = new Set(directLink?.knowerIds || []);
+      const newKnowers = rawKnowers.filter((k) => !curKnowers.has(k));
+      let nextSecrecy: IdentityLinkSecrecy = curSecrecy;
+      if (targetSecrecy && SECRECY_RANK[targetSecrecy] > SECRECY_RANK[nextSecrecy]) nextSecrecy = targetSecrecy;
+      if (nextSecrecy === 'secret' && (curKnowers.size + newKnowers.length) > 0) nextSecrecy = 'restricted';
+      const secrecyUpgraded = SECRECY_RANK[nextSecrecy] > SECRECY_RANK[curSecrecy];
+      const knowersAdded = nextSecrecy !== 'public' && newKnowers.length > 0;
+      validatedLinkPairs.add(pairKeyStr);
+      if (!secrecyUpgraded && !knowersAdded && directLink) continue;
+      identityLinkChanges.push({
+        a: oa,
+        b: ob,
+        ...(!directLink ? { mode: inSameBody ? 'same_body' : 'linked_mind' } : {}),
+        secrecy: nextSecrecy,
+        ...(knowersAdded ? { addKnowers: newKnowers } : {}),
+        ...(note ? { note } : {}),
+        quote: quote.slice(0, 300),
+        source: 'play',
+      });
+    } else if (item.action === 'create') {
+      const linkMode = item.link_mode;
+      if (linkMode !== 'same_body' && linkMode !== 'linked_mind') {
+        warnings.push(`identity_link create "${entityLabel(a)} / ${entityLabel(b)}" ignored: missing valid link_mode`);
+        continue;
+      }
+      if (linkMode === 'linked_mind' && inSameBody) {
+        warnings.push(`identity_link create "${entityLabel(a)} / ${entityLabel(b)}" rejected: already in the same same_body cluster`);
+        continue;
+      }
+      const coPresent = effectivePresentSet.has(a) && effectivePresentSet.has(b);
+      const hasGuiseSwitch = GUISE_SWITCH_CUE_RE.test(quote) || abOccs.some((o) => GUISE_SWITCH_CUE_RE.test(`${o.title} ${o.account}`));
+      if (linkMode === 'same_body' && coPresent && !hasGuiseSwitch) {
+        warnings.push(`identity_link create "${entityLabel(a)} / ${entityLabel(b)}" rejected: co-present in scene without guise-switch`);
+        continue;
+      }
+      const authoritative = quoteInText(quote, g.userText || '') || !spokenLine(quote);
+      if (!authoritative) {
+        warnings.push(`identity_link create "${entityLabel(a)} / ${entityLabel(b)}" rejected: pure NPC dialogue/bluff without authoritative narration or user statement`);
+        continue;
+      }
+      let createSecrecy: IdentityLinkSecrecy = item.secrecy ?? (rawKnowers.length ? 'restricted' : 'secret');
+      if (createSecrecy === 'public' && !hasVerifiedPublicOcc) {
+        createSecrecy = rawKnowers.length ? 'restricted' : 'secret';
+        warnings.push(`identity_link create "${entityLabel(a)} / ${entityLabel(b)}": downgraded public -> ${createSecrecy} (no verified public occurrence)`);
+      }
+      if (createSecrecy === 'secret' && rawKnowers.length > 0) createSecrecy = 'restricted';
+      identityLinkChanges.push({
+        a: oa,
+        b: ob,
+        mode: linkMode,
+        secrecy: createSecrecy,
+        ...(rawKnowers.length && createSecrecy !== 'public' ? { addKnowers: rawKnowers } : {}),
+        ...(note ? { note } : {}),
+        quote: quote.slice(0, 300),
+        source: 'play',
+      });
+      validatedLinkPairs.add(pairKeyStr);
+    }
+  }
+  for (const change of identityLinkChanges) {
+    const modeVis = change.secrecy ?? 'secret';
+    const knowerVis = modeVis === 'public' ? [] : uniq([change.a, change.b, ...(change.addKnowers || [])]);
+    records.push({
+      recordId: newId('rec'),
+      kind: 'identity_link',
+      storyTime: { ...sceneEnd },
+      sourceRefs: [],
+      factsSetOrUnset: [],
+      eventOccurrenceIds: [],
+      visibility: { mode: modeVis, knower_ids: knowerVis },
+      summary: `Identity link (${change.mode || 'reveal'}): ${entityLabel(change.a)} ↔ ${entityLabel(change.b)} [${modeVis}]`.slice(0, 300),
+      evidenceKind: 'direct',
+      identityLinks: [change],
+    });
+  }
+
+  // ---- same_body physical mutual-exclusion hard gate (Checks 1, 2, 3) --------------------------
+  const allLinks = currentLinks();
+  const hasIllusionCueNear = (x: Id, y: Id): boolean => {
+    const namesOf = (id: Id) => uniq([
+      ...(index.entityExists(id) ? index.allNames(id) : []),
+      ...(runtimeEntities.find((r) => r.id === id) ? [runtimeEntities.find((r) => r.id === id)!.name] : []),
+    ]).filter((n) => n && n.length >= 2);
+    const terms = [...namesOf(x), ...namesOf(y)];
+    if (!terms.length) return ILLUSION_IMPOSTOR_CUE_RE.test(text);
+    for (const t of terms) {
+      let pos = 0;
+      while ((pos = text.indexOf(t, pos)) >= 0) {
+        const win = text.slice(Math.max(0, pos - 120), Math.min(text.length, pos + t.length + 120));
+        if (ILLUSION_IMPOSTOR_CUE_RE.test(win)) return true;
+        pos += t.length;
+      }
+    }
+    return false;
+  };
+  const emitSameBody = (msg: string, forceWarn = false) => {
+    if (g.mode === 'draft' && !flashback && !forceWarn) violations.push(msg);
+    else warnings.push(msg);
+  };
+  if (!flashback && allLinks.some((l) => l.mode === 'same_body')) {
+    // Check 1: reply-end effectivePresent
+    const effectivePresent = uniq([...present, ...(g.playerId ? [g.playerId] : [])]);
+    for (let i = 0; i < effectivePresent.length; i++) {
+      const x = effectivePresent[i];
+      const peersX = sameBodyPeers(allLinks, x);
+      if (!peersX.length) continue;
+      for (let j = i + 1; j < effectivePresent.length; j++) {
+        const y = effectivePresent[j];
+        if (!peersX.includes(y)) continue;
+        const illusion = hasIllusionCueNear(x, y);
+        emitSameBody(
+          `${entityLabel(x)} [${x}] and ${entityLabel(y)} [${y}] share the same physical body (same_body) and cannot both be physically present in the scene at the end of the reply. Keep only one guise physically present.`,
+          illusion,
+        );
+      }
+    }
+    // Check 2: single in_person occurrence (inspect ONLY o.actors, NEVER o.affected)
+    for (const { raw, occ } of acceptedOccs) {
+      if (raw.backstory || occ.undated || occ.unverified || (occ.channel && occ.channel !== 'in_person')) continue;
+      for (let i = 0; i < occ.actors.length; i++) {
+        const x = occ.actors[i];
+        const peersX = sameBodyPeers(allLinks, x);
+        if (!peersX.length) continue;
+        for (let j = i + 1; j < occ.actors.length; j++) {
+          const y = occ.actors[j];
+          if (!peersX.includes(y)) continue;
+          const cueText = `${raw.title || ''} ${raw.account || ''} ${raw.quote || ''}`;
+          const exempt = validatedLinkPairs.has(identityLinkPairKey(x, y))
+            || GUISE_SWITCH_CUE_RE.test(cueText)
+            || ILLUSION_IMPOSTOR_CUE_RE.test(cueText)
+            || hasIllusionCueNear(x, y);
+          emitSameBody(
+            `Occurrence "${raw.title}" puts ${entityLabel(x)} [${x}] and ${entityLabel(y)} [${y}] together as face-to-face actors, but they share the same physical body (same_body) and cannot both appear in the same face-to-face scene.`,
+            exempt,
+          );
+        }
+      }
+    }
+    // Check 3: newly started fights whose participants include two same_body peers
+    for (let idx = records.length - 1; idx >= 0; idx--) {
+      const r = records[idx];
+      if (!r.fight?.ongoing) continue;
+      const ps = r.fight.participants;
+      let conflictPair: [Id, Id] | null = null;
+      for (let i = 0; i < ps.length && !conflictPair; i++) {
+        const peersI = sameBodyPeers(allLinks, ps[i]);
+        if (!peersI.length) continue;
+        for (let j = i + 1; j < ps.length; j++) {
+          if (peersI.includes(ps[j])) { conflictPair = [ps[i], ps[j]]; break; }
+        }
+      }
+      if (conflictPair) {
+        const [x, y] = conflictPair;
+        delete r.fight;
+        if (!r.statuses?.length && !r.combatLinks?.length && !r.styles?.length && !r.witnessed?.length && !r.grudges?.length && !r.danger && !r.occurrences?.length && !r.factsSetOrUnset.length) {
+          records.splice(idx, 1);
+        }
+        emitSameBody(
+          `Fight participants include both ${entityLabel(x)} [${x}] and ${entityLabel(y)} [${y}], who share the same physical body (same_body) and cannot both participate in the same fight.`,
+        );
+      }
+    }
+  }
   const isPlace = (x: Id) => (index.entityExists(x) ? index.entityKind(x) === 'place' : runtimeEntities.some((r) => r.id === x && r.kind === 'place'));
   const places = uniq((ev.player_places || []).map((x) => resolveId(String(x || '').trim())).filter((x): x is Id => !!x && isPlace(x))).slice(0, 4);
   // live: 佐天 walked with the player from 08:35 to 09:20 and the reply went past 索绮特's 09:00 chance encounter
@@ -1060,7 +1334,28 @@ export function runGate(g: GateInput): GateResult {
   const inScene = new Set<Id>([...sceneEntities, ...present, ...places, ...records.flatMap((r) => (r.occurrences || []).flatMap((o) => [...o.actors, ...o.affected, ...o.locations])),
     ...stateClaims.map((c) => c.entity_id), ...[...refToId.values()]]);
   const fromReading = new Set(g.names || []);
-  const named = namingRecord(names.filter((n) => entityKnown(n.id) && (!fromReading.has(n) || inScene.has(n.id))), { lo: sceneEnd.lo, hi: sceneEnd.lo, precision: sceneEnd.precision }, [], (id) => index.entityName(id), (id) => index.entityKind(id));
+  const isLinkedPeerOfficialName = (n: NameBinding): boolean => {
+    const w = normalizeName(n.words);
+    if (!w) return false;
+    const peers = mindClusterOf(allLinks, n.id).filter((id) => id !== n.id);
+    for (const peer of peers) {
+      const peerNames = uniq([
+        ...(index.entityExists(peer) ? index.allNames(peer) : []),
+        ...(runtimeEntities.find((r) => r.id === peer) ? [runtimeEntities.find((r) => r.id === peer)!.name] : []),
+      ]);
+      if (peerNames.some((pn) => normalizeName(pn) === w)) return true;
+    }
+    return false;
+  };
+  const filteredNames = names.filter((n) => {
+    if (!entityKnown(n.id) || (fromReading.has(n) && !inScene.has(n.id))) return false;
+    if (isLinkedPeerOfficialName(n)) {
+      warnings.push(`NameBinding "${n.words}" -> ${entityLabel(n.id)} dropped: matches official name/alias of a linked identity`);
+      return false;
+    }
+    return true;
+  });
+  const named = namingRecord(filteredNames, { lo: sceneEnd.lo, hi: sceneEnd.lo, precision: sceneEnd.precision }, [], (id) => index.entityName(id), (id) => index.entityKind(id));
   if (named) records.push(named);
   const frameNow = g.index.state.sceneFrame?.frameId || MAIN_FRAME;
   if (sceneFrame && sceneFrame !== frameNow) {

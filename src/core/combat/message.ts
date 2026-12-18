@@ -58,6 +58,19 @@ export function fightFromMessage(out: FightOut | null | undefined, index: WorldI
   if (playerId && !people.includes(playerId) && people.length) people.unshift(playerId);
   let participants = uniq(people);
   if (out.state === 'continues' && now.ongoing) participants = uniq([...now.participants, ...participants]);
+  const deduped: Id[] = [];
+  const seenBodyCluster = new Map<string, Id>();
+  for (const id of participants) {
+    const clusterKey = index.bodyClusterOf(id).join('|');
+    const kept = seenBodyCluster.get(clusterKey);
+    if (kept && kept !== id) {
+      warnings.push(`fight: "${index.entityName(id) || id}" shares the same body as "${index.entityName(kept) || kept}" (deduplicated)`);
+      continue;
+    }
+    seenBodyCluster.set(clusterKey, id);
+    deduped.push(id);
+  }
+  participants = deduped;
   if (participants.length < 2) { if (out.state === 'starts') warnings.push('fight: fewer than two sides known; no fight recorded'); return { records: [], warnings }; }
   if (now.ongoing && participants.length === now.participants.length && participants.every((p) => now.participants.includes(p)) && !made.length && !out.nodes?.length) return { records: [], warnings };
   return { records: [combatRecord(st, src, `Fight: ${participants.map((p) => index.entityName(p) || made.find((m) => m.id === p)?.name || p).join(', ')}`, { fight: { ongoing: true, participants, source: 'player', why: String(out.why || '').slice(0, 300), ...(out.nodes?.length ? { things: out.nodes } : {}) }, ...(made.length ? { runtimeEntities: made } : {}) })], warnings };

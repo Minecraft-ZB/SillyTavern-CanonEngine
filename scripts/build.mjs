@@ -13,6 +13,9 @@ const rules = {
   __CANON_ASSET_RULES__: JSON.stringify(createHash('sha256')
     .update(readFileSync('src/core/runtime/assets.ts','utf8').replace(/\r\n/g,'\n')).digest('hex')),
   __CANON_SERVER_RULES__: JSON.stringify(hashFiles(
+    'schemas/canon-pack.schema.json',
+    'src/core/domain/pack.ts',
+    'src/core/domain/identity-links.ts',
     'src/core/runtime/assets.ts',
     'src/v2/search-index.ts',
     'src/core/domain/entity-id.ts',

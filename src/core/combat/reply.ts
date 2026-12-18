@@ -26,7 +26,24 @@ export const FIGHT_START_RULE = 'FIGHTS (Canon Engine judges every fight before 
 
 /** People's states (状态) for the game master and the reviewer: those of the people here that hold now. */
 export function statesSection(index: WorldIndex, ids: Id[], name: (id: Id) => string, tick = index.state.clock.lo): string {
-  const lines = uniq(ids).map((id) => ({ id, s: statusesOf(index.state, id, tick) })).filter((x) => x.s.length)
-    .map((x) => `- ${name(x.id)} [${x.id}]: ${x.s.map((s) => `${s.text}${s.count != null ? ` ×${s.count}` : ''}${s.endsAt ? ` (until ${Math.max(0, s.endsAt - tick)} min from now)` : ''}`).join('; ')}`);
+  const fmt = (s: ReturnType<typeof statusesOf>[number]) =>
+    `${s.text}${s.count != null ? ` ×${s.count}` : ''}${s.endsAt ? ` (until ${Math.max(0, s.endsAt - tick)} min from now)` : ''}`;
+  const lines: string[] = [];
+  for (const id of uniq(ids)) {
+    const own = statusesOf(index.state, id, tick);
+    const carryover: string[] = [];
+    for (const peer of index.sameBodyPeers(id)) {
+      const ps = statusesOf(index.state, peer, tick);
+      if (ps.length) {
+        carryover.push(`same-body carryover from ${name(peer)} [${peer}] (physical body conditions persist; costume/gear may differ): ${ps.map(fmt).join('; ')}`);
+      }
+    }
+    if (!own.length && !carryover.length) continue;
+    const parts = [
+      ...(own.length ? [own.map(fmt).join('; ')] : []),
+      ...carryover,
+    ];
+    lines.push(`- ${name(id)} [${id}]: ${parts.join(' | ')}`);
+  }
   return lines.length ? `STATES (状态 of the people here as they stand now — injuries, conditions, what they carry; they hold until the story changes them: show them where they matter, and keep counts as given):\n${lines.join('\n')}` : '';
 }

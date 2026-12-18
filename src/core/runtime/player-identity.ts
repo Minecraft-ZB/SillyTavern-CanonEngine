@@ -1,7 +1,9 @@
+import { mindClusterOf, projectIdentityLinkChanges, resolveIdentityLinks } from '../domain/identity-links';
 import { normalizeName, pairKey } from '../domain/pack';
 import type { WorldState } from '../domain/reducer';
 import type { Id } from '../domain/types';
 import { PLAYER_PREFIX, WorldIndex } from '../domain/world-query';
+import { canonicalEntityId } from './canonical-entities';
 import type { CampaignData } from './types';
 
 type Binding = Pick<CampaignData, 'playerIdentity' | 'packHash'>;
@@ -17,6 +19,11 @@ class PlayerIndex extends WorldIndex {
   // also absorb a third person who happens to have a name in common.
   override playerByName(id: Id, _text: string): boolean {
     return id === this.sourceId;
+  }
+
+  protected override mapIdentityId(id: Id): Id {
+    const canon = canonicalEntityId(this.raw, id);
+    return canon === this.sourceId ? this.playerId! : canon;
   }
 
   override resolveEntity(phrase: string) {
@@ -118,11 +125,18 @@ export function projectPlayerIdentity(index: WorldIndex, c: Binding): WorldIndex
     const [a, b] = r.people.map(id);
     if (a !== b) relations.push({ ...r, people: [a, b], views: r.views.map(v => ({ ...v, who: id(v.who) })) });
   }
+  const identityLinks = projectIdentityLinkChanges(state.identityLinks || [], id);
+  const projectLinkId = (x: Id) => {
+    const canon = canonicalEntityId(idx, x);
+    return canon === sourceId ? playerId : canon;
+  };
+  const resolvedLinks = resolveIdentityLinks(idx.pack.identityLinks?.values(), identityLinks, projectLinkId);
+  const playerMindCluster = new Set(mindClusterOf(resolvedLinks, playerId));
   return new PlayerIndex(idx, sourceId, {
-    ...state, occurrences, relations,
+    ...state, occurrences, relations, identityLinks,
     names: state.names.map(n => n.id === sourceId ? { ...n, id: playerId } : n),
     contacts: state.contacts.map(c => c.actors.includes(sourceId) ? { ...c, actors: ids(c.actors) } : c),
-    // A knower of the player's secrets is a third party. Do not turn the player into their own contact.
-    ties: state.ties.filter(t => t.who !== sourceId),
+    // A knower of the player's secrets is a third party. Do not turn the player or their own alter-ego/avatar into a tie.
+    ties: state.ties.filter(t => !t.who || (t.who !== sourceId && !playerMindCluster.has(projectLinkId(t.who)))),
   });
 }

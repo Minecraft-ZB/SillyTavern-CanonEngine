@@ -179,7 +179,7 @@ function mountTopButton() {
       else if (act === 'reanalyze') { const st = await E.reanalyzeEvent(id); toast('info', t('reanalyzeDone').replace('{s}', t('reanalyzeStatus_' + st))); }
       else await E.undoForce(id);
     } catch (e) { reportError('graph', e); }
-  }, (id) => { try { return E.linkCandidates(id); } catch { return []; } }, () => { try { return E.membershipView(!!E.campaign()?.uiPreferences.spoilers); } catch { return null; } }, () => { try { return E.natureView(!!E.campaign()?.uiPreferences.spoilers); } catch { return null; } }, (spoilers,scope,includeCanonBase) => E.relationshipMap(scope,spoilers,includeCanonBase));
+  }, (id) => { try { return E.linkCandidates(id); } catch { return []; } }, (sp) => { try { return E.membershipView(sp); } catch { return null; } }, (sp) => { try { return E.natureView(sp); } catch { return null; } }, (spoilers,scope,includeCanonBase) => E.relationshipMap(scope,spoilers,includeCanonBase));
   const graphPrefs=panelStore('graph');
   graphPanel.alignmentEditor={
     review:async data=>{

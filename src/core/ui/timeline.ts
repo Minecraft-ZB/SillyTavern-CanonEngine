@@ -1,6 +1,7 @@
 // What the timeline window shows for the game in play: the pack's canon and this game's actual history, with "now",
 // the scene's frame, the events the player focused and what can be re-analysed. Every host's timeline window reads it.
 import {fixedDate} from '../runtime/original-order';
+import {playerIdentitySource} from '../runtime/player-identity';
 import {storyLabels} from '../runtime/story-class';
 import {formatTick} from '../domain/time';
 import type { WorldState } from '../domain/reducer';
@@ -99,7 +100,10 @@ export function timelineData(engine: CanonEngine): { pack: GraphData | null; cur
     pg.nodes.push({id:r.id,title:r.title,lane:'FREE',tick:r.tick,when,short:label+when,summary:r.summary,
       detail:['世界书原作参考 · 不代表本局已发生',r.source,r.timeNote,...(r.editNote?[r.editNote]:[]),...(linked?['前因 · '+cause.title+' · '+(r.causeNote||'')]:[])]});
   }
-  const cur = src.state ? currentGraph(src.pack, src.state, src.origin, spoilers, engine.digestGroups()) : null;
+  const idx = engine.current?.index;
+  const player = idx?.playerId ?? (typeof engine.playerProfile === 'function' ? engine.playerProfile()?.profile.playerId : null) ?? null;
+  const viewer = idx || player ? { index: idx, player, playerSource: idx ? playerIdentitySource(idx) : null } : undefined;
+  const cur = src.state ? currentGraph(src.pack, src.state, src.origin, spoilers, engine.digestGroups(), viewer) : null;
   if(cur&&pg.overview&&pg.order&&camp?.originalOrder&&engine.current){
     const groups: {from:string;to:string[]}[]=[];
     pg.overview.edges.push(...enactedEdges(original,camp.originalOrder,pg.order,engine.current.replay,cur,groups));

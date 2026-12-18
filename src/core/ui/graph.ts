@@ -2,9 +2,14 @@
 // Pure SVG (no external libraries). Layout: a real time axis left→right (each box spans its event's
 // start to end), swim lanes by classification (HARD / SOFT / FREE / 本局事件), greedy row packing inside lanes.
 import type { RelationshipMap, RelationshipScope } from '../runtime/relationship-map';
-import { makeNetwork, relationEvidence, relationTimelineHtml, layoutNetwork, networkHtml, netDefaults, netDetails, updateNetwork, type Reference, type Network } from './network';
+import { identityLinkKnowersText, identityLinkPillsHtml, makeNetwork, relationEvidence, relationTimelineHtml, layoutNetwork, networkHtml, netDefaults, netDetails, updateNetwork, type Reference, type Network } from './network';
 import type { LoadedPack } from '../domain/pack';
-import type { WorldState } from '../domain/reducer';
+import type { OccurrenceEntry, WorldState } from '../domain/reducer';
+import type { WorldIndex } from '../domain/world-query';
+import { mindClusterOf, resolveIdentityLinks } from '../domain/identity-links';
+import { canonicalEntityId } from '../runtime/canonical-entities';
+import { playerIdentityId, playerIdentitySource } from '../runtime/player-identity';
+import { playerVisible } from '../runtime/views';
 import { formatTick, formatStoryTime, occurrenceTime } from '../domain/time';
 import { localTime } from '../domain/frames';
 import { summaryLines } from '../domain/summary';
@@ -12,7 +17,7 @@ import { sceneRoot, segmentSceneChain, uniq } from '../domain/util';
 import { defaultFilter, filteredGraph, orderedEvents, dayLabel, eventTime, views, allLanes as LANES, type View } from './worldline';
 import { getLang, t } from './i18n';
 import { deltaText } from '../domain/delta';
-import type { FactDelta, Occurrence } from '../domain/types';
+import type { FactDelta, Id, Occurrence } from '../domain/types';
 import { comparisonData, filterComparison, mountComparison, type SparseGuideMeta } from './comparison';
 import { causeLabel, countLocalGuesses, originalLinks, projectedTracks, sequenceGuides, type Projection } from './comparison-projection';
 import { filterOrderFlow, hasOrderFlow, orderFlowDetails, orderFlowLayout, orderFlowTracks, shouldPreferOrderFlow, type CompareMapView, type OrderFlowBundle } from './comparison-order-flow';
@@ -101,7 +106,13 @@ function epistemicBadgesFor(occs: EpistemicOcc[]): string[] {
   }
   return badges;
 }
-function epistemicDetailLines(L: LoadedPack, s: WorldState, occs: EpistemicOcc[], spoilers: boolean): string[] {
+function epistemicDetailLines(
+  L: LoadedPack,
+  s: WorldState,
+  occs: EpistemicOcc[],
+  spoilers: boolean,
+  mindCluster?: (id: string) => string[],
+): string[] {
   const lines: string[] = [];
   const chParts: string[] = [];
   for (const o of occs) {
@@ -119,7 +130,9 @@ function epistemicDetailLines(L: LoadedPack, s: WorldState, occs: EpistemicOcc[]
   for (const o of occs) {
     if (!o.visibility || o.visibility.mode === 'public') continue;
     const label = t(`g_vis_${o.visibility.mode}`);
-    const hide = !spoilers && o.anonymous ? new Set(o.actors || []) : null;
+    const hide = !spoilers && o.anonymous
+      ? new Set((o.actors || []).flatMap((a) => (mindCluster ? mindCluster(a) : [a])))
+      : null;
     const who = o.visibility.knower_ids.filter((id) => !hide?.has(id)).map((id) => name(L, id, s)).filter(Boolean);
     const text = who.length ? `${label}（${who.join(t('g_sep'))}）` : label;
     if (!visParts.includes(text)) visParts.push(text);
@@ -188,22 +201,97 @@ export function packGraph(L: LoadedPack, origin: { y: number; m: number; d: numb
   return { nodes, edges, nowTick: null, arcs: L.pack.arcs.map((a) => ({ id: a.id, title: a.title })), origin, ...(frameList.length ? { frames: { list: frameList } } : {}) };
 }
 
+export interface CurrentGraphViewer {
+  index?: WorldIndex;
+  player?: Id | null;
+  playerSource?: Id | null;
+}
+
+function buildGraphViewer(L: LoadedPack, s: WorldState, viewer?: CurrentGraphViewer) {
+  const idx = viewer?.index;
+  const playerIds = new Set<string>();
+  const addId = (id?: string | null) => {
+    if (!id) return;
+    playerIds.add(id);
+    if (idx) {
+      const canon = canonicalEntityId(idx, id);
+      playerIds.add(canon);
+      playerIds.add(playerIdentityId(idx, canon));
+    }
+  };
+  addId(viewer?.player ?? idx?.playerId);
+  addId(viewer?.playerSource ?? (idx ? playerIdentitySource(idx) : undefined));
+  if (!playerIds.size) {
+    for (const e of s.runtimeEntities.values()) {
+      if (e.id.startsWith('rt.player.')) playerIds.add(e.id);
+    }
+  }
+  const fallbackLinks = idx ? null : resolveIdentityLinks(L.pack.identity_links, s.identityLinks);
+  const visOk = (vis: { mode: string; knower_ids: string[] } | undefined): boolean => {
+    if (idx) return playerVisible(idx, vis, viewer?.player);
+    if (!vis) return false;
+    if (vis.mode === 'public') return true;
+    if (vis.mode !== 'restricted' && vis.mode !== 'secret') return false;
+    if (!playerIds.size) return false;
+    return (vis.knower_ids || []).some((k) => playerIds.has(k));
+  };
+  const occVisible = (o: OccurrenceEntry): boolean => {
+    if (!visOk(o.visibility)) return false;
+    const rec = s.recordById.get(o.recordId);
+    if (rec && !visOk(rec.visibility)) return false;
+    return true;
+  };
+  const mindCluster = (id: string): string[] =>
+    idx ? idx.mindClusterOf(id) : mindClusterOf(fallbackLinks || [], id);
+  return { visOk, occVisible, mindCluster };
+}
+
 /** Current playthrough (Graph B): canon statuses + runtime occurrences with actual causal links. */
-export function currentGraph(L: LoadedPack, s: WorldState, origin: { y: number; m: number; d: number } | null, spoilers: boolean, digest: { id: string; title: string; summary: string; members: string[] }[] = []): GraphData {
+export function currentGraph(
+  L: LoadedPack,
+  s: WorldState,
+  origin: { y: number; m: number; d: number } | null,
+  spoilers: boolean,
+  digest: { id: string; title: string; summary: string; members: string[] }[] = [],
+  viewer?: CurrentGraphViewer,
+): GraphData {
   const now = s.clock.lo;
   const g = packGraph(L, origin);
-  const occByPack = new Map<string, string[]>();
-  for (const o of s.occurrences.values()) if (o.packEventId) occByPack.set(o.packEventId, [...(occByPack.get(o.packEventId) || []), o.occurrenceId]);
+  const { visOk, occVisible, mindCluster } = buildGraphViewer(L, s, viewer);
+  const visibleOccs = new Map<string, OccurrenceEntry>();
+  for (const [id, o] of s.occurrences) {
+    if (spoilers || occVisible(o)) visibleOccs.set(id, o);
+  }
+  const redactNode = (n: GNode) => {
+    n.masked = true;
+    n.refs = [];
+    n.account = undefined;
+    n.actual = undefined;
+    n.afterStory = undefined;
+    n.epistemicBadges = undefined;
+    n.title = n.lane === 'HARD' ? t('g_hardHidden') : '？？？';
+    n.summary = t('g_futureHidden');
+    n.required = n.lane === 'HARD' ? t('g_hidden') : null;
+    n.detail = [t('g_status') + statusLabel(n.status)];
+    n.frame = undefined;
+  };
   for (const n of g.nodes) {
     const d = s.dispositions.get(n.id);
     const ti = L.timeIndex.find((x) => x.id === n.id);
+    const packEv = L.events.get(n.id);
     if (d) n.status = d.disposition;
     else if (!ti) n.status = 'unscheduled';
     else if (ti.lo > now) n.status = 'future';
     else if (ti.hi >= now) n.status = 'pending';
     else n.status = 'unresolved';
     if (d) {
-      const occ = d.occurrenceId ? s.occurrences.get(d.occurrenceId) : undefined;
+      const rawOcc = d.occurrenceId ? s.occurrences.get(d.occurrenceId) : undefined;
+      const settledVisible = spoilers || (rawOcc ? occVisible(rawOcc) : (!packEv || visOk(packEv.visibility)));
+      if (!settledVisible) {
+        redactNode(n);
+        continue;
+      }
+      const occ = rawOcc;
       const actual = occ?.outcome.length ? [t('g_actualOutcome') + occ.outcome.map((x) => (x.op === 'unset' ? `${name(L, x.entity_id, s)}.${x.predicate} ${t('g_unknownValue')}` : deltaText(x, (id) => name(L, id, s)))).join(t('g_semi'))] : [];
       if (occ?.account) n.account = occ.account;
       if (occ) {
@@ -217,47 +305,41 @@ export function currentGraph(L: LoadedPack, s: WorldState, origin: { y: number; 
       if (/^concluded by the player/.test(d.reason || '')) { n.concluded = true; n.forced = true; }
       // after story: what the story showed of it after it closed, not yet merged into the result (重新分析 merges it)
       const merged = new Set(occ?.linkedFrom || []);
-      const after = [...s.occurrences.values()].filter((o) => o.afterOf === n.id && !merged.has(o.occurrenceId)).sort((a, b) => a.time.lo - b.time.lo);
+      const after = [...visibleOccs.values()].filter((o) => o.afterOf === n.id && !merged.has(o.occurrenceId)).sort((a, b) => a.time.lo - b.time.lo);
       if (after.length) n.afterStory = after.length;
       const epBadges = occ ? epistemicBadgesFor([occ]) : [];
       if (epBadges.length) n.epistemicBadges = epBadges;
-      const epLines = occ ? epistemicDetailLines(L, s, [occ], spoilers) : [];
+      const epLines = occ ? epistemicDetailLines(L, s, [occ], spoilers, mindCluster) : [];
       n.detail = [t('g_status') + statusLabel(n.status), ...(occ ? [t('g_account') + occ.account, t('g_source') + originLabel(occ.origin)] : []), ...epLines, ...actual, ...after.map((o) => tf('g_after', { t: formatTick(o.time.lo, origin) }) + o.account), ...(n.detail || [])];
     } else {
       // shown under way in play, result not settled yet: judged when it ends
-      const beats = [...s.occurrences.values()].filter((o) => o.inProgressOf === n.id).sort((a, b) => a.time.lo - b.time.lo);
+      const beats = [...visibleOccs.values()].filter((o) => o.inProgressOf === n.id).sort((a, b) => a.time.lo - b.time.lo);
       if (beats.length) { n.inProgress = true; n.refs = sceneRefs(L,s,beats,spoilers); }
       n.detail = [t('g_status') + (beats.length ? t('g_underWay') : statusLabel(n.status)), ...beats.map((o) => t('g_soFar') + o.account), ...(n.detail || [])];
     }
-    if (!spoilers && (n.status === 'future' || n.status === 'pending')) {
-      n.masked = true;
-      n.refs = [];
-      n.title = n.lane === 'HARD' ? t('g_hardHidden') : '？？？';
-      n.summary = t('g_futureHidden');
-      n.required = n.lane === 'HARD' ? t('g_hidden') : null;
-      n.detail = [t('g_status') + statusLabel(n.status)];
-      n.frame = undefined;
+    if (!spoilers && (n.status === 'future' || n.status === 'pending' || (!d && packEv && !visOk(packEv.visibility)))) {
+      redactNode(n);
     }
   }
   // runtime occurrences (actual play) that are not a canon event's own record; a scene chain
   // (occurrences that continue one another) is shown as one box
   // 整理本局事件: events in a digest episode are drawn as that episode's box
   const digestOf = new Map<string, (typeof digest)[number]>();
-  for (const dg of digest) for (const m of dg.members) if (s.occurrences.has(m)) digestOf.set(m, dg);
-  const chains = new Map<string, Array<typeof s.occurrences extends Map<string, infer V> ? V : never>>();
-  for (const o of s.occurrences.values()) {
+  for (const dg of digest) for (const m of dg.members) if (visibleOccs.has(m)) digestOf.set(m, dg);
+  const chains = new Map<string, OccurrenceEntry[]>();
+  for (const o of visibleOccs.values()) {
     if (o.packEventId || digestOf.has(o.occurrenceId)) continue;
-    const root = sceneRoot(s.occurrences, o.occurrenceId);
+    const root = sceneRoot(visibleOccs, o.occurrenceId);
     chains.set(root, [...(chains.get(root) || []), o]);
   }
   const outcomeText = (o: { outcome: FactDelta[] }) => o.outcome.map((d) => (d.op === 'unset' ? `${name(L, d.entity_id, s)}.${d.predicate} ${t('g_unknownValue')}` : deltaText(d, (id) => name(L, id, s))));
-  const segments: [string, typeof s.occurrences extends Map<string, infer V> ? V[] : never, (typeof digest)[number]?][] = [];
+  const segments: [string, OccurrenceEntry[], (typeof digest)[number]?][] = [];
   for (const [root, ms] of chains) {
     ms.sort((a, b) => a.time.lo - b.time.lo);
     segmentSceneChain(ms).forEach((seg, i) => segments.push([i === 0 ? root : seg[0].occurrenceId, seg]));
   }
   for (const dg of digest) {
-    const ms = dg.members.map((m) => s.occurrences.get(m)!).filter((o) => o && digestOf.get(o.occurrenceId) === dg).sort((a, b) => a.time.lo - b.time.lo);
+    const ms = dg.members.map((m) => visibleOccs.get(m)!).filter((o) => o && digestOf.get(o.occurrenceId) === dg).sort((a, b) => a.time.lo - b.time.lo);
     if (ms.length) segments.push([`digest:${dg.id}`, ms, dg]);
   }
   const boxOf = new Map<string, string>();
@@ -270,7 +352,7 @@ export function currentGraph(L: LoadedPack, s: WorldState, origin: { y: number; 
     const when = members.length === 1 ? occurrenceTime(first, origin, getLang()) : formatStoryTime(span, origin);
     const outcomes = members.flatMap(outcomeText);
     const epBadges = epistemicBadgesFor(members);
-    const epLines = epistemicDetailLines(L, s, members, spoilers);
+    const epLines = epistemicDetailLines(L, s, members, spoilers, mindCluster);
     g.nodes.push({
       id: root, title: dg ? dg.title + tf('g_parts', { n: members.length }) : members.length > 1 ? first.title + tf('g_parts', { n: members.length }) : first.title, lane: 'RUNTIME', tick: lo, tickHi: hi, when, short: shortRange(lo, hi, origin),
       summary: dg ? `${dg.summary}\n\n${members.map((m) => `· ${formatTick(m.time.lo, origin).split(' ')[1]} ${m.title}`).join('\n')}` : members.length > 1 ? members.map((m) => `${m.title}：${m.account}`).join('\n') : first.account,
@@ -280,12 +362,18 @@ export function currentGraph(L: LoadedPack, s: WorldState, origin: { y: number; 
       detail: [t('g_source') + uniq(members.map((m) => originLabel(m.origin))).join(t('g_sep')), ...epLines, ...(members.length > 1 && !dg ? [t('g_sameScene') + members.map((m) => `${formatTick(m.time.lo, origin).split(' ')[1]} ${m.title}`).join(' → ')] : []), ...(outcomes.length ? [t('g_actualOutcome') + outcomes.join(t('g_semi'))] : [])],
     });
   }
-  // actual causal links (occurrence -> occurrence), mapped onto canon nodes / scene boxes where applicable
-  const nodeOf = (occId: string) => { const o = s.occurrences.get(occId); return o?.packEventId || boxOf.get(occId) || sceneRoot(s.occurrences, occId); };
+  // actual causal links (occurrence -> occurrence), mapped onto visible canon nodes / scene boxes only
+  const maskedIds = new Set(g.nodes.filter((n) => n.masked).map((n) => n.id));
+  const nodeOf = (occId: string): string | null => {
+    const o = visibleOccs.get(occId);
+    if (!o) return null;
+    if (o.packEventId) return !spoilers && maskedIds.has(o.packEventId) ? null : o.packEventId;
+    return boxOf.get(occId) || null;
+  };
   const edgeSeen = new Set<string>();
-  for (const o of s.occurrences.values()) for (const c of o.causes) {
+  for (const o of visibleOccs.values()) for (const c of o.causes) {
     const from = nodeOf(c), to = nodeOf(o.occurrenceId);
-    if (from === to || edgeSeen.has(`${from}>${to}`)) continue;
+    if (!from || !to || from === to || edgeSeen.has(`${from}>${to}`)) continue;
     edgeSeen.add(`${from}>${to}`);
     g.edges.push({ from, to, kind: 'cause', note: t('g_actualCause') });
   }
@@ -295,7 +383,6 @@ export function currentGraph(L: LoadedPack, s: WorldState, origin: { y: number; 
     g.edges = g.edges.filter((e) => !hidden.has(e.from) && !hidden.has(e.to));
   }
   g.nowTick = now;
-  void occByPack;
   return g;
 }
 
@@ -1000,6 +1087,13 @@ export class GraphPanel {
       el.classList.toggle('cn-highlight',!!here && (edge.a===here || edge.b===here));
       el.classList.toggle('cn-dim',!!here && edge.a!==here && edge.b!==here);
     });
+    this.el.querySelectorAll<SVGPathElement>('.cn-wire-aura').forEach((el)=>{
+      const idx=Number(el.getAttribute('data-edge-aura'));
+      const edge=net.edges[idx];
+      if (!edge) return;
+      el.classList.toggle('cn-highlight',!!here && (edge.a===here || edge.b===here));
+      el.classList.toggle('cn-dim',!!here && edge.a!==here && edge.b!==here);
+    });
   }
 
   private openVertex(index:number) {
@@ -1596,7 +1690,15 @@ export class GraphPanel {
     const nav = `<div class="cg-pager"><span>${tf(this.relationScope==='shared'?'relPairCount':'relationsNote',{n:rows.length})}</span>${pages > 1 ?
       `<button data-act="prev-page" ${page ? '' : 'disabled'}>${t('wlPrevious')}</button>
       <span>${page+1} / ${pages}</span><button data-act="next-page" ${page+1 < pages ? '' : 'disabled'}>${t('wlNext')}</button>` : ''}</div>`;
-    const body = rows.slice(page*size, (page+1)*size).map((r) => `<tr class="cg-mstate-${r.state}${r.overlay ? ' cg-row-overlay' : ''}"><td>${esc(r.a)}${r.player ? ` <span class="cg-hint">${t('naturePlayer')}</span>` : ''}</td><td>${esc(r.b)}</td><td>${when(r)}</td><td>${esc(r.bond)}${relationEvidence(r)}${this.relationHistoryFold(r)}</td><td>${side(r.ab)}</td><td>${side(r.ba)}</td><td>${esc(r.together || '')}</td></tr>`).join('');
+    const body = rows.slice(page*size, (page+1)*size).map((r) => {
+      if (r.identityLink) {
+        const idl = r.identityLink;
+        const modeKey = idl.mode === 'same_body' ? 'SameBody' : 'LinkedMind';
+        const modeText = t('net' + modeKey);
+        return `<tr class="cg-mstate-${r.state} cg-row-identity cg-row-${modeKey}"><td>${esc(r.a)}${r.player ? ` <span class="cg-hint">${t('naturePlayer')}</span>` : ''}</td><td>${esc(r.b)}</td><td>${identityLinkPillsHtml(idl)}</td><td>${esc(modeText)}${idl.note ? `<div class="cn-id-note">${esc(idl.note)}</div>` : ''}</td><td></td><td></td><td><span class="cn-id-knowers">${esc(identityLinkKnowersText(idl))}</span></td></tr>`;
+      }
+      return `<tr class="cg-mstate-${r.state}${r.overlay ? ' cg-row-overlay' : ''}"><td>${esc(r.a)}${r.player ? ` <span class="cg-hint">${t('naturePlayer')}</span>` : ''}</td><td>${esc(r.b)}</td><td>${when(r)}</td><td>${esc(r.bond)}${relationEvidence(r)}${this.relationHistoryFold(r)}</td><td>${side(r.ab)}</td><td>${side(r.ba)}</td><td>${esc(r.together || '')}</td></tr>`;
+    }).join('');
     return `${nav}<div class="cg-memberswrap"><table class="canon-table cg-members cg-relations"><tr><th>${t('relationsA')}</th><th>${t('relationsB')}</th><th>${t('relationsWhen')}</th><th>${t('relationsBond')}</th><th>${t('relationsAB')}</th><th>${t('relationsBA')}</th><th>${t('relationsTogether')}</th></tr>${body}</table>${v.hidden ? `<div class="cg-hint">${t('relationsHidden').replace('{n}', String(v.hidden))}</div>` : ''}</div>`;
   }
 

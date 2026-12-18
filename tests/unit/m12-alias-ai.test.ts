@@ -88,7 +88,8 @@ describe('M12 AI 4-category alias consolidation engine (offline mock)', () => {
     const msgs = aliasReviewMessages(fullPlan.batches[0]);
     expect(msgs).toHaveLength(2);
     expect(msgs[0].role).toBe('system');
-    expect(msgs[0].content).toContain('secret_guise');
+    expect(msgs[0].content).toContain('same_body');
+    expect(msgs[0].content).toContain('linked_mind');
     expect(msgs[0].content).toContain('distinct');
     expect(msgs[1].content).toContain('黑鸦 |');
 
@@ -103,7 +104,7 @@ describe('M12 AI 4-category alias consolidation engine (offline mock)', () => {
     const parsed = parseAliasReviewResponse(fenced);
     expect(parsed).toEqual([
       { kind: 'merge', from: '黑鸦', to: '顾言', reason: '同一人的公开代号' },
-      { kind: 'secret_guise', from: '夜面', to: '白露', reason: '隐藏的秘密马甲' },
+      { kind: 'same_body', from: '夜面', to: '白露', reason: '隐藏的秘密马甲' },
     ]);
 
     const wrapped = '好的，以下是分析结果：{"decisions":[{"kind":"unsure","from":"甲","to":"乙","reason":"证据不足"}]}';
@@ -188,6 +189,8 @@ describe('M12 AI 4-category alias consolidation engine (offline mock)', () => {
 
     expect(applied.stats).toEqual({
       merged: 1,
+      sameBody: 2,
+      linkedMind: 0,
       secretGuise: 2,
       distinct: 1,
       unsure: 1,
@@ -196,6 +199,9 @@ describe('M12 AI 4-category alias consolidation engine (offline mock)', () => {
       skippedManual: 2,
       rejected: 0,
     });
+    expect(applied.sameBodyCount).toBe(2);
+    expect(applied.linkedMindCount).toBe(0);
+    expect(applied.addedIdentityLinks).toHaveLength(2);
 
     // Verify merged rules: manual rule intact + AI auto merge added with auto:true
     expect(applied.config.merges).toHaveLength(2);
@@ -208,28 +214,33 @@ describe('M12 AI 4-category alias consolidation engine (offline mock)', () => {
       reason: '公开使用的情报网代号',
     });
 
-    // Verify secret_guise & distinct written to dismissed with auto:true, manual dismiss preserved untouched
+    // Verify same_body (including legacy secret_guise & downgraded merge) written to identityLinks with auto:true,
+    // distinct written to dismissed with auto:true, and manual dismiss preserved untouched
     expect(applied.config.dismissed.find((d) => d.a === '陈舟' && d.b === '老陈')?.auto).toBeUndefined();
-    const secretDismiss = applied.config.dismissed.find((d) => (d.a === '夜面' && d.b === '白露') || (d.a === '白露' && d.b === '夜面'));
-    expect(secretDismiss?.auto).toBe(true);
-    expect(secretDismiss?.reason).toContain('保密表里身份');
-    const downgradedSecret = applied.config.dismissed.find((d) => (d.a === '林风' && d.b === '陈舟') || (d.a === '陈舟' && d.b === '林风'));
-    expect(downgradedSecret?.auto).toBe(true);
+    expect(applied.config.dismissed.find((d) => (d.a === '陆山' && d.b === '陆山河') || (d.a === '陆山河' && d.b === '陆山'))?.auto).toBe(true);
+    const secretLink = (applied.config.identityLinks || []).find((l) => (l.a === '夜面' && l.b === '白露') || (l.a === '白露' && l.b === '夜面'));
+    expect(secretLink).toMatchObject({ mode: 'same_body', secrecy: 'secret', auto: true });
+    const downgradedLink = (applied.config.identityLinks || []).find((l) => (l.a === '林风' && l.b === '陈舟') || (l.a === '陈舟' && l.b === '林风'));
+    expect(downgradedLink).toMatchObject({ mode: 'same_body', secrecy: 'secret', auto: true });
     expect(applied.config.merges.some((m) => m.from === '赵阳' || m.from === '幽灵刺客')).toBe(false);
 
-    // Summary banner reads cleanly in plain Chinese
+    // Summary banner reads cleanly in plain Chinese with counts ONLY (zero linked character names!)
     const summary = formatAliasAiSummary(applied.stats);
     expect(summary).toContain('AI 自动合并 1 组');
-    expect(summary).toContain('自动跳过 3 组');
-    expect(summary).toContain('2 组保密表里身份');
-    expect(summary).toContain('1 组非同人');
+    expect(summary).toContain('识别身份连线 2 组');
+    expect(summary).toContain('2 组表里同身');
+    expect(summary).toContain('自动跳过 1 组非同人');
     expect(summary).toContain('直接关系拦截 1 组');
+    expect(summary).not.toContain('夜面');
+    expect(summary).not.toContain('白露');
 
-    // Bulk undo removes ONLY auto:true rules and leaves manual rules 100% intact!
+    // Bulk undo removes ONLY auto:true rules (merges, dismissed, and identityLinks) and leaves manual rules 100% intact!
     const undone = removeAllAutoAliasRules(applied.config);
     expect(undone.removedMerges).toBe(1);
-    expect(undone.removedDismissed).toBe(3);
+    expect(undone.removedDismissed).toBe(1);
+    expect(undone.removedIdentityLinks).toBe(2);
     expect(undone.config.merges).toEqual([{ kind: 'person', from: '沈', to: '沈知遥' }]);
     expect(undone.config.dismissed).toEqual([{ kind: 'person', a: '陈舟', b: '老陈' }]);
+    expect(undone.config.identityLinks).toBeUndefined();
   });
 });

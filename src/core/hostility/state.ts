@@ -5,6 +5,7 @@ import type { CombatNode, GrudgeChange, Id, LedgerRecord } from '../domain/types
 import type { LoadedPack } from '../domain/pack';
 import { factAt, type WorldState } from '../domain/reducer';
 import { aspectReader, aspectWritten } from '../domain/aspects';
+import { resolveIdentityLinks, sameBodyPeers, type ResolvedIdentityLink } from '../domain/identity-links';
 
 // what 主动敌对 reads of a place or organization: its links into the setting (the dangers met there)
 const READ = aspectReader(['setting'] as const);
@@ -24,24 +25,27 @@ export function applyHostility(hs: HostilityState, rec: LedgerRecord, tick: numb
   if (rec.danger) hs.dangers.push({ ...rec.danger, ...at });
 }
 
-/** A grudge in force: the latest change of its holder, not ended. since: when it began (the first change of this
- *  run of it); comes: the earliest story time they come. */
-export interface Grudge { holder: Id; why: string; quote: string; comes: number; since: number; source: GrudgeChange['source']; recordId: string }
+/** A grudge in force: the latest change of its (holder, target), not ended. since: when it began (the first change of
+ *  this run of it); comes: the earliest story time they come. */
+export interface Grudge { holder: Id; target?: Id; why: string; quote: string; comes: number; since: number; source: GrudgeChange['source']; recordId: string }
 
-/** The grudges in force against the player at `tick` (latest change per holder; ended ones and the dead are out). */
-export function grudgesNow(state: WorldState, tick: number = state.clock.lo): Grudge[] {
-  const last = new Map<Id, { g: Replayed<GrudgeChange>; since: number }>();
+/** The grudges in force against the player at `tick` (latest change per (holder, target); ended ones and the dead —
+ *  including via same_body peers — are out). */
+export function grudgesNow(state: WorldState, tick: number = state.clock.lo, links?: readonly ResolvedIdentityLink[]): Grudge[] {
+  const last = new Map<string, { g: Replayed<GrudgeChange>; since: number }>();
   for (const g of state.hostility.grudges) {
     if (g.tick > tick) continue;
-    const prev = last.get(g.holder);
-    last.set(g.holder, { g, since: prev && !prev.g.ended ? prev.since : g.tick });
+    const key = `${g.holder}|${g.target || ''}`;
+    const prev = last.get(key);
+    last.set(key, { g, since: prev && !prev.g.ended ? prev.since : g.tick });
   }
+  const activeLinks = links ?? (state.identityLinks?.length ? resolveIdentityLinks(undefined, state.identityLinks) : []);
   const out: Grudge[] = [];
   for (const { g, since } of last.values()) {
     if (g.ended) continue;
-    const alive = factAt(state, g.holder, 'alive', { tick });
-    if (alive.known && alive.value === false) continue;
-    out.push({ holder: g.holder, why: g.why, quote: g.quote, comes: g.comes, since, source: g.source, recordId: g.recordId });
+    const bodyIds = activeLinks.length ? [g.holder, ...sameBodyPeers(activeLinks, g.holder)] : [g.holder];
+    if (bodyIds.some((id) => { const alive = factAt(state, id, 'alive', { tick }); return alive.known && alive.value === false; })) continue;
+    out.push({ holder: g.holder, ...(g.target ? { target: g.target } : {}), why: g.why, quote: g.quote, comes: g.comes, since, source: g.source, recordId: g.recordId });
   }
   return out.sort((a, b) => a.comes - b.comes);
 }

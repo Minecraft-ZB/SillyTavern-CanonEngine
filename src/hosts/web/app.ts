@@ -119,8 +119,8 @@ const graph = new GraphPanel(() => timelineData(engine), (v) => { const camp = e
     else await engine.undoForce(id);
   } catch (e) { toast('error', (e as Error).message); }
 }, (id) => { try { return engine.linkCandidates(id); } catch { return []; } },
-() => { try { return engine.membershipView(!!engine.campaign()?.uiPreferences.spoilers); } catch { return null; } },
-() => { try { return engine.natureView(!!engine.campaign()?.uiPreferences.spoilers); } catch { return null; } }, (spoilers,scope) => engine.relationshipMap(scope,spoilers));
+(sp) => { try { return engine.membershipView(sp); } catch { return null; } },
+(sp) => { try { return engine.natureView(sp); } catch { return null; } }, (spoilers,scope,includeCanonBase) => engine.relationshipMap(scope,spoilers,includeCanonBase));
 
 const inspector = createInspector({
   engine: () => engine,

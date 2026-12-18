@@ -27,7 +27,7 @@ import {booksForCard,cardKey,scanBooks,lanes,type Scan,type Unit,type Lane} from
 import {plan,possibleRevisions,execute,needsCheck,crossIndex,peers,kinds,item,problems,requestCount,type Size,type Cache,type Item,type Batch,type Block} from './atlas-pipeline';
 import {axes,customRange,formatRange,readOutline,periods,chooseDetail,emptyFocus,overviewRows,matches,possible,dateText,type Axis,type Focus,type Range} from './atlas-outline';
 import {atlasDraft,blockingProblems,included} from './atlas-pack';
-import {addAliasMerge,computeSourceAutoAliases,dismissAliasPair,emptyAliasConfig,findDuplicatePersonCandidates,isHighConfidenceAliasCandidate,mergeHighConfidenceCandidates,normalizeAliasConfig,readCardPeriodState,removeAliasMerge,removeAllAutoAliasRules,undismissAliasPair,updateCardPeriodState,type AliasMergeConfig,type DuplicateScanResult,type SourceAutoAliasResult} from './atlas-aliases';
+import {addAliasMerge,computeSourceAutoAliases,dismissAliasPair,emptyAliasConfig,findDuplicatePersonCandidates,isHighConfidenceAliasCandidate,mergeHighConfidenceCandidates,normalizeAliasConfig,readCardPeriodState,removeAliasMerge,removeAllAutoAliasRules,removeAutoIdentityLinks,removeIdentityLink,removeRejectedIdentityLink,resolveCanonicalName,undismissAliasPair,updateCardPeriodState,upsertIdentityLink,type AliasIdentityLink,type AliasMergeConfig,type DuplicateScanResult,type IdentityLinkMode,type IdentityLinkSecrecy,type SourceAutoAliasResult} from './atlas-aliases';
 import {aliasReviewMessages,applyAliasReviewDecisions,buildAliasReviewBatches,formatAliasAiSummary,parseAliasReviewResponse,type AliasReviewDecision,type AliasReviewPlan} from './atlas-alias-ai';
 import {candidates,hintFor,recommend,scopes,strengths,scoutPlan,scout,type Candidate,type Notebook} from './atlas-triage';
 
@@ -85,6 +85,8 @@ export interface AtlasPackCounts {
   entities?:number;
   relations?:number;
   events?:number;
+  identityLinks?:number;
+  identity_links?:number;
   settings?:number;
   hints?:number;
   total?:number;
@@ -111,6 +113,8 @@ export function formatPackCounts(label:string,c?:AtlasPackCounts):string{
   if(typeof c.entities==='number')parts.push(`实体 ${c.entities}`);
   if(typeof c.relations==='number')parts.push(`关系 ${c.relations}`);
   if(typeof c.events==='number')parts.push(`事件 ${c.events}`);
+  const linkCount=typeof c.identityLinks==='number'?c.identityLinks:c.identity_links;
+  if(typeof linkCount==='number'&&linkCount>0)parts.push(`身份连线 ${linkCount}`);
   const settingsCount=typeof c.settings==='number'?c.settings:c.hints;
   if(typeof settingsCount==='number')parts.push(`设定 ${settingsCount}`);
   if(typeof c.total==='number')parts.push(`总计 ${c.total}`);
@@ -312,22 +316,122 @@ export function renderAliasesField(r:Item):string{
 }
 
 export function withPreservedItemMeta(raw:Record<string,unknown>,orig?:Item):Record<string,unknown>{
-  const next=withPreservedRelationMeta(raw,orig);
+  const next:Record<string,unknown>={...withPreservedRelationMeta(raw,orig)};
   const kind=String(next.kind||'');
   if(kind==='person'||kind==='org'||kind==='place'){
     if(next.aliases===undefined){
-      if(orig?.aliases?.length)return {...next,aliases:[...orig.aliases]};
+      if(orig?.aliases?.length)next.aliases=[...orig.aliases];
     }else if(Array.isArray(next.aliases)&&!next.aliases.length){
-      const copy={...next};
-      delete copy.aliases;
-      return copy;
+      delete next.aliases;
     }
   }else if('aliases' in next){
-    const copy={...next};
-    delete copy.aliases;
-    return copy;
+    delete next.aliases;
+  }
+  const origLinks=(orig as {identityLinks?:unknown[]}|undefined)?.identityLinks;
+  if(kind==='person'){
+    if(next.identityLinks===undefined){
+      if(Array.isArray(origLinks)&&origLinks.length)next.identityLinks=structuredClone(origLinks);
+    }else if(Array.isArray(next.identityLinks)&&!next.identityLinks.length){
+      delete next.identityLinks;
+    }
+  }else if('identityLinks' in next){
+    delete next.identityLinks;
   }
   return next;
+}
+
+export type SourceIdentityLinkRow = AliasIdentityLink & { origin: 'source' };
+
+function idPairKey(a:string,b:string):string{
+  const na=normalizeName(a),nb=normalizeName(b);
+  return na<nb?`${na}|${nb}`:`${nb}|${na}`;
+}
+
+export function splitKnowersInput(raw:string):string[]{
+  return String(raw||'').split(/[、,，;；]+/).map(s=>s.trim()).filter(Boolean);
+}
+
+/** Cache signature for alias/identity-link scans; sensitive to merges, dismissals, identityLinks & rejectedIdentityLinks. */
+export function aliasScanSignature(units:readonly Unit[],cache:Cache,aliases:AliasMergeConfig):string{
+  const idLinks=(aliases.identityLinks||[]).map(l=>`${l.a}<->${l.b}:${l.mode}:${l.secrecy}:${(l.knowers||[]).join(',')}:${l.note||''}:${l.auto?1:0}`);
+  const rejLinks=(aliases.rejectedIdentityLinks||[]).map(r=>`${r.a}<!>${r.b}:${r.reason||''}`);
+  return [
+    units.length,
+    units[0]?.hash||'',
+    units[units.length-1]?.hash||'',
+    Object.keys(cache).length,
+    aliases.merges.length,
+    aliases.dismissed.length,
+    idLinks.length,
+    rejLinks.length,
+    JSON.stringify(aliases.merges.map(m=>m.from+'->'+m.to)),
+    JSON.stringify(aliases.dismissed.map(d=>d.a+'!='+d.b)),
+    JSON.stringify(idLinks),
+    JSON.stringify(rejLinks),
+  ].join(':');
+}
+
+/** Counts-only label for the Atlas alias/identity button (anti-spoiler: NEVER prints linked character names). */
+export function formatAliasButtonLabel(counts:{
+  candidateCount:number;
+  mergeCount:number;
+  sourceAutoCount:number;
+  identityLinkCount:number;
+}):string{
+  const parts:string[]=[];
+  if(counts.candidateCount)parts.push('发现 '+counts.candidateCount+' 组疑似');
+  if(counts.mergeCount)parts.push('已合并 '+counts.mergeCount+' 条');
+  if(counts.sourceAutoCount)parts.push('源头自动 '+counts.sourceAutoCount+' 条');
+  if(counts.identityLinkCount)parts.push('身份连线 '+counts.identityLinkCount+' 条');
+  return parts.length?'整理重名与别名（'+parts.join(' · ')+'）':'整理重名与别名';
+}
+
+/** Collect source-extracted person identityLinks not already overridden by saved or rejected rules. */
+export function collectSourceIdentityLinks(
+  units:readonly Unit[],
+  cache:Cache,
+  aliases:AliasMergeConfig,
+):SourceIdentityLinkRow[]{
+  const covered=new Set<string>();
+  for(const l of aliases.identityLinks||[]) covered.add(idPairKey(l.a,l.b));
+  for(const r of aliases.rejectedIdentityLinks||[]) covered.add(idPairKey(r.a,r.b));
+  const out:SourceIdentityLinkRow[]=[];
+  const seen=new Set<string>();
+  for(const u of units){
+    if(u.gate)continue;
+    const b=cache[u.hash];
+    if(!b||b.deleted||b.omitted)continue;
+    for(const r of b.items||[]){
+      if(r.exclude||r.kind!=='person')continue;
+      const links=(r as {identityLinks?:Array<{target?:string;mode?:string;secrecy?:string;knowers?:string[];note?:string}>}).identityLinks;
+      if(!Array.isArray(links)||!links.length)continue;
+      const fromName=resolveCanonicalName(aliases,'person',r.name||'');
+      if(!normalizeName(fromName))continue;
+      for(const raw of links){
+        if(!raw||typeof raw!=='object')continue;
+        const target=resolveCanonicalName(aliases,'person',String(raw.target||''));
+        if(!normalizeName(target)||normalizeName(target)===normalizeName(fromName))continue;
+        const mode:IdentityLinkMode=raw.mode==='linked_mind'?'linked_mind':'same_body';
+        const pk=idPairKey(fromName,target);
+        if(covered.has(pk)||seen.has(pk))continue;
+        seen.add(pk);
+        const rawSecrecy=raw.secrecy==='public'||raw.secrecy==='restricted'||raw.secrecy==='secret'?raw.secrecy:'secret';
+        const knowers=rawSecrecy==='public'?[]:(Array.isArray(raw.knowers)?raw.knowers.map(k=>resolveCanonicalName(aliases,'person',String(k||''))).filter(k=>normalizeName(k)&&normalizeName(k)!==normalizeName(fromName)&&normalizeName(k)!==normalizeName(target)):[]);
+        const secrecy:IdentityLinkSecrecy=rawSecrecy==='restricted'&&!knowers.length?'secret':rawSecrecy;
+        const note=typeof raw.note==='string'&&raw.note.trim()?raw.note.trim().slice(0,100):undefined;
+        out.push({
+          a:fromName,
+          b:target,
+          mode,
+          secrecy,
+          ...(knowers.length?{knowers}:{}),
+          ...(note?{note}:{}),
+          origin:'source',
+        });
+      }
+    }
+  }
+  return out;
 }
 
 const fields=(r:Item,i:number)=>{
@@ -369,6 +473,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   let aliases:AliasMergeConfig=normalizeAliasConfig(prefs?.aliases);
   let lastAliasScan:DuplicateScanResult={candidates:[],persons:[],directRelations:{}};
   let lastSourceAuto:SourceAutoAliasResult={autoMerges:[],effectiveConfig:emptyAliasConfig(),entityExtraAliases:new Map(),skippedConflicts:[],unmergedPersonPairs:new Map()};
+  let lastSourceIdLinks:SourceIdentityLinkRow[]=[];
   let lastAliasScanSig='';
   const existing=included(supplement?.base);
   let expand=supplement?.hash;
@@ -562,24 +667,23 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   function updateAliasButton(forceRescan=false){
     const aliasBtn=dialog.querySelector<HTMLButtonElement>('#at-aliases-btn');
     if(!aliasBtn)return;
-    const sig=units.length+':'+(units[0]?.hash||'')+':'+(units[units.length-1]?.hash||'')+':'+Object.keys(cache).length+':'+aliases.merges.length+':'+aliases.dismissed.length+':'+JSON.stringify(aliases.merges.map(m=>m.from+'->'+m.to))+':'+JSON.stringify(aliases.dismissed.map(d=>d.a+'!='+d.b));
+    const sig=aliasScanSignature(units,cache,aliases);
     if(forceRescan||sig!==lastAliasScanSig){
       lastSourceAuto=units.length?computeSourceAutoAliases(units,cache,aliases):{autoMerges:[],effectiveConfig:aliases,entityExtraAliases:new Map(),skippedConflicts:[],unmergedPersonPairs:new Map()};
       lastAliasScan=units.length?findDuplicatePersonCandidates(units,cache,aliases):{candidates:[],persons:[],directRelations:{}};
+      lastSourceIdLinks=units.length?collectSourceIdentityLinks(units,cache,aliases):[];
       lastAliasScanSig=sig;
     }
     const cCount=lastAliasScan.candidates.length;
     const mCount=aliases.merges.length;
     const sCount=lastSourceAuto.autoMerges.length;
-    if(cCount||mCount||sCount){
-      const parts:string[]=[];
-      if(cCount)parts.push('发现 '+cCount+' 组疑似');
-      if(mCount)parts.push('已合并 '+mCount+' 条');
-      if(sCount)parts.push('源头自动 '+sCount+' 条');
-      aliasBtn.textContent='整理重名与别名（'+parts.join(' · ')+'）';
-    }else{
-      aliasBtn.textContent='整理重名与别名';
-    }
+    const idCount=(aliases.identityLinks?.length||0)+lastSourceIdLinks.length;
+    aliasBtn.textContent=formatAliasButtonLabel({
+      candidateCount:cCount,
+      mergeCount:mCount,
+      sourceAutoCount:sCount,
+      identityLinkCount:idCount,
+    });
     aliasBtn.classList.toggle('at-alias-badge-hit',cCount>0);
   }
   if(supplement){
@@ -1816,10 +1920,15 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     find('.ws-message').replaceChildren(wrap);
     const swapped=new Set<string>();
     const kindLabels:Record<string,string>={person:'人物',organization:'组织',place:'地点'};
+    const modeLabels:Record<IdentityLinkMode,string>={same_body:'表里同身',linked_mind:'神念同体'};
+    const secrecyLabels:Record<IdentityLinkSecrecy,string>={secret:'隐秘',restricted:'限知',public:'公开'};
     let feedbackText='',feedbackErr=false,aiJustFinished=false;
     let aiPending:{modelId:string;modelLabel:string;modelSource:string;plan:AliasReviewPlan}|null=null;
     let aiAc:AbortController|undefined;
     let aiProgress:{step:number;total:number;text:string}|null=null;
+    // Closed by default so blind players never see spoiler identity links unless explicitly expanded.
+    let idLinkPanelOpen=false;
+    let editingLinkKey:string|null=null;
 
     onLayerDismiss=()=>{
       aiAc?.abort();
@@ -1836,7 +1945,10 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       return null;
     };
 
-    const renderPanel=()=>{
+    const renderPanel=(forceIdLinkOpen?:boolean)=>{
+      const existingPanel=wrap.querySelector<HTMLDetailsElement>('.at-idlink-panel');
+      if(forceIdLinkOpen!==undefined)idLinkPanelOpen=forceIdLinkOpen;
+      else if(existingPanel)idLinkPanelOpen=existingPanel.open;
       updateAliasButton();
       const scanRes=lastAliasScan;
       const aiRunning=!!aiAc;
@@ -1844,6 +1956,11 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       const highConfList=scanRes.candidates.filter(isHighConfidenceAliasCandidate);
       const autoMergeCount=aliases.merges.filter(m=>m.auto).length;
       const autoDismissCount=aliases.dismissed.filter(d=>d.auto).length;
+      const savedIdLinks=aliases.identityLinks||[];
+      const sourceIdLinks=lastSourceIdLinks;
+      const autoLinkCount=savedIdLinks.filter(l=>l.auto).length;
+      const totalEffectiveIdentityLinks=savedIdLinks.length+sourceIdLinks.length;
+      const rejectedIdLinks=aliases.rejectedIdentityLinks||[];
       const dis=aiRunning?' disabled':'';
 
       const heroModelText=chosenModel
@@ -1927,6 +2044,111 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
         ?[...savedRulesRows,...sourceAutoRows].join('')
         :'<div class="at-alias-empty">尚未添加任何合并规则。</div>';
 
+      type DisplayIdLink = AliasIdentityLink & { origin: 'auto' | 'manual' | 'source' };
+      const allIdLinks:DisplayIdLink[]=[
+        ...savedIdLinks.map(l=>({...l,origin:(l.auto?'auto':'manual') as 'auto'|'manual'})),
+        ...sourceIdLinks.map(l=>({...l,origin:'source' as const})),
+      ];
+      const idLinkRowsHtml=allIdLinks.length
+        ?allIdLinks.map(l=>{
+          const pk=idPairKey(l.a,l.b);
+          const modeTag=`<small class="at-idlink-badge at-idlink-mode-${l.mode}">${esc(modeLabels[l.mode])}</small>`;
+          const secTag=`<small class="at-idlink-badge at-idlink-sec-${l.secrecy}">${esc(secrecyLabels[l.secrecy])}</small>`;
+          const originTag=l.origin==='auto'
+            ?'<small class="at-alias-auto-badge">AI 自动</small>'
+            :l.origin==='source'
+              ?'<small class="at-alias-source-badge">源头提取</small>'
+              :'<small class="at-idlink-badge at-idlink-manual-badge">手动</small>';
+          if(editingLinkKey===pk){
+            const isPub=l.secrecy==='public';
+            return `<div class="at-idlink-row is-editing" data-pair-key="${esc(pk)}">
+              <div class="at-idlink-edit-head"><span>${originTag}<b>${esc(l.a)}</b> ⇄ <b>${esc(l.b)}</b></span></div>
+              <div class="at-idlink-edit-grid">
+                <label><span>模式</span><select class="at-idlink-edit-mode"${dis}>
+                  <option value="same_body"${l.mode==='same_body'?' selected':''}>表里同身（同肉身切换）</option>
+                  <option value="linked_mind"${l.mode==='linked_mind'?' selected':''}>神念同体（多躯体同意识）</option>
+                </select></label>
+                <label><span>保密级别</span><select class="at-idlink-edit-secrecy"${dis}>
+                  <option value="secret"${l.secrecy==='secret'?' selected':''}>隐秘（仅当事人）</option>
+                  <option value="restricted"${l.secrecy==='restricted'?' selected':''}>限知（指定知情人）</option>
+                  <option value="public"${l.secrecy==='public'?' selected':''}>公开（周知）</option>
+                </select></label>
+                <label><span>知情人（顿号分隔）</span><input type="text" class="at-idlink-edit-knowers" list="at-alias-persons" value="${esc((l.knowers||[]).join('、'))}" placeholder="${isPub?'公开时无需填写知情人':'例如：甲、乙（仅限知/隐秘可填）'}"${isPub||aiRunning?' disabled':''}></label>
+                <label><span>简短备注（≤100 字）</span><input type="text" class="at-idlink-edit-note" maxlength="100" value="${esc(l.note||'')}" placeholder="可选说明"${dis}></label>
+              </div>
+              <div class="at-idlink-edit-actions">
+                <button type="button" class="ws-primary" data-alias-act="saveEditIdLink" data-a="${esc(l.a)}" data-b="${esc(l.b)}"${dis}>保存修改</button>
+                <button type="button" data-alias-act="cancelEditIdLink"${dis}>取消</button>
+              </div>
+            </div>`;
+          }
+          const knowerSummary=l.secrecy==='public'
+            ?'公开周知'
+            :l.knowers?.length
+              ?'知情人：'+l.knowers.join('、')
+              :'仅当事人知晓';
+          const metaParts=[knowerSummary,l.note?'备注：'+l.note:''].filter(Boolean).join(' · ');
+          const rmBtn=l.origin==='manual'
+            ?`<button type="button" data-alias-act="deleteIdLink" data-a="${esc(l.a)}" data-b="${esc(l.b)}"${dis}>删除</button>`
+            :`<button type="button" data-alias-act="rejectIdLink" data-origin="${esc(l.origin)}" data-a="${esc(l.a)}" data-b="${esc(l.b)}"${dis}>拆回并忽略</button>`;
+          return `<div class="at-idlink-row" data-pair-key="${esc(pk)}">
+            <div class="at-alias-rule-main">
+              <span class="at-idlink-pair">${modeTag}${secTag}${originTag}<b>${esc(l.a)}</b> ⇄ <b>${esc(l.b)}</b></span>
+              <small class="at-alias-reason">${esc(metaParts)}</small>
+            </div>
+            <div class="at-idlink-row-btns">
+              <button type="button" data-alias-act="editIdLink" data-pair-key="${esc(pk)}"${dis}>编辑</button>
+              ${rmBtn}
+            </div>
+          </div>`;
+        }).join('')
+        :'<div class="at-alias-empty">暂无身份连线。运行上方 AI 整理或手动添加后，将在此集中管理。</div>';
+
+      const rejectedIdLinksHtml=rejectedIdLinks.length
+        ?`<div class="at-idlink-rejected">
+            <small class="at-alias-reason">已忽略的身份连线（${rejectedIdLinks.length} 组 · AI 与源头提取将自动跳过）：</small>
+            ${rejectedIdLinks.map(r=>`<div class="at-alias-rule-row">
+              <div class="at-alias-rule-main">
+                <span>${esc(r.a)} ⇎ ${esc(r.b)}</span>
+                ${r.reason?`<small class="at-alias-reason">${esc(r.reason)}</small>`:''}
+              </div>
+              <button type="button" data-alias-act="unrejectIdLink" data-a="${esc(r.a)}" data-b="${esc(r.b)}"${dis}>恢复检测</button>
+            </div>`).join('')}
+          </div>`
+        :'';
+
+      const idLinksPanelHtml=`
+        <details class="at-idlink-panel"${idLinkPanelOpen?' open':''}>
+          <summary class="at-idlink-summary">
+            <span class="at-idlink-title">身份连线管理（共 ${totalEffectiveIdentityLinks} 条 · 默认自动生效，展开可能含原作身份剧透）</span>
+            <span class="at-idlink-shield">防剧透折叠</span>
+          </summary>
+          <div class="at-idlink-body">
+            <div class="at-idlink-head">
+              <small class="at-idlink-explain">「表里同身」= 同一肉身的双重身份（互斥在场、记忆互通）；「神念同体」= 多躯体实时同意识（可同时在场）。</small>
+              ${autoLinkCount>0?`<button type="button" class="at-alias-undo-auto" data-alias-act="undoAutoIdLinks"${dis}>一键撤销 AI 识别连线（${autoLinkCount}）</button>`:''}
+            </div>
+            <div class="at-idlink-list">${idLinkRowsHtml}</div>
+            ${rejectedIdLinksHtml}
+            <div class="at-idlink-manual">
+              <label><span>身份 A</span><input type="text" id="at-idlink-a" list="at-alias-persons" placeholder="输入或选择人物 A"${dis}></label>
+              <label><span>身份 B</span><input type="text" id="at-idlink-b" list="at-alias-persons" placeholder="输入或选择人物 B"${dis}></label>
+              <label><span>模式</span><select id="at-idlink-mode"${dis}>
+                <option value="same_body">表里同身</option>
+                <option value="linked_mind">神念同体</option>
+              </select></label>
+              <label><span>保密级别</span><select id="at-idlink-secrecy"${dis}>
+                <option value="secret">隐秘</option>
+                <option value="restricted">限知</option>
+                <option value="public">公开</option>
+              </select></label>
+              <label><span>知情人（顿号分隔）</span><input type="text" id="at-idlink-knowers" list="at-alias-persons" placeholder="限知/隐秘可填，公开留空"${dis}></label>
+              <label><span>简短备注（可选）</span><input type="text" id="at-idlink-note" maxlength="100" placeholder="例如：暗中扮演的化名"${dis}></label>
+              <button type="button" class="ws-primary" data-alias-act="addIdLink"${dis}>添加身份连线</button>
+            </div>
+          </div>
+        </details>`;
+
       const dismissedHtml=aliases.dismissed.length
         ?`<details class="at-alias-dismissed"><summary>已忽略的非同人/保密身份配对（${aliases.dismissed.length} 组${autoDismissCount?' · 含 AI 自动 '+autoDismissCount+' 组':''}）</summary>
             ${aliases.dismissed.map(d=>`<div class="at-alias-rule-row">
@@ -1939,10 +2161,18 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
           </details>`
         :'';
 
-      const canSaveNow=!supplement&&totalEffectiveMerges>0&&approvedUnits().length>0;
-      const undoAutoLabel=autoMergeCount>0
+      const canSaveNow=!supplement&&(totalEffectiveMerges>0||totalEffectiveIdentityLinks>0)&&approvedUnits().length>0;
+      const hasAutoRules=autoMergeCount>0||autoDismissCount>0||autoLinkCount>0;
+      const undoAutoParts=[
+        autoMergeCount?`合并 ${autoMergeCount}`:'',
+        autoLinkCount?`连线 ${autoLinkCount}`:'',
+        autoDismissCount?`跳过 ${autoDismissCount}`:'',
+      ].filter(Boolean);
+      const undoAutoLabel=autoMergeCount>0&&!autoLinkCount&&!autoDismissCount
         ?`一键撤销全部 AI 合并（${autoMergeCount}）`
-        :`一键撤销 AI 自动跳过（${autoDismissCount}）`;
+        :autoDismissCount>0&&!autoMergeCount&&!autoLinkCount
+          ?`一键撤销 AI 自动跳过（${autoDismissCount}）`
+          :`一键撤销全部 AI 规则（${undoAutoParts.join(' · ')}）`;
 
       wrap.innerHTML=`
         <div class="at-alias-hero">
@@ -1980,9 +2210,10 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
         <section class="at-alias-section">
           <div class="at-alias-sec-head">
             <h4>已生效的合并规则（${totalEffectiveMerges} 条${autoMergeCount?' · AI 自动 '+autoMergeCount+' 条':''}${sourceAutoMerges.length?' · 源头自动 '+sourceAutoMerges.length+' 条':''}）</h4>
-            ${autoMergeCount>0||autoDismissCount>0?`<button type="button" class="at-alias-undo-auto" data-alias-act="undoAllAuto" title="仅撤销带「AI 自动」标记的合并与自动跳过，完整保留你手动添加的规则与忽略项。"${dis}>${esc(undoAutoLabel)}</button>`:''}
+            ${hasAutoRules?`<button type="button" class="at-alias-undo-auto" data-alias-act="undoAllAuto" title="仅撤销带「AI 自动」标记的合并、身份连线与自动跳过，完整保留你手动添加的规则与忽略项。"${dis}>${esc(undoAutoLabel)}</button>`:''}
           </div>
           <div class="at-alias-rules">${rulesHtml}</div>
+          ${idLinksPanelHtml}
           ${dismissedHtml}
         </section>
         ${canSaveNow?'<div class="at-alias-footer-cta"><button type="button" class="ws-primary" data-alias-act="gotoSave"'+dis+'>规则已就绪 · 关闭并去保存入库</button></div>':''}
@@ -2032,7 +2263,11 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
           explicitSafePairs:pending.plan.explicitSafePairs,
         });
         await saveAliases(applied.config);
-        rec?.finish({outcome:'committed',notes:[`AI 重名整理 · 合并 ${applied.stats.merged} · 跳过 ${applied.stats.distinct+applied.stats.secretGuise}`],revision});
+        const addedLinksCount=Array.isArray((applied as {addedIdentityLinks?:unknown[]}).addedIdentityLinks)
+          ?(applied as {addedIdentityLinks:unknown[]}).addedIdentityLinks.length
+          :Number((applied as {sameBodyCount?:number}).sameBodyCount||0)+Number((applied as {linkedMindCount?:number}).linkedMindCount||0);
+        const recNotes=[`AI 重名整理 · 合并 ${applied.stats.merged}${addedLinksCount?` · 身份连线 ${addedLinksCount}`:''} · 跳过 ${applied.stats.distinct+(addedLinksCount?0:applied.stats.secretGuise)}`];
+        rec?.finish({outcome:'committed',notes:recNotes,revision});
         aiJustFinished=true;
         feedbackErr=false;
         feedbackText=formatAliasAiSummary(applied.stats);
@@ -2050,6 +2285,31 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       }finally{
         if(aiAc===controller){aiAc=undefined;aiProgress=null;}
         if(live()&&!layer.hidden){renderPanel();find('.ws-message').scrollTop=0;}
+      }
+    };
+
+    wrap.onchange=ev=>{
+      const target=ev.target as HTMLElement|null;
+      if(!target)return;
+      if(target.id==='at-idlink-secrecy'){
+        const sel=target as HTMLSelectElement;
+        const kn=wrap.querySelector<HTMLInputElement>('#at-idlink-knowers');
+        if(kn){
+          const pub=sel.value==='public';
+          kn.disabled=pub;
+          kn.placeholder=pub?'公开时无需填写知情人':'限知/隐秘可填，公开留空';
+          if(pub)kn.value='';
+        }
+      }else if(target.classList.contains('at-idlink-edit-secrecy')){
+        const sel=target as HTMLSelectElement;
+        const row=sel.closest('.at-idlink-row');
+        const kn=row?.querySelector<HTMLInputElement>('.at-idlink-edit-knowers');
+        if(kn){
+          const pub=sel.value==='public';
+          kn.disabled=pub;
+          kn.placeholder=pub?'公开时无需填写知情人':'例如：甲、乙（仅限知/隐秘可填）';
+          if(pub)kn.value='';
+        }
       }
     };
 
@@ -2098,7 +2358,16 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
         void runAiReview(aiPending);
         return;
       }
+      if(act==='editIdLink'){
+        editingLinkKey=el.dataset.pairKey||null;
+        renderPanel(true);return;
+      }
+      if(act==='cancelEditIdLink'){
+        editingLinkKey=null;
+        renderPanel(true);return;
+      }
       void run(async()=>{
+        let keepIdLinkOpen:boolean|undefined;
         aiPending=null;
         aiJustFinished=false;
         feedbackErr=false;
@@ -2113,16 +2382,75 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
             }
           }else if(act==='undoAllAuto'){
             const res=removeAllAutoAliasRules(aliases);
-            if(!res.removedMerges&&!res.removedDismissed){
+            if(!res.removedMerges&&!res.removedDismissed&&!res.removedIdentityLinks){
               feedbackText='当前没有可撤销的 AI 自动规则。';
             }else{
+              editingLinkKey=null;
               await saveAliases(res.config);
               const detail=[
                 res.removedMerges?`${res.removedMerges} 条 AI 自动合并`:'',
+                res.removedIdentityLinks?`${res.removedIdentityLinks} 条 AI 身份连线`:'',
                 res.removedDismissed?`${res.removedDismissed} 组 AI 自动跳过`:'',
-              ].filter(Boolean).join('与 ');
+              ].filter(Boolean).join('、');
               feedbackText=`已撤销 ${detail}，全部手动规则与手动忽略项均已保留。`;
             }
+          }else if(act==='undoAutoIdLinks'){
+            keepIdLinkOpen=true;
+            const res=removeAutoIdentityLinks(aliases);
+            if(!res.removed){
+              feedbackText='当前没有可撤销的 AI 识别身份连线。';
+            }else{
+              editingLinkKey=null;
+              await saveAliases(res.config);
+              feedbackText=`已撤销 ${res.removed} 条 AI 识别身份连线，手动连线与忽略项均已保留。`;
+            }
+          }else if(act==='addIdLink'){
+            keepIdLinkOpen=true;
+            const a=(wrap.querySelector<HTMLInputElement>('#at-idlink-a')?.value||'').trim();
+            const b=(wrap.querySelector<HTMLInputElement>('#at-idlink-b')?.value||'').trim();
+            if(!a||!b)throw Error('请填写要建立身份连线的两位人物名称。');
+            const mode=(wrap.querySelector<HTMLSelectElement>('#at-idlink-mode')?.value==='linked_mind'?'linked_mind':'same_body') as IdentityLinkMode;
+            const secrecyVal=wrap.querySelector<HTMLSelectElement>('#at-idlink-secrecy')?.value||'secret';
+            const secrecy=(secrecyVal==='public'||secrecyVal==='restricted'?secrecyVal:'secret') as IdentityLinkSecrecy;
+            const knowers=secrecy==='public'?[]:splitKnowersInput(wrap.querySelector<HTMLInputElement>('#at-idlink-knowers')?.value||'');
+            const note=(wrap.querySelector<HTMLInputElement>('#at-idlink-note')?.value||'').trim();
+            const next=upsertIdentityLink(aliases,{a,b,mode,secrecy,...(knowers.length?{knowers}:{}),...(note?{note}:{})});
+            await saveAliases(next);
+            feedbackText='已添加手动身份连线（保存入库或生成草稿后生效，可随时编辑或删除）。';
+          }else if(act==='saveEditIdLink'){
+            keepIdLinkOpen=true;
+            const row=el.closest('.at-idlink-row');
+            const a=el.dataset.a||'',b=el.dataset.b||'';
+            const mode=(row?.querySelector<HTMLSelectElement>('.at-idlink-edit-mode')?.value==='linked_mind'?'linked_mind':'same_body') as IdentityLinkMode;
+            const secRaw=row?.querySelector<HTMLSelectElement>('.at-idlink-edit-secrecy')?.value||'secret';
+            const secrecy=(secRaw==='public'||secRaw==='restricted'?secRaw:'secret') as IdentityLinkSecrecy;
+            const knowers=secrecy==='public'?[]:splitKnowersInput(row?.querySelector<HTMLInputElement>('.at-idlink-edit-knowers')?.value||'');
+            const note=(row?.querySelector<HTMLInputElement>('.at-idlink-edit-note')?.value||'').trim();
+            const next=upsertIdentityLink(aliases,{a,b,mode,secrecy,...(knowers.length?{knowers}:{}),...(note?{note}:{})});
+            editingLinkKey=null;
+            await saveAliases(next);
+            feedbackText='已更新该条身份连线配置。';
+          }else if(act==='deleteIdLink'){
+            keepIdLinkOpen=true;
+            const a=el.dataset.a||'',b=el.dataset.b||'';
+            const next=removeIdentityLink(aliases,a,b);
+            editingLinkKey=null;
+            await saveAliases(next);
+            feedbackText='已删除该条手动身份连线。';
+          }else if(act==='rejectIdLink'){
+            keepIdLinkOpen=true;
+            const a=el.dataset.a||'',b=el.dataset.b||'';
+            const reason=el.dataset.origin==='source'?'手动拆回源头身份连线':'手动拆回 AI 身份连线';
+            const next=removeIdentityLink(aliases,a,b,{reject:true,reason});
+            editingLinkKey=null;
+            await saveAliases(next);
+            feedbackText='已拆回并忽略该条身份连线，打包与后续识别将保持为独立人物。';
+          }else if(act==='unrejectIdLink'){
+            keepIdLinkOpen=true;
+            const a=el.dataset.a||'',b=el.dataset.b||'';
+            const next=removeRejectedIdentityLink(aliases,a,b);
+            await saveAliases(next);
+            feedbackText='已恢复该配对的身份连线检测。';
           }else if(act==='mergeCand'){
             const from=el.dataset.from||'',to=el.dataset.to||'';
             const next=addAliasMerge(aliases,{kind:'person',from,to});
@@ -2162,7 +2490,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
           feedbackErr=true;
           feedbackText=(err as Error)?.message||'操作失败，请检查输入。';
         }
-        renderPanel();
+        renderPanel(keepIdLinkOpen);
         if(act==='mergeHighConf'||act==='undoAllAuto'||feedbackErr)find('.ws-message').scrollTop=0;
       });
     };

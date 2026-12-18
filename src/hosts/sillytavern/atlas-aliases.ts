@@ -2,14 +2,14 @@
 // Layer 1 strictly scans `person` entities for duplicate candidates while keeping the data model
 // extensible for `organization` and `place`. All persistence uses read-merge-write on `periods:`
 // so sibling `focus`, `size`, and `aliases` fields never overwrite each other.
-import { hasSecretGuiseCue, isAliasSecretGuised, isUnsafePackAlias, normalizeName, SECRET_GUISE_RE } from '../../core';
+import { hasIndependentMindCue, hasLinkedMindCue, hasSecretGuiseCue, INDEPENDENT_MIND_RE, isAliasSecretGuised, isUnsafePackAlias, LINKED_MIND_RE, normalizeName, SECRET_GUISE_RE, type IdentityLinkMode, type IdentityLinkSecrecy } from '../../core';
 import { clean } from './monitor-model';
 import { emptyFocus, type Focus } from './atlas-outline';
 import type { Cache, Size } from './atlas-pipeline';
 import type { Unit } from './atlas-source';
 import { localRecord } from './world-files';
 
-export { SECRET_GUISE_RE, hasSecretGuiseCue };
+export { SECRET_GUISE_RE, hasSecretGuiseCue, LINKED_MIND_RE, hasLinkedMindCue, INDEPENDENT_MIND_RE, hasIndependentMindCue, type IdentityLinkMode, type IdentityLinkSecrecy };
 
 export type AliasEntityKind = 'person' | 'organization' | 'place';
 
@@ -33,10 +33,29 @@ export interface AliasDismissPair {
   reason?: string;
 }
 
+export interface AliasIdentityLink {
+  a: string;
+  b: string;
+  mode: IdentityLinkMode;
+  secrecy: IdentityLinkSecrecy;
+  knowers?: string[];
+  note?: string;
+  /** True when created automatically by AI alias review (undoable in bulk without touching manual links). */
+  auto?: boolean;
+}
+
+export interface AliasRejectedIdentityLink {
+  a: string;
+  b: string;
+  reason?: string;
+}
+
 export interface AliasMergeConfig {
   version: 1;
   merges: AliasMergeRule[];
   dismissed: AliasDismissPair[];
+  identityLinks?: AliasIdentityLink[];
+  rejectedIdentityLinks?: AliasRejectedIdentityLink[];
 }
 
 export interface CardPeriodState {
@@ -79,7 +98,7 @@ export interface SourceAutoAliasConflict {
   kind: AliasEntityKind;
   alias: string;
   owners: string[];
-  reason: 'multi_owner' | 'direct_relation' | 'dismissed' | 'secret_guise' | 'unsafe_alias' | 'cycle' | 'manual_override';
+  reason: 'multi_owner' | 'direct_relation' | 'dismissed' | 'secret_guise' | 'linked_mind' | 'identity_link' | 'unsafe_alias' | 'cycle' | 'manual_override';
 }
 
 export interface SourceAutoAliasResult {
@@ -103,10 +122,15 @@ export interface DuplicateScanResult {
 }
 
 const VALID_KINDS = new Set<string>(['person', 'organization', 'place']);
+const VALID_LINK_MODES = new Set<string>(['same_body', 'linked_mind']);
+const VALID_LINK_SECRECY = new Set<string>(['secret', 'restricted', 'public']);
 const MAX_ALIAS_NAME_LEN = 80;
 export const MAX_ALIAS_REASON_LEN = 100;
 const MAX_MERGE_RULES = 2000;
 const MAX_DISMISSED_PAIRS = 4000;
+export const MAX_IDENTITY_LINKS = 1000;
+export const MAX_REJECTED_IDENTITY_LINKS = 2000;
+export const MAX_IDENTITY_KNOWERS = 24;
 const MAX_ALIASES_BYTES = 512 * 1024;
 
 const UNSAFE_ALIAS_TEXT_RE = /<\s*\/?\s*(?:script|iframe|style)\b|<%|\{\{|\[CANON_ENGINE_TASK|[\r\n\x00-\x1f]/i;
@@ -256,6 +280,117 @@ export function normalizeAliasConfig(raw?: Partial<AliasMergeConfig> | null): Al
     if (out.dismissed.length >= MAX_DISMISSED_PAIRS) break;
   }
 
+  const canonPerson = (name: string) => resolveCanonicalName(out, 'person', name);
+
+  const rawIdentityLinks = Array.isArray(raw.identityLinks) ? raw.identityLinks : [];
+  const linkByPair = new Map<string, AliasIdentityLink>();
+  for (const item of rawIdentityLinks) {
+    if (!item || typeof item !== 'object') continue;
+    if (!VALID_LINK_MODES.has(String(item.mode)) || !VALID_LINK_SECRECY.has(String(item.secrecy))) continue;
+    let a: string, b: string;
+    try {
+      a = canonPerson(validateAliasName(item.a));
+      b = canonPerson(validateAliasName(item.b));
+    } catch {
+      continue;
+    }
+    const na = normalizeName(a), nb = normalizeName(b);
+    if (!na || !nb || na === nb) continue;
+    const pk = personPairKey(a, b);
+    const mode = item.mode as IdentityLinkMode;
+    let secrecy = item.secrecy as IdentityLinkSecrecy;
+    const knowers: string[] = [];
+    const seenKnowers = new Set<string>([na, nb]);
+    if (secrecy !== 'public' && Array.isArray(item.knowers)) {
+      for (const rk of item.knowers) {
+        let kn: string;
+        try {
+          kn = canonPerson(validateAliasName(rk));
+        } catch {
+          continue;
+        }
+        const nkn = normalizeName(kn);
+        if (!nkn || seenKnowers.has(nkn)) continue;
+        seenKnowers.add(nkn);
+        knowers.push(kn);
+        if (knowers.length >= MAX_IDENTITY_KNOWERS) break;
+      }
+    }
+    if (secrecy === 'restricted' && !knowers.length) secrecy = 'secret';
+    const note = sanitizeAliasReason(item.note);
+    const incoming: AliasIdentityLink = {
+      a,
+      b,
+      mode,
+      secrecy,
+      ...(secrecy !== 'public' && knowers.length ? { knowers } : {}),
+      ...(note ? { note } : {}),
+      ...(item.auto === true ? { auto: true } : {}),
+    };
+    const prev = linkByPair.get(pk);
+    if (!prev) {
+      if (linkByPair.size >= MAX_IDENTITY_LINKS) continue;
+      linkByPair.set(pk, incoming);
+    } else if (!prev.auto && incoming.auto) {
+      // Manual link always wins over auto link; merge any extra knowers when non-public.
+      if (prev.secrecy !== 'public' && incoming.knowers?.length) {
+        const merged = [...(prev.knowers || [])];
+        const seen = new Set<string>([normalizeName(prev.a), normalizeName(prev.b), ...merged.map(normalizeName)]);
+        for (const kn of incoming.knowers) {
+          const nkn = normalizeName(kn);
+          if (!nkn || seen.has(nkn) || merged.length >= MAX_IDENTITY_KNOWERS) continue;
+          seen.add(nkn);
+          merged.push(kn);
+        }
+        linkByPair.set(pk, { ...prev, ...(merged.length ? { knowers: merged } : {}) });
+      }
+    } else {
+      // Prefer manual over auto, or newer entry on equal precedence; merge knowers when non-public.
+      const mergedKnowers: string[] = [];
+      if (incoming.secrecy !== 'public') {
+        const seen = new Set<string>([na, nb]);
+        for (const kn of [...(prev.knowers || []), ...(incoming.knowers || [])]) {
+          const nkn = normalizeName(kn);
+          if (!nkn || seen.has(nkn) || mergedKnowers.length >= MAX_IDENTITY_KNOWERS) continue;
+          seen.add(nkn);
+          mergedKnowers.push(kn);
+        }
+      }
+      const finalSecrecy: IdentityLinkSecrecy =
+        incoming.secrecy === 'restricted' && !mergedKnowers.length ? 'secret' : incoming.secrecy;
+      linkByPair.set(pk, {
+        ...incoming,
+        secrecy: finalSecrecy,
+        ...(finalSecrecy !== 'public' && mergedKnowers.length ? { knowers: mergedKnowers } : {}),
+        ...(!incoming.note && prev.note ? { note: prev.note } : {}),
+      });
+    }
+  }
+  if (linkByPair.size) out.identityLinks = [...linkByPair.values()];
+
+  const rawRejected = Array.isArray(raw.rejectedIdentityLinks) ? raw.rejectedIdentityLinks : [];
+  const seenRejected = new Set<string>();
+  const rejectedOut: AliasRejectedIdentityLink[] = [];
+  for (const r of rawRejected) {
+    if (!r || typeof r !== 'object') continue;
+    let a: string, b: string;
+    try {
+      a = canonPerson(validateAliasName(r.a));
+      b = canonPerson(validateAliasName(r.b));
+    } catch {
+      continue;
+    }
+    const na = normalizeName(a), nb = normalizeName(b);
+    if (!na || !nb || na === nb) continue;
+    const pk = personPairKey(a, b);
+    if (seenRejected.has(pk)) continue;
+    seenRejected.add(pk);
+    const reason = sanitizeAliasReason(r.reason);
+    rejectedOut.push({ a, b, ...(reason ? { reason } : {}) });
+    if (rejectedOut.length >= MAX_REJECTED_IDENTITY_LINKS) break;
+  }
+  if (rejectedOut.length) out.rejectedIdentityLinks = rejectedOut;
+
   return out;
 }
 
@@ -268,6 +403,12 @@ export function validateAliasConfig(raw: AliasMergeConfig): AliasMergeConfig {
   if (Array.isArray(raw.dismissed) && raw.dismissed.length > MAX_DISMISSED_PAIRS) {
     throw Error(`忽略配对不能超过 ${MAX_DISMISSED_PAIRS} 组。`);
   }
+  if (Array.isArray(raw.identityLinks) && raw.identityLinks.length > MAX_IDENTITY_LINKS) {
+    throw Error(`身份连线不能超过 ${MAX_IDENTITY_LINKS} 条。`);
+  }
+  if (Array.isArray(raw.rejectedIdentityLinks) && raw.rejectedIdentityLinks.length > MAX_REJECTED_IDENTITY_LINKS) {
+    throw Error(`已排除的身份连线不能超过 ${MAX_REJECTED_IDENTITY_LINKS} 组。`);
+  }
   for (const m of raw.merges || []) {
     if (!VALID_KINDS.has(String(m?.kind))) throw Error('合并规则包含不支持的实体类别。');
     validateAliasName(m.from);
@@ -279,6 +420,25 @@ export function validateAliasConfig(raw: AliasMergeConfig): AliasMergeConfig {
     validateAliasName(d.a);
     validateAliasName(d.b);
     validateAliasReason(d.reason);
+  }
+  for (const l of raw.identityLinks || []) {
+    if (!l || typeof l !== 'object') throw Error('身份连线格式无效。');
+    validateAliasName(l.a);
+    validateAliasName(l.b);
+    if (!VALID_LINK_MODES.has(String(l.mode))) throw Error('身份连线模式无效（仅支持表里同身或神念同体）。');
+    if (!VALID_LINK_SECRECY.has(String(l.secrecy))) throw Error('身份连线保密级别无效。');
+    if (l.knowers !== undefined) {
+      if (!Array.isArray(l.knowers)) throw Error('身份连线知情人格式无效。');
+      if (l.knowers.length > MAX_IDENTITY_KNOWERS) throw Error(`单条身份连线知情人不能超过 ${MAX_IDENTITY_KNOWERS} 人。`);
+      for (const k of l.knowers) validateAliasName(k);
+    }
+    validateAliasReason(l.note);
+  }
+  for (const r of raw.rejectedIdentityLinks || []) {
+    if (!r || typeof r !== 'object') throw Error('排除的身份连线格式无效。');
+    validateAliasName(r.a);
+    validateAliasName(r.b);
+    validateAliasReason(r.reason);
   }
   const normalized = normalizeAliasConfig(raw);
   const bytes = new TextEncoder().encode(JSON.stringify(normalized)).length;
@@ -330,6 +490,20 @@ export function addAliasMerge(config: AliasMergeConfig, rule: AliasMergeRule): A
     throw Error(`「${to}」当前已归并至「${from}」，不能形成循环合并；请先撤销已有规则或对调主副。`);
   }
 
+  // Hard anti-merge invariant: never collapse direct or transitive endpoints of an active identity link.
+  if (rule.kind === 'person' && base.identityLinks?.length) {
+    const postCanon = (name: string) => {
+      const c = resolveCanonicalName(base, 'person', name);
+      return normalizeName(c) === nf ? resolvedTo : c;
+    };
+    for (const link of base.identityLinks) {
+      if (normalizeName(postCanon(link.a)) === normalizeName(postCanon(link.b))) {
+        const label = link.mode === 'same_body' ? '表里同身' : '神念同体';
+        throw Error(`「${link.a}」与「${link.b}」当前存在身份连线（${label}），禁止直接合并为同一人物；请先删除身份连线后再合并。`);
+      }
+    }
+  }
+
   const nextMerges = base.merges
     .filter((m) => !(m.kind === rule.kind && normalizeName(m.from) === nf))
     .map((m) => (m.kind === rule.kind && normalizeName(m.to) === nf ? { ...m, to: resolvedTo } : m));
@@ -348,33 +522,201 @@ export function addAliasMerge(config: AliasMergeConfig, rule: AliasMergeRule): A
     return pk !== dismissedKey && pk !== rawPairKey;
   });
 
-  return validateAliasConfig({ version: 1, merges: nextMerges, dismissed: nextDismissed });
+  return validateAliasConfig({
+    version: 1,
+    merges: nextMerges,
+    dismissed: nextDismissed,
+    ...(base.identityLinks?.length ? { identityLinks: base.identityLinks } : {}),
+    ...(base.rejectedIdentityLinks?.length ? { rejectedIdentityLinks: base.rejectedIdentityLinks } : {}),
+  });
 }
 
 /** Remove a merge rule by `(kind, from)` so the entity splits back cleanly on next pack. */
 export function removeAliasMerge(config: AliasMergeConfig, kind: AliasEntityKind, from: string): AliasMergeConfig {
   const nf = normalizeName(from);
   const base = normalizeAliasConfig(config);
-  return {
+  return normalizeAliasConfig({
     version: 1,
     merges: base.merges.filter((m) => !(m.kind === kind && normalizeName(m.from) === nf)),
     dismissed: base.dismissed,
-  };
+    ...(base.identityLinks?.length ? { identityLinks: base.identityLinks } : {}),
+    ...(base.rejectedIdentityLinks?.length ? { rejectedIdentityLinks: base.rejectedIdentityLinks } : {}),
+  });
 }
 
-/** Remove every AI-generated (`auto: true`) merge & dismissal while preserving all manual rules untouched. */
+/** Remove every AI-generated (`auto: true`) merge, dismissal & identity link while preserving all manual rules & rejections untouched. */
 export function removeAllAutoAliasRules(config: AliasMergeConfig): {
   config: AliasMergeConfig;
   removedMerges: number;
   removedDismissed: number;
+  removedIdentityLinks: number;
 } {
   const base = normalizeAliasConfig(config);
   const merges = base.merges.filter((m) => !m.auto);
   const dismissed = base.dismissed.filter((d) => !d.auto);
+  const prevLinks = base.identityLinks || [];
+  const identityLinks = prevLinks.filter((l) => !l.auto);
   return {
-    config: { version: 1, merges, dismissed },
+    config: normalizeAliasConfig({
+      version: 1,
+      merges,
+      dismissed,
+      ...(identityLinks.length ? { identityLinks } : {}),
+      ...(base.rejectedIdentityLinks?.length ? { rejectedIdentityLinks: base.rejectedIdentityLinks } : {}),
+    }),
     removedMerges: base.merges.length - merges.length,
     removedDismissed: base.dismissed.length - dismissed.length,
+    removedIdentityLinks: prevLinks.length - identityLinks.length,
+  };
+}
+
+/** Add or update a person identity link (`same_body` | `linked_mind`), blocking merges/collisions and respecting manual decisions. */
+export function upsertIdentityLink(config: AliasMergeConfig, link: AliasIdentityLink): AliasMergeConfig {
+  const aRaw = validateAliasName(link.a);
+  const bRaw = validateAliasName(link.b);
+  if (!VALID_LINK_MODES.has(String(link.mode))) throw Error('身份连线模式无效（仅支持表里同身或神念同体）。');
+  if (!VALID_LINK_SECRECY.has(String(link.secrecy))) throw Error('身份连线保密级别无效。');
+  const note = validateAliasReason(link.note);
+
+  const base = normalizeAliasConfig(config);
+  const ca = resolveCanonicalName(base, 'person', aRaw);
+  const cb = resolveCanonicalName(base, 'person', bRaw);
+  const na = normalizeName(ca), nb = normalizeName(cb);
+  if (!na || !nb) throw Error('请输入有效的人物名称。');
+  if (na === nb) {
+    if (normalizeName(aRaw) === normalizeName(bRaw)) {
+      throw Error('不能将同一人物与自己建立身份连线。');
+    }
+    throw Error(`「${aRaw}」与「${bRaw}」当前已被别名规则合并为同一人物「${ca}」，请先撤销合并规则再建立身份连线。`);
+  }
+
+  const pk = personPairKey(ca, cb);
+  const existingLinks = base.identityLinks || [];
+  const existingIdx = existingLinks.findIndex((l) => personPairKey(l.a, l.b) === pk);
+  const existing = existingIdx >= 0 ? existingLinks[existingIdx] : undefined;
+  const rejected = base.rejectedIdentityLinks || [];
+
+  // Never let AI overwrite a user's manual link or resurrect a user-rejected link.
+  if (link.auto === true) {
+    if (existing && !existing.auto) return base;
+    if (rejected.some((r) => personPairKey(r.a, r.b) === pk)) return base;
+  }
+
+  const knowers: string[] = [];
+  if (link.secrecy !== 'public' && Array.isArray(link.knowers)) {
+    if (link.knowers.length > MAX_IDENTITY_KNOWERS) {
+      throw Error(`单条身份连线知情人不能超过 ${MAX_IDENTITY_KNOWERS} 人。`);
+    }
+    const seen = new Set<string>([na, nb]);
+    for (const rk of link.knowers) {
+      const kn = resolveCanonicalName(base, 'person', validateAliasName(rk));
+      const nkn = normalizeName(kn);
+      if (!nkn || seen.has(nkn)) continue;
+      seen.add(nkn);
+      knowers.push(kn);
+    }
+  }
+  const secrecy: IdentityLinkSecrecy =
+    link.secrecy === 'restricted' && !knowers.length ? 'secret' : link.secrecy;
+
+  const entry: AliasIdentityLink = {
+    a: existing ? existing.a : ca,
+    b: existing ? existing.b : cb,
+    mode: link.mode,
+    secrecy,
+    ...(secrecy !== 'public' && knowers.length ? { knowers } : {}),
+    ...(note ? { note } : {}),
+    ...(link.auto === true ? { auto: true } : {}),
+  };
+
+  const nextLinks = [...existingLinks];
+  if (existingIdx >= 0) nextLinks[existingIdx] = entry;
+  else nextLinks.push(entry);
+
+  // Manual upsert clears any previous rejection for this pair; also strip redundant auto dismissal on this pair.
+  const nextRejected = link.auto === true ? rejected : rejected.filter((r) => personPairKey(r.a, r.b) !== pk);
+  const nextDismissed = base.dismissed.filter((d) => !(d.kind === 'person' && d.auto === true && pairNormKey('person', d.a, d.b) === pk));
+
+  return validateAliasConfig({
+    version: 1,
+    merges: base.merges,
+    dismissed: nextDismissed,
+    identityLinks: nextLinks,
+    ...(nextRejected.length ? { rejectedIdentityLinks: nextRejected } : {}),
+  });
+}
+
+/** Remove an identity link by `(a, b)`, optionally recording into `rejectedIdentityLinks` (never polluting `dismissed`). */
+export function removeIdentityLink(
+  config: AliasMergeConfig,
+  a: string,
+  b: string,
+  opts?: { reject?: boolean; reason?: string },
+): AliasMergeConfig {
+  const base = normalizeAliasConfig(config);
+  const ca = resolveCanonicalName(base, 'person', a);
+  const cb = resolveCanonicalName(base, 'person', b);
+  const pk = personPairKey(ca, cb);
+  const rawPk = personPairKey(a, b);
+  const nextLinks = (base.identityLinks || []).filter((l) => {
+    const lk = personPairKey(l.a, l.b);
+    return lk !== pk && lk !== rawPk;
+  });
+  let nextRejected = [...(base.rejectedIdentityLinks || [])];
+  if (opts?.reject) {
+    const va = validateAliasName(ca);
+    const vb = validateAliasName(cb);
+    const reason = validateAliasReason(opts.reason);
+    if (normalizeName(va) !== normalizeName(vb)) {
+      const idx = nextRejected.findIndex((r) => personPairKey(r.a, r.b) === pk);
+      const item: AliasRejectedIdentityLink = { a: va, b: vb, ...(reason ? { reason } : {}) };
+      if (idx >= 0) nextRejected[idx] = item;
+      else nextRejected.push(item);
+    }
+  }
+  return validateAliasConfig({
+    version: 1,
+    merges: base.merges,
+    dismissed: base.dismissed,
+    ...(nextLinks.length ? { identityLinks: nextLinks } : {}),
+    ...(nextRejected.length ? { rejectedIdentityLinks: nextRejected } : {}),
+  });
+}
+
+/** Remove a pair from `rejectedIdentityLinks` so AI or source extraction can evaluate it again. */
+export function removeRejectedIdentityLink(config: AliasMergeConfig, a: string, b: string): AliasMergeConfig {
+  const base = normalizeAliasConfig(config);
+  const ca = resolveCanonicalName(base, 'person', a);
+  const cb = resolveCanonicalName(base, 'person', b);
+  const pk = personPairKey(ca, cb);
+  const rawPk = personPairKey(a, b);
+  const nextRejected = (base.rejectedIdentityLinks || []).filter((r) => {
+    const rk = personPairKey(r.a, r.b);
+    return rk !== pk && rk !== rawPk;
+  });
+  return normalizeAliasConfig({
+    version: 1,
+    merges: base.merges,
+    dismissed: base.dismissed,
+    ...(base.identityLinks?.length ? { identityLinks: base.identityLinks } : {}),
+    ...(nextRejected.length ? { rejectedIdentityLinks: nextRejected } : {}),
+  });
+}
+
+/** Remove ONLY AI-generated (`auto: true`) identity links while preserving manual links, merges, dismissals & rejections. */
+export function removeAutoIdentityLinks(config: AliasMergeConfig): { config: AliasMergeConfig; removed: number } {
+  const base = normalizeAliasConfig(config);
+  const prev = base.identityLinks || [];
+  const next = prev.filter((l) => !l.auto);
+  return {
+    config: normalizeAliasConfig({
+      version: 1,
+      merges: base.merges,
+      dismissed: base.dismissed,
+      ...(next.length ? { identityLinks: next } : {}),
+      ...(base.rejectedIdentityLinks?.length ? { rejectedIdentityLinks: base.rejectedIdentityLinks } : {}),
+    }),
+    removed: prev.length - next.length,
   };
 }
 
@@ -404,7 +746,13 @@ export function dismissAliasPair(
       ...(meta?.auto ? { auto: true } : {}),
       ...(reason ? { reason } : existing.reason && meta?.auto ? { reason: existing.reason } : {}),
     };
-    return validateAliasConfig({ version: 1, merges: base.merges, dismissed: nextDismissed });
+    return validateAliasConfig({
+      version: 1,
+      merges: base.merges,
+      dismissed: nextDismissed,
+      ...(base.identityLinks?.length ? { identityLinks: base.identityLinks } : {}),
+      ...(base.rejectedIdentityLinks?.length ? { rejectedIdentityLinks: base.rejectedIdentityLinks } : {}),
+    });
   }
   return validateAliasConfig({
     version: 1,
@@ -419,6 +767,8 @@ export function dismissAliasPair(
         ...(reason ? { reason } : {}),
       },
     ],
+    ...(base.identityLinks?.length ? { identityLinks: base.identityLinks } : {}),
+    ...(base.rejectedIdentityLinks?.length ? { rejectedIdentityLinks: base.rejectedIdentityLinks } : {}),
   });
 }
 
@@ -426,11 +776,13 @@ export function dismissAliasPair(
 export function undismissAliasPair(config: AliasMergeConfig, kind: AliasEntityKind, a: string, b: string): AliasMergeConfig {
   const pk = pairNormKey(kind, a, b);
   const base = normalizeAliasConfig(config);
-  return {
+  return normalizeAliasConfig({
     version: 1,
     merges: base.merges,
     dismissed: base.dismissed.filter((d) => pairNormKey(d.kind, d.a, d.b) !== pk),
-  };
+    ...(base.identityLinks?.length ? { identityLinks: base.identityLinks } : {}),
+    ...(base.rejectedIdentityLinks?.length ? { rejectedIdentityLinks: base.rejectedIdentityLinks } : {}),
+  });
 }
 
 /** True iff a local candidate qualifies for 0-cost one-click high-confidence merge. */
@@ -438,7 +790,7 @@ export function isHighConfidenceAliasCandidate(c: AliasCandidate): boolean {
   if (!c.signals.includes('explicit_alias') || !c.evidenceQuote?.trim()) return false;
   if (c.directRelationWarning) return false;
   const combined = [c.evidenceQuote, c.fromDesc, c.toDesc].filter(Boolean).join(' ');
-  if (SECRET_GUISE_RE.test(combined)) return false;
+  if (SECRET_GUISE_RE.test(combined) || LINKED_MIND_RE.test(combined)) return false;
   return true;
 }
 
@@ -450,22 +802,24 @@ export function mergeHighConfidenceCandidates(
   let cur = normalizeAliasConfig(config);
   const manualFroms = new Set(cur.merges.filter((m) => !m.auto).map((m) => `${m.kind}|${normalizeName(m.from)}`));
   const manualDismissed = new Set(cur.dismissed.filter((d) => !d.auto).map((d) => pairNormKey(d.kind, d.a, d.b)));
+  const linkedPairs = new Set((cur.identityLinks || []).map((l) => personPairKey(l.a, l.b)));
   const mergedPairs: { from: string; to: string }[] = [];
 
   for (const c of candidates) {
     if (!isHighConfidenceAliasCandidate(c)) continue;
     const fk = `person|${normalizeName(c.from)}`;
     const pk = pairNormKey('person', c.from, c.to);
-    if (manualFroms.has(fk) || manualDismissed.has(pk)) continue;
+    if (manualFroms.has(fk) || manualDismissed.has(pk) || linkedPairs.has(pk)) continue;
     // Skip if already resolved to the same canonical target in an earlier step of this batch.
     const rFrom = resolveCanonicalName(cur, 'person', c.from);
     const rTo = resolveCanonicalName(cur, 'person', c.to);
     if (normalizeName(rFrom) === normalizeName(rTo)) continue;
+    if (linkedPairs.has(personPairKey(rFrom, rTo))) continue;
     try {
       cur = addAliasMerge(cur, { kind: 'person', from: c.from, to: c.to, reason: '高置信原文别名' });
       mergedPairs.push({ from: c.from, to: rTo });
     } catch {
-      // Skip cyclic or invalid pair safely without aborting remaining safe pairs.
+      // Skip cyclic, identity-linked, or invalid pair safely without aborting remaining safe pairs.
     }
   }
   return { config: cur, mergedCount: mergedPairs.length, mergedPairs };
@@ -622,10 +976,30 @@ function bodySentencesMentioning(body: string | undefined, alias: string): strin
  *   4. Pair `(A, B)` is NOT in card-level `dismissed` blacklist (manual & AI decisions always override source auto-merge),
  *      does not override explicit `merges`, and creates no cycle.
  */
+function isAliasLinkedMind(alias: string, texts: readonly (string | undefined)[]): boolean {
+  const trimmed = String(alias || '').trim();
+  if (!trimmed) return false;
+  if (hasLinkedMindCue(trimmed)) return true;
+  const aliasNorm = normalizeName(trimmed);
+  const aliasLower = trimmed.toLowerCase();
+  for (const raw of texts) {
+    if (!raw) continue;
+    for (const s of String(raw).split(/[\r\n。！？!?；;]+/)) {
+      const sent = s.trim();
+      if (!sent) continue;
+      if (sent.toLowerCase().includes(aliasLower) || (aliasNorm.length >= 2 && normalizeName(sent).includes(aliasNorm))) {
+        if (hasLinkedMindCue(sent)) return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function computeSourceAutoAliases(
   units: readonly Unit[],
   cache: Cache,
   config?: AliasMergeConfig,
+  opts?: { sourceIdentityLinkPairs?: Iterable<string> },
 ): SourceAutoAliasResult {
   const base = normalizeAliasConfig(config);
   const entityExtraAliases = new Map<string, string[]>();
@@ -634,6 +1008,41 @@ export function computeSourceAutoAliases(
 
   const manualMergeFrom = new Set(base.merges.map((m) => `${m.kind}|${normalizeName(m.from)}`));
   const dismissedKeys = new Set(base.dismissed.map((d) => pairNormKey(d.kind, d.a, d.b)));
+  const identityLinkPairs = new Set<string>(
+    (base.identityLinks || []).map((l) => personPairKey(l.a, l.b)),
+  );
+  if (opts?.sourceIdentityLinkPairs) {
+    for (const pk of opts.sourceIdentityLinkPairs) {
+      if (pk) identityLinkPairs.add(pk);
+    }
+  }
+  // Collect source-extracted item.identityLinks pairs (optional field produced by Wave 2 atlas-pipeline).
+  const rejectedLinkPairs = new Set<string>(
+    (base.rejectedIdentityLinks || []).map((r) => personPairKey(r.a, r.b)),
+  );
+  for (const u of units) {
+    if (u.gate) continue;
+    const b = cache[u.hash];
+    if (!b || b.omitted || b.deleted) continue;
+    for (const r of b.items) {
+      if (r.exclude || r.kind !== 'person') continue;
+      if (r.reality === 'in_world_fiction' || r.reality === 'dream_vision') continue;
+      const itemLinks = (r as { identityLinks?: { target?: string }[] }).identityLinks;
+      if (!Array.isArray(itemLinks) || !itemLinks.length) continue;
+      const ownerCanon = resolveCanonicalName(base, 'person', r.name).trim();
+      const ownerNorm = normalizeName(ownerCanon);
+      if (!ownerCanon || !ownerNorm) continue;
+      for (const il of itemLinks) {
+        const targetRaw = String(il?.target || '').trim();
+        if (!targetRaw) continue;
+        const targetCanon = resolveCanonicalName(base, 'person', targetRaw).trim();
+        const targetNorm = normalizeName(targetCanon);
+        if (!targetCanon || !targetNorm || targetNorm === ownerNorm) continue;
+        const pk = personPairKey(ownerCanon, targetCanon);
+        if (!rejectedLinkPairs.has(pk)) identityLinkPairs.add(pk);
+      }
+    }
+  }
 
   interface PresentEntity {
     name: string;
@@ -711,6 +1120,17 @@ export function computeSourceAutoAliases(
           if (secretByItem || secretByBody) {
             secretBlockedKeys.add(key);
             skippedConflicts.push({ kind: ak, alias, owners: [ownerName], reason: 'secret_guise' });
+            continue;
+          }
+          const linkedByItem = ak === 'person' && isAliasLinkedMind(alias, [r.text, r.quote]);
+          const linkedByBody = ak === 'person' && bodyHits.some((s) => hasLinkedMindCue(s));
+          if (linkedByItem || linkedByBody) {
+            secretBlockedKeys.add(key);
+            skippedConflicts.push({ kind: ak, alias, owners: [ownerName], reason: 'linked_mind' });
+            continue;
+          }
+          if (ak === 'person' && identityLinkPairs.has(personPairKey(ownerName, alias))) {
+            skippedConflicts.push({ kind: ak, alias, owners: [ownerName], reason: 'identity_link' });
             continue;
           }
 
@@ -797,6 +1217,10 @@ export function computeSourceAutoAliases(
     const owner = owners.values().next().value!;
     // Condition 2: check if a separate same-kind entity B exists with normalizeName(B) === aliasNorm.
     if (!presentB || presentB.norm === owner.ownerNorm) {
+      if (kind === 'person' && identityLinkPairs.has(personPairKey(owner.alias, owner.ownerName))) {
+        skippedConflicts.push({ kind, alias: owner.alias, owners: [owner.ownerName], reason: 'identity_link' });
+        continue;
+      }
       if (dismissedKeys.has(pairNormKey(kind, owner.alias, owner.ownerName))) {
         skippedConflicts.push({ kind, alias: owner.alias, owners: [owner.ownerName], reason: 'dismissed' });
         continue;
@@ -826,7 +1250,11 @@ export function computeSourceAutoAliases(
       continue;
     }
 
-    // Condition 4: respect dismissed blacklist & explicit user/AI merge rules.
+    // Condition 4: respect identity links, dismissed blacklist & explicit user/AI merge rules.
+    if (kind === 'person' && identityLinkPairs.has(personPairKey(presentB.name, owner.ownerName))) {
+      skippedConflicts.push({ kind, alias: owner.alias, owners: [owner.ownerName], reason: 'identity_link' });
+      continue;
+    }
     if (dismissedKeys.has(pairNormKey(kind, presentB.name, owner.ownerName))) {
       skippedConflicts.push({ kind, alias: owner.alias, owners: [owner.ownerName], reason: 'dismissed' });
       continue;
@@ -873,6 +1301,17 @@ export function computeSourceAutoAliases(
     if (!combinedLookup.has(k)) combinedLookup.set(k, e.to);
   }
 
+  const acceptedByTarget = new Map<string, Set<string>>();
+  const normPairKey = (na: string, nb: string) => (na < nb ? `person|${na}|${nb}` : `person|${nb}|${na}`);
+  for (const m of base.merges) {
+    if (m.kind !== 'person') continue;
+    const tn = normalizeName(m.to), fn = normalizeName(m.from);
+    if (!tn || !fn) continue;
+    let bucket = acceptedByTarget.get(tn);
+    if (!bucket) { bucket = new Set([tn]); acceptedByTarget.set(tn, bucket); }
+    bucket.add(fn);
+  }
+
   const autoMerges: SourceAutoAliasRule[] = [];
   for (const edge of candidateEdges.values()) {
     let curTo = edge.to;
@@ -893,12 +1332,34 @@ export function computeSourceAutoAliases(
       skippedConflicts.push({ kind: edge.kind, alias: edge.from, owners: [edge.to], reason: 'cycle' });
       continue;
     }
+    if (edge.kind === 'person') {
+      const curNorm = normalizeName(curTo);
+      const targetGroup = acceptedByTarget.get(curNorm) ?? new Set<string>([curNorm]);
+      const collapsesLink =
+        identityLinkPairs.has(personPairKey(edge.from, curTo)) ||
+        [...targetGroup].some((mn) => identityLinkPairs.has(normPairKey(edge.fromNorm, mn))) ||
+        [...visited].some((vk) => {
+          const vNorm = vk.slice('person|'.length);
+          return identityLinkPairs.has(normPairKey(vNorm, curNorm)) ||
+            [...targetGroup].some((mn) => identityLinkPairs.has(normPairKey(vNorm, mn)));
+        });
+      if (collapsesLink) {
+        skippedConflicts.push({ kind: edge.kind, alias: edge.from, owners: [curTo], reason: 'identity_link' });
+        continue;
+      }
+    }
     if (
       dismissedKeys.has(pairNormKey(edge.kind, edge.from, curTo)) ||
       (edge.kind === 'person' && directPersonPairs.has(pairNormKey('person', edge.from, curTo)))
     ) {
       skippedConflicts.push({ kind: edge.kind, alias: edge.from, owners: [curTo], reason: 'dismissed' });
       continue;
+    }
+    if (edge.kind === 'person') {
+      const curNorm = normalizeName(curTo);
+      let targetGroup = acceptedByTarget.get(curNorm);
+      if (!targetGroup) { targetGroup = new Set<string>([curNorm]); acceptedByTarget.set(curNorm, targetGroup); }
+      targetGroup.add(edge.fromNorm);
     }
     autoMerges.push({
       kind: edge.kind,
@@ -923,6 +1384,8 @@ export function computeSourceAutoAliases(
           })),
         ],
         dismissed: base.dismissed,
+        ...(base.identityLinks?.length ? { identityLinks: base.identityLinks } : {}),
+        ...(base.rejectedIdentityLinks?.length ? { rejectedIdentityLinks: base.rejectedIdentityLinks } : {}),
       })
     : base;
 
@@ -1251,6 +1714,9 @@ export function findDuplicatePersonCandidates(
   const dismissedSet = new Set(
     normalized.dismissed.filter((d) => d.kind === 'person').map((d) => pairNormKey('person', d.a, d.b)),
   );
+  const identityLinkSet = new Set(
+    (normalizedEff.identityLinks || []).map((l) => personPairKey(l.a, l.b)),
+  );
   const tokenCache = new Map<string, Set<string>>();
   const tokensOf = (p: PersonProfile) => {
     let set = tokenCache.get(p.norm);
@@ -1272,7 +1738,7 @@ export function findDuplicatePersonCandidates(
       const b = allProfiles[j];
       if (isUnsafePackAlias(b.name)) continue;
       const pairKey = pairNormKey('person', a.name, b.name);
-      if (dismissedSet.has(pairKey)) continue;
+      if (dismissedSet.has(pairKey) || identityLinkSet.has(pairKey)) continue;
       const sourceConflict = sourceAuto.unmergedPersonPairs.get(pairKey);
 
       const sB = strippedByNorm.get(b.norm)!;

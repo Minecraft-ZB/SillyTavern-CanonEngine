@@ -1,13 +1,13 @@
-import { playerIdentityId } from './player-identity';
+import { playerIdentityId, playerIdentitySource } from './player-identity';
 import { canonicalEntityId } from './canonical-entities';
 import { normalizeName, pairKey } from '../domain/pack';
 import { mergeRelation, type RelationBody, type WorldIndex } from '../domain/world-query';
-import type { RelationChange, RelationView, Id } from '../domain/types';
+import type { RelationChange, RelationView, Id, IdentityLinkMode, IdentityLinkSecrecy } from '../domain/types';
 import { formatTick } from '../domain/time';
 import type { HostPort, PanelRelation } from './host';
 import type { ReplayResult } from './replay';
 import type { Interpretation } from './types';
-import { relationsView, type RelationSide, type RelationsViewData } from './views';
+import { identityLinksView, playerVisible, relationsView, type IdentityLinkViewRow, type RelationSide, type RelationsViewData } from './views';
 import { newId } from '../domain/util';
 
 type Origin = Parameters<typeof relationsView>[3];
@@ -25,6 +25,14 @@ export interface RelationHistoryStep {
   ba?: RelationSide;
   together?: string;
 }
+export interface IdentityLinkMeta {
+  mode: IdentityLinkMode;
+  secrecy: IdentityLinkSecrecy;
+  knowerNames: string[];
+  knowerRedacted?: boolean;
+  note?: string;
+  source: 'pack' | 'play' | 'ui' | 'persona';
+}
 export type MapRow = Omit<OriginalRow,'source'> & {
   source?:string;
   playerId?:Id;
@@ -32,6 +40,7 @@ export type MapRow = Omit<OriginalRow,'source'> & {
   shared?:Evidence;
   overlay?:boolean;
   history?:RelationHistoryStep[];
+  identityLink?:IdentityLinkMeta;
 };
 export type RelationshipMap = { rows:MapRow[]; hidden:number };
 type Snapshot = { floor:number; rows:PanelRelation[] };
@@ -63,12 +72,18 @@ function lastChanges(idx:WorldIndex) {
 }
 
 /** A shared record is evidence of involvement only. Avoid creating a clique from a large crowd. */
-function sharedRecords(idx:WorldIndex,player:Id|undefined,origin:Origin) {
+function sharedRecords(idx:WorldIndex,player:Id|undefined,origin:Origin,spoilers:boolean) {
   const shared=new Map<string,{ids:[Id,Id]; evidence:Evidence}>();
   const events=[...idx.state.occurrences.values()].filter(o=>o.origin==='player'||o.origin==='gm')
     .sort((a,b)=>b.time.lo-a.time.lo||b.seq-a.seq);
   for(const o of events){
-    const ids=[...new Set([...o.actors,...o.affected])].filter(id=>idx.entityKind(id)==='person');
+    if(!spoilers){
+      if(!playerVisible(idx,o.visibility,player)) continue;
+      const record=idx.state.recordById.get(o.recordId);
+      if(record && !playerVisible(idx,record.visibility,player)) continue;
+    }
+    const participants=!spoilers && o.anonymous ? o.affected : [...o.actors,...o.affected];
+    const ids=[...new Set(participants)].filter(id=>idx.entityKind(id)==='person');
     if(ids.length<2) continue;
     const title=formatTick(o.time.lo,origin)+' · '+o.title;
     const add=(a:Id,b:Id)=>{
@@ -257,6 +272,32 @@ export function relationshipMap(
   previous:RelationChange[]=[],
   includeCanonBase=false,
 ):RelationshipMap {
+  const makeIdLinkRow=(l:IdentityLinkViewRow):MapRow=>{
+    const flip=!!player && l.b===player && l.a!==player;
+    const ids:[Id,Id]=flip ? [l.b,l.a] : [l.a,l.b];
+    const aName=flip ? l.bName : l.aName;
+    const bName=flip ? l.aName : l.bName;
+    const isDirectPlayer=!!player && (ids[0]===player || ids[1]===player);
+    return {
+      ids,
+      a:aName,
+      b:bName,
+      ...(isDirectPlayer ? { player:true } : {}),
+      playerId:player,
+      state:'now',
+      when:null,
+      source:l.source,
+      bond:l.note || '',
+      identityLink:{
+        mode:l.mode,
+        secrecy:l.secrecy,
+        knowerNames:l.knowerNames,
+        ...(l.knowerRedacted ? { knowerRedacted:true } : {}),
+        ...(l.note ? { note:l.note } : {}),
+        source:l.source,
+      },
+    };
+  };
   if(scope==='canon'){
     const view=relationsView(idx,spoilers,player,origin,true);
     const historyCache=new Map<string,RelationHistoryStep[]>();
@@ -270,9 +311,16 @@ export function relationshipMap(
       }
       return hasUsefulHistory(hist) ? { ...row, history:hist } : row;
     });
+    const seenLinks=new Set<string>();
+    for(const l of identityLinksView(idx,spoilers,player)){
+      const lk='idlink:'+pairKey(l.a,l.b);
+      if(seenLinks.has(lk)) continue;
+      seenLinks.add(lk);
+      rows.push(makeIdLinkRow(l));
+    }
     return { rows, hidden:view.hidden };
   }
-  const shared=sharedRecords(idx,player,origin);
+  const shared=sharedRecords(idx,player,origin,spoilers);
   const rows=new Map<string,MapRow>();
   const base=(ids:[Id,Id])=>({ids,a:idx.entityName(ids[0]),b:idx.entityName(ids[1]),player:!!player&&ids.includes(player),playerId:player,state:'now' as const,when:null});
   if(scope==='shared'){
@@ -311,13 +359,13 @@ export function relationshipMap(
           source:'panel',bond,panel,shared:shared.get(key)?.evidence});
       }
     }
-    if(includeCanonBase){
-      const appeared=new Set<Id>();
-      for(const row of rows.values()){
-        for(const id of row.ids || []){
-          if(!id.startsWith('panel:') && idx.entityExists(id)) appeared.add(id);
-        }
+    const appeared=new Set<Id>();
+    for(const row of rows.values()){
+      for(const id of row.ids || []){
+        if(!id.startsWith('panel:') && idx.entityExists(id)) appeared.add(id);
       }
+    }
+    if(includeCanonBase){
       for(const row of allViewRows){
         if(!row.ids || row.source!=='pack' || row.state!=='now' || row.ended) continue;
         const [a,b]=row.ids;
@@ -334,8 +382,32 @@ export function relationshipMap(
         });
       }
     }
+    const pset=new Set<Id>();
+    for(const raw of [player ?? idx.playerId, playerIdentitySource(idx)]){
+      if(!raw) continue;
+      pset.add(raw);
+      const canon=canonicalEntityId(idx,raw);
+      pset.add(canon);
+      pset.add(playerIdentityId(idx,canon));
+    }
+    const playerMind=new Set<Id>(pset);
+    for(const pid of pset){
+      for(const m of idx.mindClusterOf(pid)){
+        playerMind.add(m);
+        playerMind.add(playerIdentityId(idx,canonicalEntityId(idx,m)));
+      }
+    }
+    const inPlayerMind=(id:Id)=>playerMind.has(id) || playerMind.has(canonicalEntityId(idx,id)) || playerMind.has(playerIdentityId(idx,canonicalEntityId(idx,id)));
+    for(const l of identityLinksView(idx,spoilers,player)){
+      const involvesPlayer=!!l.player || inPlayerMind(l.a) || inPlayerMind(l.b);
+      const playerKnows=l.knowerIds.some(inPlayerMind);
+      const bothAppeared=appeared.has(l.a) && appeared.has(l.b);
+      if(l.source!=='pack' || involvesPlayer || playerKnows || bothAppeared){
+        rows.set('idlink:'+pairKey(l.a,l.b),makeIdLinkRow(l));
+      }
+    }
     for(const row of rows.values()){
-      if(row.overlay || !row.ids || row.ids.some(id=>id.startsWith('panel:'))) continue;
+      if(row.overlay || row.identityLink || !row.ids || row.ids.some(id=>id.startsWith('panel:'))) continue;
       const hist=buildRelationHistory(idx,row.ids[0],row.ids[1],origin,spoilers,false);
       if(hasUsefulHistory(hist)) row.history=hist;
     }

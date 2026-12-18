@@ -1,6 +1,6 @@
 import {ADDRESS_USES} from '../../core';
 import {connection} from './atlas-route';
-import {kinds,realities,domains,trackKinds,ruleScopes,relationTimings} from './atlas-pipeline';
+import {kinds,realities,domains,trackKinds,ruleScopes,relationTimings,identityLinkModes,identityLinkSecrecies} from './atlas-pipeline';
 import type {Stage} from './atlas-run';
 
 export type Effort='default'|'auto'|'off'|'low'|'high'|'max';
@@ -57,7 +57,14 @@ export function submission(stage:Stage){
     name:{type:'string',description:'条目名称或具体标题；person 须为纯人物名或代号，不要把设定分段小标题（如某某（服装与外形）/（能力）/（自我认知与行动方式））拆成独立 person。'},
     people:{...strings,description:'相关人物列表；relation 必须恰好填两个不同的真实人物，不要把组织、阵营或地点填入 people；secret 仅填明确知情者。'},
     keys:strings,
-    aliases:{type:'array',maxItems:8,description:'仅 person/org/place 可选：原文明确写出的公开全名、简称、公开代号或外号（单条 <= 40 字、最多 8 条），未提及一律省略；严禁编造、严禁填泛称或裸职务，严禁写入原文明确保密/隐藏/不为人知的表里身份、变身马甲或卧底双身份。',items:{type:'string',maxLength:40}},
+    aliases:{type:'array',maxItems:8,description:'仅 person/org/place 可选：原文明确写出的公开全名、简称、公开代号或外号（单条 <= 40 字、最多 8 条），未提及一律省略；严禁编造、严禁填泛称或裸职务，严禁写入原文明确保密/隐藏/不为人知的表里身份、变身马甲、卧底双身份或神念分身。',items:{type:'string',maxLength:40}},
+    identityLinks:{type:'array',maxItems:4,description:'仅 person 可选：仅当原文明确写出此人物拥有表里同身（same_body：同一物理身体、不能同场现身的隐藏/卧底/变身马甲）或神念同体（linked_mind：实时共享同一意识与记忆的分身/远程化身；普通克隆体、双胞胎等独立意识者严禁填写）时填；未提及一律省略，且 target 绝不同时写入 aliases。',items:{type:'object',properties:{
+      target:{type:'string',maxLength:80,description:'另一身份的纯人物名或代号（不含泛称或裸职务）。'},
+      mode:{type:'string',enum:identityLinkModes,description:'same_body 表里同身 / linked_mind 神念同体。'},
+      secrecy:{type:'string',enum:identityLinkSecrecies,description:'默认 secret（仅本人知）；原文明确写出第三方知情人时填 restricted 并列 knowers；公开填 public。'},
+      knowers:{type:'array',maxItems:24,description:'仅 secrecy 为 restricted/secret 且原文明确写出第三方知情人物名时填。',items:{type:'string',maxLength:80}},
+      note:{type:'string',maxLength:100,description:'简短依据或说明（<= 100 字）；未提及省略。'}
+    },required:['target','mode']}},
     beats:strings,stateChanges:strings,locations:strings,
     kind:{type:'string',enum:Object.keys(kinds)},
     reality:{type:'string',enum:realities},

@@ -9,6 +9,7 @@ import { formatStoryTime, formatTick, occurrenceTime } from './time';
 import { deltaText } from './delta';
 import { mergeAddress } from './address';
 import { NAMED_KINDS, nameKey, namesAt, type NameDenied, type NameNow } from './names';
+import { bodyClusterOf, knowsIdentityLink, mindClusterOf, resolveIdentityLinks, sameBodyPeers, sameMindPeers, type ResolvedIdentityLink } from './identity-links';
 import type { NameBinding } from './types';
 
 /** A relation in force (WorldIndex.relationNow): the whole of it, as this game has it now. source: where its last
@@ -149,6 +150,7 @@ export class WorldIndex {
   /** The player character (the latest Persona read's), or null before one. */
   readonly playerId: Id | null;
   private names: { now: Map<string, NameNow>; denied: Map<string, NameDenied> };
+  private resolvedIdentityLinks: ResolvedIdentityLink[] | null = null;
 
   constructor(pack: LoadedPack, state: WorldState) {
     this.pack = pack;
@@ -291,6 +293,55 @@ export class WorldIndex {
     return [...others].map((other) => ({ other, rel: this.relationNow(id, other) })).filter((x): x is { other: Id; rel: RelationNow } => !!x.rel);
   }
 
+  /** Read-time ID projection hook overridden by CanonicalIndex and PlayerIndex. */
+  protected mapIdentityId(id: Id): Id {
+    return id;
+  }
+
+  /** Active resolved identity links (pack + runtime deltas) with read-time ID projections applied. */
+  identityLinksNow(): ResolvedIdentityLink[] {
+    if (!this.resolvedIdentityLinks) {
+      this.resolvedIdentityLinks = resolveIdentityLinks(
+        this.pack.identityLinks.values(),
+        this.state.identityLinks || [],
+        (id) => this.mapIdentityId(id),
+      );
+    }
+    return this.resolvedIdentityLinks;
+  }
+
+  /** Active identity links directly touching `id`. */
+  identityLinksOf(id: Id): ResolvedIdentityLink[] {
+    const target = this.mapIdentityId(id);
+    return this.identityLinksNow().filter((l) => l.a === target || l.b === target);
+  }
+
+  /** All entities sharing one mind with `id` (connected component over same_body ∪ linked_mind, including `id`). */
+  mindClusterOf(id: Id): Id[] {
+    return mindClusterOf(this.identityLinksNow(), this.mapIdentityId(id));
+  }
+
+  /** All entities sharing one physical body with `id` (connected component over same_body only, including `id`). */
+  bodyClusterOf(id: Id): Id[] {
+    return bodyClusterOf(this.identityLinksNow(), this.mapIdentityId(id));
+  }
+
+  /** Other entities sharing the same physical body as `id`. */
+  sameBodyPeers(id: Id): Id[] {
+    return sameBodyPeers(this.identityLinksNow(), this.mapIdentityId(id));
+  }
+
+  /** Other entities sharing the same mind as `id`. */
+  sameMindPeers(id: Id): Id[] {
+    return sameMindPeers(this.identityLinksNow(), this.mapIdentityId(id));
+  }
+
+  /** Whether `viewer` knows that `a` and `b` share an identity via links visible to `viewer`. */
+  knowsIdentityLink(viewer: Id | null | undefined, a: Id, b: Id): boolean {
+    const v = viewer ? this.mapIdentityId(viewer) : null;
+    return knowsIdentityLink(this.identityLinksNow(), v, this.mapIdentityId(a), this.mapIdentityId(b));
+  }
+
   entityExists(id: Id): boolean {
     return this.pack.entities.has(id) || this.state.runtimeEntities.has(id);
   }
@@ -366,6 +417,8 @@ export class WorldIndex {
   playerByName(id: Id, text: string): boolean {
     const p = this.playerId;
     if (!p || id === p || !this.entityExists(p)) return false;
+    // Keep the player's own linked alter-ego / linked-mind avatar distinct even when names share a token.
+    if (this.sameMindPeers(p).includes(this.mapIdentityId(id))) return false;
     const parts = (n: string) => [n, ...n.split(/[·・\s]/)].map(normalizeName).filter((k) => k.length >= 2);
     const mine = new Set(this.allNames(p).flatMap(parts));
     const theirs = this.allNames(id).flatMap(parts);

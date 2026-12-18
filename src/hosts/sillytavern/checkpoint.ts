@@ -4,7 +4,7 @@ import { observePrompt } from './prompt-samples';
 import { hasPromptEvidence } from './prompt-evidence';
 import { assetRows, sha256, type CanonEngine, type CampaignData } from '../../core';
 import { ctx, gen, costOf, deepseekCost, type StHost } from './st';
-import { abortable, binding, flashCredentialLabel, parallel, planLanes, termsFor, verifyIndex, laneKey, laneName, shortlist, QUESTION_MS, type LiveInput, type Run, type Lane } from './live-recall';
+import { abortable, binding, flashCredentialLabel, parallel, planLanes, termsFor, verifyIndex, laneKey, laneName, shortlist, QUESTION_MS, type LiveInput, type Run, type Lane, type Row } from './live-recall';
 import {symbol} from './symbol';
 import { MonitorCenter } from './monitor-ui';
 import type { Recording } from './monitor-model';
@@ -170,8 +170,18 @@ function candidates(lanes:Lane[]){
   return lanes.map(l=>(l.actor?'有知情证据的人物经历':laneName(l))+' · '+l.rows.length+' 条\n'+
     l.rows.map((r,i)=>'#'+(i+1)+' · 账本 '+r.seq+' · '+r.cue.split(' ')[0]+' · 相关性 '+r.score.toFixed(1)+' · '+Math.floor(r.age)+' 分钟前').join('\n')).join('\n');
 }
-function titles(lanes:Lane[]){
-  return lanes.flatMap(l=>l.rows.map(r=>(l.actor||'本局')+' · 账本 '+r.seq+' · '+r.title)).join('\n');
+export const MASKED_RECALL_TITLE='（非公开/内部记忆已隐藏）';
+export function maskRecallTitle(r:Pick<Row,'title'|'isSecret'|'sharedFrom'>, spoilers:boolean):string{
+  return !spoilers&&(r.isSecret||r.sharedFrom)?MASKED_RECALL_TITLE:r.title;
+}
+export function formatRecallTitles(lanes:Lane[], spoilers:boolean):string{
+  return lanes.flatMap(l=>l.rows.map(r=>(l.actor||'本局')+' · 账本 '+r.seq+' · '+maskRecallTitle(r,spoilers))).join('\n');
+}
+export function formatProbePreviewRows(chosen:Lane[], spoilers:boolean):string[]{
+  return chosen.flatMap(l=>l.rows.map(r=>laneName(l)+' · '+maskRecallTitle(r,spoilers)));
+}
+function titles(lanes:Lane[], spoilers=false){
+  return formatRecallTitles(lanes,spoilers);
 }
 export interface AtlasCountSummary {
   entities?: number;
@@ -371,8 +381,9 @@ async function recall(host:StHost, engine:CanonEngine, input:LiveInput, mode:Run
     run.database=db?'本轮数据库命中 '+db.hits.size+' 条候选记录':'本轮索引未对齐 · 本地检索，保留原上下文';
     if(!db)dbStatus='数据库暂未对齐 · 自动保留原上下文';
     pending=record?.begin('select');
+    const spoilers=host.getCampaign()?.uiPreferences?.spoilers===true;
     const lanes = planLanes(input.index,input.query,input.scene,input.player,db);
-    record?.showLocally('select',titles(lanes));
+    record?.showLocally('select',titles(lanes,spoilers));
     pending?.('ok',candidates(lanes));
     run.phase = '查找协作专用密钥';
     const {chosen,deferred}=shortlist(lanes,limit),needsAI=!!chosen.length;
@@ -406,7 +417,7 @@ async function recall(host:StHost, engine:CanonEngine, input:LiveInput, mode:Run
         const used=lane.rows.length?record?.request(key,'deepseek-flash'):undefined;
         return r=>{
           used?.({model:r.model,input:r.input,output:r.output,error:r.error,usd:r.usd,cached:r.cached,estimated:r.estimated});
-          record?.showLocally(key,titles([{...lane,rows:r.selected}]),done);
+          record?.showLocally(key,titles([{...lane,rows:r.selected}],spoilers),done);
           done?.(r.error?'fallback':'ok',r.error||('排队 '+r.wait+' ms · 选中 '+r.selected.length+' / '+r.candidates+
             ' 条 · 补查请求 '+(r.requested?.length||0)+' 条 · '+(r.selected.map(v=>'账本 '+v.seq+'（'+v.cue.split(' ')[0]+'）').join('、')||'未选中')));
         };
@@ -604,12 +615,13 @@ export function showRecall(host:StHost,engine:CanonEngine) {
       pending?.('ok',dbStatus+' · 命中 '+db.hits.size+' 条');
       if(popup!==box||query.value!==text||engine.current?.index!==index||!matches(host)){error='查询条件已变化';return;}
       pending=rec?.begin('select');
+      const spoilers=host.getCampaign()?.uiPreferences?.spoilers===true;
       const lanes=planLanes(index,text,[],index.playerId||undefined,db);
-      rec?.showLocally('select',titles(lanes));
+      rec?.showLocally('select',titles(lanes,spoilers));
       pending?.('ok',candidates(lanes));
       rec?.add('skip','skipped','仅查数据库，没有发出模型请求或剧情消息。');
       const {chosen,deferred}=shortlist(lanes,maxCalls);
-      const rows=chosen.flatMap(l=>l.rows.map(r=>laneName(l)+' · '+r.title));
+      const rows=formatProbePreviewRows(chosen,spoilers);
       preview.setAttribute('style','margin-top:10px;white-space:pre-line;overflow-wrap:anywhere;color:var(--ce-ink)');
       preview.textContent=['本地筛选 · '+rows.length+' 条候选 · 未调用模型',
         '预计派发 '+chosen.length+' / '+maxCalls+' · '+chosen.map(laneName).join('、'),
@@ -664,7 +676,8 @@ export function showRecall(host:StHost,engine:CanonEngine) {
       line(label+' · '+(l.error||('选中 '+l.selected.length+' / '+l.candidates)),'margin-top:10px;border-top:1px solid var(--ce-line);padding-top:10px;font-weight:bold');
       line([l.model,seconds(l.ended-l.started),l.input==null?'用量未返回':'输入 '+l.input+' · 输出 '+(l.output??'—')+' Token',
         l.usd==null?'费用未返回':(l.estimated?'估算 ':'')+'$'+l.usd.toFixed(6)].filter(Boolean).join(' · '),'font-size:12px;color:var(--ce-muted)');
-      for (const r of l.selected) line('• '+r.title+'  ·  '+r.cue);
+      const spoilers=host.getCampaign()?.uiPreferences?.spoilers===true;
+      for (const r of l.selected) line('• '+maskRecallTitle(r,spoilers)+'  ·  '+r.cue);
     }
     if (run.mode==='live' && !inflight) line(run.delivered?'已在正文请求中核对到补充记忆':run.note?'尚未确认正文请求包含补充记忆':'本轮没有额外追加记忆','color:var(--ce-good)');
   };

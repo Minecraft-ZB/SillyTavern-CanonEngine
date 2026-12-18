@@ -59,6 +59,20 @@ export function stateHash(s: WorldState): string {
     ...(s.contacts.length ? { k: s.contacts.length } : {}),
     // time frames: the frame the scene is in changes what the next replies are told
     ...(s.sceneFrame ? { f: s.sceneFrame.frameId } : {}),
+    // identity links: only hashed when runtime link changes exist (zero churn on existing saves)
+    ...(s.identityLinks.length ? {
+      il: s.identityLinks.map((l) => [
+        l.a < l.b ? l.a : l.b,
+        l.a < l.b ? l.b : l.a,
+        l.mode ?? '',
+        l.secrecy ?? '',
+        [...(l.addKnowers || [])].sort(),
+        [...(l.removeKnowers || [])].sort(),
+        l.note ?? '',
+        l.removed ? 1 : 0,
+        l.source,
+      ]),
+    } : {}),
   });
 }
 
@@ -92,6 +106,12 @@ export function interpretationEntities(i: Interpretation): Set<string> {
   for (const r of i.records) {
     for (const d of r.factsSetOrUnset) s.add(d.entity_id);
     for (const o of r.occurrences || []) [...o.actors, ...o.affected, ...o.locations].forEach((x) => s.add(x));
+    for (const l of r.identityLinks || []) {
+      s.add(l.a);
+      s.add(l.b);
+      for (const k of l.addKnowers || []) s.add(k);
+      for (const k of l.removeKnowers || []) s.add(k);
+    }
   }
   return s;
 }

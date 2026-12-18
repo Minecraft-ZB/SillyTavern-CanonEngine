@@ -1122,6 +1122,13 @@
           "who": {
             "type": "string"
           },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200
+          },
           "why": {
             "type": "string"
           },
@@ -1194,6 +1201,82 @@
       "maxItems": 12,
       "items": {
         "type": "string"
+      }
+    },
+    "identity_links": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "enum": [
+              "reveal",
+              "create"
+            ]
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "link_mode": {
+            "oneOf": [
+              {
+                "enum": [
+                  "same_body",
+                  "linked_mind"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "secrecy": {
+            "oneOf": [
+              {
+                "enum": [
+                  "secret",
+                  "restricted",
+                  "public"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "knowers": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200
+          },
+          "quote": {
+            "type": "string",
+            "maxLength": 600
+          }
+        },
+        "required": [
+          "action",
+          "people",
+          "quote"
+        ],
+        "additionalProperties": false
       }
     }
   },

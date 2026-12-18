@@ -131,8 +131,10 @@ export function formatAtlasCounts(c?: AtlasCountSummary): string {
   const events = Number.isFinite(c.events) ? c.events! : 0;
   const settings = Number.isFinite(c.settings) ? c.settings! : Number.isFinite(c.hints) ? c.hints! : 0;
   const relations = Number.isFinite(c.relations) ? c.relations! : undefined;
-  const total = Number.isFinite(c.total) ? c.total! : entities + events + settings + (relations || 0);
-  return `实体 ${entities} 条、事件 ${events} 条${relations !== undefined ? `、关系 ${relations} 条` : ''}、设定 ${settings} 条（总计 ${total} 条）`;
+  const rawLinks = (c as AtlasCountSummary & { identityLinks?: number }).identityLinks;
+  const identityLinks = Number.isFinite(rawLinks) && rawLinks! > 0 ? rawLinks! : undefined;
+  const total = Number.isFinite(c.total) ? c.total! : entities + events + settings + (relations || 0) + (identityLinks || 0);
+  return `实体 ${entities} 条、事件 ${events} 条${relations !== undefined ? `、关系 ${relations} 条` : ''}${identityLinks !== undefined ? `、身份连线 ${identityLinks} 条` : ''}、设定 ${settings} 条（总计 ${total} 条）`;
 }
 
 export async function saveSqlAtlasPack(
@@ -639,7 +641,7 @@ export function openWorkshop(host:StHost,engine:CanonEngine,global:()=>Partial<E
         const approvedUnits=scan.units.filter(u=>localCache[u.hash]?.approved&&localCache[u.hash]?.reviewed&&!localCache[u.hash]?.omitted);
         let dbSummary='未在 PostgreSQL 资料库中找到已保存的资料包。';
         let dbPackHash='';
-        let dbEntities=0,dbEvents=0;
+        let dbEntities=0,dbEvents=0,dbRelations=0,dbLinks=0;
         let dbReadErr:unknown=null;
         try{
           const res=await post('plugins/canon-memory/atlas',signal,{action:'read',card:ck});
@@ -649,9 +651,10 @@ export function openWorkshop(host:StHost,engine:CanonEngine,global:()=>Partial<E
               dbPackHash=parsed.loaded.hash;
               dbEntities=Math.max(0,parsed.loaded.pack.entities.length-1);
               dbEvents=parsed.loaded.pack.events.length;
-              const rel=parsed.loaded.pack.relations?.length||0;
+              dbRelations=parsed.loaded.pack.relations?.length||0;
+              dbLinks=parsed.loaded.pack.identity_links?.length||0;
               const same=dbPackHash===session.source.packHash;
-              dbSummary=`PostgreSQL 资料库已有存档包：${dbEntities} 个实体、${rel} 组关系、${dbEvents} 个历史事件（${same?'与当前聊天一致':'与当前聊天不一致，可一键同步'}）。`;
+              dbSummary=`PostgreSQL 资料库已有存档包：${dbEntities} 个实体、${dbRelations} 组关系${dbLinks?`、${dbLinks} 条身份连线`:''}、${dbEvents} 个历史事件（${same?'与当前聊天一致':'与当前聊天不一致，可一键同步'}）。`;
               if(!same)pendingSqlPack=res.text;
             }
           }
@@ -668,13 +671,21 @@ export function openWorkshop(host:StHost,engine:CanonEngine,global:()=>Partial<E
           if(parsed.ok&&parsed.loaded&&parsed.loaded.hash!==dbPackHash){
             const localEnt=Math.max(0,parsed.loaded.pack.entities.length-1);
             const localEv=parsed.loaded.pack.events.length;
-            if(!dbPackHash||localEnt>dbEntities||(localEnt===dbEntities&&localEv>dbEvents)){
+            const localRel=parsed.loaded.pack.relations?.length||0;
+            const localLinks=parsed.loaded.pack.identity_links?.length||0;
+            const localCounts=`${localEnt} 实体 / ${localEv} 事件${localRel?` / ${localRel} 关系`:''}${localLinks?` / ${localLinks} 身份连线`:''}`;
+            const dbCounts=`${dbEntities} 实体 / ${dbEvents} 事件${dbRelations?` / ${dbRelations} 关系`:''}${dbLinks?` / ${dbLinks} 身份连线`:''}`;
+            const hasGrowth=!dbPackHash||localEnt>dbEntities||
+              (localEnt===dbEntities&&(localEv>dbEvents||
+                (localEv===dbEvents&&(localLinks>dbLinks||localRel>dbRelations))));
+            const sameScale=localEnt===dbEntities&&localEv===dbEvents&&localRel===dbRelations&&localLinks===dbLinks;
+            if(hasGrowth){
               pendingSqlSaveText=text;
-              localSaveNote=`检测到本机已确认资料（${localEnt} 实体 / ${localEv} 事件）比 SQL 资料库更新更全，可点击上方按钮入库。`;
-            }else if(localEnt===dbEntities&&localEv===dbEvents){
-              localSaveNote=`本机已确认资料（${localEnt} 实体 / ${localEv} 事件）与 PostgreSQL 已有版本规模相同，无需重复入库。`;
+              localSaveNote=`检测到本机已确认资料（${localCounts}）比 SQL 资料库更新更全，可点击上方按钮入库。`;
+            }else if(sameScale){
+              localSaveNote=`本机已确认资料（${localCounts}）与 PostgreSQL 已有版本规模相同，无需重复入库。`;
             }else{
-              localSaveNote=`本机浏览器局部缓存（${localEnt} 实体 / ${localEv} 事件）少于 PostgreSQL 已有版本（${dbEntities} 实体 / ${dbEvents} 事件），已自动阻止误覆盖；如需补解析请到「世界解析中心」。`;
+              localSaveNote=`本机浏览器局部缓存（${localCounts}）少于 PostgreSQL 已有版本（${dbCounts}），已自动阻止误覆盖；如需补解析请到「世界解析中心」。`;
             }
           }
         }

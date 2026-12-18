@@ -1,6 +1,6 @@
 import type { GraphData, RelationsView } from './graph';
 import { t } from './i18n';
-import { neutralBond, type RelationHistoryStep } from '../runtime/relationship-map';
+import { neutralBond, type IdentityLinkMeta, type RelationHistoryStep } from '../runtime/relationship-map';
 import { orderedEvents } from './worldline';
 
 export interface Reference {
@@ -23,7 +23,8 @@ interface Vertex {
   player?:boolean;
 }
 type Pair = RelationsView['rows'][number];
-interface Link { a: Vertex; b: Vertex; key: string; directed: boolean; pair?: Pair }
+interface Link { a: Vertex; b: Vertex; key: string; directed: boolean; pair?: Pair; curve?: number }
+const isIdentityEdgeKey = (k:string) => k==='SameBody' || k==='LinkedMind';
 export interface Network {
   nodes: Vertex[]; edges: Link[]; kinds: Map<string,number>; types: Map<string,number>;
   width: number; height: number; compact: boolean; page: number; pages: number; total: number; size: number;
@@ -101,15 +102,19 @@ export function makeNetwork(g:GraphData | null, pairs:Pair[], options:Options, w
     const degree = new Map<string,number>();
     for (const r of pairs) { increment(degree,person(r,0)); increment(degree,person(r,1)); }
     const score = (r:Pair) => (options.anchor && [person(r,0),person(r,1)].includes(options.anchor) ? 1e7 : 0)
-      + (r.player ? 1e6 : 0) + (r.state==='now' && !r.ended ? 1e5 : 0)
+      + (r.player ? 1e6 : 0)
+      + (r.identityLink ? 1.5e5 : 0)
+      + (r.state==='now' && !r.ended ? 1e5 : 0)
       + (r.overlay ? -5e4 : 0)
       + (r.source==='panel' && neutralBond(r.bond) ? -1e4 : 0)
       + Math.min(r.shared?.count || 0,500)*10 + Math.min(500, Math.max(degree.get(person(r,0))!,degree.get(person(r,1))!));
     for (const r of slice([...pairs].sort((a,b)=>score(b)-score(a)))) {
       const a = add(person(r,0),r.a,'Person'), b = add(person(r,1),r.b,'Person');
-      const key = r.overlay ? 'PackBase' : r.source==='shared' ? 'Shared' : r.ended ? 'Ended' : r.state==='later' ? 'Future'
-        : r.source==='panel' ? neutralBond(r.bond) ? 'Neutral' : 'Panel' : 'Bond';
-      if(r.player && r.ids && r.playerId) {
+      const key = r.identityLink
+        ? (r.identityLink.mode==='same_body' ? 'SameBody' : 'LinkedMind')
+        : r.overlay ? 'PackBase' : r.source==='shared' ? 'Shared' : r.ended ? 'Ended' : r.state==='later' ? 'Future'
+          : r.source==='panel' ? neutralBond(r.bond) ? 'Neutral' : 'Panel' : 'Bond';
+      if(r.player && r.ids && r.playerId && (r.ids[0]===r.playerId || r.ids[1]===r.playerId)) {
         const direct=r.ids[0]===r.playerId?a:b;
         direct.player=true;
         if(r.source==='panel') (direct===a?b:a).caption=r.bond;
@@ -119,6 +124,22 @@ export function makeNetwork(g:GraphData | null, pairs:Pair[], options:Options, w
   }
   for (const n of pool.values()) increment(types,n.kind);
   const edges = links.filter(e=>!options.hidden.has(e.key) && !options.hidden.has(e.a.kind) && !options.hidden.has(e.b.kind));
+  // Route parallel edges between the same pair (e.g. cover social bond + visible identity link) along perpendicular curves.
+  const byPair = new Map<string, Link[]>();
+  for (const e of edges) {
+    const pk = e.a.id < e.b.id ? `${e.a.id}|${e.b.id}` : `${e.b.id}|${e.a.id}`;
+    const arr = byPair.get(pk);
+    if (arr) arr.push(e); else byPair.set(pk, [e]);
+  }
+  for (const group of byPair.values()) {
+    if (group.length < 2) continue;
+    const ordered = [...group].sort((x, y) => Number(isIdentityEdgeKey(x.key)) - Number(isIdentityEdgeKey(y.key)));
+    ordered[0].curve = 0;
+    for (let i = 1; i < ordered.length; i++) {
+      const mag = 18 + Math.floor((i - 1) / 2) * 16;
+      ordered[i].curve = i % 2 === 1 ? mag : -mag;
+    }
+  }
   for (const e of edges) { e.a.degree++; e.b.degree++; }
   const nodes = [...pool.values()].filter(n=>!options.hidden.has(n.kind) && (g || n.degree>0));
   nodes.sort((a,b)=>Number(b.id===options.anchor)-Number(a.id===options.anchor)||b.degree-a.degree);
@@ -144,7 +165,16 @@ export function layoutNetwork(net:Network, anchor:string, w:number, h:number, sv
     const v=net.nodes[i];
     el.setAttribute('transform',`translate(${v.x} ${v.y})`);
   });
-  svg.querySelectorAll('.cn-wire').forEach((el,i)=>el.setAttribute('d',path(net.edges[i])));
+  svg.querySelectorAll('.cn-wire').forEach((el,i)=>{
+    const idx=Number(el.getAttribute('data-edge') ?? i);
+    const e=net.edges[idx];
+    if(e) el.setAttribute('d',path(e));
+  });
+  svg.querySelectorAll('.cn-wire-aura').forEach((el)=>{
+    const idx=Number(el.getAttribute('data-edge-aura'));
+    const e=net.edges[idx];
+    if(e) el.setAttribute('d',path(e));
+  });
 }
 
 /** Deterministic topological cluster layout for medium/large graphs (pure connectivity + degree, zero hardcoding).
@@ -585,7 +615,14 @@ function path(e:Link) {
   const dx=e.b.x-e.a.x,dy=e.b.y-e.a.y;
   const dist=Math.max(1,Math.hypot(dx,dy));
   const x=(e.b.radius+5)/dist;
-  return `M${e.a.x} ${e.a.y} L${e.b.x-dx*x} ${e.b.y-dy*x}`;
+  const ex=e.b.x-dx*x, ey=e.b.y-dy*x;
+  if (!e.curve) return `M${e.a.x} ${e.a.y} L${ex} ${ey}`;
+  const flip = e.a.id < e.b.id ? 1 : -1;
+  const nx = (-dy / dist) * flip;
+  const ny = (dx / dist) * flip;
+  const mx = (e.a.x + e.b.x) / 2 + nx * e.curve;
+  const my = (e.a.y + e.b.y) / 2 + ny * e.curve;
+  return `M${e.a.x} ${e.a.y} Q${mx} ${my} ${ex} ${ey}`;
 }
 
 export function updateNetwork(svg:SVGSVGElement, net:Network, index:number, dx:number,dy:number) {
@@ -593,7 +630,11 @@ export function updateNetwork(svg:SVGSVGElement, net:Network, index:number, dx:n
   v.x+=dx;v.y+=dy;
   svg.querySelector(`[data-vertex="${index}"]`)?.setAttribute('transform',`translate(${v.x} ${v.y})`);
   net.edges.forEach((e,i)=>{
-    if(e.a===v||e.b===v)svg.querySelector(`[data-edge="${i}"]`)?.setAttribute('d',path(e));
+    if(e.a===v||e.b===v){
+      const d=path(e);
+      svg.querySelector(`[data-edge="${i}"]`)?.setAttribute('d',d);
+      svg.querySelector(`[data-edge-aura="${i}"]`)?.setAttribute('d',d);
+    }
   });
 }
 
@@ -612,13 +653,19 @@ export function networkHtml(net:Network, options:Options, people:boolean) {
     check(k,label(k),!options.hidden.has(k),`<i class="cn-${type?'dot':'line'} cn-${esc(k)}"></i>`).replace('</label>',`<small>${n}</small></label>`)).join('');
   const buttons = (act:string,key:string,icon:string,disabled=false)=>`<button data-act="${act}" title="${t(key)}" aria-label="${t(key)}" ${disabled?'disabled':''}>${icon}</button>`;
   const stats = [[nodes.length,'netNodes'],[edges.length,'netEdges'],[total,people ? kinds.has('Shared')?'relPairs':'wlPeople' : 'netEvent']];
+  const idVertices = new Set<Vertex>();
+  for (const e of edges) {
+    if (isIdentityEdgeKey(e.key)) { idVertices.add(e.a); idVertices.add(e.b); }
+  }
   const labels = nodes.map((v,i)=>{
     const detail=v.player?t('relPlayer'):v.caption;
     const suffix=detail ? ' · '+detail : '';
     const title=cap(v.title.replace(/\s+/g,' '),net.compact ? 6 : 9);
+    const hasId=idVertices.has(v);
+    const idRing=hasId ? `<circle class="cn-id-ring" r="${v.radius+4.5}"/>` : '';
     const caption=detail ? `<text class="cn-caption${neutralBond(detail)?' cn-muted':''}" y="${v.radius+36}" text-anchor="middle">${esc(cap(detail,net.compact?7:10))}</text>` : '';
-    return `<g class="cn-node cn-${v.kind}${v.player?' cn-player':''}" data-vertex="${i}" tabindex="0" role="button" aria-label="${esc(label(v.kind)+' · '+v.title+suffix)}" transform="translate(${v.x} ${v.y})">
-      <title>${esc(v.title+suffix)}</title><circle class="cn-hit" r="${v.radius+8}"/>${shape(v)}
+    return `<g class="cn-node cn-${v.kind}${v.player?' cn-player':''}${hasId?' cn-has-id':''}" data-vertex="${i}" tabindex="0" role="button" aria-label="${esc(label(v.kind)+' · '+v.title+suffix)}" transform="translate(${v.x} ${v.y})">
+      <title>${esc(v.title+suffix)}</title><circle class="cn-hit" r="${v.radius+8}"/>${idRing}${shape(v)}
       <text y="${v.radius+18}" text-anchor="middle">${esc(title)}</text>${caption}</g>`;
   }).join('');
   const range=pages>1
@@ -641,7 +688,12 @@ export function networkHtml(net:Network, options:Options, people:boolean) {
     <div class="cn-stage">
       <svg class="cg-svg cn-svg" xmlns="http://www.w3.org/2000/svg" data-w="${width}" data-h="${height}" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMinYMin meet">
         <defs><marker id="cn-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7Z" fill="#718092"/></marker></defs>
-        ${edges.map((e,i)=>`<path class="cn-wire cn-${esc(e.key)}" data-edge="${i}" d="${path(e)}" ${e.directed?'marker-end="url(#cn-arrow)"':''}><title>${esc(e.pair?.bond || label(e.key))}</title></path>`).join('')}
+        ${edges.map((e,i)=>isIdentityEdgeKey(e.key)?`<path class="cn-wire-aura cn-${esc(e.key)}" data-edge-aura="${i}" d="${path(e)}" aria-hidden="true"/>`:'').join('')}
+        ${edges.map((e,i)=>{
+          const idl=e.pair?.identityLink;
+          const tip=idl ? (idl.note ? `${label(e.key)} · ${idl.note}` : label(e.key)) : (e.pair?.bond || label(e.key));
+          return `<path class="cn-wire cn-${esc(e.key)}" data-edge="${i}" d="${path(e)}" ${e.directed?'marker-end="url(#cn-arrow)"':''}><title>${esc(tip)}</title></path>`;
+        }).join('')}
         ${labels}
       </svg>
       ${!nodes.length?`<div class="cn-empty"><button data-act="all-layers">${t('netAll')}</button></div>`:''}
@@ -685,6 +737,23 @@ export function relationTimelineHtml(history?:RelationHistoryStep[]):string {
   }).join('')}</ol></div>`;
 }
 
+/** Spoiler-safe knower summary for an active visible identity link (never leaks hidden third-party knowers). */
+export function identityLinkKnowersText(meta:IdentityLinkMeta):string {
+  if (meta.secrecy==='public') return tr('idKnowersPublic','公开周知');
+  if (meta.knowerRedacted) return tr('idPlayerKnown','你已知晓此关联');
+  if (meta.knowerNames.length) return tr('idKnowers','当前知情者：')+meta.knowerNames.join(tr('g_sep','、'));
+  return tr('idKnowersSelf','仅当事人知晓');
+}
+
+/** Compact pill row (mode + secrecy + source) shared by network detail inspector and relations table view. */
+export function identityLinkPillsHtml(meta:IdentityLinkMeta):string {
+  const modeKey=meta.mode==='same_body' ? 'SameBody' : 'LinkedMind';
+  const modeText=label(modeKey);
+  const secText=tr('idSecrecy_'+meta.secrecy,meta.secrecy);
+  const srcText=tr('idSource_'+meta.source,tr('relSource_'+meta.source,meta.source));
+  return `<div class="cn-id-pills"><span class="cn-id-pill cn-id-mode cn-${modeKey}">${esc(modeText)}</span><span class="cn-id-pill cn-id-sec cn-sec-${esc(meta.secrecy)}">${esc(secText)}</span><span class="cn-id-pill cn-id-src">${esc(srcText)}</span></div>`;
+}
+
 export function netDetails(net:Network, node:Vertex) {
   // The event inspector already lists incoming and outgoing events, including other pages.
   const linked = net.edges.filter(e=>(e.a===node||e.b===node) && !(e.a.event && e.b.event));
@@ -692,6 +761,12 @@ export function netDetails(net:Network, node:Vertex) {
   return `<div class="cg-rel cn-linked"><b>${t('netRelated')} · ${linked.length}</b>${linked.map(e=>{
     const other=e.a===node?e.b:e.a;
     const r=e.pair;
+    if (r?.identityLink) {
+      const meta=r.identityLink;
+      const modeText=label(e.key);
+      const body=`<div class="cn-bond cn-bond-id">${identityLinkPillsHtml(meta)}${meta.note?`<div class="cn-id-note">${esc(meta.note)}</div>`:''}<div class="cn-id-knowers">${esc(identityLinkKnowersText(meta))}</div></div>`;
+      return `<button data-vertex="${net.nodes.indexOf(other)}"><span class="cn-id-tag cn-${esc(e.key)}">${esc(modeText)}</span>${esc(other.title)}<b>›</b></button>${body}`;
+    }
     const srcLabel=r?.overlay
       ? tr('netPackBase','原作基础')
       : r?.source && r.state==='now' && !r.ended

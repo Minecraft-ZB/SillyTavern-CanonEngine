@@ -10,7 +10,8 @@ import { WorldIndex, type HistoryRecordView, type EntityStateView, type CanonSta
 import { eventTimeText, formatStoryTime, formatTick, startsText, toTick } from '../domain/time';
 import { causeOf, pendingHard, upcomingRoute } from '../domain/schedule';
 import { summaryLines } from '../domain/summary';
-import { evalCondition, triLabel } from '../domain/reducer';
+import { evalCondition, factAt, triLabel } from '../domain/reducer';
+import { statusesOf } from '../combat';
 import { EngineError, epistemicContextLabel, sceneRoot, sha256 } from '../domain/util';
 import { decisionsSection, sharedDecisionRules } from './integration';
 import type { CoverageEntry, PlanRevision } from './types';
@@ -436,6 +437,72 @@ export function relationSection(index: WorldIndex, retrieval: Retrieval, origin:
   }).join('\n') + (address.length ? `\n\n${ADDRESS_HEAD}\n${address.join('\n')}` : '');
 }
 
+const IDENTITY_LINKS_MAX = 12;
+const IDENTITY_LINKS_HEAD = 'IDENTITY LINKS & SECRECY (same_body = ONE physical body & ONE mind, NEVER physically present together at the same moment without an explicit guise-switch/unmasking, bodily injuries/death carry over across guises while costume/gear may differ; linked_mind = ONE shared mind across SEPARATE physical bodies, CAN appear concurrently with instant mutual awareness and independent bodily injuries. Keep secret/restricted links strictly concealed from non-knowers — never let non-knowers address, suspect or act on an unrevealed link, and never blow cover):';
+
+/** Compact identity-links & secrecy section scoped to mind-clusters touching retrieval, present, or playerId. */
+export function identityLinksSection(
+  index: WorldIndex,
+  retrieval: Retrieval,
+  present: Id[] | undefined,
+  playerId: Id | null | undefined,
+  tick: number = index.state.clock.lo,
+): string {
+  const all = index.identityLinksNow();
+  if (!all.length) return '';
+  const presentSet = new Set(present || []);
+  const seeds = new Set<Id>([...retrieval.entities.keys(), ...presentSet, ...(playerId ? [playerId] : [])]);
+  const relevant = new Set<Id>();
+  for (const s of seeds) for (const m of index.mindClusterOf(s)) relevant.add(m);
+  const scoreOf = (l: (typeof all)[number]) => {
+    let sc = 0;
+    if (playerId && (l.a === playerId || l.b === playerId)) sc += 4;
+    if (presentSet.has(l.a) || presentSet.has(l.b)) sc += 2;
+    if (retrieval.entities.has(l.a) || retrieval.entities.has(l.b)) sc += 1;
+    return sc;
+  };
+  const chosen = all
+    .filter((l) => relevant.has(l.a) || relevant.has(l.b))
+    .sort((x, y) => scoreOf(y) - scoreOf(x) || (x.a === y.a ? x.b.localeCompare(y.b) : x.a.localeCompare(y.a)))
+    .slice(0, IDENTITY_LINKS_MAX);
+  if (!chosen.length) return '';
+
+  const name = (id: Id) => index.entityName(id);
+  const lines: string[] = [];
+  for (const l of chosen) {
+    const secrecyText = l.secrecy === 'public'
+      ? 'public (widely known)'
+      : l.knowerIds.length
+        ? `${l.secrecy} (knowers: ${l.knowerIds.map((k) => `${name(k)} [${k}]`).join(', ')}; all others do NOT know — do not blow cover)`
+        : `${l.secrecy} (no external knowers — keep strictly concealed, do not blow cover)`;
+    const noteText = l.note ? ` | note: ${l.note}` : '';
+    lines.push(`- ${name(l.a)} [${l.a}] ↔ ${name(l.b)} [${l.b}] (${l.mode}, ${secrecyText})${noteText}`);
+    if (l.mode === 'same_body') {
+      for (const [partner, other] of [[l.a, l.b], [l.b, l.a]] as const) {
+        if (presentSet.size && presentSet.has(partner) && !presentSet.has(other)) continue;
+        const conds: string[] = [];
+        const alive = factAt(index.state, partner, 'alive', { tick });
+        if (alive.known && alive.value === false) conds.push('alive=false (shared body is DEAD)');
+        for (const s of statusesOf(index.state, partner, tick)) {
+          conds.push(`${s.text}${s.count != null ? ` ×${s.count}` : ''}`);
+        }
+        for (const f of index.entityState(partner, { tick }).facts) {
+          if (f.predicate === 'alive') continue;
+          const vt = index.pack.predicates.get(f.predicate)?.value_type;
+          if (vt === 'entity_set' || vt === 'entity_ref') continue;
+          if (/^(?:condition|health|injury|injured|status|wounded|physical_state|state)$/i.test(f.predicate) || /injur|wound|health|condit|body|vital|exhaust|poison|bleed|fractur|hurt|伤|体/i.test(f.predicate)) {
+            conds.push(`${f.predicate}=${f.display}`.slice(0, 120));
+          }
+        }
+        if (conds.length) {
+          lines.push(`  ↳ physical carryover from ${name(partner)} [${partner}] (same body): ${conds.slice(0, 6).join('; ')}`);
+        }
+      }
+    }
+  }
+  return `${IDENTITY_LINKS_HEAD}\n${lines.join('\n')}`;
+}
+
 /** People here with a 思考方式, the people in the scene first, then those the text mentions. */
 export function mindPeople(index: WorldIndex, retrieval: Retrieval): { id: Id; mind: MindProfile }[] {
   const rank = (t: Set<string>) => (t.has('scene') ? 0 : t.has('mentioned') ? 1 : 2);
@@ -476,7 +543,9 @@ export function mindsSection(index: WorldIndex, ids: Id[], out: MindOut): string
       const r = m.reads.filter((x) => x.surface === k);
       return r.length ? `${SURFACE[k]}: ${r.map((x) => `${x.what.trim()}${x.sure === 'low' ? ' (a guess)' : ''}${k === 'say' && x.purpose?.trim() ? ` — to ${x.purpose.trim()}` : ''}`).join('; ')}` : '';
     }).filter(Boolean);
-    return `- ${index.entityName(m.id)} [${m.id}]: wants: ${m.wants.trim()} | move: ${m.move.trim()}${reads.length ? ' | ' + reads.join(' | ') : ''}${m.next?.trim() ? ` | if others react: ${m.next.trim()}` : ''}`;
+    const peers = index.sameMindPeers(m.id);
+    const clusterTag = peers.length ? ` (shared mind with: ${peers.map((p) => `${index.entityName(p)} [${p}]`).join(', ')})` : '';
+    return `- ${index.entityName(m.id)} [${m.id}]${clusterTag}: wants: ${m.wants.trim()} | move: ${m.move.trim()}${reads.length ? ' | ' + reads.join(' | ') : ''}${m.next?.trim() ? ` | if others react: ${m.next.trim()}` : ''}`;
   });
   return lines.length ? MINDS_HEAD + '\n' + lines.join('\n') : '';
 }
@@ -645,6 +714,8 @@ export function buildPacket(inp: PacketInput, compact = false): Packet {
   if (nature) required.push(nature);
   const relations = relationSection(index, retrieval, inp.origin, inp.perception?.player, inp.playerScope.join(' '), inp.present);
   if (relations) required.push(relations);
+  const identityLinks = identityLinksSection(index, retrieval, inp.present, inp.perception?.player ?? index.playerId ?? undefined, checkpointTick);
+  if (identityLinks) required.push(identityLinks);
   const mind = inp.review ? '' : mindSection(index, retrieval);
   if (mind) required.push(mind);
   if (inp.recognition) required.push(inp.recognition);

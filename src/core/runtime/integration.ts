@@ -524,7 +524,17 @@ export function playerContextHash(index: WorldIndex, profile: PlayerProfile | nu
     if (last?.end !== undefined || last?.untilEvent) continue; // a state of a while, not a lasting one
     facts.push([k, last?.op === 'set' ? last.value : null]);
   }
-  return hashObject({ p: profile.personaHash, ids: playerIds(profile), facts: facts.sort(), e: index.state.engagements.filter((e) => e.stance !== 'answered' && e.stance !== 'refused').map((e) => `${e.scopeKind}:${e.scopeRef}:${e.stance}`) });
+  const playerCluster = new Set(index.mindClusterOf(profile.playerId));
+  const il = index.identityLinksNow()
+    .filter((l) => playerCluster.has(l.a) || playerCluster.has(l.b))
+    .map((l) => `${l.a}|${l.b}|${l.mode}|${l.secrecy}|${l.knowerIds.join(',')}`);
+  return hashObject({
+    p: profile.personaHash,
+    ids: playerIds(profile),
+    facts: facts.sort(),
+    e: index.state.engagements.filter((e) => e.stance !== 'answered' && e.stance !== 'refused').map((e) => `${e.scopeKind}:${e.scopeRef}:${e.stance}`),
+    ...(il.length ? { il } : {}),
+  });
 }
 
 // ---------------------------------------------------------------------------------------------
