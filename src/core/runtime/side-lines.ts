@@ -127,6 +127,10 @@ export interface SideLineScene {
   places?: string[];
   evalGate?: (g: Gate) => boolean;
   excludeTitles?: ReadonlySet<string>;
+  /** Side-line IDs dismissed/blocked by the player (e.g. from engagementView binding topics). */
+  blockedIds?: ReadonlySet<string>;
+  /** Blocked topic keys or labels (e.g. 'side:<id>', 'topic:<slug>', or topic titles) whose matching side-lines are excluded. */
+  blockedTopics?: ReadonlySet<string>;
 }
 
 const fold = (s: string) => s.normalize('NFKC').toLowerCase().trim();
@@ -160,7 +164,7 @@ export function sideLineCues(
   lines: readonly SideLine[],
   states: ReadonlyMap<string, SideLineState>,
   scene: SideLineScene,
-  opts: { max?: number; restart?: string } = {},
+  opts: { max?: number; restart?: string; blockedIds?: ReadonlySet<string>; blockedTopics?: ReadonlySet<string> } = {},
 ): { note: string; steps: OrderStep[]; selected: { line: SideLine; objective: SideLineObjective }[]; reason: string } {
   const max = Math.max(0, opts.max ?? 2);
   if (!max || !lines.length) return { note: '', steps: [], selected: [], reason: '' };
@@ -170,6 +174,30 @@ export function sideLineCues(
   const playerText = fold(scene.player || '');
   const sceneText = fold([scene.player || '', scene.recent || '', ...(scene.names || []), ...(scene.places || [])].join(' '));
   const excluded = new Set([...(scene.excludeTitles || [])].map(fold));
+  const blockedIds = new Set<string>([...(scene.blockedIds || []), ...(opts.blockedIds || [])]);
+  const blockedTopicTerms: string[] = [];
+  for (const raw of [...(scene.blockedTopics || []), ...(opts.blockedTopics || [])]) {
+    const s = String(raw || '').trim();
+    if (!s) continue;
+    if (s.startsWith('side:')) { blockedIds.add(s.slice(5)); continue; }
+    if (s.startsWith('event:') || s.startsWith('arc:') || s.startsWith('faction:') || s.startsWith('contact:') || s.startsWith('topic:job:')) continue;
+    blockedIds.add(s);
+    const cleaned = fold(s.startsWith('topic:') ? s.slice(6).replace(/-/g, ' ') : s);
+    if (cleaned.length >= 2) blockedTopicTerms.push(cleaned);
+  }
+  const isTopicBlocked = (line: SideLine, objective: SideLineObjective): boolean => {
+    if (blockedIds.has(line.id)) return true;
+    if (!blockedTopicTerms.length) return false;
+    const fTitle = fold(line.title);
+    const fObj = fold(objective.title);
+    const hay = fold([line.title, line.summary || '', objective.title].join(' '));
+    for (const term of blockedTopicTerms) {
+      if (fTitle === term || fObj === term) return true;
+      if (term.length >= 2 && (fTitle.includes(term) || term.includes(fTitle) && fTitle.length >= 3)) return true;
+      if (hasTopicOverlap(term, hay)) return true;
+    }
+    return false;
+  };
 
   const ranked: { line: SideLine; objective: SideLineObjective; active: boolean; score: number; index: number }[] = [];
   for (let index = 0; index < lines.length; index++) {
@@ -179,6 +207,7 @@ export function sideLineCues(
     const objective = st.next;
     if (!objective) continue;
     if (excluded.has(fold(line.title)) || excluded.has(fold(objective.title))) continue;
+    if (isTopicBlocked(line, objective)) continue;
     const tr = line.triggers;
     if (tr?.gate && scene.evalGate && !scene.evalGate(tr.gate)) continue;
 

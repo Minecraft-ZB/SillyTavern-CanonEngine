@@ -3376,3 +3376,302 @@ button.ce-lm-primary,button.ce-ck-primary{background:var(--ce-accent)!important;
     padding:1px 6px; margin-right:4px; font-size:10.5px;
   }
 }
+
+/* M17: Auto-Docking Leap Card, Overview Quick-Bar, Hub Pacing/Topic Hint, Inspector Topic-Block & Prompt Center Pacing */
+/* 1. Leap Modal Auto-Docking (.canon-dock-card) */
+.canon-modal .canon-dock-card {
+  display:grid; gap:8px; min-width:0; max-width:100%; box-sizing:border-box;
+  padding:11px 12px; margin:4px 0 6px; border-radius:10px;
+  border:1px solid color-mix(in srgb,var(--ce-accent) 44%,var(--ce-line));
+  background:color-mix(in srgb,var(--ce-selected) 36%,var(--ce-card));
+  overflow-wrap:anywhere;
+}
+.canon-modal .canon-dock-head {
+  display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px;
+  min-width:0; font-size:13.5px; line-height:1.4;
+}
+.canon-modal .canon-dock-title {
+  font-weight:700; color:var(--ce-ink); min-width:0;
+}
+.canon-modal .canon-dock-badge {
+  display:inline-flex; align-items:center; padding:1px 8px; border-radius:999px;
+  font-size:11.5px; font-weight:650; line-height:1.45;
+  background:var(--ce-selected); color:var(--ce-accent);
+  border:1px solid color-mix(in srgb,var(--ce-accent) 45%,var(--ce-border));
+  max-width:100%; overflow-wrap:anywhere;
+}
+.canon-modal .canon-dock-time {
+  margin-left:auto; font-variant-numeric:tabular-nums; font-weight:650;
+  color:var(--ce-good); font-size:13px; white-space:nowrap;
+}
+.canon-modal .canon-dock-delta {
+  font-size:11.5px; font-variant-numeric:tabular-nums; color:var(--ce-muted);
+  background:var(--ce-control); border:1px solid var(--ce-line);
+  border-radius:999px; padding:1px 7px; white-space:nowrap;
+}
+.canon-modal .canon-dock-meta {
+  font-size:12.5px; color:var(--ce-muted); line-height:1.5;
+  min-width:0; overflow-wrap:anywhere;
+}
+.canon-modal .canon-dock-hint {
+  font-size:12px; line-height:1.45; color:var(--ce-caution);
+  background:color-mix(in srgb,var(--ce-caution) 12%,var(--ce-panel));
+  border-left:3px solid var(--ce-caution); border-radius:6px;
+  padding:5px 9px; min-width:0; overflow-wrap:anywhere;
+}
+.canon-modal .canon-dock-actions {
+  display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0;
+}
+.canon-modal .canon-dock-actions .menu_button {
+  flex:0 1 auto; min-width:0; max-width:100%; white-space:normal;
+}
+.canon-modal .canon-dock-actions .canon-dock-fill {
+  background:var(--ce-accent); color:var(--ce-on); border-color:transparent; font-weight:700;
+}
+.canon-modal .canon-dock-actions .canon-dock-fill:hover {
+  filter:brightness(1.08); background:var(--ce-accent); color:var(--ce-on); border-color:transparent;
+}
+.canon-modal .canon-dock-chips {
+  display:flex; flex-wrap:wrap; gap:6px; min-width:0; padding-top:2px;
+}
+.canon-modal .canon-dock-chip {
+  display:inline-flex; align-items:center; justify-content:center; gap:5px;
+  max-width:100%; min-width:0; min-height:34px; padding:4px 10px; margin:0;
+  border-radius:999px; border:1px solid var(--ce-border);
+  background:var(--ce-control); color:var(--ce-ink);
+  font:500 12px/1.35 var(--ce-font); text-align:left;
+  white-space:normal; overflow-wrap:anywhere; box-shadow:none; cursor:pointer;
+}
+.canon-modal .canon-dock-chip:hover {
+  border-color:var(--ce-accent); background:var(--ce-selected); color:var(--ce-accent);
+}
+.canon-modal .canon-dock-chip.is-selected,
+.canon-modal .canon-dock-chip[aria-pressed="true"] {
+  border-color:var(--ce-accent); background:var(--ce-selected);
+  color:var(--ce-accent); font-weight:650;
+}
+
+/* 2. Floating Overview HUD Quick-Bar (.co-quick-bar) */
+#ce-overview .co-quick-bar {
+  display:flex; align-items:center; gap:6px; padding:8px 12px; min-width:0;
+  background:color-mix(in srgb,var(--ce-card) 85%,var(--ce-panel));
+  border-top:1px solid var(--ce-line);
+}
+#ce-overview .co-quick-bar + section {
+  border-top:1px solid var(--ce-line);
+}
+#ce-overview .co-dock-btn {
+  flex:1 1 auto; min-width:0; min-height:36px; padding:5px 10px;
+  justify-content:center; gap:5px; font-size:13px; font-weight:650;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  background:var(--ce-selected); color:var(--ce-accent);
+  border:1px solid color-mix(in srgb,var(--ce-accent) 42%,var(--ce-border));
+  border-radius:9px;
+}
+#ce-overview .co-dock-btn:hover,
+#ce-overview .co-dock-btn:focus-visible {
+  background:color-mix(in srgb,var(--ce-accent) 24%,var(--ce-selected));
+  border-color:var(--ce-accent); color:var(--ce-ink);
+}
+#ce-overview .co-dock-btn:disabled {
+  opacity:.5; cursor:default;
+}
+#ce-overview .co-pacing-sel {
+  flex:0 0 auto; width:auto; min-width:68px; max-width:44%; min-height:36px;
+  padding:5px 8px; margin:0; border-radius:9px;
+  border:1px solid var(--ce-border); background:var(--ce-control); color:var(--ce-ink);
+  font:500 12.5px/1.3 var(--ce-font); box-shadow:none; text-shadow:none;
+}
+#ce-overview .co-pacing-sel:hover,
+#ce-overview .co-pacing-sel:focus-visible {
+  border-color:var(--ce-accent);
+}
+#ce-overview .co-pacing-sel:disabled {
+  opacity:.55; cursor:default;
+}
+#ce-overview[data-mode=float] .co-dock-btn,
+#ce-overview[data-mode=float] .co-pacing-sel {
+  min-height:44px;
+}
+@container (max-width:226px) {
+  #ce-overview .co-quick-bar {
+    flex-wrap:wrap; padding:7px 10px; gap:5px;
+  }
+  #ce-overview .co-dock-btn,
+  #ce-overview .co-pacing-sel {
+    flex:1 1 100%; max-width:100%; min-width:0;
+  }
+}
+
+/* 3. Hub Pacing Segmented Control & Topic-Block Hint (#ce-hub) */
+#ce-hub, #ce-hub * { box-sizing:border-box; min-width:0; }
+#ce-hub .ch-pacing {
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+  gap:6px 10px; padding:8px 10px; margin:0 0 10px; border-radius:12px;
+  background:var(--ce-card); border:1px solid var(--ce-line);
+  min-width:0; max-width:100%;
+}
+#ce-hub .ch-pacing-lbl {
+  font-size:12.5px; font-weight:650; color:var(--ce-muted);
+  white-space:nowrap; flex:0 0 auto;
+}
+#ce-hub .ch-pacing-seg {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px;
+  flex:1 1 220px; min-width:0; max-width:100%;
+}
+#ce-hub .ch-pacing-btn {
+  display:flex; align-items:center; justify-content:center; text-align:center;
+  min-width:0; max-width:100%; min-height:36px; padding:6px; gap:4px;
+  border-radius:8px; border:1px solid var(--ce-line);
+  background:var(--ce-control); color:var(--ce-muted);
+  font-size:12.5px; font-weight:550; line-height:1.25;
+  white-space:normal; overflow-wrap:anywhere;
+}
+#ce-hub .ch-pacing-btn:hover {
+  border-color:var(--ce-accent); color:var(--ce-ink); background:var(--ce-raised);
+}
+#ce-hub .ch-pacing-btn.is-on,
+#ce-hub .ch-pacing-btn[aria-pressed="true"] {
+  background:var(--ce-selected); color:var(--ce-accent);
+  border-color:var(--ce-accent); font-weight:700;
+}
+#ce-hub .ch-topic-hint {
+  display:flex; align-items:center; justify-content:space-between;
+  width:100%; min-width:0; max-width:100%; min-height:38px;
+  padding:7px 11px; margin:0 0 10px; gap:8px; border-radius:10px;
+  border:1px solid color-mix(in srgb,var(--ce-bad) 48%,var(--ce-line));
+  border-left:3px solid var(--ce-bad);
+  background:color-mix(in srgb,var(--ce-error) 55%,var(--ce-card));
+  color:var(--ce-ink); font-size:12.5px; font-weight:600; text-align:left;
+  white-space:normal; overflow-wrap:anywhere;
+}
+#ce-hub .ch-topic-hint:hover {
+  border-color:var(--ce-bad);
+  background:color-mix(in srgb,var(--ce-error) 80%,var(--ce-card));
+}
+#ce-hub .ch-topic-hint b { color:var(--ce-bad); font-weight:700; }
+#ce-hub .ch-topic-hint span:last-child {
+  margin-left:auto; color:var(--ce-accent); font-size:12px; white-space:nowrap;
+}
+
+/* 4. Inspector Topic-Level BINDING Blocks (.ci-*) */
+.canon-inspector .ci-sec-head {
+  font-weight:700; flex-wrap:wrap; color:var(--ce-ink);
+}
+.canon-inspector .ci-item-binding {
+  border-color:color-mix(in srgb,var(--ce-bad) 48%,var(--ci-line));
+  border-left:3px solid var(--ce-bad);
+  background:color-mix(in srgb,var(--ce-error) 34%,var(--ce-card));
+  min-width:0; overflow-wrap:anywhere;
+}
+.canon-inspector .ci-tag-binding {
+  display:inline-flex; align-items:center; gap:4px;
+  padding:1px 8px; border-radius:999px; font-size:11.5px; font-weight:650; line-height:1.5;
+  background:color-mix(in srgb,var(--ce-error) 75%,var(--ce-panel));
+  color:var(--ce-bad);
+  border:1px solid color-mix(in srgb,var(--ce-bad) 52%,var(--ci-line));
+  white-space:nowrap; max-width:100%;
+}
+.canon-inspector .ci-binding-meta {
+  display:flex; flex-direction:column; gap:4px;
+  margin-top:5px; font-size:12px; color:var(--ce-muted); line-height:1.45;
+  min-width:0; overflow-wrap:anywhere;
+}
+.canon-inspector .ci-binding-meta .ci-meta {
+  font-size:12px; opacity:1; color:var(--ce-muted);
+}
+.canon-inspector .ci-binding-meta .ci-chip {
+  font-size:11.5px; opacity:1; color:var(--ce-ink);
+}
+.canon-inspector .ci-binding-actions {
+  display:flex; flex-wrap:wrap; align-items:center; gap:6px;
+  margin-top:8px; min-width:0;
+}
+.canon-inspector .ci-binding-actions button {
+  min-height:34px; max-width:100%; white-space:normal;
+}
+.canon-inspector .ci-jump-note {
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+  gap:8px; margin:8px 0 12px; padding:9px 11px; border-radius:8px;
+  border:1px solid color-mix(in srgb,var(--ce-bad) 45%,var(--ci-line));
+  border-left:3px solid var(--ce-bad);
+  background:color-mix(in srgb,var(--ce-error) 36%,var(--ce-card));
+  color:var(--ce-ink); font-size:13px; line-height:1.45;
+  min-width:0; overflow-wrap:anywhere;
+}
+.canon-inspector .ci-jump-note span { flex:1 1 180px; min-width:0; }
+.canon-inspector .ci-jump-note button { flex:0 0 auto; min-height:34px; }
+
+/* 5. Prompt Center 3-Tier Director Pacing (.cp-pacing*) */
+#ce-prompts .cp-pacing {
+  display:grid; gap:8px; margin-top:12px; padding:12px 14px;
+  border-radius:12px; border:1px solid var(--ce-line); background:var(--ce-card);
+  min-width:0;
+}
+#ce-prompts .cp-pacing-head {
+  display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between;
+  gap:4px 10px; min-width:0; font-size:13.5px; font-weight:650; color:var(--ce-ink);
+}
+#ce-prompts .cp-pacing-head small {
+  font-weight:400; font-size:12px; color:var(--ce-muted);
+}
+#ce-prompts .cp-pacing-grid {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; min-width:0;
+}
+#ce-prompts .cp-pacing-card {
+  display:flex; flex-direction:column; align-items:flex-start; justify-content:flex-start;
+  text-align:left; gap:4px; width:100%; min-width:0; min-height:68px;
+  padding:10px 11px; border-radius:10px;
+  border:1px solid var(--ce-line); background:var(--ce-control); color:var(--ce-ink);
+  font-weight:400; white-space:normal; overflow-wrap:anywhere;
+}
+#ce-prompts .cp-pacing-card:hover {
+  border-color:var(--ce-accent); background:var(--ce-raised);
+}
+#ce-prompts .cp-pacing-card.is-on,
+#ce-prompts .cp-pacing-card[aria-checked="true"],
+#ce-prompts .cp-pacing-card[aria-pressed="true"] {
+  background:var(--ce-selected); border-color:var(--ce-accent); color:var(--ce-ink);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ce-accent) 45%,transparent);
+}
+#ce-prompts .cp-pacing-title {
+  display:flex; flex-wrap:wrap; align-items:center; gap:5px;
+  font-size:13.5px; font-weight:700; color:var(--ce-ink); line-height:1.35;
+}
+#ce-prompts .cp-pacing-card.is-on .cp-pacing-title,
+#ce-prompts .cp-pacing-card[aria-checked="true"] .cp-pacing-title {
+  color:var(--ce-accent);
+}
+#ce-prompts .cp-pacing-desc {
+  font-size:12px; line-height:1.45; color:var(--ce-muted);
+  font-weight:400; overflow-wrap:anywhere;
+}
+#ce-prompts .cp-pacing-note {
+  display:block; font-size:12px; line-height:1.45; color:var(--ce-muted);
+}
+
+/* 6. M17 Responsive Mobile Rules (<=600px / <=420px, zero horizontal overflow down to 320px) */
+@media (max-width:600px) {
+  #ce-prompts .cp-pacing { padding:10px; }
+  #ce-prompts .cp-pacing-grid { grid-template-columns:1fr; gap:6px; }
+  #ce-prompts .cp-pacing-card { min-height:44px; padding:9px 11px; }
+  .canon-modal .canon-dock-head { gap:5px 6px; }
+  .canon-modal .canon-dock-time { margin-left:0; }
+  .canon-modal .canon-dock-actions .menu_button { flex:1 1 130px; min-height:42px; }
+  .canon-modal .canon-dock-chip { min-height:38px; padding:6px 10px; }
+  #ce-hub .ch-pacing { padding:8px; }
+  #ce-hub .ch-pacing-btn { min-height:40px; padding:6px 4px; font-size:12px; }
+  #ce-hub .ch-topic-hint { min-height:42px; }
+  .canon-inspector .ci-binding-actions button { flex:1 1 120px; min-height:40px; }
+  .canon-inspector .ci-jump-note button { width:100%; min-height:40px; }
+}
+@media (max-width:420px) {
+  .canon-modal .canon-dock-card { padding:9px 10px; }
+  .canon-modal .canon-dock-actions .menu_button { flex:1 1 100%; min-height:44px; }
+  .canon-modal .canon-dock-chip { flex:1 1 100%; min-height:40px; }
+  #ce-hub .ch-pacing-lbl { flex-basis:100%; }
+  #ce-hub .ch-pacing-seg { flex-basis:100%; }
+  #ce-hub .ch-pacing-btn { min-height:42px; font-size:12px; padding:6px 3px; }
+  .canon-inspector .ci-binding-actions { width:100%; }
+  .canon-inspector .ci-binding-actions button { flex:1 1 100%; min-height:44px; }
+}

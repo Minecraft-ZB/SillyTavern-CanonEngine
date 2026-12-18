@@ -37,6 +37,7 @@ describe('audit: model output', () => {
   // (scenetime.ts). Without a time the story reaches or spends, the clock moves at most +20 minutes.
   async function wrongEstimate(draft: string) {
     const x = await setup();
+    await x.engine.setPacing('slow'); // strict +20m untimed ceiling
     x.model.vouchTime = false; // the evidence is the test's
     x.host.addUser('I look around.');
     x.model.draft(draft);

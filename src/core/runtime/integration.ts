@@ -12,11 +12,11 @@ import { pairKey } from '../domain/pack';
 import { cleanViews } from '../domain/address';
 import { evalCondition, factAt, triLabel } from '../domain/reducer';
 import { agoLabel, formatTick, toTick } from '../domain/time';
-import { hashObject, newId, sha256, uniq } from '../domain/util';
+import { foldQuoteText, hashObject, newId, sha256, uniq } from '../domain/util';
 import { PLAYER_PREFIX, WorldIndex } from '../domain/world-query';
 import { aspectReader, type Ability, type Aspects, type SettingLink } from '../domain/aspects';
 import { ENGINE_RELEASE } from './types';
-import type { AffiliationStatus, TieChange, IntegrationCache, Opportunity, PlayerNature, PlayerProfile, ProfileRevision, RecordDraft, SourceEntry } from './types';
+import type { AffiliationStatus, TieChange, IntegrationCache, Opportunity, PlayerNature, PlayerProfile, ProfileRevision, RecordDraft, SideLine, SourceEntry } from './types';
 import { markedLines } from './worldset';
 
 /** Story-time lead for candidate events (events starting within it are considered). */
@@ -543,15 +543,389 @@ export function playerContextHash(index: WorldIndex, profile: PlayerProfile | nu
 export const scopeKey = (kind: ScopeKind, ref: string) => `${kind}:${ref}`;
 const NEGATIVE = new Set(['declined', 'deferred', 'ooc_suppress']);
 const POSITIVE = new Set(['accepted', 'joined', 'reopened']);
-/** A refusal the reviewer enforces: marked 强烈拒绝 in the panel, or an out-of-character stop. */
-export const isBinding = (e: { stance: string; strong?: boolean }) => e.stance === 'ooc_suppress' || (NEGATIVE.has(e.stance) && !!e.strong);
+
+export type BindingReason = NonNullable<EngagementInfo['bindingReason']>;
+
+/** A refusal the reviewer enforces: marked 强烈拒绝 in the panel, an out-of-character stop, or an auto-escalated
+ *  strong dismissal / repeated topic rejection. */
+export const isBinding = (e: { stance: string; strong?: boolean; bindingReason?: EngagementInfo['bindingReason'] }) =>
+  e.stance === 'ooc_suppress'
+  || (NEGATIVE.has(e.stance) && !!e.strong)
+  || ((NEGATIVE.has(e.stance) || e.stance === 'refused') && !!e.bindingReason && e.strong !== false);
+
+// Genre-agnostic ZH/JP/EN patterns for explicit strong in-character dismissals (evaluated ONLY on verified
+// engagement quotes with stance === 'declined' | 'refused'; never matches plain single refusals like
+// "I stay out of the Council business", "I ignore the note", or "None of your business").
+const STRONG_DISMISSAL_ZH_JP_RE = /(?:没|沒)(?:什么|什麼|啥)?(?:兴趣|興趣)|不感(?:兴趣|興趣)|毫无(?:兴趣|興趣)|毫無興趣|(?:没|沒)(?:兴致|興致)|(?:与|與|跟)我(?:无关|無關)|(?:关|關)我(?:什么|什麼|屁)事|(?:懒|懶)得(?:理|管)|(?:别|別|不要)再(?:打扰|打擾|烦|煩|提|问|問|(?:来|來)?找|联系|聯繫|纠缠|糾纏|拉我|扯上我)|少(?:来|來)(?:烦|煩|找)我|(?:离|離)我(?:远|遠)(?:点|點)|恕不奉陪|免(?:谈|談)|想都(?:别|別)想|(?:门|門)都(?:没|沒)有|(?:绝对|絕對|绝|絕)不去|(?:绝对|絕對|绝|絕)不(?:参与|參與|掺和|摻和|会去|會去|接手|干|幹)|死也不去|打死也不|拉黑|彻底(?:没戏|沒戲)|休想(?:让|讓)我|(?:興味|兴味)(?:が?ない|ありません|ゼロ)|(?:関係|关系)(?:が?ない|ありません)|二度と.{0,8}(?:誘うな|诱うな|来るな|連絡するな|连络するな|関わるな|关わるな|話しかけるな|闻くな|聞くな|頼むな|赖むな)|(?:もう|これ以上).{0,6}(?:誘わないで|連絡しないで|関わらないで|放っておいて|構わないで)|お断り|放っておいて|ほっといて|(?:絶対|绝对)に?(?:嫌だ|やだ|行かない|断る|無理|ムリ)|(?:関わ|かかわ)りたくない|(?:迷惑|めいわく)だ/i;
+const STRONG_DISMISSAL_EN_RE = /\b(?:not interested|zero interest|no interest|none of my business|not my business|leave me alone|stop bothering me|stop asking(?: me)?|don't bother me|do not bother me|don't bring .{0,30}up again|do not bring .{0,30}up again|never ask .{0,20}again|never bring .{0,25}up again|drop it(?: for good| permanently)?|hard no|count me out|out of the question|i want nothing to do with|nothing to do with (?:this|that|it|them)|stay out of my hair|go away and don't come back)\b/i;
+
+/** True when a verified player dismissal quote expresses an emphatic / anti-pestering rejection. */
+export function isStrongDismissal(quote: string): boolean {
+  const raw = String(quote || '').trim();
+  if (raw.length < 2) return false;
+  const compact = raw.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
+  const folded = foldQuoteText(raw);
+  if (STRONG_DISMISSAL_ZH_JP_RE.test(compact) || STRONG_DISMISSAL_ZH_JP_RE.test(folded)) return true;
+  const enNorm = raw.normalize('NFKC').toLowerCase().replace(/[’‘`]/g, "'").replace(/\s+/g, ' ').trim();
+  return STRONG_DISMISSAL_EN_RE.test(enNorm);
+}
+
+const TOPIC_FILLER_ZH_RE = /(?:关于|有关|这个|那个|一件|一次|相关|任务|委托|剧情|事件|支线|故事|事务|事情|问题|请求|邀请|的事)|[的了着]/g;
+const TOPIC_FILLER_EN_RE = /\b(?:the|a|an|of|about|for|to|in|on|quest|task|mission|storyline|request|invitation|matter|business|side|line)\b/g;
+const TOPIC_STOP_2 = new Set([
+  '我们', '你们', '他们', '她们', '这个', '那个', '继续', '一起', '准备', '已经', '一个', '这里', '那边',
+  '没有', '什么', '时候', '因为', '所以', '可以', '但是', '然后', '之后', '之前', '自己', '现在', '今天',
+  '明天', '突然', '直接', '开始', '结束', '觉得', '知道', '看到', '听到', '发现', '关于', '有关', '相关',
+  '事情', '问题', '任务', '委托', '剧情', '事件', '支线', '故事', '事务', '请求', '邀请',
+]);
+const TOPIC_STOP_EN = new Set([
+  'the', 'and', 'for', 'with', 'from', 'that', 'this', 'about', 'into', 'over', 'some', 'more', 'very',
+  'quest', 'task', 'mission', 'storyline', 'request', 'invitation', 'matter', 'business', 'event', 'story',
+]);
+
+function foldNormCompact(s: string): string {
+  return foldQuoteText(s).replace(/[\s\p{P}\p{S}]+/gu, '');
+}
+
+function topicSlug(raw: string): string {
+  const base = foldQuoteText(raw).replace(/[\p{P}\p{S}]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  const stripped = base.replace(TOPIC_FILLER_ZH_RE, ' ').replace(TOPIC_FILLER_EN_RE, ' ').replace(/\s+/g, ' ').trim();
+  const chosen = stripped.replace(/\s+/g, '').length >= 2 ? stripped : base;
+  const s = chosen.replace(/[^a-z0-9\u3400-\u9fff\u3040-\u30ff]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+  return s || slug(raw);
+}
+
+function topicTokens(raw: string): Set<string> {
+  const out = new Set<string>();
+  const cleaned = foldQuoteText(raw)
+    .replace(/[\p{P}\p{S}]+/gu, ' ')
+    .replace(TOPIC_FILLER_ZH_RE, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const hanRuns = cleaned.match(/[\p{Script=Han}]{2,}/gu) || [];
+  for (const run of hanRuns) {
+    for (let i = 0; i + 2 <= run.length; i++) {
+      const bi = run.slice(i, i + 2);
+      if (!TOPIC_STOP_2.has(bi)) out.add(bi);
+    }
+  }
+  const kanaRuns = cleaned.match(/[\p{Script=Katakana}\p{Script=Hiragana}]{3,}/gu) || [];
+  for (const k of kanaRuns) out.add(k);
+  const words = cleaned.match(/[a-z0-9]{3,}/g) || [];
+  for (const w of words) if (!TOPIC_STOP_EN.has(w)) out.add(w);
+  return out;
+}
+
+function tokenOverlapCount(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
+  let n = 0;
+  for (const t of a) if (b.has(t)) n++;
+  return n;
+}
+
+function matchScopeLocal(
+  pack: LoadedPack,
+  contacts: readonly Pick<ContactEntry, 'scopeKind' | 'scopeRef' | 'scopeLabel'>[],
+  label: string,
+): { scopeKind: ScopeKind; scopeRef: string; label: string } | null {
+  const want = foldNormCompact(label);
+  if (want.length < 2) return null;
+  const tail = (title: string) => title.split(/[：:]/).slice(-1)[0];
+  const fits = (title: string) => {
+    const f = foldNormCompact(title);
+    const ft = foldNormCompact(tail(title));
+    return f === want || ft === want;
+  };
+  const hits: { scopeKind: ScopeKind; scopeRef: string; label: string }[] = [];
+  for (const e of pack.events.values()) if (fits(e.title)) hits.push({ scopeKind: 'event', scopeRef: e.id, label: e.title });
+  for (const a of pack.pack.arcs) if (fits(a.title)) hits.push({ scopeKind: 'arc', scopeRef: a.id, label: a.title });
+  if (hits.length === 1) return hits[0];
+  if (hits.length) return null;
+  const earlier = uniq(
+    contacts
+      .filter((c) => c.scopeKind !== 'storyline' && fits(c.scopeLabel))
+      .map((c) => `${c.scopeKind}\u0000${c.scopeRef}\u0000${c.scopeLabel}`),
+  );
+  if (earlier.length !== 1) return null;
+  const [scopeKind, scopeRef, l] = earlier[0].split('\u0000');
+  return { scopeKind: scopeKind as ScopeKind, scopeRef, label: l };
+}
+
+function matchSideLineLocal(sideLines: readonly SideLine[] | undefined, ref: string, label: string): SideLine | null {
+  if (!sideLines?.length) return null;
+  const byId = sideLines.find((l) => l.id === ref || `side:${l.id}` === ref);
+  if (byId) return byId;
+  const want = foldNormCompact(label);
+  if (want.length < 2) return null;
+  const exact = sideLines.filter((l) => foldNormCompact(l.title) === want || l.objectives.some((o) => foldNormCompact(o.title) === want));
+  if (exact.length === 1) return exact[0];
+  if (exact.length > 1) return null;
+  const wantTokens = topicTokens(label);
+  if (wantTokens.size < 2) return null;
+  const overlap = sideLines.filter((l) => tokenOverlapCount(wantTokens, topicTokens(l.title)) >= 2);
+  return overlap.length === 1 ? overlap[0] : null;
+}
+
+export interface TopicResolution {
+  topicKey: string;
+  topicLabel: string;
+  linkedEvents: Id[];
+  linkedEntities: Id[];
+  linkedSideLines: string[];
+}
+
+/**
+ * Compute canonical topicKey & linked references for a player engagement or candidate target:
+ * - `contact:` unwraps underlying `c.scopeKind:c.scopeRef`, EXCEPT `c.sideJob === true` maps to `topic:job:<slug>`
+ *   (blocking repeats of that job via any messenger without blocking the whole faction, preserving NI-46).
+ * - `storyline:` runs pack/contact scope matching -> side-line matching -> `topic:<foldedSlug>` with unambiguous
+ *   `>= 2` substantive CJK bigram/keyword merge into an existing active topic.
+ */
+export function resolveTopicKey(
+  input: {
+    scopeKind: ScopeKind;
+    scopeRef: string;
+    scopeLabel?: string;
+    topicKey?: string;
+    topicLabel?: string;
+    linkedEvents?: readonly Id[];
+    linkedEntities?: readonly Id[];
+    linkedSideLines?: readonly string[];
+  },
+  pack: LoadedPack,
+  contacts: readonly ContactEntry[],
+  opts: {
+    sideLines?: readonly SideLine[];
+    existingTopics?: ReadonlyMap<string, Pick<TopicStatus, 'topicKey' | 'topicLabel'>>;
+    entityName?: (id: Id) => string;
+  } = {},
+  _depth = 0,
+): TopicResolution {
+  const baseEvents = [...(input.linkedEvents || [])];
+  const baseEntities = [...(input.linkedEntities || [])];
+  const baseSideLines = [...(input.linkedSideLines || [])];
+
+  if (input.topicKey && _depth === 0) {
+    const derived = resolveTopicKey(
+      { scopeKind: input.scopeKind, scopeRef: input.scopeRef, scopeLabel: input.scopeLabel },
+      pack,
+      contacts,
+      opts,
+      1,
+    );
+    return {
+      topicKey: input.topicKey,
+      topicLabel: input.topicLabel || derived.topicLabel || input.scopeLabel || input.topicKey,
+      linkedEvents: uniq([...baseEvents, ...derived.linkedEvents]),
+      linkedEntities: uniq([...baseEntities, ...derived.linkedEntities]),
+      linkedSideLines: uniq([...baseSideLines, ...derived.linkedSideLines]),
+    };
+  }
+
+  const label = (input.scopeLabel || '').trim();
+  const ref = String(input.scopeRef || '').trim();
+
+  if (input.scopeKind === 'contact') {
+    const c = contacts.find((x) => x.recordId === ref);
+    if (!c) {
+      return {
+        topicKey: scopeKey('contact', ref),
+        topicLabel: input.topicLabel || label || ref,
+        linkedEvents: uniq(baseEvents),
+        linkedEntities: uniq(baseEntities),
+        linkedSideLines: uniq(baseSideLines),
+      };
+    }
+    const actors = uniq([...baseEntities, ...c.actors]);
+    if (c.sideJob) {
+      const jobText = (c.job || c.scopeLabel || label || c.recordId).trim();
+      return {
+        topicKey: `topic:job:${topicSlug(jobText)}`,
+        topicLabel: input.topicLabel || jobText,
+        linkedEvents: uniq(baseEvents),
+        linkedEntities: actors,
+        linkedSideLines: uniq(baseSideLines),
+      };
+    }
+    if (c.scopeKind !== 'contact' || (c.scopeRef !== ref && _depth < 2)) {
+      const inner = resolveTopicKey(
+        { scopeKind: c.scopeKind, scopeRef: c.scopeRef, scopeLabel: c.scopeLabel || label },
+        pack,
+        contacts,
+        opts,
+        _depth + 1,
+      );
+      return {
+        topicKey: inner.topicKey,
+        topicLabel: input.topicLabel || inner.topicLabel || c.scopeLabel || label,
+        linkedEvents: uniq([...baseEvents, ...inner.linkedEvents]),
+        linkedEntities: uniq([...actors, ...inner.linkedEntities]),
+        linkedSideLines: uniq([...baseSideLines, ...inner.linkedSideLines]),
+      };
+    }
+    return {
+      topicKey: scopeKey('contact', ref),
+      topicLabel: input.topicLabel || c.scopeLabel || label || ref,
+      linkedEvents: uniq(baseEvents),
+      linkedEntities: actors,
+      linkedSideLines: uniq(baseSideLines),
+    };
+  }
+
+  if (input.scopeKind === 'event') {
+    const ev = pack.events.get(ref);
+    const evTitle = ev?.title || label || ref;
+    const matchedSide = matchSideLineLocal(opts.sideLines, ref, evTitle);
+    return {
+      topicKey: scopeKey('event', ref),
+      topicLabel: input.topicLabel || evTitle,
+      linkedEvents: uniq([ref, ...baseEvents]),
+      linkedEntities: uniq([...baseEntities, ...(ev?.entity_ids || [])]),
+      linkedSideLines: uniq([...baseSideLines, ...(matchedSide ? [matchedSide.id] : [])]),
+    };
+  }
+
+  if (input.scopeKind === 'arc') {
+    const arc = pack.pack.arcs.find((a) => a.id === ref);
+    const arcEvents = [...pack.events.values()].filter((e) => e.arc_id === ref);
+    return {
+      topicKey: scopeKey('arc', ref),
+      topicLabel: input.topicLabel || arc?.title || label || ref,
+      linkedEvents: uniq([...arcEvents.map((e) => e.id), ...baseEvents]),
+      linkedEntities: uniq([...baseEntities, ...arcEvents.flatMap((e) => e.entity_ids)]).slice(0, 24),
+      linkedSideLines: uniq(baseSideLines),
+    };
+  }
+
+  if (input.scopeKind === 'faction') {
+    const name = opts.entityName?.(ref) || pack.entities.get(ref)?.name || label || ref;
+    return {
+      topicKey: scopeKey('faction', ref),
+      topicLabel: input.topicLabel || name,
+      linkedEvents: uniq(baseEvents),
+      linkedEntities: uniq([ref, ...baseEntities]),
+      linkedSideLines: uniq(baseSideLines),
+    };
+  }
+
+  // storyline: matchScope -> sideLine match -> topic:<foldedSlug> with unambiguous >=2 token merge
+  const rawLabel = label || ref;
+  const matched = matchScopeLocal(pack, contacts, rawLabel);
+  if (matched && matched.scopeKind !== 'storyline' && _depth < 2) {
+    const inner = resolveTopicKey(
+      { scopeKind: matched.scopeKind, scopeRef: matched.scopeRef, scopeLabel: matched.label },
+      pack,
+      contacts,
+      opts,
+      _depth + 1,
+    );
+    return {
+      topicKey: inner.topicKey,
+      topicLabel: input.topicLabel || inner.topicLabel,
+      linkedEvents: uniq([...baseEvents, ...inner.linkedEvents]),
+      linkedEntities: uniq([...baseEntities, ...inner.linkedEntities]),
+      linkedSideLines: uniq([...baseSideLines, ...inner.linkedSideLines]),
+    };
+  }
+
+  const side = matchSideLineLocal(opts.sideLines, ref, rawLabel);
+  if (side) {
+    return {
+      topicKey: `side:${side.id}`,
+      topicLabel: input.topicLabel || side.title,
+      linkedEvents: uniq(baseEvents),
+      linkedEntities: uniq(baseEntities),
+      linkedSideLines: uniq([side.id, ...baseSideLines]),
+    };
+  }
+
+  const slugged = topicSlug(rawLabel);
+  const defaultKey = `topic:${slugged}`;
+  if (opts.existingTopics?.size) {
+    if (opts.existingTopics.has(defaultKey)) {
+      const ex = opts.existingTopics.get(defaultKey)!;
+      return {
+        topicKey: ex.topicKey,
+        topicLabel: input.topicLabel || ex.topicLabel || rawLabel,
+        linkedEvents: uniq(baseEvents),
+        linkedEntities: uniq(baseEntities),
+        linkedSideLines: uniq(baseSideLines),
+      };
+    }
+    const wantTokens = topicTokens(rawLabel);
+    if (wantTokens.size >= 2) {
+      const merges: Pick<TopicStatus, 'topicKey' | 'topicLabel'>[] = [];
+      for (const ex of opts.existingTopics.values()) {
+        if (!ex.topicKey.startsWith('topic:') || ex.topicKey.startsWith('topic:job:')) continue;
+        if (tokenOverlapCount(wantTokens, topicTokens(ex.topicLabel)) >= 2) merges.push(ex);
+      }
+      if (merges.length === 1) {
+        return {
+          topicKey: merges[0].topicKey,
+          topicLabel: input.topicLabel || merges[0].topicLabel,
+          linkedEvents: uniq(baseEvents),
+          linkedEntities: uniq(baseEntities),
+          linkedSideLines: uniq(baseSideLines),
+        };
+      }
+    }
+  }
+
+  return {
+    topicKey: defaultKey,
+    topicLabel: input.topicLabel || rawLabel || slugged,
+    linkedEvents: uniq(baseEvents),
+    linkedEntities: uniq(baseEntities),
+    linkedSideLines: uniq(baseSideLines),
+  };
+}
 
 export interface ScopeStatus { current: EngagementEntry | null; history: EngagementEntry[] }
 
-/** The player's current stance per scope, from their decisions in record order. A "limited" act changes nothing;
- *  joined/accepted/reopened lift a refusal of exactly that scope (not a broader one); a deferral ends at its time. */
-export function engagementView(state: WorldState, pack: LoadedPack) {
+export interface TopicStatus {
+  topicKey: string;
+  topicLabel: string;
+  binding: boolean;
+  bindingReason: BindingReason | null;
+  rejectionCount: number;
+  current: EngagementEntry | null;
+  history: EngagementEntry[];
+  linkedEvents: Id[];
+  linkedEntities: Id[];
+  linkedSideLines: string[];
+  until: number | null;
+  /** Source message keys already counted toward rejectionCount (prevents single-message self-escalation). */
+  sourceMessages: Set<string>;
+}
+
+export interface TopicBlockView {
+  topicKey: string;
+  topicLabel: string;
+  binding: boolean;
+  bindingReason: BindingReason | null;
+  rejectionCount: number;
+  stance: EngagementEntry['stance'];
+  scopeKind: ScopeKind;
+  scopeRef: string;
+  quote: string;
+  tick: number;
+  until: number | null;
+  source: EngagementEntry['source'];
+  recordId: string;
+  linkedEvents: Id[];
+  linkedEntities: Id[];
+  linkedSideLines: string[];
+}
+
+const TOPIC_BINDING_DIRECTIVE = 'do not pull the player into this topic again via any messenger, channel, rumor, note, friend\'s plea, or contrived hook. Exemptions: ordinary greetings or unrelated interaction with involved people, inevitable causal consequences with an actual cause, and topics the player explicitly reopens themselves.';
+
+/** The player's current stance per scope and canonical topic, from their decisions in record order. A "limited" act
+ *  changes nothing; joined/accepted/reopened lift a refusal of that scope/topic (joining one event does not lift an
+ *  ooc_suppress of its whole arc); a deferral ends at its time; strong dismissals and 2nd rejections auto-escalate
+ *  the whole topic to BINDING across messengers and channels. */
+export function engagementView(state: WorldState, pack: LoadedPack, opts: { sideLines?: readonly SideLine[] } = {}) {
   const scopes = new Map<string, ScopeStatus>();
+  const topics = new Map<string, TopicStatus>();
+  const topicOfRecord = new Map<string, string>();
   const all: EngagementEntry[] = [...state.engagements];
   // legacy participation_decline records count as declining that event
   for (const [eventId, recordId] of state.declines) {
@@ -560,25 +934,224 @@ export function engagementView(state: WorldState, pack: LoadedPack) {
     all.push({ scopeKind: 'event', scopeRef: eventId, scopeLabel: pack.events.get(eventId)?.title || eventId, stance: 'declined', quote: rec?.sourceRefs[0]?.spans[0]?.quote || '', source: 'player_message', recordId, seq: rec?.sequence ?? 0, tick: rec?.storyTime.lo ?? 0 });
   }
   all.sort((a, b) => a.seq - b.seq);
+
   for (const e of all) {
     const k = scopeKey(e.scopeKind, e.scopeRef);
     const s = scopes.get(k) || { current: null, history: [] };
     s.history.push(e);
     if (e.stance !== 'limited') s.current = e;
     scopes.set(k, s);
+
+    const res = resolveTopicKey(e, pack, state.contacts, { sideLines: opts.sideLines, existingTopics: topics });
+    topicOfRecord.set(e.recordId, res.topicKey);
+    let t = topics.get(res.topicKey);
+    if (!t) {
+      t = {
+        topicKey: res.topicKey,
+        topicLabel: res.topicLabel,
+        binding: false,
+        bindingReason: null,
+        rejectionCount: 0,
+        current: null,
+        history: [],
+        linkedEvents: [...res.linkedEvents],
+        linkedEntities: [...res.linkedEntities],
+        linkedSideLines: [...res.linkedSideLines],
+        until: null,
+        sourceMessages: new Set(),
+      };
+      topics.set(res.topicKey, t);
+    } else {
+      t.linkedEvents = uniq([...t.linkedEvents, ...res.linkedEvents]);
+      t.linkedEntities = uniq([...t.linkedEntities, ...res.linkedEntities]);
+      t.linkedSideLines = uniq([...t.linkedSideLines, ...res.linkedSideLines]);
+      if (!t.topicLabel && res.topicLabel) t.topicLabel = res.topicLabel;
+    }
+    t.history.push(e);
+
+    if (e.stance === 'limited') continue;
+
+    const rec = state.recordById.get(e.recordId);
+    const msgKey = e.source === 'ui'
+      ? `ui:${e.recordId}`
+      : (rec?.sourceRefs?.[0]?.messageId ? `msg:${rec.sourceRefs[0].messageId}` : rec?.commitId ? `commit:${rec.commitId}` : `rec:${e.recordId}`);
+
+    if (POSITIVE.has(e.stance)) {
+      t.current = e;
+      t.until = null;
+      t.rejectionCount = 0;
+      t.binding = false;
+      t.bindingReason = null;
+      t.sourceMessages.clear();
+      continue;
+    }
+
+    if (e.stance === 'done') {
+      t.current = e;
+      t.until = null;
+      t.binding = false;
+      t.bindingReason = null;
+      continue;
+    }
+
+    if (e.stance === 'answered') {
+      if (!t.binding) t.current = e;
+      continue;
+    }
+
+    if (e.stance === 'ooc_suppress') {
+      t.current = e;
+      t.until = null;
+      t.binding = true;
+      t.bindingReason = 'ooc_suppress';
+      if (!t.sourceMessages.has(msgKey)) {
+        t.sourceMessages.add(msgKey);
+        t.rejectionCount += 1;
+      }
+      continue;
+    }
+
+    // Manual UI override: strong === false downgrades back to soft wish (rejectionCount = 1).
+    if (e.source === 'ui' && e.strong === false && NEGATIVE.has(e.stance)) {
+      t.current = e;
+      t.until = e.stance === 'deferred' ? (e.until ?? null) : null;
+      t.binding = false;
+      t.bindingReason = null;
+      t.rejectionCount = 1;
+      t.sourceMessages.clear();
+      t.sourceMessages.add(msgKey);
+      continue;
+    }
+
+    // Manual UI escalation: strong === true binds with 'ui_strong'.
+    if (e.source === 'ui' && e.strong === true && NEGATIVE.has(e.stance)) {
+      t.current = e;
+      t.until = e.stance === 'deferred' ? (e.until ?? null) : null;
+      t.binding = true;
+      t.bindingReason = 'ui_strong';
+      if (t.rejectionCount === 0) t.rejectionCount = 1;
+      t.sourceMessages.add(msgKey);
+      continue;
+    }
+
+    // Timed deferral (explicit until): temporary hold, never escalates on quote or repeats into permanent block.
+    if (e.stance === 'deferred' && e.until != null) {
+      t.current = e;
+      t.until = e.until;
+      if (e.strong) {
+        t.binding = true;
+        t.bindingReason = e.bindingReason || 'ui_strong';
+      }
+      continue;
+    }
+
+    // Negative in-character stances: declined, refused, or open deferred (no until).
+    if (e.stance === 'declined' || e.stance === 'refused' || (e.stance === 'deferred' && e.until == null)) {
+      t.current = e;
+      t.until = null;
+      if (!t.sourceMessages.has(msgKey)) {
+        t.sourceMessages.add(msgKey);
+        t.rejectionCount += 1;
+      }
+      if (e.strong === true) {
+        t.binding = true;
+        t.bindingReason = e.bindingReason || 'ui_strong';
+      } else if ((e.stance === 'declined' || e.stance === 'refused') && isStrongDismissal(e.quote)) {
+        t.binding = true;
+        t.bindingReason = 'strong_dismissal';
+      } else if (e.bindingReason && e.strong !== false) {
+        t.binding = true;
+        t.bindingReason = e.bindingReason;
+      } else if (t.binding && t.bindingReason) {
+        // Keep existing binding escalation when declined again with milder wording.
+      } else if (t.rejectionCount >= 2) {
+        t.binding = true;
+        t.bindingReason = 'repeat_rejection';
+      }
+    }
   }
+
+  const isTopicActiveNegative = (t: TopicStatus, tick: number): boolean => {
+    const c = t.current;
+    if (!c) return false;
+    if (!NEGATIVE.has(c.stance) && !(c.stance === 'refused' && t.binding)) return false;
+    if (c.stance === 'deferred' && t.until != null && t.until <= tick) return false;
+    return true;
+  };
+
   const negativeAt = (k: string, tick: number): EngagementEntry | null => {
     const c = scopes.get(k)?.current;
     if (!c || !NEGATIVE.has(c.stance)) return null;
     if (c.stance === 'deferred' && c.until != null && c.until <= tick) return null;
+    const tk = topicOfRecord.get(c.recordId);
+    const t = tk ? topics.get(tk) : undefined;
+    if (t?.current && POSITIVE.has(t.current.stance) && t.current.seq > c.seq) return null;
     return c;
   };
-  const positiveAfter = (k: string, seq: number) => { const c = scopes.get(k)?.current; return !!c && POSITIVE.has(c.stance) && c.seq > seq; };
+
+  const positiveAfter = (k: string, seq: number) => {
+    const c = scopes.get(k)?.current;
+    return !!c && POSITIVE.has(c.stance) && c.seq > seq;
+  };
+
+  const bindingTopics = (tick: number = state.clock.lo): TopicStatus[] =>
+    [...topics.values()].filter((t) => t.binding && isTopicActiveNegative(t, tick));
+
+  const topicBlocks = (tick: number = state.clock.lo): TopicBlockView[] =>
+    bindingTopics(tick)
+      .sort((a, b) => (b.current?.seq ?? 0) - (a.current?.seq ?? 0))
+      .map((t) => {
+        const cur = t.current!;
+        return {
+          topicKey: t.topicKey,
+          topicLabel: t.topicLabel,
+          binding: true,
+          bindingReason: t.bindingReason,
+          rejectionCount: t.rejectionCount,
+          stance: cur.stance,
+          scopeKind: cur.scopeKind,
+          scopeRef: cur.scopeRef,
+          quote: cur.quote,
+          tick: cur.tick,
+          until: t.until,
+          source: cur.source,
+          recordId: cur.recordId,
+          linkedEvents: [...t.linkedEvents],
+          linkedEntities: [...t.linkedEntities],
+          linkedSideLines: [...t.linkedSideLines],
+        };
+      });
+
+  const topicMatchesFreeLabel = (t: TopicStatus, candidateLabel: string): boolean => {
+    if (!t.topicKey.startsWith('topic:') || t.topicKey.startsWith('topic:job:')) return false;
+    if (topicSlug(candidateLabel) === t.topicKey.slice(6)) return true;
+    const ct = topicTokens(candidateLabel);
+    if (ct.size < 2) return false;
+    return tokenOverlapCount(ct, topicTokens(t.topicLabel)) >= 2;
+  };
+
   return {
     scopes,
+    topics,
     all,
+    bindingTopics,
+    topicBlocks,
     /** The decision that blocks pulling the player into this target, if any. */
-    blockedBy(target: { eventId?: Id | null; scopeKind?: ScopeKind; scopeRef?: string; actors?: Id[] }, tick: number, contacts: ContactEntry[] = state.contacts): EngagementEntry | null {
+    blockedBy(
+      target: {
+        eventId?: Id | null;
+        scopeKind?: ScopeKind;
+        scopeRef?: string;
+        scopeLabel?: string;
+        sideLineId?: string;
+        topicKey?: string;
+        actors?: Id[];
+        sideJob?: boolean;
+        job?: string;
+      },
+      tick: number,
+      contacts: ContactEntry[] = state.contacts,
+    ): EngagementEntry | null {
       const ev = target.eventId ? pack.events.get(target.eventId) : undefined;
       if (target.eventId) { const n = negativeAt(scopeKey('event', target.eventId), tick); if (n) return n; }
       if (ev?.arc_id) {
@@ -591,7 +1164,55 @@ export function engagementView(state: WorldState, pack: LoadedPack) {
         if (n) return n;
       }
       for (const a of target.actors || []) { const n = negativeAt(scopeKey('faction', a), tick); if (n) return n; }
-      // "not this request": a refusal of one contact blocks the same thing from the same people
+
+      // Topic-level BINDING blocks: cross-messenger / cross-channel matching by topicKey, linkedEvents,
+      // linkedSideLines, or unwrapped contact subject — NEVER matching on bare linkedEntities / actor presence.
+      const bound = bindingTopics(tick);
+      if (bound.length) {
+        let targetTopicKey = target.topicKey || '';
+        if (!targetTopicKey) {
+          if (target.sideLineId) targetTopicKey = `side:${target.sideLineId}`;
+          else if (target.sideJob && (target.job || target.scopeLabel)) targetTopicKey = `topic:job:${topicSlug(target.job || target.scopeLabel || '')}`;
+          else if (target.scopeKind && (target.scopeRef || target.scopeLabel)) {
+            targetTopicKey = resolveTopicKey(
+              { scopeKind: target.scopeKind, scopeRef: target.scopeRef || '', scopeLabel: target.scopeLabel },
+              pack,
+              contacts,
+              { sideLines: opts.sideLines, existingTopics: topics },
+            ).topicKey;
+          } else if (target.eventId) targetTopicKey = scopeKey('event', target.eventId);
+        }
+
+        for (const t of bound) {
+          const cur = t.current!;
+          if (targetTopicKey && t.topicKey === targetTopicKey) {
+            if (t.topicKey.startsWith('arc:') && target.eventId && positiveAfter(scopeKey('event', target.eventId), cur.seq)) continue;
+            return cur;
+          }
+          if (target.eventId && t.linkedEvents.includes(target.eventId)) {
+            if (positiveAfter(scopeKey('event', target.eventId), cur.seq)) continue;
+            return cur;
+          }
+          if (target.sideLineId && (t.topicKey === `side:${target.sideLineId}` || t.linkedSideLines.includes(target.sideLineId))) {
+            return cur;
+          }
+          if (cur.scopeKind === 'contact') {
+            const c = contacts.find((x) => x.recordId === cur.scopeRef);
+            if (c) {
+              if (c.sideJob) {
+                if (target.sideJob && (target.job || target.scopeLabel) && `topic:job:${topicSlug(target.job || target.scopeLabel || '')}` === t.topicKey) return cur;
+              } else {
+                const sameThing = (target.scopeKind === c.scopeKind && target.scopeRef === c.scopeRef)
+                  || (!!target.eventId && c.scopeKind === 'event' && c.scopeRef === target.eventId);
+                if (sameThing) return cur;
+              }
+            }
+          }
+          if (target.scopeLabel && topicMatchesFreeLabel(t, target.scopeLabel)) return cur;
+        }
+      }
+
+      // Soft "not this request": a non-binding refusal of one contact blocks the same thing from the same people
       for (const [k, s] of scopes) {
         if (!k.startsWith('contact:')) continue;
         const n = negativeAt(k, tick);
@@ -606,9 +1227,17 @@ export function engagementView(state: WorldState, pack: LoadedPack) {
       }
       return null;
     },
-    /** Refusals in force now that the reviewer enforces (强烈拒绝 or out of character). */
+    /** Refusals in force now that the reviewer enforces (强烈拒绝, out of character, strong dismissal, or repeat rejection). */
     binding(tick: number): EngagementEntry[] {
-      return [...scopes.keys()].map((k) => negativeAt(k, tick)).filter((e): e is EngagementEntry => !!e && isBinding(e));
+      return bindingTopics(tick).map((t) => {
+        const c = t.current!;
+        return {
+          ...c,
+          topicKey: t.topicKey,
+          topicLabel: t.topicLabel,
+          ...(t.bindingReason ? { bindingReason: t.bindingReason } : {}),
+        };
+      });
     },
     /** Questions and requests the player answered lately (any decision on one contact): asking again is enforced. */
     answers(tick: number): EngagementEntry[] {
@@ -620,20 +1249,56 @@ export function engagementView(state: WorldState, pack: LoadedPack) {
       for (const s of scopes.values()) {
         const c = s.current;
         if (!c) continue;
+        const tk = topicOfRecord.get(c.recordId);
+        const t = tk ? topics.get(tk) : undefined;
+        // Skip older negative scopes whose canonical topic was later reopened/accepted/joined.
+        if (NEGATIVE.has(c.stance) && t?.current && POSITIVE.has(t.current.stance) && t.current.seq > c.seq) continue;
+
         const q = c.quote ? ` ("${c.quote.slice(0, 120)}")` : '';
         const label = c.scopeLabel || c.scopeRef;
         // a decision on one question or request answers it, whatever the stance was called (agreeing to "will you
         // behave tonight?" was read as accepting): nobody asks it again
         const once = c.scopeKind === 'contact' ? ` That request has its answer: do not ask it again. ${RENEW_NOT}` : '';
-        if (c.stance === 'declined' && c.strong) out.push(`BINDING — declined: ${label}${q} — do not pull the player into it again in any way (no other person, channel, news, friend's plea or contrived threat). The world goes on; harm with an actual cause may still reach them.`);
-        else if (c.stance === 'declined') out.push(`wish — declined: ${label}${q} — respect it: do not arrange for anyone to pull the player into it. Ordinary remarks, small talk and favours from the people around them are fine.${once}`);
-        else if (c.stance === 'deferred' && !(c.until != null && c.until <= tick)) out.push(`${c.strong ? 'BINDING' : 'wish'} — not now: ${label}${q}${c.until != null ? ` — until ${formatTick(c.until)}` : ''} — do not bring it up again${c.until != null ? ' before then' : ' unless the player does'}.`);
-        else if (c.stance === 'ooc_suppress') out.push(`BINDING — out of character, stop: ${label}${q} — keep it out of the player's story: no contacts, reminders or NPC arguments about it.`);
-        // answers to questions: recent ones only (a day), so a long game does not pile them up
-        else if (c.stance === 'answered' && tick - c.tick <= ANSWER_SHOWN_MINUTES) out.push(`answered: ${label} — the player answered${q}. That is their answer, vague or partial as it may be: react to it if you like, but do not ask for it again. ${RENEW_NOT}`);
-        else if (c.stance === 'refused' && tick - c.tick <= ANSWER_SHOWN_MINUTES) out.push(`refused to answer: ${label} — the player will not answer${q}. Respect it: one in-character reaction at most, then drop the question; do not ask it again or press for it another way. ${RENEW_NOT}`);
-        else if (c.stance === 'done') out.push(`done: ${label} — the player finished it (Canon Engine panel). It is over: nothing about it is pending; do not bring it up as unfinished.${once}`);
-        else if (c.stance === 'joined' || c.stance === 'accepted' || c.stance === 'reopened') out.push(`${c.stance === 'joined' ? 'took part by their own action' : c.stance === 'accepted' ? 'accepted' : 'open to it again'}: ${label}${q} — continue it naturally.${once}`);
+
+        const activeBoundTopic = !!t && t.binding && isTopicActiveNegative(t, tick);
+        if (activeBoundTopic && t!.current?.recordId !== c.recordId && (NEGATIVE.has(c.stance) || c.stance === 'refused')) {
+          // Superseded by a newer binding decision on the same canonical topic (keep recent refused-to-answer prompt intact).
+          if (c.stance === 'refused' && tick - c.tick <= ANSWER_SHOWN_MINUTES) {
+            out.push(`refused to answer: ${label} — the player will not answer${q}. Respect it: one in-character reaction at most, then drop the question; do not ask it again or press for it another way. ${RENEW_NOT}`);
+          }
+          continue;
+        }
+
+        const whyTag = activeBoundTopic && t!.bindingReason === 'strong_dismissal' ? ' [strong dismissal]'
+          : activeBoundTopic && t!.bindingReason === 'repeat_rejection' ? ` [declined ${t!.rejectionCount}x]`
+          : '';
+
+        if (c.stance === 'ooc_suppress') {
+          out.push(`BINDING — out of character, stop: ${label}${q} — keep this topic out of the player's story: ${TOPIC_BINDING_DIRECTIVE}`);
+        } else if (c.stance === 'declined' && (c.strong || activeBoundTopic)) {
+          out.push(`BINDING — declined: ${label}${q}${whyTag} — ${TOPIC_BINDING_DIRECTIVE}`);
+        } else if (c.stance === 'declined') {
+          out.push(`wish — declined: ${label}${q} — respect it: do not arrange for anyone to pull the player into it. Ordinary remarks, small talk and favours from the people around them are fine.${once}`);
+        } else if (c.stance === 'deferred' && !(c.until != null && c.until <= tick)) {
+          if (c.strong || activeBoundTopic) {
+            out.push(`BINDING — not now: ${label}${q}${c.until != null ? ` — until ${formatTick(c.until)}` : ''}${whyTag} — ${TOPIC_BINDING_DIRECTIVE}`);
+          } else {
+            out.push(`wish — not now: ${label}${q}${c.until != null ? ` — until ${formatTick(c.until)}` : ''} — do not bring it up again${c.until != null ? ' before then' : ' unless the player does'}.`);
+          }
+        } else if (c.stance === 'answered' && tick - c.tick <= ANSWER_SHOWN_MINUTES) {
+          out.push(`answered: ${label} — the player answered${q}. That is their answer, vague or partial as it may be: react to it if you like, but do not ask for it again. ${RENEW_NOT}`);
+        } else if (c.stance === 'refused') {
+          if (tick - c.tick <= ANSWER_SHOWN_MINUTES) {
+            out.push(`refused to answer: ${label} — the player will not answer${q}. Respect it: one in-character reaction at most, then drop the question; do not ask it again or press for it another way. ${RENEW_NOT}`);
+          }
+          if (activeBoundTopic) {
+            out.push(`BINDING — declined (topic): ${t!.topicLabel || label}${q}${whyTag} — ${TOPIC_BINDING_DIRECTIVE}`);
+          }
+        } else if (c.stance === 'done') {
+          out.push(`done: ${label} — the player finished it (Canon Engine panel). It is over: nothing about it is pending; do not bring it up as unfinished.${once}`);
+        } else if (c.stance === 'joined' || c.stance === 'accepted' || c.stance === 'reopened') {
+          out.push(`${c.stance === 'joined' ? 'took part by their own action' : c.stance === 'accepted' ? 'accepted' : 'open to it again'}: ${label}${q} — continue it naturally.${once}`);
+        }
         const lim = s.history.filter((h) => h.stance === 'limited' && h.seq > (c?.seq ?? -1)).slice(-1)[0];
         if (lim) out.push(`one act only: ${lim.scopeLabel || lim.scopeRef} ("${lim.quote.slice(0, 120)}") — that act; nothing more of it is accepted.`);
       }
@@ -853,7 +1518,8 @@ export function checkOpportunities(out: IntegrateOut, index: WorldIndex, profile
       return !!d && d.tick < tick - LATELY_DAYS * 1440;
     };
     if (!targetEventId && basisRefs.length && basisRefs.every(old)) { dropped.push({ id: ref, reason: 'it rests only on history long over that the player had no part in' }); continue; }
-    const blocked = eng.blockedBy({ eventId: targetEventId, scopeKind, scopeRef, actors }, tick);
+    const isJob = quiet && !!o.side_job && !targetEventId;
+    const blocked = eng.blockedBy({ eventId: targetEventId, scopeKind, scopeRef, scopeLabel: label, actors, sideJob: isJob, job: o.contact }, tick);
     if (blocked) {
       // only harm that already has an actual cause in history gets past a refusal
       const actualCause = basisRefs.some((b) => { const oc = st.occurrences.get(b); return !!oc && [...oc.actors, ...oc.affected].some((x) => actors.includes(x)); });
@@ -861,7 +1527,6 @@ export function checkOpportunities(out: IntegrateOut, index: WorldIndex, profile
     }
     // a small job is its own piece of work: what is asked is part of its identity (otherwise every later request from
     // the same people would count as already made)
-    const isJob = quiet && !!o.side_job && !targetEventId;
     if (!actors.length && !isJob) { dropped.push({ id: ref, reason: 'no known actor' }); continue; }
     const id = 'opp_' + sha256(`${scopeKind}|${scopeRef}|${kind}|${[...actors].sort().join(',')}${isJob ? `|${o.contact || ''}` : ''}`).slice(0, 10);
     if (st.contacts.some((x) => x.opportunityId === id)) { dropped.push({ id: ref, reason: 'already made' }); continue; }
@@ -1012,7 +1677,7 @@ export function selectOpportunity(cache: IntegrationCache | null, index: WorldIn
     if (busy && !o.directImpact && !preferred.has(`${o.scopeKind}:${o.scopeRef}`)) return false;
     if (index.state.contacts.some((x) => x.opportunityId === o.id)) return false;
     if (!['hostile', 'consequence'].includes(o.kind) && pending.some((p) => p.scopeKind === o.scopeKind && p.scopeRef === o.scopeRef)) return false;
-    const blocked = eng.blockedBy({ eventId: o.targetEventId, scopeKind: o.scopeKind, scopeRef: o.scopeRef, actors: o.actors }, tick);
+    const blocked = eng.blockedBy({ eventId: o.targetEventId, scopeKind: o.scopeKind, scopeRef: o.scopeRef, scopeLabel: o.scopeLabel, actors: o.actors, sideJob: !!o.sideJob, job: o.contact }, tick);
     if (blocked && !(o.directImpact && (o.kind === 'hostile' || o.kind === 'consequence') && o.basisRefs.some((b) => index.state.occurrences.has(b)))) return false;
     return true;
   });
@@ -1106,7 +1771,13 @@ export function worldReactionSection(index: WorldIndex, o: Opportunity, origin: 
 }
 
 /** Records for the player's decisions from an extract_user statement (scope checked against the pack/state). */
-export function engagementRecord(s0: { stance?: string | null; scope_kind?: string | null; scope_ref?: string | null; scope_label?: string | null; until?: { day: number; minute: number } | null; quote: string; summary: string }, index: WorldIndex, tick: number, src: RecordDraft['sourceRefs']): RecordDraft | null {
+export function engagementRecord(
+  s0: { stance?: string | null; scope_kind?: string | null; scope_ref?: string | null; scope_label?: string | null; until?: { day: number; minute: number } | null; quote: string; summary: string },
+  index: WorldIndex,
+  tick: number,
+  src: RecordDraft['sourceRefs'],
+  opts: { sideLines?: readonly SideLine[] } = {},
+): RecordDraft | null {
   let s = s0;
   const stance = s.stance as EngagementInfo['stance'];
   if (!stance || !['declined', 'deferred', 'accepted', 'joined', 'limited', 'ooc_suppress', 'reopened', 'answered', 'refused'].includes(stance)) return null;
@@ -1127,7 +1798,40 @@ export function engagementRecord(s0: { stance?: string | null; scope_kind?: stri
   else if (kind === 'storyline') { label ||= ref; if (!label) return null; ref = slug(label); }
   else return null;
   const until = stance === 'deferred' && s.until && Number.isInteger(s.until.day) && Number.isInteger(s.until.minute) && toTick(s.until) > tick ? toTick(s.until) : null;
-  const info: EngagementInfo = { scopeKind: kind, scopeRef: ref, scopeLabel: label.slice(0, 300), stance, quote: s.quote.slice(0, 300), until, source: 'player_message' };
+  const eng = engagementView(index.state, pack, opts);
+  const resolved = resolveTopicKey(
+    { scopeKind: kind, scopeRef: ref, scopeLabel: label },
+    pack,
+    index.state.contacts,
+    { sideLines: opts.sideLines, existingTopics: eng.topics, entityName: (id) => index.entityName(id) },
+  );
+  let bindingReason: EngagementInfo['bindingReason'];
+  if (stance === 'ooc_suppress') {
+    bindingReason = 'ooc_suppress';
+  } else if ((stance === 'declined' || stance === 'refused') && isStrongDismissal(s.quote)) {
+    bindingReason = 'strong_dismissal';
+  } else if (stance === 'declined' || stance === 'refused' || (stance === 'deferred' && until === null)) {
+    const prev = eng.topics.get(resolved.topicKey);
+    const msgKey = src[0]?.messageId ? `msg:${src[0].messageId}` : '';
+    if (prev && prev.rejectionCount >= 1 && (!msgKey || !prev.sourceMessages.has(msgKey))) {
+      bindingReason = 'repeat_rejection';
+    }
+  }
+  const info: EngagementInfo = {
+    scopeKind: kind,
+    scopeRef: ref,
+    scopeLabel: label.slice(0, 300),
+    stance,
+    quote: s.quote.slice(0, 300),
+    until,
+    source: 'player_message',
+    topicKey: resolved.topicKey,
+    topicLabel: resolved.topicLabel.slice(0, 300),
+    ...(bindingReason ? { bindingReason } : {}),
+    ...(resolved.linkedEvents.length ? { linkedEvents: resolved.linkedEvents } : {}),
+    ...(resolved.linkedEntities.length ? { linkedEntities: resolved.linkedEntities } : {}),
+    ...(resolved.linkedSideLines.length ? { linkedSideLines: resolved.linkedSideLines } : {}),
+  };
   return { recordId: newId('rec'), kind: 'engagement', storyTime: { lo: tick, hi: tick, precision: 'minute' }, sourceRefs: src, factsSetOrUnset: [], eventOccurrenceIds: [], visibility: { mode: 'public', knower_ids: [] }, summary: `Player ${stance} ${label}: ${s.summary}`.slice(0, 400), evidenceKind: 'direct', engagement: info };
 }
 

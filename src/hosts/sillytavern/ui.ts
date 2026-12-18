@@ -14,7 +14,7 @@ import {createGuide,chatSize,guideKey} from './guide';
 import {mappedClock,mappingKey,readCard,guardCardText} from './card-map';
 // Small persistent UI: status pill near the composer, settings drawer, binding wizard,
 // on-demand inspector (spoilers behind a toggle), per-variant banners and conflict markers.
-import { VOICE_KINDS, playerVoice, labelForError, formatUsd, interpretationsFor, baseKey, parseTickLabel, parseDateLabel, parseOriginLabel, formatTick, parseLeapTime, t, setLang, getLang, COPILOT_GUIDE_EN, COPILOT_GUIDE_ZH, GraphPanel, packGraph, currentGraph, createInspector, validatePackText, type CanonEngine, type EngineSettings, type LoadedPack, timelineData } from '../../core';
+import { VOICE_KINDS, playerVoice, labelForError, formatUsd, interpretationsFor, baseKey, parseTickLabel, parseDateLabel, parseOriginLabel, formatTick, parseLeapTime, DEFAULT_NARRATIVE_PACING, NARRATIVE_PACINGS, normalizePacing, t, setLang, getLang, COPILOT_GUIDE_EN, COPILOT_GUIDE_ZH, GraphPanel, packGraph, currentGraph, createInspector, validatePackText, type CanonEngine, type EngineSettings, type LoadedPack, type NarrativePacing, type NextDockResult, timelineData } from '../../core';
 import type { StHost } from './st';
 import { diagnosticReport } from '../../core';
 import { ctx, NS, gen } from './st';
@@ -56,6 +56,78 @@ let resumeStudio: (()=>void) | undefined;
 let packPreview: { label: string; pack: LoadedPack; origin: { y: number; m: number; d: number } | null } | null = null;
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+
+const PACING_META: Record<NarrativePacing, { zh: string; en: string; descZh: string; descEn: string }> = {
+  slow: {
+    zh: '细腻慢镜',
+    en: 'Slow beat',
+    descZh: '逐拍细写动作与对白，保留日常细节与节奏停顿',
+    descEn: 'Detailed beat-by-beat pacing with minimal skipping',
+  },
+  episodic: {
+    zh: '剧集节奏',
+    en: 'Episodic',
+    descZh: '自然走完无后果日常，聚焦关键互动与剧情转折（推荐）',
+    descEn: 'Smooth routine inertia to the next hook or decision (recommended)',
+  },
+  chapter: {
+    zh: '章节推进',
+    en: 'Chapter',
+    descZh: '紧凑衔接多幕与短蒙太奇，更快推进阶段目标',
+    descEn: 'Compact montage across uneventful spans toward key beats',
+  },
+};
+
+function formatDockDelta(deltaMin: number): string {
+  const m = Math.max(1, Math.round(deltaMin));
+  const days = Math.floor(m / 1440);
+  const rem = m % 1440;
+  const hours = Math.floor(rem / 60);
+  const mins = rem % 60;
+  if (days >= 1) return hours > 0 ? `+${days}d ${hours}h` : `+${days}d`;
+  if (hours >= 1) return mins > 0 ? `+${hours}h ${mins}m` : `+${hours}h`;
+  return `+${mins}m`;
+}
+
+function currentPacing(): NarrativePacing {
+  return normalizePacing(E?.pacing?.() ?? getSettings?.()?.narrativePacing ?? DEFAULT_NARRATIVE_PACING);
+}
+
+function topicBlockCount(): number {
+  try {
+    return E?.integrationView?.(false)?.topicBlocks?.length ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+function openInspectorTab(tabId: string) {
+  if (inspector) {
+    inspector.toggle(true, tabId);
+  } else {
+    toggleInspector(true);
+  }
+  const tabBtn = document.querySelector<HTMLButtonElement>(`#canon-inspector [data-tab="${tabId}"]`);
+  if (tabBtn) {
+    if (!tabBtn.classList.contains('ci-on')) tabBtn.click();
+    return;
+  }
+  const chooser = document.querySelector<HTMLSelectElement>('#canon-inspector .ci-chooser');
+  if (chooser && chooser.value !== tabId) {
+    chooser.value = tabId;
+    chooser.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+}
+
+function pacingOptionsHtml(selected: NarrativePacing, isEn: boolean): string {
+  return NARRATIVE_PACINGS.map((tier) => {
+    const meta = PACING_META[tier];
+    const label = isEn
+      ? `${meta.en}${tier === 'episodic' ? ' (recommended)' : ''}`
+      : `${meta.zh}${tier === 'episodic' ? '（推荐）' : ''}`;
+    return `<option value="${tier}" ${selected === tier ? 'selected' : ''}>${esc(label)}</option>`;
+  }).join('');
+}
 
 let confirmSeq = 0;
 export function confirmDialog(message: string, title = '请确认'): Promise<boolean> {
@@ -149,7 +221,12 @@ export function mountUi(engine: CanonEngine, host: StHost, settings: typeof getS
   overview?.destroy();
   overview=memoryBinding()?mountOverview(E,(target?:{account?:boolean;item?:string;tab?:number;holds?:boolean})=>openWorkshop(H,E,getSettings,true,target,()=>openGraph(),workshopOpts()),()=>host.cardBridge?.(),()=>openCardBridge(H,E,getSettings,refreshUi),
     ()=>{const saved=E.campaign();return saved?readAssetReference(ctx(),saved):undefined;},
-    {graph:opts=>graphPanel?.openAt(opts),order:()=>openOriginalOrder(E,q=>graphPanel?.openAt({mode:'pack',panel:'overview',query:q}))}):undefined;
+    {
+      graph:opts=>graphPanel?.openAt(opts),
+      order:()=>openOriginalOrder(E,q=>graphPanel?.openAt({mode:'pack',panel:'overview',query:q})),
+      leap:()=>openLeapDialog(),
+      onPacingChange:()=>{refreshUi();const hub=document.querySelector<HTMLDialogElement>('#ce-hub');if(hub?.open)renderHubContent(hub);},
+    }):undefined;
   inspector = createInspector({
     engine: () => E, settings: () => getSettings(), saveSettings: () => ctx().saveSettingsDebounced?.(), refreshUi, toast, tip,
     lastDraftPrompt: () => gen.lastDraftPrompt,
@@ -282,11 +359,7 @@ function workshopOpts(){
     },
   };
 }
-function showHub(){
-  const folded=document.getElementById('ce-atlas-resume');
-  if(folded){folded.click();return;}
-  const dialog=document.querySelector<HTMLDialogElement>('#ce-hub')!;
-  if(dialog.open)return;
+function renderHubContent(dialog: HTMLDialogElement){
   const camp=E.campaign(),monitor=camp&&monitorCenter(H);
   if(monitor)monitor.onOpenPrompts=()=>openPrompts(H,E,getSettings);
   const pi=camp?.enabled?E.playerIdentityView?.():null;
@@ -300,6 +373,23 @@ function showHub(){
     `<button type="button" data-act="${action}" ${extra}>${symbol(key)}<span>${esc(label)}${desc?'<small>'+esc(desc)+'</small>':''}</span></button>`;
   const mutedCount=(camp?.worldSettings?.overrides||[]).filter(o=>o.kind==='lore'&&o.action==='disable').length;
   const isEn=getLang()==='en';
+  const activePacing=currentPacing();
+  const blockedTopics=camp?.enabled?topicBlockCount():0;
+  const pacingBar=camp?.enabled
+    ? `<section class="ch-pacing" aria-label="${isEn?'Narrative pacing':'叙事节奏'}">
+        <span class="ch-pacing-lbl">${isEn?'Pacing':'叙事节奏'}</span>
+        <div class="ch-pacing-seg" role="group" aria-label="${isEn?'Narrative pacing':'叙事节奏'}">
+          ${NARRATIVE_PACINGS.map(tier=>{
+            const meta=PACING_META[tier];
+            const on=activePacing===tier;
+            return `<button type="button" class="ch-pacing-btn${on?' is-on':''}" data-pacing="${tier}" aria-pressed="${on}" title="${esc(isEn?meta.descEn:meta.descZh)}">${esc(isEn?meta.en:meta.zh)}</button>`;
+          }).join('')}
+        </div>
+      </section>`
+    : '';
+  const topicHint=blockedTopics>0
+    ? `<button type="button" class="ch-topic-hint" data-act="inspect-decisions"><span>${isEn?`<b>${blockedTopics}</b> blocked topic${blockedTopics>1?'s':''}`:`已屏蔽 <b>${blockedTopics}</b> 个话题`}</span><span>${isEn?'Manage ›':'管理 ›'}</span></button>`
+    : '';
   const setupButtons=`${act('graph','解析世界书','atlas','配置 → 解析 → 审核 → 应用入库')}
       ${!camp?.enabled?act('recall','管理世界书条目','lore-manager','分类查看与静默屏蔽（不改原书）'):''}
       ${act('graph','编辑世界线草稿','studio','导入、核对或导出世界线资料包')}
@@ -313,18 +403,26 @@ function showHub(){
       +act('assets','管理角色资产','assets','余额、随身物品与收支流水')
       +act('workshop','打开 AI 工作台','workshop','让 AI 查剧情并提案修改状态')
       +act('recall',isEn?recallLabel():'配置记忆召回','recall',`${recallLabel()} · 测试查库与专项召回`):''}
-    ${act('inspect',isEn?t('inspect'):'检查本局状态','inspect','玩家档案、事实、敌对与调试')}
-    ${!E.isBusy()&&camp.enabled&&(getLock()?.isOwner()??true)?(E.pendingLeap()?act('leap',isEn?t('leapNext'):'继续时间跳跃','leap-next','继续下一段故事跳跃'):'')+act('leap',isEn?t('leap'):'发起时间跳跃','leap','快进故事时间并总结经过'):''}`:'';
+    ${act('inspect',isEn?t('inspect'):'检查本局状态','inspect',blockedTopics>0?`玩家档案、事实、敌对 · 已屏蔽 ${blockedTopics} 个话题`:'玩家档案、事实、敌对与调试')}
+    ${!E.isBusy()&&camp.enabled&&(getLock()?.isOwner()??true)?(E.pendingLeap()?act('leap',isEn?t('leapNext'):'继续时间跳跃','leap-next','继续下一段故事跳跃'):'')+act('leap',isEn?t('leap'):'发起时间跳跃','leap',isEn?'Auto-dock next beat or pick time':'一键停靠下一事件，或手动选时刻'):''}`:'';
   const prefsButtons=`${act('prompts','管理提示词与标签','prompts','叙事方案与预设正文/状态标签')}
     ${act('graph','配置变量桥接','bridge','读取原卡状态栏与 MVU 变量')}
     ${monitor?act('overview','展开本局速览','overview','查看时间、在场人物与随身背包')
       +act('power',overview?.enabled?'关闭悬浮速览窗':'开启悬浮速览窗','overview-switch',overview?.enabled?'当前已常驻显示在屏幕侧边':'打开常驻侧边悬浮速览'):''}`;
   dialog.innerHTML=`<header><b>世界织机</b><span>${camp?.enabled?'已启用 · 本局':'未启用'}</span><button type="button" data-act="close" aria-label="关闭">${symbol('close')}</button></header>
+    ${pacingBar}${topicHint}
     ${camp?.enabled
       ? `<div class="ch-main">${playButtons}</div><h4>世界书与资料准备</h4><div>${setupButtons}</div><h4>偏好与悬浮工具</h4><div>${prefsButtons}</div>`
       : `<div class="ch-main">${setupButtons}</div>${camp?`<h4>当前本局</h4><div>${playButtons}</div>`:''}<h4>偏好与悬浮工具</h4><div>${prefsButtons}</div>`}`;
   const toggle=dialog.querySelector<HTMLButtonElement>('[data-act=overview-switch]');
   if(toggle){toggle.setAttribute('role','switch');toggle.setAttribute('aria-checked',String(!!overview?.enabled));}
+}
+function showHub(){
+  const folded=document.getElementById('ce-atlas-resume');
+  if(folded){folded.click();return;}
+  const dialog=document.querySelector<HTMLDialogElement>('#ce-hub')!;
+  if(dialog.open)return;
+  renderHubContent(dialog);
   dialog.showModal();
 }
 function mountStatus() {
@@ -341,11 +439,27 @@ function mountStatus() {
   el.addEventListener('click', handle);
   hub.addEventListener('click', handle);
   function handle(ev:MouseEvent){
+    const pacingBtn = (ev.target as HTMLElement).closest('[data-pacing]') as HTMLButtonElement | null;
+    if (pacingBtn && hub.contains(pacingBtn)) {
+      const tier = normalizePacing(pacingBtn.dataset.pacing);
+      if (E.campaign() && typeof E.setPacing === 'function') {
+        pacingBtn.disabled = true;
+        void E.setPacing(tier)
+          .then(() => {
+            if (hub.open) renderHubContent(hub);
+            refreshUi();
+          })
+          .catch((err) => reportError('pacing', err))
+          .finally(() => { pacingBtn.disabled = false; });
+      }
+      return;
+    }
     const b = (ev.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
     if (!b) return;
     const act = b.dataset.act;
     if(act==='hub'){showHub();return;}
     if(hub.open)hub.close();
+    if(act==='inspect-decisions'){openInspectorTab('decisions');return;}
     if(act==='atlas')void openAtlas(H,E,studio,undefined,undefined,text=>void updateOrRelink(text)).catch(e=>reportError('atlas',e));
     if (act === 'prompts') openPrompts(H,E,getSettings);
     if (act === 'studio') studio();
@@ -390,15 +504,41 @@ function mountStatus() {
 
 /** 时间跳跃: a target time and what the character does meanwhile, written into the reply box as {{time_leap:…}} plus the
  *  description (the player checks it and sends it as usual; the directive is part of the message). */
-function openLeapDialog(prefill?: { final: number; description: string }) {
+export function openLeapDialog(prefill?: { final: number; description: string }) {
   const camp = E.campaign();
   const st = E.current?.replay.state;
   if (!camp || !st) return;
   const origin = camp.binding.originDate || null;
   const now = E.storyNow() ?? st.clock.lo;
+  const spoilers = !!camp.uiPreferences?.spoilers;
   const label = (tick: number) => formatTick(tick, origin).replace(/ \(D-?\d+\)$/, '');
+  const shortTick = (tick: number) => {
+    const full = label(tick);
+    return Math.floor(tick / 1440) === Math.floor(now / 1440) ? (full.split(' ').pop() || full) : full;
+  };
+  const shortDockLabel = (s: string) => s.replace(/^下一个自然时段（(.+)）$/, '$1');
+  let dock: NextDockResult | null = null;
+  try { dock = E.nextDock?.(spoilers) ?? null; } catch { dock = null; }
+  const dockHtml = dock ? `<div class="canon-dock-card">
+      <div class="canon-dock-head">
+        <strong class="canon-dock-title">⏩ 推进到下一件有事发生</strong>
+        <span class="canon-dock-badge">${esc(dock.primary.label)}</span>
+        <span class="canon-dock-time">${esc(formatTick(dock.primary.tick, origin))}</span>
+        <span class="canon-dock-delta">${esc(formatDockDelta(dock.primary.deltaMin))}</span>
+      </div>
+      <div class="canon-dock-meta">${esc(dock.primary.reason)}</div>
+      ${dock.currentActiveHint ? `<div class="canon-dock-hint">${esc(dock.currentActiveHint)}</div>` : ''}
+      <div class="canon-dock-actions">
+        <button type="button" class="menu_button" data-dock-pick="${dock.primary.tick}">选用此时刻</button>
+        <button type="button" class="menu_button canon-dock-fill" data-dock-fill="${dock.primary.tick}">⏩ 一键填入回复框</button>
+      </div>
+      ${dock.alternatives.length ? `<div class="canon-dock-chips">${dock.alternatives.map((alt) =>
+        `<button type="button" class="canon-dock-chip" data-dock-tick="${alt.tick}" aria-pressed="false" title="${esc(alt.reason)}">${esc(shortDockLabel(alt.label))} · ${esc(shortTick(alt.tick))} (${esc(formatDockDelta(alt.deltaMin))})</button>`
+      ).join('')}</div>` : ''}
+    </div>` : '';
   const el = modal(`<h3>${t(prefill ? 'leapNextTitle' : 'leapTitle')}</h3>
     <div>${t('leapNow')}: <b>${esc(label(now))}</b></div>
+    ${dockHtml}
     <label>${t('leapTo')} <input class="text_pole canon-leap-to" value="${esc(label(prefill?.final ?? now))}" placeholder="${esc(t('leapToPh'))}"></label>
     <div class="canon-leap-check canon-hint"></div>
     <div class="canon-leap-chapters"></div>
@@ -412,12 +552,20 @@ function openLeapDialog(prefill?: { final: number; description: string }) {
   const chEl = el.querySelector('.canon-leap-chapters') as HTMLElement;
   let chapters: { to: number; after: string | null }[] = [];
   const split = () => !!(el.querySelector('.canon-leap-split') as HTMLInputElement | null)?.checked;
+  const syncDockChips = (tick: number | null) => {
+    for (const chip of Array.from(el.querySelectorAll<HTMLButtonElement>('.canon-dock-chip'))) {
+      const on = tick !== null && Number(chip.dataset.dockTick) === tick;
+      chip.classList.toggle('is-selected', on);
+      chip.setAttribute('aria-pressed', String(on));
+    }
+  };
   const update = () => {
     const tick = parseLeapTime(to.value, origin);
     const bad = tick === null ? t('leapBad') : tick <= now ? t('leapBack').replace('{now}', label(now)) : '';
     check.textContent = bad || `→ ${formatTick(tick!, origin)} · ${t('leapSpan').replace('{span}', span(tick! - now))}`;
     check.classList.toggle('err', !!bad);
     ok.disabled = !!bad;
+    syncDockChips(bad ? null : tick);
     // a leap across a lot of story goes in chapters (one reply each; the next one with 下一章)
     const was = chapters.length > 1 ? split() : true;
     chapters = bad ? [] : E.leapPlan(tick!)?.chapters || [];
@@ -426,13 +574,17 @@ function openLeapDialog(prefill?: { final: number; description: string }) {
         <ol class="canon-list">${chapters.map((c) => `<li>→ ${esc(label(c.to))}${c.after ? ` <small>（${esc(t('leapAfter').replace('{x}', c.after))}）</small>` : ''}</li>`).join('')}</ol>`
       : '';
   };
-  to.addEventListener('input', update);
-  update();
-  ok.addEventListener('click', () => {
+  const applyDockTick = (tick: number) => {
+    to.value = label(tick);
+    update();
+    try { to.dispatchEvent(new Event('change', { bubbles: true })); } catch { /* ignore in stub DOM */ }
+  };
+  const insertDirectiveAndClose = () => {
     const desc = (el.querySelector('.canon-leap-desc') as HTMLTextAreaElement).value.trim();
     const box = document.getElementById('send_textarea') as HTMLTextAreaElement | null;
     const final = parseLeapTime(to.value, origin);
-    const head = chapters.length > 1 && split() && final !== null ? `{{time_leap:${label(chapters[0].to)} → ${label(final)}}}` : `{{time_leap:${to.value.trim()}}}`;
+    if (final === null || final <= now) return;
+    const head = chapters.length > 1 && split() ? `{{time_leap:${label(chapters[0].to)} → ${label(final)}}}` : `{{time_leap:${to.value.trim()}}}`;
     const text = `${head}${desc ? '\n' + desc : ''}`;
     if (box) {
       // a directive already in the box is replaced; the rest of what is there is kept after the description
@@ -442,7 +594,26 @@ function openLeapDialog(prefill?: { final: number; description: string }) {
       box.focus();
     }
     el.remove();
+  };
+  to.addEventListener('input', update);
+  update();
+  el.querySelector<HTMLButtonElement>('[data-dock-pick]')?.addEventListener('click', (ev) => {
+    const tick = Number((ev.currentTarget as HTMLElement).dataset.dockPick);
+    if (Number.isFinite(tick)) applyDockTick(tick);
   });
+  el.querySelector<HTMLButtonElement>('[data-dock-fill]')?.addEventListener('click', (ev) => {
+    const tick = Number((ev.currentTarget as HTMLElement).dataset.dockFill);
+    if (!Number.isFinite(tick)) return;
+    applyDockTick(tick);
+    insertDirectiveAndClose();
+  });
+  for (const chip of Array.from(el.querySelectorAll<HTMLButtonElement>('.canon-dock-chip'))) {
+    chip.addEventListener('click', () => {
+      const tick = Number(chip.dataset.dockTick);
+      if (Number.isFinite(tick)) applyDockTick(tick);
+    });
+  }
+  ok.addEventListener('click', insertDirectiveAndClose);
 }
 
 /** " · $0.0352" when the provider reported what the turn cost ("+" when some calls reported nothing). */
@@ -607,6 +778,14 @@ function renderSettings() {
     if (!profileOk) chat.push(`<div class="canon-note warn">${t('needProfileTurns')}</div>`);
     if (E.packMissing()) chat.push(`<div class="canon-note err">${t('packMissing')}</div><div class="canon-btns"><button class="menu_button" data-act="update">${t('packRelink')}</button></div>`);
     else if (E.packOutdated()) chat.push(`<div class="canon-note err">${t('packOutdated')}</div><div class="canon-btns"><button class="menu_button" data-act="update">${t('updatePack')}</button></div>`);
+    const curPacing = currentPacing();
+    const isEn = getLang() === 'en';
+    chat.push(field(
+      isEn ? 'Current chat narrative pacing' : '当前局叙事节奏',
+      '',
+      `<select class="text_pole" data-campaign-pacing aria-label="${isEn ? 'Current chat narrative pacing' : '当前局叙事节奏'}">${pacingOptionsHtml(curPacing, isEn)}</select>`,
+      esc(isEn ? PACING_META[curPacing].descEn : PACING_META[curPacing].descZh),
+    ));
     const btn = (act: string, label: string, tipKey: string, cls = '') => `<button class="menu_button ${cls}" data-act="${act}" title="${esc(t(tipKey))}">${label}</button>`;
     chat.push(`<div class="canon-btns">
       ${btn('graph', t('wlTitle'), 'graphCurrentNote')}${btn('inspect', t('inspect'), 'inspectTip')}</div>
@@ -620,7 +799,15 @@ function renderSettings() {
   const category=(zh:string,en:string)=>out.push('<div class="canon-category">'+(getLang()==='en'?en:zh)+'</div>');
   category('连接与生成','Connection & generation');
   // ---- model and replies
+  const defPacing = normalizePacing(s.narrativePacing);
+  const settingsEn = getLang() === 'en';
   out.push(sectionCard('secModel', '', '<div class="canon-btns"><button class="menu_button canon-btn" type="button" data-act="prompts">提示词管理中心</button></div>'+profileField(s.taskProfileId || '') +
+    field(
+      settingsEn ? 'Default narrative pacing (new chats)' : '新局默认叙事节奏',
+      '',
+      `<select class="text_pole" data-set="narrativePacing" aria-label="${settingsEn ? 'Default narrative pacing' : '新局默认叙事节奏'}">${pacingOptionsHtml(defPacing, settingsEn)}</select>`,
+      esc(settingsEn ? PACING_META[defPacing].descEn : PACING_META[defPacing].descZh),
+    ) +
     check('mindPlans', (s as any).mindPlans !== false, t('mindPlans'), 'mindPlansTip') + ((s as any).mindPlans !== false ? mindField() : '') +
     field(t('replyLength'), 'replyLengthTip', `<input type="text" class="text_pole" data-set="replyLength" value="${esc(String(s.replyLength || ''))}" placeholder="${esc(t('replyLengthPlaceholder'))}">`, t('replyLengthShort')) +
     field(t('oocKeyword'), 'oocKeywordTip', `<input type="text" class="text_pole" data-set="oocKeyword" value="${esc(String(s.oocKeyword ?? 'OOC'))}" placeholder="OOC">`, t('oocKeywordShort')) +
@@ -850,6 +1037,22 @@ async function onSettingsClick(ev: Event) {
 
 async function onSettingsChange(ev: Event) {
   const tgt = ev.target as HTMLInputElement;
+  if (tgt.dataset.campaignPacing !== undefined) {
+    if (!E.campaign() || typeof E.setPacing !== 'function') return;
+    const next = normalizePacing(tgt.value);
+    tgt.disabled = true;
+    try {
+      await E.setPacing(next);
+    } catch (err) {
+      reportError('pacing', err);
+    } finally {
+      tgt.disabled = false;
+    }
+    const hub = document.querySelector<HTMLDialogElement>('#ce-hub');
+    if (hub?.open) renderHubContent(hub);
+    refreshUi();
+    return;
+  }
   const key = tgt.dataset.set;
   if (!key) return;
   const s = getSettings() as any;
@@ -861,7 +1064,9 @@ async function onSettingsChange(ev: Event) {
     refreshUi();
     return;
   }
-  s[key] = tgt.type === 'checkbox' ? tgt.checked : tgt.tagName === 'SELECT' || tgt.tagName === 'TEXTAREA' || tgt.type === 'text' ? tgt.value : Number(tgt.value);
+  s[key] = key === 'narrativePacing'
+    ? normalizePacing(tgt.value)
+    : tgt.type === 'checkbox' ? tgt.checked : tgt.tagName === 'SELECT' || tgt.tagName === 'TEXTAREA' || tgt.type === 'text' ? tgt.value : Number(tgt.value);
   if (key === 'uiLang') setLang(tgt.value === 'en' ? 'en' : 'zh');
   if (key === 'notifyDone' && tgt.checked) primeNotifications(); // the click is the user gesture permission prompts want
   applyLocal(E,H,s);

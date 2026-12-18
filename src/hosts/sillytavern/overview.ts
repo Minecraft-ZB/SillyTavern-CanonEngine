@@ -1,4 +1,4 @@
-import { playerIdentityId, playerIdentitySource, amountText, assetState, baseKey, debtParties, formatTick, visibleLedger, type CardBridge, type CanonEngine, type Hold, type Holding } from '../../core';
+import { DEFAULT_NARRATIVE_PACING, normalizePacing, playerIdentityId, playerIdentitySource, amountText, assetState, baseKey, debtParties, formatTick, visibleLedger, type CardBridge, type CanonEngine, type Hold, type Holding, type NarrativePacing } from '../../core';
 import type { MonitorCenter } from './monitor-ui';
 import { label, opName, outcome, stopped } from './monitor-model';
 import { symbol } from './symbol';
@@ -111,10 +111,16 @@ function balance(cents:number){
 }
 
 export type OverviewAssetTarget = { account?: boolean; item?: string; tab?: number; holds?: boolean };
+export type OverviewNav = {
+  graph?: (opts?: { panel?: 'overview' | 'list' | 'map' | 'members' | 'nature' | 'relations'; query?: string }) => void;
+  order?: () => void;
+  leap?: () => void;
+  onPacingChange?: (pacing: NarrativePacing) => void;
+};
 
 export function mountOverview(engine:CanonEngine,assets:(target?:OverviewAssetTarget)=>void,read?:()=>CardBridge|undefined,openBridge?:()=>void,
   reference?:()=>AssetReference|undefined,
-  nav?:{graph?:(opts?:{panel?:'overview'|'list'|'map'|'members'|'nature'|'relations';query?:string})=>void;order?:()=>void}){
+  nav?:OverviewNav){
   const root=document.createElement('aside');
   root.id='ce-overview';
   root.hidden=true;
@@ -128,6 +134,14 @@ export function mountOverview(engine:CanonEngine,assets:(target?:OverviewAssetTa
     <div class="co-scroll">
       <section class="co-clock" role="button" tabindex="0" data-clock-jump title="点击打开世界线"><div><span>${symbol('clock')}剧情时间</span><strong data-time></strong></div>
         <div><b data-date></b><small data-local></small></div></section>
+      <div class="co-quick-bar">
+        <button type="button" class="co-dock-btn" data-act="quick-dock" title="推进到下一件有事发生">⏩ 下一事件</button>
+        <select class="co-pacing-sel" data-act="pacing-select" aria-label="叙事节奏" title="切换本局叙事节奏">
+          <option value="slow">慢镜</option>
+          <option value="episodic">剧集</option>
+          <option value="chapter">章节</option>
+        </select>
+      </div>
       <section data-next-beat hidden><button type="button" class="co-link" data-order>${symbol('clock')}下一幕<small data-beat-rank></small>${symbol('arrow')}</button>
         <div class="co-beat-title"></div></section>
       <section><button type="button" class="co-link" data-monitor>${symbol('monitor')}模型请求<small>运行监控</small>${symbol('arrow')}</button>
@@ -180,15 +194,32 @@ export function mountOverview(engine:CanonEngine,assets:(target?:OverviewAssetTa
   }
   let bridgeStamp:string|undefined;
   function scene(){
-    const current=engine.current,rev=engine.campaign()?.revision;
+    const current=engine.current,camp=engine.campaign(),rev=camp?.revision;
     const bridge=read?.();
     // Re-check the selected reply even when the engine has not advanced. Card
     // scripts can finish writing their per-reply variables after our render.
     const ref=current&&(!bridge?.money||!bridge?.items)?reference?.():undefined;
-    const stamp=JSON.stringify([bridge?.stamp,engine.campaign()?.assetJournal?.length,ref?.floor,ref?.swipe,ref?.limited,ref?.wallets,ref?.items]);
+    const pacing=normalizePacing(engine.pacing?.()??DEFAULT_NARRATIVE_PACING);
+    const spoilers=!!camp?.uiPreferences?.spoilers;
+    const nowTick=engine.storyNow?.()??current?.replay.state.clock.lo;
+    const stamp=JSON.stringify([bridge?.stamp,camp?.assetJournal?.length,ref?.floor,ref?.swipe,ref?.limited,ref?.wallets,ref?.items,pacing,spoilers,nowTick,camp?.enabled]);
     if(!dirty&&current===previous&&rev===revision&&bridgeStamp===stamp)return;
     bridgeStamp=stamp;
     const data=snapshot(engine,bridge);
+    const dockBtn=el('.co-dock-btn') as HTMLButtonElement;
+    let dockTip='推进到下一件有事发生';
+    try{
+      const dock=engine.nextDock?.(spoilers);
+      if(dock?.primary){
+        const targetClock=formatTick(dock.primary.tick,camp?.binding?.originDate??null).replace(/ \(D-?\d+\)$/,'');
+        dockTip=`⏩ ${dock.primary.label} · ${targetClock}`;
+      }
+    }catch{/* keep default dock tooltip */}
+    dockBtn.title=dockTip;
+    dockBtn.disabled=!!(camp&&camp.enabled===false);
+    const pacingSel=el('.co-pacing-sel') as HTMLSelectElement;
+    if(pacingSel.value!==pacing)pacingSel.value=pacing;
+    pacingSel.disabled=!camp;
     el('[data-card]').hidden=!bridge;
     el('[data-bridge] small').textContent=bridge&&bridge.floor>=0?'#'+bridge.floor+' · 回复 '+(bridge.swipe+1):'';
     el('.co-variables').innerHTML=bridge?.rows.map(r=>`<div><small>${esc(r.label)}</small><div>${esc(r.value??'本条缺失')}</div></div>`).join('')||'';
@@ -332,6 +363,18 @@ export function mountOverview(engine:CanonEngine,assets:(target?:OverviewAssetTa
   const clockBox=el('[data-clock-jump]');
   clockBox.onclick=()=>nav?.graph?.();
   clockBox.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();nav?.graph?.();}};
+  const dockBtn=el('.co-dock-btn') as HTMLButtonElement;
+  dockBtn.onclick=()=>{if(engine.isBusy?.())return;nav?.leap?.();};
+  const pacingSel=el('.co-pacing-sel') as HTMLSelectElement;
+  pacingSel.onchange=()=>{
+    const next=normalizePacing(pacingSel.value);
+    if(typeof engine.setPacing!=='function')return;
+    pacingSel.disabled=true;
+    void Promise.resolve(engine.setPacing(next))
+      .then(()=>{dirty=true;schedule();nav?.onPacingChange?.(next);})
+      .catch(()=>{pacingSel.value=normalizePacing(engine.pacing?.()??DEFAULT_NARRATIVE_PACING);})
+      .finally(()=>{pacingSel.disabled=!engine.campaign();});
+  };
   el('.co-cast').onclick=e=>{
     const chip=(e.target as Element).closest<HTMLElement>('[data-cast]');
     if(chip?.dataset.cast)nav?.graph?.({panel:'list',query:chip.dataset.cast});
@@ -345,6 +388,8 @@ export function mountOverview(engine:CanonEngine,assets:(target?:OverviewAssetTa
     el('.co-scroll').scrollTop=0;
     el('[data-debts]').hidden=true;
     el('[data-holds]').hidden=true;
+    (el('.co-dock-btn') as HTMLButtonElement).title='推进到下一件有事发生';
+    (el('.co-pacing-sel') as HTMLSelectElement).value=DEFAULT_NARRATIVE_PACING;
     for(const s of ['[data-count]','.co-cast','.co-owner','.co-money','[data-debts-count]','.co-debts','[data-holds-count]','.co-holds','.co-bag','[data-time]','[data-date]','.co-calls','.co-phases','[role=status]','time'])el(s).replaceChildren();
     off=center?.observe(disconnected=>disconnected?update(undefined):schedule());
     layout();

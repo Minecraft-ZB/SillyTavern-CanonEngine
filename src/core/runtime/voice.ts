@@ -10,9 +10,9 @@ export type PlayerVoice = Record<VoiceKind, boolean>;
 export const VOICE_TEXT: Record<VoiceKind, string> = {
   dialogue: 'dialogue — what the player character says: replies, banter, questions, small talk',
   reactions: 'reactions — expressions, gestures, feelings and inner thoughts',
-  actions: 'small actions — everyday acts and natural follow-through in the scene (drinking, picking up the phone, sitting down, walking along with someone)',
-  trivial: 'trivial everyday matters — small things with objects and small yeses of the moment that commit the character to nothing (accepting a snack or a small gift, paying for a drink, taking a flyer, tasting something offered, sitting with someone who asks)',
-  movement: 'movement — going somewhere else, leaving or ending the scene, travelling',
+  actions: 'small actions — everyday acts and natural follow-through in the scene (drinking, finishing an ongoing meal, packing up, picking up the phone, sitting down, stepping through a door, walking along with someone)',
+  trivial: 'trivial everyday matters — small things with objects, routine small change and small yeses of the moment that commit the character to nothing (accepting a snack or a small gift, paying ordinary small change for a drink or meal, picking up routine purchased items, taking a flyer, tasting something offered, sitting with someone who asks)',
+  movement: 'movement — unprompted departure, leaving or ending the scene on their own, or travelling to an unrelated destination (routine follow-through along the player\'s stated or obvious direction is small actions, not movement)',
   items: 'items — using, giving away, taking or buying things that matter (equipment, valuables, key items, notable money); trivial everyday matters are their own kind',
   skills: 'abilities — using skills, powers or magic',
   combat: 'combat — attacking, fighting, hurting or killing someone',

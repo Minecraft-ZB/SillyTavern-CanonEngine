@@ -69,6 +69,7 @@ describe('story time follows Horae', () => {
 describe('the clock does not run ahead of the story', () => {
   const run = async (user: string, draft: string, end: any, extra: any = {}, horae: { date: string; time: string } | null = null) => {
     const x = await setup(horae); // 09:30
+    await x.engine.setPacing('slow'); // strict +20m untimed ceiling
     x.model.vouchTime = false; // the evidence is the test's
     x.host.addUser(user);
     x.model.draft(draft);

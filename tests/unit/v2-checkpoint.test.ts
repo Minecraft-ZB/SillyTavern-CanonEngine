@@ -131,7 +131,7 @@ describe('checkpoint live recall',()=>{
       st.recallForTurn=req=>live({...req,index:fixture()});
       host.addUser(question);
       model.draft('Bad tone. [T1]','Gulls circle. [T2]');
-      model.on('evaluate',null,{decision:'repair',violations:[{code:'tone',quote:'Bad tone',detail:'the tone is wrong'}]},true);
+      model.on('evaluate',null,{decision:'repair',violations:[{code:'contradiction',quote:'Bad tone',detail:'the tone is wrong'}]},true);
       expect(await engine.runOperation('normal')).toBe(true);
       expect(sent).toHaveLength(2);
       const progress=cp.monitorCenter(st)!.latest;

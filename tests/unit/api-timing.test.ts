@@ -51,7 +51,7 @@ describe('public clock API and turn timings', () => {
     await x.engine.reconcile('t');
     x.host.addUser('I look around.');
     x.model.draft('Bad tone. [F1]', 'Bad tone. [F2]', 'Bad tone. [F3]');
-    x.model.on('evaluate', null, { decision: 'repair', violations: [{ code: 'tone', quote: 'Bad tone', detail: 'the tone is wrong' }] });
+    x.model.on('evaluate', null, { decision: 'repair', violations: [{ code: 'contradiction', quote: 'Bad tone', detail: 'the tone is wrong' }] });
     (x.model as any).rules.unshift({ task: 'discover', raw: 'not json at all', once: true });
     expect(await x.engine.runOperation('normal')).toBe(false);
     const rep = x.engine.campaign()!.recoveryState.details!;

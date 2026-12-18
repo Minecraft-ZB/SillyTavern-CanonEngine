@@ -9,6 +9,7 @@ import { refersToHard } from '../../src/core/runtime/gate';
 import { ROOT } from './helpers';
 import * as V from '../../src/core/generated/validators.js';
 import { DEFAULT_PLAYER_VOICE, voiceTurnNote } from '../../src/core/runtime/voice';
+import { pacingTurnNote } from '../../src/core/runtime/pacing';
 
 const demo = readFileSync(join(ROOT, 'examples', 'demo', 'demo.canon.json'), 'utf8');
 const has = (s: string) => (i: any) => JSON.stringify(i).includes(s);
@@ -427,11 +428,15 @@ describe('reply length setting', () => {
   it('puts the configured reply length into the draft instructions, and nothing when empty', async () => {
     const x = await setup();
     expect(await turn(x, 'I wait.', 'The harbor is quiet. [L0]')).toBe(true);
-    // with the length empty only the player-character note is there (dialogue is the GM's by default)
-    expect((x.model.tasks('draft').slice(-1)[0].input as any).lengthNote).toBe(voiceTurnNote(DEFAULT_PLAYER_VOICE));
+    // with the length empty the player-character note and default episodic director pacing nudge are included
+    expect((x.model.tasks('draft').slice(-1)[0].input as any).lengthNote).toBe([voiceTurnNote(DEFAULT_PLAYER_VOICE), pacingTurnNote('episodic', DEFAULT_PLAYER_VOICE)].filter(Boolean).join('\n'));
     x.engine.settings.playerVoice = { ...DEFAULT_PLAYER_VOICE, dialogue: false };
     expect(await turn(x, 'I wait still.', 'Rain starts. [L2]')).toBe(true);
+    expect((x.model.tasks('draft').slice(-1)[0].input as any).lengthNote).toBe(pacingTurnNote('episodic', { ...DEFAULT_PLAYER_VOICE, dialogue: false }));
+    await x.engine.setPacing('slow');
+    expect(await turn(x, 'I wait quietly.', 'Rain falls steadily. [L3]')).toBe(true);
     expect((x.model.tasks('draft').slice(-1)[0].input as any).lengthNote).toBe('');
+    await x.engine.setPacing('episodic');
     x.engine.settings.playerVoice = { ...DEFAULT_PLAYER_VOICE };
     x.engine.settings.replyLength = '正文约800~1200字';
     expect(await turn(x, 'I wait more.', 'Gulls circle the pier. [L1]')).toBe(true);

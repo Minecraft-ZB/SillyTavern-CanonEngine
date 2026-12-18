@@ -354,7 +354,7 @@ function presentAt(index: WorldIndex, eventId: Id, tick: number): Set<Id> {
   return new Set([...(ev?.cast || []).filter((c) => toTick(c.at) <= tick).map((c) => c.entity_id), ...beats.flatMap((o) => o.actors)]);
 }
 const routeLabel = (cls: string | undefined) => (cls === 'SOFT' ? 'Original route (SOFT: the default course)' : 'Original route (FREE: reference)');
-const CAST_RULE = 'CAST of an event (fixed times, like the event\'s own): each listed person is at the event from that time. Whoever\'s time has come is there — show them when the player character is there or arrives, even if the scene so far is about someone else. Whoever\'s time is later turns up at that time, whatever the player has done meanwhile (fighting or talking with someone else does not keep them away); only actual history that makes it impossible (dead, held captive) does. If your reply ends before someone\'s time, they have not arrived yet; do not move the clock to reach or avoid an arrival. What they do once there follows from actual play; the role says why they are there.';
+const CAST_RULE = 'CAST of an event (fixed times, like the event\'s own): each listed person is objectively at the event from that time (unless actual history makes it impossible, such as dead or held captive). Objective presence does NOT mean putting every listed person into active dialogue at once — keep 2–4 characters in the active interactive spotlight (prioritizing whoever the player is engaging and any new arrival whose immediate goal directly addresses or interrupts the player), and keep other present cast naturally in the background ensemble (nearby, tending to their own role, or briefly glimpsed) until the player engages them or their immediate plot goal requires stepping in. Whoever\'s time is later arrives objectively at that time, whatever the player has done meanwhile (fighting or talking with someone else does not keep them away); only actual history that makes it impossible (dead, held captive) prevents it. If your reply ends before someone\'s time, they have not arrived yet; do not move the clock to reach or avoid an arrival. What they do once there follows from actual play; the role says why they are there.';
 
 /** At most this many people's 常态 in one context: the people in the scene first, then those the text mentions. */
 export const NATURE_MAX = 6;
@@ -817,13 +817,17 @@ export function buildPacket(inp: PacketInput, compact = false): Packet {
   // The cast rule is stated once, whenever an event shown above (starting, under way, HARD, in its window) has a cast.
   const castShown = openCast || starting.some((u) => u.event.cast?.length) || underWay.some((u) => pack.events.get(u.id)?.cast?.length) || dueSoon.some((h) => h.event.cast?.length);
   if (castShown && !inp.review) {
-    // For events under way the player is in: who must be in the scene now and who comes next, named outright.
+    // For events under way the player is in: who is objectively present now (foreground first) and who comes next.
+    const presentSet = new Set(inp.present || []);
+    const scopeText = inp.playerScope.join(' ');
+    const scopeNamed = new Set(scopeText ? index.scanEntities(scopeText).map((m) => m.id) : []);
+    const focusRank = (id: Id) => (presentSet.has(id) && scopeNamed.has(id) ? 0 : presentSet.has(id) || scopeNamed.has(id) ? 1 : 2);
     const due = underWay.flatMap((u) => {
       const cast = pack.events.get(u.id)?.cast || [];
       const isHere = (c: (typeof cast)[number]) => toTick(c.at) <= checkpointTick || (arrivedInPlay(index, u.id, c.entity_id) ?? Infinity) <= checkpointTick;
-      const here = cast.filter(isHere).map((c) => index.entityName(c.entity_id));
+      const here = cast.filter(isHere).sort((a, b) => focusRank(a.entity_id) - focusRank(b.entity_id)).map((c) => index.entityName(c.entity_id));
       const next = cast.filter((c) => !isHere(c)).sort((a, b) => toTick(a.at) - toTick(b.at)).map((c) => `${index.entityName(c.entity_id)} at ${formatTick(toTick(c.at), inp.origin)}`);
-      return here.length || next.length ? [`- ${u.title}: present now — ${here.join(', ') || 'nobody listed'}${next.length ? `; still to come — ${next.join(', ')}` : ''}. Everyone present now takes part in this reply's scene (someone not shown yet enters it now).`] : [];
+      return here.length || next.length ? [`- ${u.title}: present now — ${here.join(', ') || 'nobody listed'}${next.length ? `; still to come — ${next.join(', ')}` : ''}. Objective presence only: keep the active spotlight to 2–4 characters directly engaged with the player (or whose immediate role intersects them); let other present cast remain naturally in the background ensemble rather than crowding everyone into dialogue at once.`] : [];
     });
     required.push(CAST_RULE + (due.length ? '\nAT THE EVENT UNDER WAY:\n' + due.join('\n') : ''));
   }

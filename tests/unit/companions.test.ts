@@ -65,8 +65,8 @@ describe("companions' next events", () => {
     await turn(x, 'I walk with Mira.', 'Mira walks beside me. [CP5a]', { scene_entities: ['mira'] });
     x.host.addUser('We walk on until noon.');
     x.model.draft('We walk on with Mira until 11:00. [CP5b]', 'At ten, crossbow bolts fly at Mira and me. [CP5c]');
-    x.model.on('evaluate', (i) => String(i.candidate).includes('[CP5b]'), { scene_end: at(1, 11, 0), scene_entities: ['mira'] });
-    x.model.on('evaluate', (i) => String(i.candidate).includes('[CP5c]'), { scene_end: at(1, 10, 5), scene_entities: ['mira'], occurrences: [occ('o1', 'Ambush on the road', 'crossbow bolts fly at Mira and me', { pack_event_id: 'medic-ambush', disposition: 'ongoing', actors: ['council', 'mira'] })] });
+    x.model.on('evaluate', (i) => String(i.candidate).includes('[CP5b]'), { scene_end: at(1, 11, 0), scene_entities: ['mira'], present: ['mira'] });
+    x.model.on('evaluate', (i) => String(i.candidate).includes('[CP5c]'), { scene_end: at(1, 10, 5), scene_entities: ['mira'], present: ['mira'], occurrences: [occ('o1', 'Ambush on the road', 'crossbow bolts fly at Mira and me', { pack_event_id: 'medic-ambush', disposition: 'ongoing', actors: ['council', 'mira'] })] });
     expect(await x.engine.runOperation('normal')).toBe(true);
     const tr = x.engine.lastTrace!;
     expect(tr.attempts[0].violations.join(' ')).toMatch(/comes to Mira without warning at .*10:00, and Mira is still with the player[^]*show it happening to both of them where they are, or end the reply before/);
@@ -82,7 +82,7 @@ describe("companions' next events", () => {
     await turn(x, 'I walk with Mira.', 'Mira walks beside me. [CP6a]', { scene_entities: ['mira'] });
     x.host.addUser('We walk on until noon.');
     x.model.draft('We walk on with Mira until 11:00. [CP6b]', 'We still walk on with Mira until 11:00. [CP6c]');
-    x.model.on('evaluate', (i) => /\[CP6[bc]\]/.test(String(i.candidate)), { scene_end: at(1, 11, 0), scene_entities: ['mira'] });
+    x.model.on('evaluate', (i) => /\[CP6[bc]\]/.test(String(i.candidate)), { scene_end: at(1, 11, 0), scene_entities: ['mira'], present: ['mira'] });
     expect(await x.engine.runOperation('normal')).toBe(true);
     const tr = x.engine.lastTrace!;
     expect(tr.attempts).toHaveLength(2);
@@ -104,12 +104,14 @@ describe("companions' next events", () => {
     expect(await x.engine.runOperation('normal')).toBe(true);
     expect(x.engine.lastTrace!.attempts.map((a) => a.violations)).toEqual([[]]);
     expect(section(x)).toMatch(/some time between .*09:00 and .*20:00 \(its exact time is not known\)[^]*Mira may part from the player for their own reasons/);
+    x.engine.settings.debug = true;
     x.host.addUser('We walk on into the night.');
-    x.model.draft('It is 21:00 when Mira and I stop walking. [CP7c]', 'At 19:00 crossbow bolts fly at Mira and me. [CP7d]');
-    x.model.on('evaluate', (i) => String(i.candidate).includes('[CP7c]'), { scene_end: at(1, 21, 0), scene_entities: ['mira'] });
-    x.model.on('evaluate', (i) => String(i.candidate).includes('[CP7d]'), { scene_end: at(1, 19, 0), scene_entities: ['mira'], occurrences: [occ('o1', 'Ambush on the road', 'crossbow bolts fly at Mira and me', { pack_event_id: 'medic-ambush', disposition: 'ongoing', actors: ['mira'] })] });
+    x.model.draft('It is 21:00 when Mira and I stop walking. [CP7c]');
+    x.model.on('evaluate', (i) => String(i.candidate).includes('[CP7c]'), { scene_end: at(1, 21, 0), scene_entities: ['mira'], present: ['mira'] });
     expect(await x.engine.runOperation('normal')).toBe(true);
-    expect(x.engine.lastTrace!.attempts[0].violations.join(' ')).toMatch(/comes to Mira without warning by .*20:00 \(its exact time is not known\), and Mira is still with the player/);
+    expect(x.engine.lastTrace!.attempts).toHaveLength(1);
+    expect(x.engine.lastTrace!.attempts[0].violations).toEqual([]);
+    expect((x.engine.lastTrace!.attempts[0].warnings || []).join(' ')).toMatch(/comes to Mira without warning by .*20:00 \(its exact time is not known\), and Mira is still with the player/);
   });
 
   it('CP4 nobody with the player: no section', async () => {

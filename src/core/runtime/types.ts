@@ -4,7 +4,7 @@ import type { CanonPack, FactDelta, FactValue, Id, LedgerRecord, NatureVersion, 
 export const STORAGE_VERSION = 1;
 /** Release version: shown to users, and written into campaigns and backups as the version that made them (kept equal
  *  to package.json/manifest.json by a unit test). */
-export const ENGINE_RELEASE = '1.96.0';
+export const ENGINE_RELEASE = '1.97.0';
 
 export type RecordDraft = Omit<LedgerRecord, 'sequence' | 'branchId' | 'commitId'>;
 
@@ -313,6 +313,8 @@ export interface CampaignData {
   avoidedScopes?: string[];
   /** NSFW 模式 (nsfw/index.ts): turned on by the player in the inspector; while on, the world does not reach out. */
   nsfwMode?: boolean;
+  /** 叙事节奏 (pacing.ts): per-campaign pacing tier ('slow' | 'episodic' | 'chapter'; omitted defaults to 'episodic'). */
+  pacing?: import('./pacing').NarrativePacing;
   /** 整理本局事件: display-only episodes of the player's events for the timeline (never used as history). */
   eventDigest?: EventDigest;
   /** Narrative integration (the world reacts to the player) is part of this campaign: set for chats bound with

@@ -307,6 +307,13 @@ export interface EngagementInfo {
   /** 强烈拒绝: the player made this refusal binding (UI). Without it a declined/deferred stance is a wish the GM
    *  should respect, not something the reviewer sends replies back for; an out-of-character stop is always binding. */
   strong?: boolean;
+  /** Canonical topic key grouping related scopes/contacts/side-lines for anti-pestering enforcement. */
+  topicKey?: string;
+  topicLabel?: string;
+  bindingReason?: 'ui_strong' | 'ooc_suppress' | 'strong_dismissal' | 'repeat_rejection';
+  linkedEvents?: Id[];
+  linkedEntities?: Id[];
+  linkedSideLines?: string[];
 }
 
 /** A contact from the world that actually reached the player in an accepted reply. */

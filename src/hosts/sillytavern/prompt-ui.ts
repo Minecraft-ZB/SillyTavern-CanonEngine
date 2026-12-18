@@ -1,5 +1,5 @@
-import {defaultWriting,promptStages,promptMode,promptExample,playerVoice,originalPrompts,applyPrompt,deepClone,resolvePolicy,validNote,
-  type PromptLayer,type PromptStage,type PromptPolicy,type PromptMode,type CanonEngine} from '../../core';
+import {defaultWriting,promptStages,promptMode,promptExample,narrativePrompt,playerVoice,originalPrompts,applyPrompt,deepClone,resolvePolicy,validNote,
+  NARRATIVE_PACINGS,normalizePacing,t,type NarrativePacing,type PromptLayer,type PromptStage,type PromptPolicy,type PromptMode,type CanonEngine} from '../../core';
 import {ctx,type StHost} from './st';
 import {symbol} from './symbol';
 import {type StSettings} from './settings';
@@ -81,12 +81,14 @@ export function activePrompts(host:StHost,s:StSettings){
   const {keys,trial}=identity(host);
   return policyFor(s.promptBook,keys,trial,host.getCampaign()?.workshopPanel?.promptNotes);
 }
-function preview(engine:CanonEngine,k:PromptStage,p:PromptPolicy,sub=0){
+const esc=(s:unknown)=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
+function preview(engine:CanonEngine,k:PromptStage,p:PromptPolicy,sub=0,pacing?:NarrativePacing){
   if(k==='recall'){
     const l=lanes[sub];
     return requestFor(l,'','',!l.actor,p).messages[0].content;
   }
   if(k==='workshop')return applyPrompt(p,k,sub?initInstructions:instructions);
+  if(k==='story')return narrativePrompt(p,playerVoice(engine.settings.playerVoice),false,pacing);
   return promptExample(p,k,playerVoice(engine.settings.playerVoice));
 }
 const lanes:Lane[]=[{role:'world',rows:[]},{role:'memory',actor:'人物',rows:[]},{role:'memory',rows:[]},{role:'assets',rows:[]},{role:'relation',rows:[]},{role:'promise',rows:[]},{role:'scene',rows:[]}];
@@ -112,6 +114,14 @@ export function openPrompts(host:StHost,engine:CanonEngine,settings:()=>StSettin
         <select id="cp-rule" aria-label="本步骤方案"><option value="">跟随方案</option><option value="legacy">本项用原版</option><option value="guided">本项用协作版</option></select>
       </div>
       <div class="cp-caption"></div>
+      <div class="cp-pacing" role="radiogroup" aria-label="${esc(t('pacingTitle'))}">
+        <div class="cp-pacing-head">
+          <span class="cp-pacing-head-title">${esc(t('pacingTitle'))}</span>
+          <small class="cp-pacing-scope">${esc(camp?t('pacingCurrent'):t('pacingDefault'))}</small>
+        </div>
+        <div class="cp-pacing-grid">${NARRATIVE_PACINGS.map(tier=>`<button type="button" class="cp-pacing-card" data-pacing="${tier}" role="radio" aria-checked="false"><span class="cp-pacing-title">${esc(t('pacing_'+tier))}</span><span class="cp-pacing-desc">${esc(t('pacingDesc_'+tier))}</span></button>`).join('')}</div>
+        <small class="cp-pacing-note">${esc(t('pacingRedline'))}</small>
+      </div>
       <div class="cp-editor">
         <label for="cp-note">补充规则</label><span class="cp-counter"></span>
         <textarea id="cp-note" rows="3" maxlength="2000" placeholder="例如，以角色当时知道的信息为准，保留她惯用的称呼。"></textarea>
@@ -144,10 +154,12 @@ export function openPrompts(host:StHost,engine:CanonEngine,settings:()=>StSettin
   const note=find<HTMLTextAreaElement>('#cp-note'),scope=select('scope'),mode=select('mode'),single=select('rule'),sub=select('sub'),mobile=select('mobile');
   const writing=find<HTMLTextAreaElement>('#cp-writing');
   const scene=find<HTMLInputElement>('#cp-scene'),status=find<HTMLInputElement>('#cp-status'),exclude=find<HTMLInputElement>('#cp-exclude');
-  const formatDetails=find<HTMLDetailsElement>('.cp-format'),quick=find('.cp-quick');
+  const formatDetails=find<HTMLDetailsElement>('.cp-format'),quick=find('.cp-quick'),pacingBox=find('.cp-pacing');
   const main=find('.cp-main'),pre=find('pre'),feedback=find('footer span'),overlay=find('.cp-confirm'),body=find('.cp-confirm section>div');
   let k:PromptStage='story',tab='next',key=keys.at(-1)!,draft:PromptLayer={},start='',version='';
   let decision:(()=>void)|undefined;
+  let pacingBusy=false;
+  const currentPacing=():NarrativePacing=>typeof engine.pacing==='function'?engine.pacing():normalizePacing(host.getCampaign()?.pacing??settings().narrativePacing);
   const changed=()=>JSON.stringify(draft)!==start;
   const page=()=>settings().promptBook?.[key];
   const policy=()=>policyFor({...settings().promptBook,[key]:{current:draft,prior:[]}},keys,trial,camp?.workshopPanel?.promptNotes);
@@ -245,6 +257,12 @@ export function openPrompts(host:StHost,engine:CanonEngine,settings:()=>StSettin
       b.querySelector('i')!.textContent=p.rules[id]?.note||p.local?.[id]?'●':promptMode(p,id)==='legacy'?'原':'';
     }
     for(const b of Array.from(d.querySelectorAll<HTMLButtonElement>('[data-tab]')))b.setAttribute('aria-pressed',String(tab===b.dataset.tab));
+    const activePacing=currentPacing();
+    for(const b of Array.from(d.querySelectorAll<HTMLButtonElement>('.cp-pacing-card'))){
+      const on=b.dataset.pacing===activePacing;
+      b.classList.toggle('is-on',on);
+      b.setAttribute('aria-checked',String(on));
+    }
     const n=Number(sub.value)||0;
     let value='',caption='',metrics='';
     if(tab==='last'){
@@ -256,7 +274,7 @@ export function openPrompts(host:StHost,engine:CanonEngine,settings:()=>StSettin
       value=originalPrompts[extras[n]];caption='其他内置模板仅供查阅。当前步骤的编辑不会改动这里。';
     }else{
       const old=preview(engine,k,resolvePolicy(false,[]),n);
-      value=tab==='old'?old:preview(engine,k,p,n);
+      value=tab==='old'?old:preview(engine,k,p,n,k==='story'?activePacing:undefined);
       caption=tab==='old'?'1.63.0 基线模板，按当前玩家权限展示。':'按草稿预览固定规则。聊天内容、动态事实、具体工具格式与附加条件以最近请求为准。';
       const delta=value.length-old.length;
       if(delta)metrics=' · 比原版'+(delta>0?'+':'')+count(delta)+' 字符';
@@ -273,7 +291,7 @@ export function openPrompts(host:StHost,engine:CanonEngine,settings:()=>StSettin
     const r=draft.rules?.[k];
     single.value=r?.mode??'';note.value=r?.note||'';
     scene.value=draft.scene||'';status.value=draft.status||'';exclude.value=draft.exclude||'';
-    find('.cp-format').hidden=find('.cp-writing').hidden=k!=='story';
+    pacingBox.hidden=find('.cp-format').hidden=find('.cp-writing').hidden=k!=='story';
     writing.value=draft.writing||'';writing.placeholder=defaultWriting;
     sub.replaceChildren();
     const labels=tab==='archive'?extras:tab==='last'?[]:k==='recall'?lanes.map(laneName):k==='workshop'?['通用工具','初始化资产']:[];
@@ -354,10 +372,40 @@ export function openPrompts(host:StHost,engine:CanonEngine,settings:()=>StSettin
   };
   cmd('back').onclick=cancel;
   cmd('yes').onclick=()=>{const fn=decision;cancel();fn?.();};
+  async function selectPacing(next:NarrativePacing){
+    if(pacingBusy)return;
+    if(!same()){close();return;}
+    const tier=normalizePacing(next);
+    pacingBusy=true;
+    const cards=Array.from(d.querySelectorAll<HTMLButtonElement>('.cp-pacing-card'));
+    for(const c of cards)c.disabled=true;
+    try{
+      let statusMsg='';
+      if(engine.campaign()){
+        await engine.setPacing(tier);
+        statusMsg=t('pacingSwitched').replace('{tier}',t('pacing_'+tier));
+      }else{
+        const s=settings();
+        s.narrativePacing=tier;
+        engine.settings.narrativePacing=tier;
+        ctx().saveSettingsDebounced?.();
+        statusMsg=t('pacingDefaultSwitched').replace('{tier}',t('pacing_'+tier));
+      }
+      render();
+      feedback.textContent=statusMsg;
+    }catch(e){
+      const friendly=classifyError(e);
+      feedback.textContent=friendly.kind==='validation'?(e as Error).message:friendly.title+'：'+friendly.reason;
+    }finally{
+      pacingBusy=false;
+      for(const c of cards)c.disabled=false;
+    }
+  }
   d.onclick=e=>{
     const b=(e.target as Element).closest<HTMLElement>('button');
     if(b?.dataset.step)switchStep(b.dataset.step as PromptStage);
     if(b?.dataset.tab){tab=b.dataset.tab;refresh();}
+    if(b?.dataset.pacing)void selectPacing(b.dataset.pacing as NarrativePacing);
   };
   d.oncancel=e=>{e.preventDefault();if(!overlay.hidden)cancel();else discard(close);};
   d.onclose=()=>d.remove();

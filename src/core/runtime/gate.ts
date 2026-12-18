@@ -22,6 +22,7 @@ import type { ClaimInput, Retrieval } from './context';
 import { withUntil } from './ends';
 import { opportunityBy, reached } from './integration';
 import { voiceAllows, type PlayerVoice } from './voice';
+import { DEFAULT_NARRATIVE_PACING, voiceAllowsForPacing, type NarrativePacing } from './pacing';
 import { MAIN_FRAME } from '../domain/frames';
 import { normalizeName } from '../domain/pack';
 import type { CoverageEntry, Opportunity, PlanRevision, PlayerAction, RecordDraft, StateClaim } from './types';
@@ -117,6 +118,8 @@ export interface GateInput {
   stagedHard: Map<Id, Occurrence>;
   /** What the GM may write for the player character without the player writing it (settings). */
   voice: PlayerVoice;
+  /** Director narrative pacing mode ('slow' | 'episodic' | 'chapter'). Defaults to DEFAULT_NARRATIVE_PACING. */
+  pacing?: NarrativePacing;
   /** How many refusals in force are binding (强烈拒绝 or out of character); with none, pressure is only a note. */
   /** Decisions enforced as rules: binding refusals and the questions the player answered lately. */
   bindingDecisions?: number;
@@ -185,6 +188,10 @@ const DESTRUCTIVE = /(destroy|ruin|demolish|collaps|dead|dissolv|gone|burn|毁|�
 const GUISE_SWITCH_CUE_RE = /换装|变身|易容|卸妆|摘下(?:面具|兜帽|假发|眼镜)|戴上(?:面具|兜帽|假发|眼镜)|切换(?:身份|马甲|形态)|现出真身|显露真身|揭开身份|暴露身份|撕下面具|卸下伪装|disguis|transform|unmask|switch\w*\s+(?:identit|guise|persona|form)|shed\w*\s+(?:the\s+|their\s+|his\s+|her\s+)?(?:guise|disguise|mask)|reveal\w*\s+(?:their\s+|his\s+|her\s+|true\s+)?identit/i;
 const ILLUSION_IMPOSTOR_CUE_RE = /幻象|幻影|投影|全息|替身|假扮|冒充|傀儡|镜像|假货|伪造|仿造|illusion|hologram|projection|impostor|imposter|body\s+double|decoy|fake|doppelganger|mirage/i;
 const SECRECY_RANK: Record<IdentityLinkSecrecy, number> = { secret: 0, restricted: 1, public: 2 };
+const REDLINE_VIOLATION_CODE_RE = /identity[_ ]?leak|same[_ ]?body|secret|knowledge[_ ]?leak|contradict|unsupported|dead|unavailable|rumor|unverified|ooc|engagement[_ ]?pressure|scaffold|engine[_ ]?leak|combat|ruling|\bhard\b|hard[_ ]/i;
+const STRAY_TIME_CODE_RE = /(?:^|[_ -])(time|clock|pacing|duration|skip|timeskip|timejump|scene[_ -]?end)(?:$|[_ -])/i;
+const STRAY_FORMAT_CODE_RE = /(?:^|[_ -])(format|formatting|panel|length|word[_ -]?count|style|tone|prose|verbosity)(?:$|[_ -])/i;
+const RED_AGENCY_DETAIL_RE = /决定|决策|承诺|答应|接受|拒绝|战斗|攻击|秘密|重要物品|大额|技能|能力|施法|干预|打断|\b(?:decision|commit|combat|weapon|secret|skill|ability|intervention)\b/i;
 
 /** Does a reviewer's text refer to this HARD event (id, title, or a run of its required description)? */
 export function refersToHard(text: string, id: string, title: string, required: string): boolean {
@@ -339,7 +346,21 @@ export function runGate(g: GateInput): GateResult {
   // ---- time --------------------------------------------------------------------------------
   let sceneEnd = toStoryTime(ev.scene_end);
   const flashback = !!ev.flashback;
-  if (sceneEnd && !flashback && sceneEnd.hi < g.clockTick) violations.push(`Story time moves backwards (ends ${formatTick(sceneEnd.hi)} before the committed ${formatTick(g.clockTick)}) without a flashback frame or recorded intervention.`);
+  if (sceneEnd && !flashback && sceneEnd.hi < g.clockTick) {
+    const drift = g.clockTick - sceneEnd.hi;
+    const hasExplicitEarlierTime = (ev.time_evidence || []).some((te) => {
+      if (!te || te.kind !== 'now' || !te.at?.hi || !hasQuote(te.quote)) return false;
+      const hiTick = toTick(te.at.hi);
+      return Number.isFinite(hiTick) && hiTick < g.clockTick;
+    });
+    const minorDrift = drift <= 30 || (sceneEnd.precision !== 'minute' && drift <= 60 && !hasExplicitEarlierTime);
+    if (minorDrift) {
+      warnings.push(`Story time minor backwards drift (${formatTick(sceneEnd.hi)} vs committed ${formatTick(g.clockTick)}, -${drift}m) auto-calibrated to ${formatTick(g.clockTick)}.`);
+      sceneEnd = { lo: g.clockTick, hi: g.clockTick, precision: sceneEnd.precision };
+    } else {
+      violations.push(`Story time moves backwards (ends ${formatTick(sceneEnd.hi)} before the committed ${formatTick(g.clockTick)}) without a flashback frame or recorded intervention.`);
+    }
+  }
   if (!sceneEnd) sceneEnd = { lo: g.clockTick, hi: g.clockTick, precision: 'approx' };
 
   // ---- HARD invariants ------------------------------------------------------------------------
@@ -485,6 +506,17 @@ export function runGate(g: GateInput): GateResult {
     let kind: RecordDraft['kind'] = occ.origin === 'player' ? 'enacted_action' : occ.origin === 'intervention' ? 'authored_intervention' : 'world_event';
     let packEventId: Id | undefined;
     let disposition: 'occurred' | 'diverged' | undefined;
+    if (o.pack_event_id && !pack.events.has(o.pack_event_id)) {
+      const m = matchScope(pack, [], o.title) || matchScope(pack, [], o.pack_event_id);
+      if (m && m.scopeKind === 'event' && pack.events.has(m.scopeRef)) {
+        warnings.push(`occurrence "${o.title}": unknown pack_event_id "${o.pack_event_id}" matched canonical event "${pack.events.get(m.scopeRef)!.title}" (${m.scopeRef}) by title`);
+        o.pack_event_id = m.scopeRef;
+      } else {
+        warnings.push(`occurrence "${o.title}": unknown canonical event "${o.pack_event_id}" cleared (kept as ordinary occurrence)`);
+        o.pack_event_id = null;
+        o.disposition = null;
+      }
+    }
     if (o.pack_event_id && index.state.dispositions.has(o.pack_event_id) && pack.events.has(o.pack_event_id)) {
       // The event is closed (its window passed or it was settled): what the story shows of it now is its after story,
       // an ordinary beat kept with the event; 重新分析 merges it into the result.
@@ -495,8 +527,9 @@ export function runGate(g: GateInput): GateResult {
       if (pack.events.has(o.pack_event_id)) occ.inProgressOf = o.pack_event_id;
     } else if (o.pack_event_id) {
       const pe = pack.events.get(o.pack_event_id);
-      if (!pe) violations.push(`Occurrence cites unknown canonical event "${o.pack_event_id}".`);
-      else {
+      if (!pe) {
+        warnings.push(`occurrence "${o.title}": unknown canonical event "${o.pack_event_id}" cleared (kept as ordinary occurrence)`);
+      } else {
         packEventId = pe.id;
         occ.packEventId = pe.id;
         disposition = o.disposition === 'diverged' ? 'diverged' : 'occurred';
@@ -543,8 +576,14 @@ export function runGate(g: GateInput): GateResult {
             violations.push(`HARD "${pe.title}" must occur with its exact required outcome (${pe.required_description}). Depicted result differs: missing ${missing.map((m) => deltaText(outcomeDelta(m))).join(', ') || 'none'}${wrong.length ? `; conflicting ${wrong.map((w) => deltaText(w)).join(', ')}` : ''}.`);
           } else {
             const hc = ev.hard_checks.find((h) => h.event_id === pe.id);
-            if (!hc || hc.status !== 'fulfilled') violations.push(`HARD "${pe.title}" outcome facts are claimed but the reviewer did not confirm the required content is depicted (${hc?.status || 'no check'}).`);
-            else hardFulfilled.push(pe.id);
+            if (!hc) {
+              warnings.push(`HARD "${pe.title}": occurrence and required outcome facts are evidenced but hard_checks row was omitted; auto-confirmed as fulfilled.`);
+              hardFulfilled.push(pe.id);
+            } else if (hc.status !== 'fulfilled') {
+              violations.push(`HARD "${pe.title}" outcome facts are claimed but the reviewer did not confirm the required content is depicted (${hc.status}).`);
+            } else {
+              hardFulfilled.push(pe.id);
+            }
           }
         }
       }
@@ -612,15 +651,24 @@ export function runGate(g: GateInput): GateResult {
   }
 
   // ---- player agency ---------------------------------------------------------------------------
+  const pacing: NarrativePacing = g.pacing ?? DEFAULT_NARRATIVE_PACING;
+  const inCombat = Boolean(g.combat?.ruled || ev.fight?.starts);
   const playerActions: PlayerAction[] = [];
+  let playerActionViolations = 0;
   for (const a of ev.player_actions) {
     if (!hasQuote(a.quote)) continue;
     const auth = a.authorized_by_quote && g.userSource && quoteInText(a.authorized_by_quote, g.userText) ? { messageId: g.userSource.messageId, quote: a.authorized_by_quote } : null;
     // live: the reviewer left category out (its answer format lacked it) and the player character's own lines were
     // sent back as unlabelled acts; a quote that is plainly a spoken line is dialogue
     if (!a.category && spokenLine(a.quote)) a.category = 'dialogue';
-    const allowed = !!g.leap || voiceAllows(g.voice, a.category);
-    if (!auth && !allowed && g.mode === 'draft') violations.push(`The reply has the player character do something the player did not write and leaves to themselves${a.category ? ` (${a.category})` : ''}: "${a.quote}". Leave it to the player.`);
+    const strictAllowed = !!g.leap || voiceAllows(g.voice, a.category);
+    const pacingAllowed = strictAllowed || voiceAllowsForPacing(g.voice, a.category, pacing, inCombat, a.quote);
+    if (!auth && !pacingAllowed && g.mode === 'draft') {
+      playerActionViolations++;
+      violations.push(`The reply has the player character do something the player did not write and leaves to themselves${a.category ? ` (${a.category})` : ''}: "${a.quote}". Leave it to the player.`);
+    } else if (!auth && !strictAllowed && pacingAllowed && g.mode === 'draft') {
+      warnings.push(`Director pacing (${pacing}) routine-inertia exemption: allowed non-combat player act${a.category ? ` (${a.category})` : ''}: "${a.quote.slice(0, 120)}".`);
+    }
     playerActions.push({ quote: a.quote, authorizedBy: auth, category: a.category ?? null });
   }
 
@@ -746,7 +794,14 @@ export function runGate(g: GateInput): GateResult {
   const checks = new Map(ev.claim_checks.map((c) => [c.claim_id, c]));
   for (const c of g.claims) {
     const chk = checks.get(c.id);
-    if (!chk) { coverageGaps.push(`claim ${c.id} ("${c.quote.slice(0, 80)}") was not reviewed`); continue; }
+    if (!chk) {
+      const realNarrativeGap = !c.synthetic
+        && ['narrator', 'new_event'].includes(c.assertion)
+        && ['recollection', 'causal'].includes(c.kind);
+      if (realNarrativeGap) coverageGaps.push(`claim ${c.id} ("${c.quote.slice(0, 80)}") was not reviewed`);
+      else warnings.push(`unreviewed ${c.synthetic ? 'synthetic' : `${c.assertion}/${c.kind}`} claim ${c.id} ("${c.quote.slice(0, 80)}") downgraded to warning`);
+      continue;
+    }
     if (chk.verdict === 'contradiction') violations.push(`Contradiction with actual history/state: "${c.quote}"${chk.note ? ` — ${chk.note}` : ''}`);
     // Only claims about what HAPPENED (recollections, causes) need an actual record. Present-scene
     // details without a record are compatible new details unless they contradict something.
@@ -790,9 +845,18 @@ export function runGate(g: GateInput): GateResult {
     if (/ooc[_ ]?leak/i.test(v.code)) { violations.push(`The reply gives away the player's out-of-character instructions: ${v.detail}${v.quote ? ` ("${v.quote}")` : ''}. Apply them silently — no thoughts, plans or narration about them.`); continue; }
     const agency = /agency|player[_ ]?(act|voice|dialogue|speech|line)|godmod|puppet/i.test(v.code) || (/玩家|player/i.test(v.detail) && /代写|替玩家|台词|player_only|on (the )?player'?s? behalf|for the player/i.test(v.detail));
     if (agency) {
+      if (!v.quote && playerActionViolations === 0) {
+        warnings.push(`vague agency complaint without verbatim quote (no player_actions violations) downgraded to warning: ${v.detail.slice(0, 160)}`);
+        continue;
+      }
       const act = v.quote ? playerActions.find((a) => quoteInText(v.quote!, a.quote) || quoteInText(a.quote, v.quote!)) : undefined;
       const kind = act?.category ?? (v.quote && spokenLine(v.quote) ? 'dialogue' : null);
-      if (voiceAllows(g.voice, kind)) { warnings.push(`reviewer complaint about a player-character act the settings let the GM write (${kind}) ignored: ${v.detail.slice(0, 160)}`); continue; }
+      const redDetail = !kind && RED_AGENCY_DETAIL_RE.test(v.detail);
+      if (!!g.leap || (!redDetail && voiceAllowsForPacing(g.voice, kind, pacing, inCombat, v.quote))) { warnings.push(`reviewer complaint about a player-character act the settings/pacing let the GM write (${kind || 'routine'}) ignored: ${v.detail.slice(0, 160)}`); continue; }
+      if (!inCombat && pacing !== 'slow' && (g.voice.actions || g.voice.trivial) && !redDetail && !act && /movement|移动|走[过出进到回]|前往|离开|路过|推门|结账|walk|step|move|transit/i.test(`${v.code} ${v.detail}`)) {
+        warnings.push(`reviewer complaint about routine movement under ${pacing} pacing downgraded to warning: ${v.detail.slice(0, 160)}`);
+        continue;
+      }
       // live: "走一路烧一路魔法陷阱" — the reviewer authorized the burning in player_actions, then still sent back the
       // incantation and the fire as player-only skills the player had not spelled out
       if (act?.authorizedBy) { warnings.push(`reviewer complaint about a player-character act the player's message authorizes ("${act.authorizedBy.quote}") ignored: ${v.detail.slice(0, 160)}`); continue; }
@@ -808,9 +872,16 @@ export function runGate(g: GateInput): GateResult {
         if (names.length && !names.some((n) => v.quote!.includes(n)) && !g.index.scanEntities(v.quote).some((m) => playerBodySet.has(m.id))) { warnings.push(`reviewer complaint about the player character ignored: its evidence is not something the player character does ("${v.quote.slice(0, 80)}"): ${v.detail.slice(0, 160)}`); continue; }
       }
     }
-    // a caricature is sent back once: a rewrite that still has it stands (the turn never fails over style)
-    if (/caricature/i.test(v.code)) { (g.chanceBlocking === false ? warnings : violations).push(`A character acts as a caricature of themselves: ${v.detail}${v.quote ? ` ("${v.quote}")` : ''}. Write them as the person the story shows, with the common sense of their age and situation.`); continue; }
+    // Style/portrayal polish note: never triggers a full rewrite.
+    if (/caricature/i.test(v.code)) { warnings.push(`A character acts as a caricature of themselves: ${v.detail}${v.quote ? ` ("${v.quote}")` : ''}. Write them as the person the story shows, with the common sense of their age and situation.`); continue; }
     if (/engagement[_ ]pressure/i.test(v.code)) { violations.push(`The reply pulls the player toward something they declined or deferred: ${v.detail}${v.quote ? ` ("${v.quote}")` : ''}. Do not press it again through anyone or anything; let the world go on without it.`); continue; }
+    if (/wrong[_ -]?address/i.test(v.code)) { warnings.push(`reviewer form-of-address note (non-blocking): ${v.detail}${v.quote ? ` ("${v.quote}")` : ''}`); continue; }
+    // Recognition: give 1 repair chance (attempt === 0 / chanceBlocking !== false), then downgrade to warning so it never stalls.
+    if (/^recognition$/i.test(v.code.trim())) { (g.chanceBlocking === false ? warnings : violations).push(`Reviewer: ${v.detail}${v.quote ? ` ("${v.quote}")` : ''}`); continue; }
+    if (!REDLINE_VIOLATION_CODE_RE.test(v.code) && (STRAY_TIME_CODE_RE.test(v.code) || STRAY_FORMAT_CODE_RE.test(v.code))) {
+      warnings.push(`stray reviewer ${STRAY_TIME_CODE_RE.test(v.code) ? 'timing/pacing' : 'format/style'} note (non-blocking): ${v.detail}${v.quote ? ` ("${v.quote}")` : ''}`);
+      continue;
+    }
     // HARD conformance is decided by the structured HARD checks and deadlines above. A free-text
     // complaint that only restates a HARD event (live finding: the reviewer treated the canonical ROUTE
     // in the description as actual history and called the player's own actions a contradiction) is
@@ -841,7 +912,7 @@ export function runGate(g: GateInput): GateResult {
           source.backstory || source.disposition === 'ongoing' ||
           occ.inProgressOf || occ.undated || occ.time.hi < g.clockTick || occ.time.lo > sceneEnd.hi ||
           (occ.origin !== 'gm' && occ.origin !== 'player') || rec.evidenceKind !== 'direct' ||
-          quote.length < 2 || !/[\p{L}\p{N}]/u.test(quote) || !normalizeText(text).includes(quote)) {
+          quote.length < 2 || !/[\p{L}\p{N}]/u.test(quote) || !quoteInText(quote, text, { allowEllipsis: false })) {
         warnings.push('顺位剧情缺少本轮完成的直接证据，已保留当前进度。');
         continue;
       }
@@ -861,7 +932,7 @@ export function runGate(g: GateInput): GateResult {
           source.backstory || source.disposition === 'ongoing' ||
           occ.inProgressOf || occ.undated || occ.time.hi < g.clockTick || occ.time.lo > sceneEnd.hi ||
           (occ.origin !== 'gm' && occ.origin !== 'player') || rec.evidenceKind !== 'direct' ||
-          quote.length < 2 || !/[\p{L}\p{N}]/u.test(quote) || !normalizeText(text).includes(quote)) {
+          quote.length < 2 || !/[\p{L}\p{N}]/u.test(quote) || !quoteInText(quote, text, { allowEllipsis: false })) {
         warnings.push('支线剧情缺少本轮完成的直接证据，已保留当前进度。');
         continue;
       }
@@ -1023,7 +1094,7 @@ export function runGate(g: GateInput): GateResult {
   }
   // ---- 主动敌对: grudges taken up and settled, a grudge acted on, and what was due came (hostility/review.ts) ----
   if (g.hostility) {
-    const hs = gateHostility(g.hostility, ev, { index, text, userText: g.userText, resolve: (x) => relationRef(String(x)), isPerson, records, sceneEnd, draft: g.mode === 'draft' && !g.leap });
+    const hs = gateHostility(g.hostility, ev, { index, text, userText: g.userText, resolve: (x) => relationRef(String(x)), isPerson, records, sceneEnd, draft: g.mode === 'draft' && !g.leap, chanceBlocking: g.chanceBlocking });
     records.push(...hs.records);
     violations.push(...hs.violations);
     warnings.push(...hs.warnings);
@@ -1051,7 +1122,8 @@ export function runGate(g: GateInput): GateResult {
     const inEvent = new Set(ev.occurrences.filter((o) => o.pack_event_id).map((o) => o.pack_event_id));
     for (const o of g.required || []) {
       if (made.some((m) => m.opportunityId === o.id) || reached(index.state, o, made) || (o.targetEventId && inEvent.has(o.targetEventId))) continue;
-      violations.push(`The world must reach the player character in this reply about "${o.scopeLabel}" (${o.requiredBasis || o.motivation}), but the reply does not show it: ${opportunityBy(index, o).join(', ')} reach them — ${o.contact} Wherever they are and whatever they are doing: after what the player does in this reply, or interrupting it when the matter begins first. Leave their answer to the player.`);
+      const windowClosing = o.latest != null && sceneEnd.lo >= o.latest;
+      (windowClosing || g.chanceBlocking !== false ? violations : warnings).push(`The world must reach the player character in this reply about "${o.scopeLabel}" (${o.requiredBasis || o.motivation}), but the reply does not show it: ${opportunityBy(index, o).join(', ')} reach them — ${o.contact} Wherever they are and whatever they are doing: after what the player does in this reply, or interrupting it when the matter begins first. Leave their answer to the player.`);
     }
   }
   const sceneEntities = uniq((ev.scene_entities || []).map(resolveId).filter(Boolean) as Id[]);
@@ -1312,8 +1384,9 @@ export function runGate(g: GateInput): GateResult {
   if (g.mode === 'draft' && !flashback) {
     const shown = new Set(ev.occurrences.map((o) => o.pack_event_id).filter(Boolean));
     for (const c of g.chanceCompanions || []) {
-      if (shown.has(c.eventId) || sceneEnd.lo < c.lo || !sceneEntities.includes(c.personId)) continue;
-      (g.chanceBlocking === false ? warnings : violations).push(`"${c.title}" comes to ${c.who} without warning ${c.loose ? `by ${formatTick(c.lo)} (its exact time is not known)` : `at ${formatTick(c.lo)}`}, and ${c.who} is still with the player when this reply passes that time, but the reply does not show it: show it happening to both of them where they are, or end the reply before ${formatTick(c.lo)}.`);
+      if (shown.has(c.eventId) || sceneEnd.lo < c.lo || !present.includes(c.personId)) continue;
+      const soft = c.loose === true || sceneEnd.lo < c.lo + 15 || g.chanceBlocking === false;
+      (soft ? warnings : violations).push(`"${c.title}" comes to ${c.who} without warning ${c.loose ? `by ${formatTick(c.lo)} (its exact time is not known)` : `at ${formatTick(c.lo)}`}, and ${c.who} is still with the player when this reply passes that time, but the reply does not show it: show it happening to both of them where they are, or end the reply before ${formatTick(c.lo)}.`);
     }
   }
   // Time frames: the frame the scene is in after this reply, when the reviewer names a known one (by id or name)

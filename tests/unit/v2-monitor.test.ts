@@ -63,7 +63,7 @@ describe('checkpoint monitoring',()=>{
     const {model,engine,log}=await setup();
     let live=false;
     model.draft(async()=>{await Promise.resolve(); live=log[0].entry.steps.some(s=>s.key==='draft'&&s.state==='pending');return 'Bad tone. [T1]';},'Gulls circle. [T2]');
-    model.on('evaluate',null,{decision:'repair',violations:[{code:'tone',quote:'Bad tone',detail:'the tone is wrong'}]},true);
+    model.on('evaluate',null,{decision:'repair',violations:[{code:'contradiction',quote:'Bad tone',detail:'the tone is wrong'}]},true);
     expect(await engine.runOperation('normal')).toBe(true);
     const e=log[0].entry;
     expect(live).toBe(true);

@@ -459,20 +459,261 @@ function deepClone(v) {
 function normalizeText(s) {
   return String(s ?? "").replace(/\s+/g, " ").trim();
 }
-function quoteInText(quote2, text2) {
-  const q = normalizeText(quote2).toLowerCase();
-  if (q.length < 2) return false;
-  const t2 = normalizeText(text2).toLowerCase();
-  if (t2.includes(q)) return true;
-  const parts2 = q.split(/\s*(?:…+|\.{3,}|。{3,})\s*/).filter(Boolean);
-  if (parts2.length < 2 || parts2.some((p) => p.length < 2)) return false;
-  let at = 0;
-  for (const p of parts2) {
-    const i = t2.indexOf(p, at);
-    if (i < 0) return false;
-    at = i + p.length;
+var ORTHO_PAIR_CHUNKS = [
+  // Time, counters, core grammar, and high-frequency dialogue/narrative glyphs
+  "\u6642\u65F6\u9593\u95F4\u9EDE\u70B9\u9418\u949F\u937E\u949F\u6578\u6570\u5E7E\u51E0\u7D04\u7EA6\u9918\u4F59\u5F8C\u540E\u9031\u5468\u500B\u4E2A\u7B87\u4E2A\u4F86\u6765\u665D\u663C\u66C9\u6653\u6681\u6653\u66AB\u6682\u6B77\u5386\u66C6\u5386\u5FB9\u5F7B\u6669\u665A\u6B72\u5C81\u6B73\u5C81",
+  "\u9019\u8FD9\u904E\u8FC7\u9084\u8FD8\u6C92\u6CA1\u958B\u5F00\u95DC\u5173\u95A2\u5173\u5C0D\u5BF9\u5BFE\u5BF9\u8AAA\u8BF4\u8AAC\u8BF4\u6703\u4F1A\u6A23\u6837\u7A2E\u79CD\u52D5\u52A8\u73FE\u73B0\u5BE6\u5B9E\u5B9F\u5B9E\u767C\u53D1\u767A\u53D1\u9AEE\u53D1\u9AEA\u53D1\u7576\u5F53\u5679\u5F53",
+  "\u570B\u56FD\u5B78\u5B66\u6A5F\u673A\u9AD4\u4F53\u982D\u5934\u9577\u957F\u554F\u95EE\u984C\u9898\u7D93\u7ECF\u7D4C\u7ECF\u6FDF\u6D4E\u6E08\u6D4E\u7FA9\u4E49\u6C23\u6C14\u6C17\u6C14\u696D\u4E1A\u7522\u4EA7\u7523\u4EA7\u61C9\u5E94\u5FDC\u5E94\u5169\u4E24\u4E21\u4E24\u8655\u5904\u51E6\u5904",
+  "\u689D\u6761\u5C07\u5C06\u8B93\u8BA9\u8B72\u8BA9\u7D66\u7ED9\u908A\u8FB9\u8FBA\u8FB9\u7E3D\u603B\u7DCF\u603B\u7D50\u7ED3\u537B\u5374\u96E3\u96BE\u96E2\u79BB\u96DC\u6742\u96D1\u6742\u96D9\u53CC\u96BB\u53EA\u96D6\u867D\u70BA\u4E3A\u7232\u4E3A\u7121\u65E0\u8207\u4E0E\u5F9E\u4ECE\u5F93\u4ECE",
+  "\u5011\u4EEC\u88E1\u91CC\u88CF\u91CC\u5225\u522B\u5F46\u522B\u65BC\u4E8E\u6E96\u51C6\u9EB5\u9762\u5FA9\u590D\u8907\u590D\u4FC2\u7CFB\u7E6B\u7CFB\u532F\u6C47\u5F59\u6C47\u7BC4\u8303\u5925\u4F19\u9069\u9002\u885D\u51B2\u5283\u5212\u8853\u672F\u88FD\u5236\u5FB5\u5F81\u8B49\u8BC1\u8A3C\u8BC1",
+  "\u8A8C\u5FD7\u96F2\u4E91\u919C\u4E11\u7A40\u8C37\u9858\u613F\u9B31\u90C1\u9B25\u6597\u95D8\u6597\u9B06\u677E\u6368\u820D\u8FF4\u56DE\u904A\u6E38\u6372\u5377\u647A\u6298\u63A1\u91C7\u98B3\u522E\u9336\u8868\u79A6\u5FA1\u9B0D\u80E1\u9B1A\u987B\u81FA\u53F0\u6AAF\u53F0\u98B1\u53F0\u8A17\u6258",
+  "\u4F48\u5E03\u4F54\u5360\u4E26\u5E76\u4F75\u5E76\u555F\u542F\u5553\u542F\u5606\u53F9\u6B4E\u53F9\u5687\u5413\u56AE\u5411\u95C6\u677F\u687F\u6746\u6A11\u6881\u6AC3\u67DC\u6A38\u6734\u5E79\u5E72\u5690\u5C1D\u6C7A\u51B3\u6CC1\u51B5\u6DBC\u51C9\u6E1B\u51CF\u51CD\u51BB\u6DE8\u51C0\u6D44\u51C0",
+  "\u5F37\u5F3A\u6EAB\u6E29\u885B\u536B\u9592\u95F2\u9591\u95F2\u771E\u771F\u9ED2\u9ED1\u9ED9\u9ED8\u9EC3\u9EC4\u9751\u9752\u6236\u6237\u6238\u6237\u6B69\u6B65\u6BCE\u6BCF\u5024\u503C\u4EEE\u5047\u4ECF\u4F5B",
+  // High-frequency JP Shinjitai + Traditional pairs
+  "\u5712\u56ED\u8B80\u8BFB\u8AAD\u8BFB\u898B\u89C1\u89BA\u89C9\u899A\u89C9\u807D\u542C\u8074\u542C\u8B8A\u53D8\u5909\u53D8\u6230\u6218\u6226\u6218\u9A5B\u9A7F\u99C5\u9A7F\u9F8D\u9F99\u7ADC\u9F99\u9F9C\u9F9F\u4E80\u9F9F\u9F52\u9F7F\u6B6F\u9F7F\u9F4A\u9F50\u6589\u9F50",
+  "\u5EE3\u5E7F\u5E83\u5E7F\u6FA4\u6CFD\u6CA2\u6CFD\u6B0A\u6743\u6A29\u6743\u89C0\u89C2\u89B3\u89C2\u52F8\u529D\u52E7\u529D\u6B61\u6B22\u6B53\u6B22\u8F49\u8F6C\u8EE2\u8F6C\u50B3\u4F20\u4F1D\u4F20\u5718\u56E2\u56E3\u56E2\u5716\u56FE\u56F3\u56FE\u570D\u56F4\u56F2\u56F4\u5713\u5706\u5186\u5706",
+  "\u58D3\u538B\u5727\u538B\u5EF3\u5385\u5E81\u5385\u7E8C\u7EED\u7D9A\u7EED\u7E6A\u7ED8\u7D75\u7ED8\u7E7C\u7EE7\u7D99\u7EE7\u7DA0\u7EFF\u7DD1\u7EFF\u7DE3\u7F18\u7E01\u7F18\u7E69\u7EF3\u7E04\u7EF3\u7E31\u7EB5\u7E26\u7EB5\u7E96\u7EA4\u7E4A\u7EA4\u7E23\u53BF\u770C\u53BF\u8F15\u8F7B\u8EFD\u8F7B",
+  "\u8CE3\u5356\u58F2\u5356\u8CF4\u8D56\u983C\u8D56\u8D0A\u8D5E\u8CDB\u8D5E\u8B9A\u8D5E\u8B83\u8D5E\u9435\u94C1\u9244\u94C1\u7926\u77FF\u9271\u77FF\u9322\u94B1\u92AD\u94B1\u9304\u5F55\u9332\u5F55\u92B3\u9510\u92ED\u9510\u9444\u94F8\u92F3\u94F8\u9451\u9274\u9452\u9274\u95B1\u9605\u95B2\u9605",
+  "\u8B6F\u8BD1\u8A33\u8BD1\u9A45\u9A71\u99C6\u9A71\u9A37\u9A9A\u9A12\u9A9A\u9A57\u9A8C\u9A13\u9A8C\u96DE\u9E21\u9D8F\u9E21\u905E\u9012\u9013\u9012\u9072\u8FDF\u9045\u8FDF\u9748\u7075\u970A\u7075\u984F\u989C\u9854\u989C\u986F\u663E\u9855\u663E\u5C08\u4E13\u5C02\u4E13\u5E36\u5E26\u5E2F\u5E26",
+  "\u5F48\u5F39\u5F3E\u5F39\u6B78\u5F52\u5E30\u5F52\u61F7\u6000\u61D0\u6000\u60E1\u6076\u60AA\u6076\u60F1\u607C\u60A9\u607C\u6232\u620F\u622F\u620F\u58DE\u574F\u58CA\u574F\u64DA\u636E\u62E0\u636E\u64C7\u62E9\u629E\u62E9\u64CA\u51FB\u6483\u51FB\u64F4\u6269\u62E1\u6269\u651D\u6444\u6442\u6444",
+  "\u6416\u6447\u63FA\u6447\u6AA2\u68C0\u691C\u68C0\u6A02\u4E50\u697D\u4E50\u6AFB\u6A31\u685C\u6A31\u6EFF\u6EE1\u6E80\u6EE1\u6F80\u6DA9\u6E0B\u6DA9\u6FF1\u6EE8\u6D5C\u6EE8\u7027\u6CF7\u6EDD\u6CF7\u7028\u6FD1\u702C\u6FD1\u71D2\u70E7\u713C\u70E7\u71DF\u8425\u55B6\u8425\u72A7\u727A\u72A0\u727A",
+  "\u7375\u730E\u731F\u730E\u7378\u517D\u7363\u517D\u758A\u53E0\u7573\u53E0\u773E\u4F17\u8846\u4F17\u8166\u8111\u8133\u8111\u81DF\u810F\u81D3\u810F\u85E5\u836F\u85AC\u836F\u87A2\u8424\u86CD\u8424\u89BD\u89C8\u89A7\u89C8\u91CB\u91CA\u91C8\u91CA\u96B1\u9690\u96A0\u9690\u69AE\u8363\u6804\u8363",
+  "\u50F9\u4EF7\u4FA1\u4EF7\u5152\u513F\u5150\u513F\u5291\u5242\u5264\u5242\u528D\u5251\u5263\u5251\u52DE\u52B3\u52B4\u52B3\u55AE\u5355\u5358\u5355\u5433\u5434\u5449\u5434\u56B4\u4E25\u53B3\u4E25\u7D55\u7EDD\u7D76\u7EDD",
+  // Common Traditional -> Simplified radicals (speech, silk, metal, gate, horse, bird, road, heart, hand, etc.)
+  "\u8A71\u8BDD\u8A9E\u8BED\u8ACB\u8BF7\u8AB0\u8C01\u8AD6\u8BBA\u8B70\u8BAE\u8B58\u8BC6\u8B77\u62A4\u8A31\u8BB8\u8A34\u8BC9\u8A2D\u8BBE\u8A2A\u8BBF\u8A55\u8BC4\u8A5E\u8BCD\u8A62\u8BE2\u8A66\u8BD5\u8A69\u8BD7\u8A72\u8BE5\u8A73\u8BE6\u8A87\u5938\u8A8D\u8BA4\u8A95\u8BDE\u8A98\u8BF1\u8AA0\u8BDA",
+  "\u8AA4\u8BEF\u8ABF\u8C03\u8AC7\u8C08\u8ABC\u8C0A\u8B00\u8C0B\u8B1B\u8BB2\u8B1D\u8C22\u8A08\u8BA1\u8A02\u8BA2\u8A0A\u8BAF\u8A0E\u8BA8\u8A13\u8BAD\u8A18\u8BB0\u8A1F\u8BBC\u8A23\u8BC0\u8A50\u8BC8\u8A3A\u8BCA\u8A3B\u6CE8\u8A60\u548F\u8A70\u8BD8\u8A6D\u8BE1\u8A6E\u8BE0\u8AB2\u8BFE\u8AB9\u8BFD",
+  "\u8AD2\u8C05\u8AFE\u8BFA\u8AF8\u8BF8\u8AFA\u8C1A\u8B0E\u8C1C\u8B19\u8C26\u8B20\u8C23\u8B39\u8C28\u8B2C\u8C2C\u8B33\u8BB4\u8B74\u8C34\u8B5C\u8C31",
+  "\u7DDA\u7EBF\u7DF4\u7EC3\u7D61\u7EDC\u7D44\u7EC4\u7D42\u7EC8\u7D30\u7EC6\u7D05\u7EA2\u7D1A\u7EA7\u7D19\u7EB8\u7D00\u7EAA\u7D14\u7EAF\u7D0D\u7EB3\u7D1B\u7EB7\u7D0B\u7EB9\u7D71\u7EDF\u7D72\u4E1D\u7DAD\u7EF4\u7DB1\u7EB2\u7DB2\u7F51\u7DCA\u7D27\u7DD2\u7EEA\u7DE8\u7F16\u7DE9\u7F13\u7DE0\u7F14",
+  "\u7E2E\u7F29\u7E54\u7EC7\u7E55\u7F2E\u7E5E\u7ED5\u7E73\u7F34\u7E9C\u7F06",
+  "\u8ECA\u8F66\u8ECC\u8F68\u8ECD\u519B\u8ED2\u8F69\u8EDF\u8F6F\u8EF8\u8F74\u8F09\u8F7D\u8F03\u8F83\u8F14\u8F85\u8F1D\u8F89\u8F29\u8F88\u8F38\u8F93\u8F44\u8F96\u8F5F\u8F70",
+  "\u8CB7\u4E70\u8CB8\u8D37\u8CBB\u8D39\u8CBC\u8D34\u8CC0\u8D3A\u8CC7\u8D44\u8CBF\u8D38\u8CC3\u8D41\u8CC4\u8D3F\u8CCA\u8D3C\u8CD3\u5BBE\u8CDC\u8D50\u8CDE\u8D4F\u8CE0\u8D54\u8CE2\u8D24\u8CE6\u8D4B\u8CEA\u8D28\u8CED\u8D4C\u8CFA\u8D5A\u8CFC\u8D2D\u8CFD\u8D5B\u8D08\u8D60\u8D0F\u8D62\u8CB4\u8D35",
+  "\u8C9D\u8D1D\u8C9E\u8D1E\u8CA0\u8D1F\u8CA1\u8D22\u8CA2\u8D21\u8CA7\u8D2B\u8CA8\u8D27\u8CA9\u8D29\u8CAA\u8D2A\u8CAB\u8D2F\u8CAC\u8D23\u8CAF\u8D2E\u8CB3\u8D30",
+  "\u93E1\u955C\u93AE\u9547\u9396\u9501\u9280\u94F6\u9285\u94DC\u92FC\u94A2\u932F\u9519\u932B\u9521\u9326\u9526\u934B\u9505\u9375\u952E\u935B\u953B\u91DD\u9488\u91E3\u9493\u9234\u94C3\u925B\u94C5\u9262\u94B5\u9298\u94ED\u9283\u94F3\u92D2\u950B\u92EA\u94FA\u93C8\u94FE\u92B7\u9500\u947D\u94BB",
+  "\u9580\u95E8\u9589\u95ED\u958F\u95F0\u9598\u95F8\u95A3\u9601\u95A5\u9600\u95A8\u95FA\u95BB\u960E\u95CA\u9614\u95CC\u9611\u95D6\u95EF\u9583\u95EA\u805E\u95FB",
+  "\u99AC\u9A6C\u99B3\u9A70\u99C1\u9A73\u99D0\u9A7B\u99D2\u9A79\u99D5\u9A7E\u99DD\u9A7C\u99ED\u9A87\u99F1\u9A86\u9A0E\u9A91\u9A19\u9A97\u9A5F\u9AA4\u9A5A\u60CA\u99B4\u9A6F\u99AE\u51AF\u99DB\u9A76\u7F75\u9A82",
+  "\u9CE5\u9E1F\u9CF4\u9E23\u9D09\u9E26\u9D28\u9E2D\u9D3F\u9E3D\u9D3B\u9E3F\u9D5D\u9E45\u9DB4\u9E64\u9DF9\u9E70\u9CF3\u51E4\u5CF6\u5C9B\u70CF\u4E4C\u9B5A\u9C7C\u9BAE\u9C9C\u9BE8\u9CB8\u9C57\u9CDE",
+  "\u6771\u4E1C\u98A8\u98CE\u98DB\u98DE\u98EF\u996D\u98F2\u996E\u98FE\u9970\u98FD\u9971\u98FC\u9972\u990C\u9975\u9905\u997C\u9928\u9986\u9952\u9976\u9913\u997F\u990A\u517B",
+  "\u9032\u8FDB\u9023\u8FDE\u9060\u8FDC\u904B\u8FD0\u9054\u8FBE\u9055\u8FDD\u9078\u9009\u9077\u8FC1\u907A\u9057\u907C\u8FBD\u9081\u8FC8",
+  "\u5F35\u5F20\u5E33\u5E10\u8139\u80C0\u6F32\u6DA8\u96FB\u7535\u9727\u96FE\u97FF\u54CD\u9801\u9875\u9802\u9876\u9805\u9879\u9806\u987A\u9808\u987B\u9810\u9884\u9811\u987D\u9813\u987F\u9818\u9886\u9817\u9887\u983B\u9891\u984D\u989D\u985E\u7C7B\u9867\u987E\u985B\u98A0\u986B\u98A4",
+  "\u66F8\u4E66\u756B\u753B\u76E1\u5C3D\u5BEB\u5199\u5BE9\u5BA1\u5BEC\u5BBD\u5BF6\u5B9D\u5BF5\u5BA0\u5BE7\u5B81\u5C0E\u5BFC\u5C0B\u5BFB\u5C64\u5C42\u5C6C\u5C5E\u5C62\u5C61\u5CA1\u5188\u5D17\u5C97\u5DBA\u5CAD\u5DD6\u5CA9\u5E63\u5E01\u5E2B\u5E08\u5E25\u5E05\u5E6B\u5E2E\u5EAB\u5E93\u5EDF\u5E99",
+  "\u5EE2\u5E9F\u5EE0\u5382\u9F90\u5E9E\u5F4C\u5F25\u5F4E\u5F2F\u51DC\u51DB\u50C5\u4EC5\u5100\u4EEA\u5104\u4EBF\u5109\u4FED\u511F\u507F\u512A\u4F18\u5132\u50A8\u514C\u5151\u518A\u518C\u51F1\u51EF\u6191\u51ED\u5289\u5218\u5247\u5219\u525B\u521A\u5275\u521B\u522A\u5220\u5287\u5267\u52D9\u52A1",
+  "\u52F5\u52B1\u52E2\u52BF\u52F3\u52CB\u5340\u533A\u91AB\u533B\u5354\u534F\u53B2\u5389\u53AD\u538C\u5EC1\u5395\u5EC2\u53A2\u5EC8\u53A6\u5EDA\u53A8\u8449\u53F6\u559A\u5524\u55AA\u4E27\u55C6\u545B\u55CE\u5417\u55DA\u545C\u5674\u55B7\u56D1\u5631\u5834\u573A\u584A\u5757\u5805\u575A\u5857\u6D82",
+  "\u588A\u57AB\u5875\u5C18\u58AE\u5815\u589C\u5760\u58B3\u575F\u7246\u5899\u58BE\u57A6\u58C7\u575B\u58D8\u5792\u58DF\u5784\u58E9\u575D\u58EF\u58EE\u8072\u58F0\u6BBC\u58F3\u58FA\u58F6\u5920\u591F\u5922\u68A6\u593E\u5939\u596A\u593A\u596E\u594B\u734E\u5956\u599D\u5986\u5ABD\u5988\u5A66\u5987",
+  "\u5A1B\u5A31\u5B30\u5A74\u5B38\u5A76\u5B6B\u5B59\u5B7F\u5B6A\u62CB\u629B\u6436\u62A2\u5831\u62A5\u57F7\u6267\u64D4\u62C5\u64C1\u62E5\u64CB\u6321\u6514\u62E6\u64FA\u6446\u64FE\u6270\u6524\u644A\u652A\u6405\u652C\u63FD\u63DB\u6362\u63DA\u626C\u63EE\u6325\u640D\u635F\u64A5\u62E8\u64B2\u6251",
+  "\u64BF\u6361\u6975\u6781\u69CB\u6784\u69CD\u67AA\u6A19\u6807\u6A13\u697C\u6A39\u6811\u6A4B\u6865\u6A94\u6863\u6B04\u680F\u68C4\u5F03\u6EC5\u706D\u6E9D\u6C9F\u6F22\u6C49\u6F01\u6E14\u6F38\u6E10\u6F3F\u6D46\u6F54\u6D01\u6F5B\u6F5C\u6F64\u6DA6\u6F70\u6E83\u6F51\u6CFC\u6FC3\u6D53\u6FC1\u6D4A",
+  "\u6FE4\u6D9B\u6FEB\u6EE5\u6FFA\u6E85\u6FFE\u6EE4\u7009\u6CFB\u700F\u6D4F\u701D\u6CA5\u701F\u6F47\u7063\u6E7E\u7058\u6EE9\u7051\u6D12\u707D\u707E\u7149\u70BC\u7159\u70DF\u7169\u70E6\u7165\u7115\u71B1\u70ED\u71C8\u706F\u71D9\u70EB\u71E6\u707F\u71ED\u70DB\u720D\u70C1\u7210\u7089\u721B\u70C2",
+  "\u722D\u4E89\u723A\u7237\u723E\u5C14\u727D\u7275\u72C0\u72B6\u72F9\u72ED\u72FD\u72C8\u7336\u72B9\u7344\u72F1\u7345\u72EE\u7368\u72EC\u7372\u83B7\u737B\u732E\u74B0\u73AF\u746A\u739B\u7463\u7410\u7464\u7476\u7469\u83B9\u74CA\u743C\u7515\u74EE\u7570\u5F02\u7587\u7574\u7642\u7597\u7652\u6108",
+  "\u760B\u75AF\u760D\u75A1\u7621\u75AE\u7671\u762B\u76E3\u76D1\u76E4\u76D8\u76E7\u5362\u76EA\u8361\u775C\u7741\u779E\u7792\u77DA\u77A9\u77EF\u77EB\u78BC\u7801\u78DA\u7816\u790E\u7840\u7919\u788D\u78BA\u786E\u79AE\u793C\u798D\u7978\u79AA\u7985\u79BF\u79C3\u7A31\u79F0\u7A05\u7A0E\u7A69\u7A33",
+  "\u7A4D\u79EF\u7A4E\u9896\u7AAE\u7A77\u7ABA\u7AA5\u7AC4\u7A9C\u7AC5\u7A8D\u7AC7\u7AA6\u7ACA\u7A83\u7AF6\u7ADE\u7B46\u7B14\u7BC9\u7B51\u7BC0\u8282\u7C21\u7B80\u7C3D\u7B7E\u7C64\u7B7E\u7C4C\u7B79\u7C43\u7BEE\u7C60\u7B3C\u7C6C\u7BF1\u7CE7\u7CAE\u8056\u5723\u806F\u8054\u8070\u806A\u8077\u804C",
+  "\u8085\u8083\u8105\u80C1\u8108\u8109\u8173\u811A\u812B\u8131\u816B\u80BF\u8178\u80A0\u819A\u80A4\u81A0\u80F6\u81A9\u817B\u81BD\u80C6\u81C9\u8138\u81D8\u814A\u81E8\u4E34\u8208\u5174\u8209\u4E3E\u820A\u65E7\u8259\u8231\u8266\u8230\u8271\u8270\u8277\u8273\u85DD\u827A\u8607\u82CF\u84BC\u82CD",
+  "\u842C\u4E07\u84CB\u76D6\u84EE\u83B2\u85A9\u8428\u85CD\u84DD\u862D\u5170\u863F\u841D\u865B\u865A\u865F\u53F7\u8667\u4E8F\u87F2\u866B\u88DC\u8865\u88DD\u88C5\u8932\u88E4\u896F\u886C\u8972\u88AD\u898F\u89C4\u8996\u89C6\u89AA\u4EB2\u89F8\u89E6\u8D99\u8D75\u8D95\u8D76\u8DA8\u8D8B\u8E8D\u8DC3",
+  "\u8DE1\u8FF9\u8E10\u8DF5\u8E34\u8E0A\u8E64\u8E2A\u8EC0\u8EAF\u8FAD\u8F9E\u8FA6\u529E\u8FB2\u519C\u908F\u903B\u9127\u9093\u912D\u90D1\u9130\u90BB\u91AC\u9171\u91C0\u917F\u967D\u9633\u9670\u9634\u9663\u9635\u968E\u9636\u969B\u9645\u9678\u9646\u9673\u9648\u96AA\u9669\u96A8\u968F\u975C\u9759",
+  "\u9B27\u95F9\u9EA5\u9EA6\u9EE8\u515A\u507D\u4F2A\u50DE\u4F2A\u50D1\u4FA8\u50D5\u4EC6\u5091\u6770\u5098\u4F1E\u5099\u5907\u50AD\u4F63\u50B5\u503A\u50B7\u4F24\u50BE\u503E"
+];
+var ORTHO_MAP = (() => {
+  const map = /* @__PURE__ */ new Map();
+  for (const chunk of ORTHO_PAIR_CHUNKS) {
+    for (let i = 0; i + 1 < chunk.length; i += 2) {
+      const from = chunk[i], to = chunk[i + 1];
+      if (from !== to && !map.has(from)) map.set(from, to);
+    }
   }
-  return true;
+  return map;
+})();
+var QUOTE_FOLD_CHAR = /[「」『』“”„‟＂«»〝〞‘’‚‛'"]/;
+var DASH_FOLD_CHAR = /[-–—―─━−－‐‑‒]/;
+var TILDE_FOLD_CHAR = /[~～〜]/;
+var DOT_MID_CHAR = /[・·•‧･]/;
+var COMBINING_AFTER = /^[\u0300-\u036f\uff9e\uff9f\u200c\u200d]/;
+var ASCII_ALNUM = /^[a-z0-9]$/;
+function normalizeWithMap(raw2) {
+  const s = String(raw2 ?? "");
+  const chars = [];
+  const origIdx = [];
+  let pendingSpace = -1;
+  for (let i = 0; i < s.length; ) {
+    const cp = s.codePointAt(i);
+    const step2 = cp > 65535 ? 2 : 1;
+    const ch = s.slice(i, i + step2);
+    if (/\s/.test(ch)) {
+      if (chars.length > 0 && pendingSpace < 0) pendingSpace = i;
+    } else {
+      if (pendingSpace >= 0) {
+        chars.push(" ");
+        origIdx.push(pendingSpace);
+        pendingSpace = -1;
+      }
+      const low = ch.toLowerCase();
+      for (let j = 0; j < low.length; j++) {
+        chars.push(low[j]);
+        origIdx.push(i);
+      }
+    }
+    i += step2;
+  }
+  return { text: chars.join(""), origIdx };
+}
+function foldQuoteWithMap(raw2) {
+  const s = String(raw2 ?? "");
+  const rawChars = [];
+  const rawIdx = [];
+  for (let i = 0; i < s.length; ) {
+    const start2 = i;
+    const cp = s.codePointAt(i);
+    i += cp > 65535 ? 2 : 1;
+    while (i < s.length && COMBINING_AFTER.test(s[i])) i++;
+    const norm3 = s.slice(start2, i).normalize("NFKC").toLowerCase();
+    for (let j = 0; j < norm3.length; ) {
+      const ncp = norm3.codePointAt(j);
+      const nstep = ncp > 65535 ? 2 : 1;
+      const ch = norm3.slice(j, j + nstep);
+      j += nstep;
+      if (/\s/.test(ch)) {
+        rawChars.push(" ");
+        rawIdx.push(start2);
+      } else if (ch === "\u22EF") {
+        rawChars.push(".", ".", ".");
+        rawIdx.push(start2, start2, start2);
+      } else if (QUOTE_FOLD_CHAR.test(ch)) {
+        rawChars.push('"');
+        rawIdx.push(start2);
+      } else if (ch === "\u3002") {
+        rawChars.push(".");
+        rawIdx.push(start2);
+      } else if (ch === "\u3001" || ch === "\uFF0C") {
+        rawChars.push(",");
+        rawIdx.push(start2);
+      } else if (DOT_MID_CHAR.test(ch)) {
+        rawChars.push("\xB7");
+        rawIdx.push(start2);
+      } else if (DASH_FOLD_CHAR.test(ch)) {
+        rawChars.push("-");
+        rawIdx.push(start2);
+      } else if (TILDE_FOLD_CHAR.test(ch)) {
+        rawChars.push("~");
+        rawIdx.push(start2);
+      } else if (ch === "\u3010" || ch === "\u3016" || ch === "\u3014") {
+        rawChars.push("[");
+        rawIdx.push(start2);
+      } else if (ch === "\u3011" || ch === "\u3017" || ch === "\u3015") {
+        rawChars.push("]");
+        rawIdx.push(start2);
+      } else if (ch === "\u300A" || ch === "\u3008") {
+        rawChars.push("<");
+        rawIdx.push(start2);
+      } else if (ch === "\u300B" || ch === "\u3009") {
+        rawChars.push(">");
+        rawIdx.push(start2);
+      } else {
+        const mapped = ORTHO_MAP.get(ch) ?? ch;
+        for (let u = 0; u < mapped.length; u++) {
+          rawChars.push(mapped[u]);
+          rawIdx.push(start2);
+        }
+      }
+    }
+  }
+  const collapsedChars = [];
+  const collapsedIdx = [];
+  for (let i = 0; i < rawChars.length; ) {
+    const ch = rawChars[i];
+    if (ch === "-") {
+      const startIdx = rawIdx[i];
+      while (i < rawChars.length && rawChars[i] === "-") i++;
+      collapsedChars.push("-");
+      collapsedIdx.push(startIdx);
+    } else if (ch === ".") {
+      const startIdx = rawIdx[i];
+      let count2 = 0;
+      while (i + count2 < rawChars.length && rawChars[i + count2] === ".") count2++;
+      if (count2 >= 3) {
+        collapsedChars.push(".", ".", ".");
+        collapsedIdx.push(startIdx, startIdx, startIdx);
+      } else {
+        for (let k = 0; k < count2; k++) {
+          collapsedChars.push(".");
+          collapsedIdx.push(rawIdx[i + k]);
+        }
+      }
+      i += count2;
+    } else {
+      collapsedChars.push(ch);
+      collapsedIdx.push(rawIdx[i]);
+      i++;
+    }
+  }
+  const outChars = [];
+  const outIdx = [];
+  for (let i = 0; i < collapsedChars.length; ) {
+    if (collapsedChars[i] === " ") {
+      const spaceIdx = collapsedIdx[i];
+      while (i < collapsedChars.length && collapsedChars[i] === " ") i++;
+      const prev = outChars.length > 0 ? outChars[outChars.length - 1] : "";
+      const next = i < collapsedChars.length ? collapsedChars[i] : "";
+      if (ASCII_ALNUM.test(prev) && ASCII_ALNUM.test(next)) {
+        outChars.push(" ");
+        outIdx.push(spaceIdx);
+      }
+    } else {
+      outChars.push(collapsedChars[i]);
+      outIdx.push(collapsedIdx[i]);
+      i++;
+    }
+  }
+  return { folded: outChars.join(""), origIdx: outIdx };
+}
+function foldQuoteText(text2) {
+  return foldQuoteWithMap(text2).folded;
+}
+var substanceCount = (s) => s.replace(/["\s]/g, "").length;
+function quoteIndexInText(quote2, text2, opts) {
+  const allowEllipsis = opts?.allowEllipsis !== false;
+  const q = normalizeText(quote2).toLowerCase();
+  if (q.length < 2) return -1;
+  const t1 = normalizeWithMap(text2);
+  const direct1 = t1.text.indexOf(q);
+  if (direct1 >= 0) return t1.origIdx[direct1] ?? 0;
+  if (allowEllipsis) {
+    const parts2 = q.split(/\s*(?:[…⋯]+|\.{3,}|。{3,})\s*/).filter(Boolean);
+    if (parts2.length >= 2 && parts2.every((p) => p.length >= 2)) {
+      let at = 0, first = -1, ok = true;
+      for (const p of parts2) {
+        const i = t1.text.indexOf(p, at);
+        if (i < 0) {
+          ok = false;
+          break;
+        }
+        if (first < 0) first = i;
+        at = i + p.length;
+      }
+      if (ok && first >= 0) return t1.origIdx[first] ?? 0;
+    }
+  }
+  const fq = foldQuoteText(quote2);
+  if (substanceCount(fq) < 2) return -1;
+  const t2 = foldQuoteWithMap(text2);
+  const direct2 = t2.folded.indexOf(fq);
+  if (direct2 >= 0) return t2.origIdx[direct2] ?? 0;
+  if (allowEllipsis) {
+    const parts2 = fq.split(/\s*\.\.\.\s*/).filter(Boolean);
+    if (parts2.length >= 2 && parts2.every((p) => substanceCount(p) >= 2)) {
+      let at = 0, first = -1, ok = true;
+      for (const p of parts2) {
+        const i = t2.folded.indexOf(p, at);
+        if (i < 0) {
+          ok = false;
+          break;
+        }
+        if (first < 0) first = i;
+        at = i + p.length;
+      }
+      if (ok && first >= 0) return t2.origIdx[first] ?? 0;
+    }
+  }
+  return -1;
+}
+function quoteInText(quote2, text2, opts) {
+  return quoteIndexInText(quote2, text2, opts) >= 0;
 }
 function uniq(arr) {
   return [...new Set(arr)];
@@ -1350,6 +1591,33 @@ function sideLineCues(lines2, states2, scene, opts = {}) {
   const playerText = fold(scene.player || "");
   const sceneText = fold([scene.player || "", scene.recent || "", ...scene.names || [], ...scene.places || []].join(" "));
   const excluded = new Set([...scene.excludeTitles || []].map(fold));
+  const blockedIds = /* @__PURE__ */ new Set([...scene.blockedIds || [], ...opts.blockedIds || []]);
+  const blockedTopicTerms = [];
+  for (const raw2 of [...scene.blockedTopics || [], ...opts.blockedTopics || []]) {
+    const s = String(raw2 || "").trim();
+    if (!s) continue;
+    if (s.startsWith("side:")) {
+      blockedIds.add(s.slice(5));
+      continue;
+    }
+    if (s.startsWith("event:") || s.startsWith("arc:") || s.startsWith("faction:") || s.startsWith("contact:") || s.startsWith("topic:job:")) continue;
+    blockedIds.add(s);
+    const cleaned = fold(s.startsWith("topic:") ? s.slice(6).replace(/-/g, " ") : s);
+    if (cleaned.length >= 2) blockedTopicTerms.push(cleaned);
+  }
+  const isTopicBlocked = (line2, objective) => {
+    if (blockedIds.has(line2.id)) return true;
+    if (!blockedTopicTerms.length) return false;
+    const fTitle = fold(line2.title);
+    const fObj = fold(objective.title);
+    const hay = fold([line2.title, line2.summary || "", objective.title].join(" "));
+    for (const term of blockedTopicTerms) {
+      if (fTitle === term || fObj === term) return true;
+      if (term.length >= 2 && (fTitle.includes(term) || term.includes(fTitle) && fTitle.length >= 3)) return true;
+      if (hasTopicOverlap(term, hay)) return true;
+    }
+    return false;
+  };
   const ranked2 = [];
   for (let index = 0; index < lines2.length; index++) {
     const line2 = lines2[index];
@@ -1358,6 +1626,7 @@ function sideLineCues(lines2, states2, scene, opts = {}) {
     const objective = st.next;
     if (!objective) continue;
     if (excluded.has(fold(line2.title)) || excluded.has(fold(objective.title))) continue;
+    if (isTopicBlocked(line2, objective)) continue;
     const tr2 = line2.triggers;
     if (tr2?.gate && scene.evalGate && !scene.evalGate(tr2.gate)) continue;
     let score = 0;
@@ -33891,7 +34160,7 @@ function stateHash(s) {
     c: s.clock,
     x: [...s.declines.keys()].sort(),
     // narrative integration: decisions and contacts change what later replies may do
-    ...s.engagements.length ? { e: s.engagements.map((g) => `${g.scopeKind}:${g.scopeRef}:${g.stance}`) } : {},
+    ...s.engagements.length ? { e: s.engagements.map((g) => `${g.scopeKind}:${g.scopeRef}:${g.stance}${g.strong ? ":strong" : ""}${g.bindingReason ? `:${g.bindingReason}` : ""}`) } : {},
     ...s.contacts.length ? { k: s.contacts.length } : {},
     // time frames: the frame the scene is in changes what the next replies are told
     ...s.sceneFrame ? { f: s.sceneFrame.frameId } : {},
@@ -35334,7 +35603,60 @@ Also [OOC \u2026], \u3010OOC\uFF1A\u2026\u3011, or a line starting with "OOC:".
   mainWarnHow: { zh: "\u60F3\u7528\u9A8C\u8BC1\u8FC7\u7684\u7248\u672C\uFF1A\u5148\u5728\u300C\u6269\u5C55 \u2192 \u7BA1\u7406\u6269\u5C55\u300D\u91CC\u5220\u6389\u73B0\u5728\u8FD9\u4E2A\u4E16\u754C\u7EC7\u673A\uFF0C\u518D\u5728\u300C\u5B89\u88C5\u6269\u5C55\u300D\u91CC\u586B\u540C\u6837\u7684\u4ED3\u5E93\u5730\u5740\uFF0C\u5206\u652F\u4E00\u680F\u586B <b>release</b>\uFF08\u4EE5\u540E\u7167\u5E38\u70B9\u300C\u66F4\u65B0\u300D\u5373\u53EF\uFF09\uFF1B\u6216\u586B\u4ED3\u5E93 Tags \u91CC\u7684\u4E00\u4E2A\u7248\u672C\u53F7\uFF08\u5F62\u5982 <b>v1.54.2</b>\uFF1B\u7248\u672C\u53F7\u5B89\u88C5\u4E0D\u80FD\u7528\u300C\u66F4\u65B0\u300D\uFF0C\u5347\u7EA7\u8981\u5220\u6389\u91CD\u88C5\uFF09\u3002\u4F60\u7684\u6218\u5F79\u6570\u636E\u5728\u804A\u5929\u6587\u4EF6\u91CC\uFF0C\u91CD\u88C5\u4E0D\u4F1A\u4E22\u3002", en: "For a verified version: delete this \u4E16\u754C\u7EC7\u673A in Extensions \u2192 Manage extensions, then Install extension with the same repository address and <b>release</b> as the branch (updates work as usual), or a version from the Tags of the repository (like <b>v1.54.2</b>; a version cannot be updated: reinstall to upgrade). Your campaigns live in your chat files; reinstalling keeps them." },
   mainWarnOnce: { zh: "\u6BCF\u6B21\u66F4\u65B0\u5230 main \u7684\u65B0\u63D0\u4EA4\u65F6\u63D0\u9192\u4E00\u6B21\u3002", en: "Shown once for each new commit of main you update to." },
   mainWarnOk: { zh: "\u77E5\u9053\u4E86", en: "Got it" },
-  gmConflictShort: { zh: "GM \u89D2\u8272\u5361\u91CC\u6709\u65E7\u7684\u201C\u5386\u53F2\u770B\u4E16\u754C\u4E66\u201D\u89C4\u5219\u3002", en: 'The GM card has an old "history comes from lore" rule.' }
+  gmConflictShort: { zh: "GM \u89D2\u8272\u5361\u91CC\u6709\u65E7\u7684\u201C\u5386\u53F2\u770B\u4E16\u754C\u4E66\u201D\u89C4\u5219\u3002", en: 'The GM card has an old "history comes from lore" rule.' },
+  // M17: 3-tier director pacing
+  pacingTitle: { zh: "\u53D9\u4E8B\u63A8\u8FDB\u8282\u594F", en: "Director pacing" },
+  pacingCurrent: { zh: "\u672C\u5C40\u53D9\u4E8B\u8282\u594F", en: "This chat pacing" },
+  pacingDefault: { zh: "\u65B0\u5C40\u9ED8\u8BA4\u53D9\u4E8B\u8282\u594F", en: "Default pacing (new chats)" },
+  pacingDefaultShort: { zh: "\u65B0\u5EFA\u6216\u672A\u5355\u72EC\u8BBE\u7F6E\u7684\u5BF9\u8BDD\u9ED8\u8BA4\u4F7F\u7528\u7684\u8282\u594F\u3002", en: "Default director rhythm for new chats." },
+  pacingTip: { zh: "\u63A7\u5236\u6BCF\u8F6E\u63A8\u8FDB\u7684\u8DE8\u5EA6\u4E0E\u955C\u5934\u7C92\u5EA6\uFF1B\u53EA\u653E\u884C\u65E0\u540E\u679C\u7684\u65E5\u5E38\u60EF\u6027\uFF0C\u91CD\u5927\u51B3\u5B9A\u3001\u91CD\u8981\u7269\u54C1\u3001\u79D8\u5BC6\u3001\u80FD\u529B\u4E0E\u6218\u6597\u59CB\u7EC8\u7559\u7ED9\u4F60\u4EB2\u81EA\u51B3\u5B9A\u3002", en: "Controls scene advancement granularity; only consequence-free routine inertia flows forward while decisions, key items, secrets, abilities and combat always remain yours." },
+  pacingRedline: { zh: "\u7EFF\u706F\uFF08\u65E5\u5E38\u60EF\u6027\u4E0D\u5361\u987F\uFF09\uFF1A\u5403\u5B8C\u996D\u3001\u4ED8\u96F6\u94B1\u3001\u6536\u8D77\u7269\u54C1\u3001\u63A8\u95E8\u4E0E\u987A\u8DEF\u540C\u884C\u7B49\u65E0\u540E\u679C\u65E5\u5E38\u3002\u7EA2\u7EBF\uFF08\u5FC5\u505C\u7ED9\u73A9\u5BB6\uFF09\uFF1A\u63A5\u4EFB\u52A1/\u62D2\u9080/\u7ACB\u7EA6\u3001\u5173\u7CFB\u8F6C\u6298\u3001\u91CD\u8981\u7269\u54C1/\u5927\u989D\u8D44\u91D1\u3001\u79D8\u5BC6\u3001\u80FD\u529B/\u6218\u6597\u4E0E\u63D2\u624B\u4ED6\u4EBA\u5927\u4E8B\u3002", en: "Routine inertia (flows smoothly): finishing a meal, small change, packing up, stepping through a door, casual transit. Player redline (always stops for you): commitments, relationship turns, key items/notable money, secrets, abilities/combat, and interventions." },
+  pacingBadgeRecommended: { zh: "\u63A8\u8350", en: "Recommended" },
+  pacing_slow: { zh: "\u7EC6\u817B\u6162\u955C", en: "Slow beat" },
+  pacing_episodic: { zh: "\u5267\u96C6\u8282\u594F\uFF08\u63A8\u8350\uFF09", en: "Episodic (recommended)" },
+  pacing_chapter: { zh: "\u7AE0\u8282\u63A8\u8FDB", en: "Chapter montage" },
+  pacingShort_slow: { zh: "\u6162\u955C", en: "Slow" },
+  pacingShort_episodic: { zh: "\u5267\u96C6", en: "Episodic" },
+  pacingShort_chapter: { zh: "\u7AE0\u8282", en: "Chapter" },
+  pacingDesc_slow: { zh: "\u9010\u62CD\u7EC6\u5199\u52A8\u4F5C\u4E0E\u5BF9\u767D\uFF0C\u4FDD\u7559\u65E5\u5E38\u505C\u987F\uFF0C\u4E0D\u64C5\u81EA\u5FEB\u8FDB\u79FB\u52A8\u6216\u7B49\u5F85\u3002", en: "Stay inside the immediate beat with detailed action and dialogue; no fast-forwarding transit or waiting." },
+  pacingDesc_episodic: { zh: "\u81EA\u7136\u8D70\u5B8C\u65E0\u540E\u679C\u65E5\u5E38\u60EF\u6027\uFF0C\u6BCF\u8F6E\u843D\u5728\u5B8C\u6574\u620F\u5267\u8282\u62CD\u6216\u771F\u5B9E\u9009\u62E9\u70B9\u3002", en: "Carry routine inertia cleanly so each reply lands on a complete dramatic beat or genuine choice." },
+  pacingDesc_chapter: { zh: "\u7528\u7D27\u51D1\u8499\u592A\u5947\u538B\u7F29\u5E73\u6DE1\u8FC7\u573A\u4E0E\u901A\u52E4\uFF0C\u66F4\u5FEB\u63A8\u8FDB\u81F3\u5173\u952E\u5267\u60C5\u5206\u53C9\u3002", en: "Compress uneventful stretches via anchored montage to reach key plot beats faster." },
+  pacingSwitched: { zh: "\u5DF2\u5207\u6362\u4E3A\u300C{tier}\u300D\xB7 \u4E0B\u6B21\u751F\u6210\u751F\u6548", en: 'Pacing set to "{tier}" \xB7 applies on next reply' },
+  pacingDefaultSwitched: { zh: "\u9ED8\u8BA4\u53D9\u4E8B\u8282\u594F\u5DF2\u8BBE\u4E3A\u300C{tier}\u300D", en: 'Default pacing set to "{tier}"' },
+  // M17: Topic-level anti-pestering & binding blocks
+  niSecBlocked: { zh: "\u5DF2\u5C4F\u853D\u8BDD\u9898\uFF08\u5F3A\u5236\u751F\u6548\uFF09", en: "Blocked topics (binding)" },
+  niSecDeferred: { zh: "\u6682\u7F13\u7684\u7EA6\u5B9A", en: "Deferred commitments" },
+  niSecOther: { zh: "\u5DF2\u91CD\u65B0\u5F00\u653E / \u4E00\u822C\u5A49\u62D2", en: "Reopened / soft wishes" },
+  niTopicBlockedBadge: { zh: "\u5DF2\u5C4F\u853D\u8BDD\u9898", en: "Blocked topic" },
+  niTopicCoverage: { zh: "\u540C\u8BDD\u9898\u8DE8\u4EBA/\u8DE8\u6E20\u9053\u5747\u5DF2\u62E6\u622A\uFF08\u5E38\u89C4\u5BD2\u6684\u4E0E\u5FC5\u7136\u56E0\u679C\u4E0D\u53D7\u5F71\u54CD\uFF09", en: "Blocked across messengers and channels (ordinary greetings and inevitable causes remain unaffected)" },
+  niReason_strong_dismissal: { zh: "\u5F3A\u786C\u56DE\u7EDD", en: "Strong dismissal" },
+  niReason_repeat_rejection: { zh: "\u4E8C\u6B21\u62D2\u7EDD\u81EA\u52A8\u5347\u7EA7", en: "Repeat rejection" },
+  niReason_ooc_suppress: { zh: "OOC \u505C\u6B62", en: "OOC stop" },
+  niReason_ui_strong: { zh: "\u624B\u52A8\u5F3A\u5236", en: "Manual block" },
+  niReason_manual_strong: { zh: "\u624B\u52A8\u5F3A\u5236", en: "Manual block" },
+  niRejectCount: { zh: "\u5DF2\u62D2 {n} \u6B21", en: "{n} rejections" },
+  niLinkedEntities: { zh: "\u5173\u8054\u5BF9\u8C61\uFF1A", en: "Linked: " },
+  niLinkedEventsCount: { zh: "\u8986\u76D6 {n} \u4E2A\u5173\u8054\u4E8B\u4EF6", en: "Covers {n} linked event(s)" },
+  niLinkedEventsTitles: { zh: "\u5173\u8054\u4E8B\u4EF6\uFF1A", en: "Linked events: " },
+  niUntil: { zh: "\u6682\u7F13\u81F3 {t}", en: "Until {t}" },
+  niUnblockTopic: { zh: "\u89E3\u9664\u5C4F\u853D / \u5141\u8BB8\u91CD\u63D0", en: "Unblock / Allow again" },
+  niUnblockContact: { zh: "\u89E3\u9664\u8BDD\u9898\u5C4F\u853D", en: "Unblock topic" },
+  niDowngradeWish: { zh: "\u964D\u4E3A\u5EFA\u8BAE", en: "Downgrade to wish" },
+  niTopicUnblockedToast: { zh: "\u5DF2\u89E3\u9664\u8BDD\u9898\u5C4F\u853D\uFF0C\u540E\u7EED\u5141\u8BB8\u91CD\u65B0\u63D0\u8D77", en: "Topic unblocked; it may be brought up again" },
+  niTopicDowngradedToast: { zh: "\u5DF2\u964D\u4E3A\u4E00\u822C\u5EFA\u8BAE\uFF0C\u4E0D\u518D\u5F3A\u5236\u9000\u56DE\u56DE\u590D", en: "Downgraded to a soft wish" },
+  ciJumpBlocked: { zh: "\u5F53\u524D\u6709 {n} \u4E2A\u8BDD\u9898\u5DF2\u5F3A\u5236\u5C4F\u853D", en: "{n} topic(s) currently blocked" },
+  ciJumpBlockedBtn: { zh: "\u67E5\u770B / \u89E3\u9664", en: "Manage" },
+  niBlockCountHub: { zh: "\u5DF2\u5C4F\u853D {n} \u4E2A\u8BDD\u9898 \xB7 \u7BA1\u7406", en: "{n} blocked topic(s) \xB7 Manage" },
+  // M17: 0-cost deterministic auto-docking
+  dockTitle: { zh: "\u23E9 \u63A8\u8FDB\u5230\u4E0B\u4E00\u4EF6\u6709\u4E8B\u53D1\u751F", en: "\u23E9 Advance to next event" },
+  dockQuickBtn: { zh: "\u23E9 \u4E0B\u4E00\u4E8B\u4EF6", en: "\u23E9 Next event" },
+  dockPick: { zh: "\u9009\u7528\u6B64\u65F6\u523B", en: "Use this time" },
+  dockFill: { zh: "\u23E9 \u4E00\u952E\u586B\u5165\u56DE\u590D\u6846", en: "\u23E9 Fill reply box" },
+  dockAlternatives: { zh: "\u5176\u4ED6\u53EF\u9009\u505C\u9760\u70B9", en: "Other dock points" },
+  dockKind_commitment: { zh: "\u7EA6\u5B9A\u5230\u671F", en: "Commitment" },
+  dockKind_sideline: { zh: "\u652F\u7EBF\u622A\u6B62", en: "Side line" },
+  dockKind_world_beat: { zh: "\u5267\u60C5\u8282\u70B9", en: "Story beat" },
+  dockKind_segment: { zh: "\u81EA\u7136\u65F6\u6BB5", en: "Day segment" }
 };
 function t(key2) {
   const e = D[key2];
@@ -37451,7 +37773,7 @@ function projectPlayerIdentity(index, c) {
 
 // src/core/runtime/types.ts
 var STORAGE_VERSION = 1;
-var ENGINE_RELEASE = "1.96.0";
+var ENGINE_RELEASE = "1.97.0";
 
 // src/core/runtime/lore.ts
 var norm = (s) => s.normalize("NFKC").trim().toLowerCase();
@@ -38221,9 +38543,336 @@ function playerContextHash(index, profile3, persona) {
 var scopeKey = (kind, ref) => `${kind}:${ref}`;
 var NEGATIVE = /* @__PURE__ */ new Set(["declined", "deferred", "ooc_suppress"]);
 var POSITIVE = /* @__PURE__ */ new Set(["accepted", "joined", "reopened"]);
-var isBinding = (e) => e.stance === "ooc_suppress" || NEGATIVE.has(e.stance) && !!e.strong;
-function engagementView(state3, pack2) {
+var isBinding = (e) => e.stance === "ooc_suppress" || NEGATIVE.has(e.stance) && !!e.strong || (NEGATIVE.has(e.stance) || e.stance === "refused") && !!e.bindingReason && e.strong !== false;
+var STRONG_DISMISSAL_ZH_JP_RE = /(?:没|沒)(?:什么|什麼|啥)?(?:兴趣|興趣)|不感(?:兴趣|興趣)|毫无(?:兴趣|興趣)|毫無興趣|(?:没|沒)(?:兴致|興致)|(?:与|與|跟)我(?:无关|無關)|(?:关|關)我(?:什么|什麼|屁)事|(?:懒|懶)得(?:理|管)|(?:别|別|不要)再(?:打扰|打擾|烦|煩|提|问|問|(?:来|來)?找|联系|聯繫|纠缠|糾纏|拉我|扯上我)|少(?:来|來)(?:烦|煩|找)我|(?:离|離)我(?:远|遠)(?:点|點)|恕不奉陪|免(?:谈|談)|想都(?:别|別)想|(?:门|門)都(?:没|沒)有|(?:绝对|絕對|绝|絕)不去|(?:绝对|絕對|绝|絕)不(?:参与|參與|掺和|摻和|会去|會去|接手|干|幹)|死也不去|打死也不|拉黑|彻底(?:没戏|沒戲)|休想(?:让|讓)我|(?:興味|兴味)(?:が?ない|ありません|ゼロ)|(?:関係|关系)(?:が?ない|ありません)|二度と.{0,8}(?:誘うな|诱うな|来るな|連絡するな|连络するな|関わるな|关わるな|話しかけるな|闻くな|聞くな|頼むな|赖むな)|(?:もう|これ以上).{0,6}(?:誘わないで|連絡しないで|関わらないで|放っておいて|構わないで)|お断り|放っておいて|ほっといて|(?:絶対|绝对)に?(?:嫌だ|やだ|行かない|断る|無理|ムリ)|(?:関わ|かかわ)りたくない|(?:迷惑|めいわく)だ/i;
+var STRONG_DISMISSAL_EN_RE = /\b(?:not interested|zero interest|no interest|none of my business|not my business|leave me alone|stop bothering me|stop asking(?: me)?|don't bother me|do not bother me|don't bring .{0,30}up again|do not bring .{0,30}up again|never ask .{0,20}again|never bring .{0,25}up again|drop it(?: for good| permanently)?|hard no|count me out|out of the question|i want nothing to do with|nothing to do with (?:this|that|it|them)|stay out of my hair|go away and don't come back)\b/i;
+function isStrongDismissal(quote2) {
+  const raw2 = String(quote2 || "").trim();
+  if (raw2.length < 2) return false;
+  const compact = raw2.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+  const folded = foldQuoteText(raw2);
+  if (STRONG_DISMISSAL_ZH_JP_RE.test(compact) || STRONG_DISMISSAL_ZH_JP_RE.test(folded)) return true;
+  const enNorm = raw2.normalize("NFKC").toLowerCase().replace(/[’‘`]/g, "'").replace(/\s+/g, " ").trim();
+  return STRONG_DISMISSAL_EN_RE.test(enNorm);
+}
+var TOPIC_FILLER_ZH_RE = /(?:关于|有关|这个|那个|一件|一次|相关|任务|委托|剧情|事件|支线|故事|事务|事情|问题|请求|邀请|的事)|[的了着]/g;
+var TOPIC_FILLER_EN_RE = /\b(?:the|a|an|of|about|for|to|in|on|quest|task|mission|storyline|request|invitation|matter|business|side|line)\b/g;
+var TOPIC_STOP_2 = /* @__PURE__ */ new Set([
+  "\u6211\u4EEC",
+  "\u4F60\u4EEC",
+  "\u4ED6\u4EEC",
+  "\u5979\u4EEC",
+  "\u8FD9\u4E2A",
+  "\u90A3\u4E2A",
+  "\u7EE7\u7EED",
+  "\u4E00\u8D77",
+  "\u51C6\u5907",
+  "\u5DF2\u7ECF",
+  "\u4E00\u4E2A",
+  "\u8FD9\u91CC",
+  "\u90A3\u8FB9",
+  "\u6CA1\u6709",
+  "\u4EC0\u4E48",
+  "\u65F6\u5019",
+  "\u56E0\u4E3A",
+  "\u6240\u4EE5",
+  "\u53EF\u4EE5",
+  "\u4F46\u662F",
+  "\u7136\u540E",
+  "\u4E4B\u540E",
+  "\u4E4B\u524D",
+  "\u81EA\u5DF1",
+  "\u73B0\u5728",
+  "\u4ECA\u5929",
+  "\u660E\u5929",
+  "\u7A81\u7136",
+  "\u76F4\u63A5",
+  "\u5F00\u59CB",
+  "\u7ED3\u675F",
+  "\u89C9\u5F97",
+  "\u77E5\u9053",
+  "\u770B\u5230",
+  "\u542C\u5230",
+  "\u53D1\u73B0",
+  "\u5173\u4E8E",
+  "\u6709\u5173",
+  "\u76F8\u5173",
+  "\u4E8B\u60C5",
+  "\u95EE\u9898",
+  "\u4EFB\u52A1",
+  "\u59D4\u6258",
+  "\u5267\u60C5",
+  "\u4E8B\u4EF6",
+  "\u652F\u7EBF",
+  "\u6545\u4E8B",
+  "\u4E8B\u52A1",
+  "\u8BF7\u6C42",
+  "\u9080\u8BF7"
+]);
+var TOPIC_STOP_EN = /* @__PURE__ */ new Set([
+  "the",
+  "and",
+  "for",
+  "with",
+  "from",
+  "that",
+  "this",
+  "about",
+  "into",
+  "over",
+  "some",
+  "more",
+  "very",
+  "quest",
+  "task",
+  "mission",
+  "storyline",
+  "request",
+  "invitation",
+  "matter",
+  "business",
+  "event",
+  "story"
+]);
+function foldNormCompact(s) {
+  return foldQuoteText(s).replace(/[\s\p{P}\p{S}]+/gu, "");
+}
+function topicSlug(raw2) {
+  const base2 = foldQuoteText(raw2).replace(/[\p{P}\p{S}]+/gu, " ").replace(/\s+/g, " ").trim();
+  const stripped = base2.replace(TOPIC_FILLER_ZH_RE, " ").replace(TOPIC_FILLER_EN_RE, " ").replace(/\s+/g, " ").trim();
+  const chosen = stripped.replace(/\s+/g, "").length >= 2 ? stripped : base2;
+  const s = chosen.replace(/[^a-z0-9\u3400-\u9fff\u3040-\u30ff]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
+  return s || slug(raw2);
+}
+function topicTokens(raw2) {
+  const out = /* @__PURE__ */ new Set();
+  const cleaned = foldQuoteText(raw2).replace(/[\p{P}\p{S}]+/gu, " ").replace(TOPIC_FILLER_ZH_RE, " ").replace(/\s+/g, " ").trim();
+  const hanRuns = cleaned.match(/[\p{Script=Han}]{2,}/gu) || [];
+  for (const run2 of hanRuns) {
+    for (let i = 0; i + 2 <= run2.length; i++) {
+      const bi = run2.slice(i, i + 2);
+      if (!TOPIC_STOP_2.has(bi)) out.add(bi);
+    }
+  }
+  const kanaRuns = cleaned.match(/[\p{Script=Katakana}\p{Script=Hiragana}]{3,}/gu) || [];
+  for (const k of kanaRuns) out.add(k);
+  const words4 = cleaned.match(/[a-z0-9]{3,}/g) || [];
+  for (const w of words4) if (!TOPIC_STOP_EN.has(w)) out.add(w);
+  return out;
+}
+function tokenOverlapCount(a, b) {
+  let n = 0;
+  for (const t2 of a) if (b.has(t2)) n++;
+  return n;
+}
+function matchScopeLocal(pack2, contacts, label4) {
+  const want = foldNormCompact(label4);
+  if (want.length < 2) return null;
+  const tail = (title3) => title3.split(/[：:]/).slice(-1)[0];
+  const fits = (title3) => {
+    const f = foldNormCompact(title3);
+    const ft = foldNormCompact(tail(title3));
+    return f === want || ft === want;
+  };
+  const hits = [];
+  for (const e of pack2.events.values()) if (fits(e.title)) hits.push({ scopeKind: "event", scopeRef: e.id, label: e.title });
+  for (const a of pack2.pack.arcs) if (fits(a.title)) hits.push({ scopeKind: "arc", scopeRef: a.id, label: a.title });
+  if (hits.length === 1) return hits[0];
+  if (hits.length) return null;
+  const earlier = uniq(
+    contacts.filter((c) => c.scopeKind !== "storyline" && fits(c.scopeLabel)).map((c) => `${c.scopeKind}\0${c.scopeRef}\0${c.scopeLabel}`)
+  );
+  if (earlier.length !== 1) return null;
+  const [scopeKind, scopeRef, l] = earlier[0].split("\0");
+  return { scopeKind, scopeRef, label: l };
+}
+function matchSideLineLocal(sideLines, ref, label4) {
+  if (!sideLines?.length) return null;
+  const byId = sideLines.find((l) => l.id === ref || `side:${l.id}` === ref);
+  if (byId) return byId;
+  const want = foldNormCompact(label4);
+  if (want.length < 2) return null;
+  const exact = sideLines.filter((l) => foldNormCompact(l.title) === want || l.objectives.some((o) => foldNormCompact(o.title) === want));
+  if (exact.length === 1) return exact[0];
+  if (exact.length > 1) return null;
+  const wantTokens = topicTokens(label4);
+  if (wantTokens.size < 2) return null;
+  const overlap2 = sideLines.filter((l) => tokenOverlapCount(wantTokens, topicTokens(l.title)) >= 2);
+  return overlap2.length === 1 ? overlap2[0] : null;
+}
+function resolveTopicKey(input2, pack2, contacts, opts = {}, _depth = 0) {
+  const baseEvents = [...input2.linkedEvents || []];
+  const baseEntities = [...input2.linkedEntities || []];
+  const baseSideLines = [...input2.linkedSideLines || []];
+  if (input2.topicKey && _depth === 0) {
+    const derived = resolveTopicKey(
+      { scopeKind: input2.scopeKind, scopeRef: input2.scopeRef, scopeLabel: input2.scopeLabel },
+      pack2,
+      contacts,
+      opts,
+      1
+    );
+    return {
+      topicKey: input2.topicKey,
+      topicLabel: input2.topicLabel || derived.topicLabel || input2.scopeLabel || input2.topicKey,
+      linkedEvents: uniq([...baseEvents, ...derived.linkedEvents]),
+      linkedEntities: uniq([...baseEntities, ...derived.linkedEntities]),
+      linkedSideLines: uniq([...baseSideLines, ...derived.linkedSideLines])
+    };
+  }
+  const label4 = (input2.scopeLabel || "").trim();
+  const ref = String(input2.scopeRef || "").trim();
+  if (input2.scopeKind === "contact") {
+    const c = contacts.find((x) => x.recordId === ref);
+    if (!c) {
+      return {
+        topicKey: scopeKey("contact", ref),
+        topicLabel: input2.topicLabel || label4 || ref,
+        linkedEvents: uniq(baseEvents),
+        linkedEntities: uniq(baseEntities),
+        linkedSideLines: uniq(baseSideLines)
+      };
+    }
+    const actors = uniq([...baseEntities, ...c.actors]);
+    if (c.sideJob) {
+      const jobText = (c.job || c.scopeLabel || label4 || c.recordId).trim();
+      return {
+        topicKey: `topic:job:${topicSlug(jobText)}`,
+        topicLabel: input2.topicLabel || jobText,
+        linkedEvents: uniq(baseEvents),
+        linkedEntities: actors,
+        linkedSideLines: uniq(baseSideLines)
+      };
+    }
+    if (c.scopeKind !== "contact" || c.scopeRef !== ref && _depth < 2) {
+      const inner = resolveTopicKey(
+        { scopeKind: c.scopeKind, scopeRef: c.scopeRef, scopeLabel: c.scopeLabel || label4 },
+        pack2,
+        contacts,
+        opts,
+        _depth + 1
+      );
+      return {
+        topicKey: inner.topicKey,
+        topicLabel: input2.topicLabel || inner.topicLabel || c.scopeLabel || label4,
+        linkedEvents: uniq([...baseEvents, ...inner.linkedEvents]),
+        linkedEntities: uniq([...actors, ...inner.linkedEntities]),
+        linkedSideLines: uniq([...baseSideLines, ...inner.linkedSideLines])
+      };
+    }
+    return {
+      topicKey: scopeKey("contact", ref),
+      topicLabel: input2.topicLabel || c.scopeLabel || label4 || ref,
+      linkedEvents: uniq(baseEvents),
+      linkedEntities: actors,
+      linkedSideLines: uniq(baseSideLines)
+    };
+  }
+  if (input2.scopeKind === "event") {
+    const ev = pack2.events.get(ref);
+    const evTitle = ev?.title || label4 || ref;
+    const matchedSide = matchSideLineLocal(opts.sideLines, ref, evTitle);
+    return {
+      topicKey: scopeKey("event", ref),
+      topicLabel: input2.topicLabel || evTitle,
+      linkedEvents: uniq([ref, ...baseEvents]),
+      linkedEntities: uniq([...baseEntities, ...ev?.entity_ids || []]),
+      linkedSideLines: uniq([...baseSideLines, ...matchedSide ? [matchedSide.id] : []])
+    };
+  }
+  if (input2.scopeKind === "arc") {
+    const arc = pack2.pack.arcs.find((a) => a.id === ref);
+    const arcEvents = [...pack2.events.values()].filter((e) => e.arc_id === ref);
+    return {
+      topicKey: scopeKey("arc", ref),
+      topicLabel: input2.topicLabel || arc?.title || label4 || ref,
+      linkedEvents: uniq([...arcEvents.map((e) => e.id), ...baseEvents]),
+      linkedEntities: uniq([...baseEntities, ...arcEvents.flatMap((e) => e.entity_ids)]).slice(0, 24),
+      linkedSideLines: uniq(baseSideLines)
+    };
+  }
+  if (input2.scopeKind === "faction") {
+    const name4 = opts.entityName?.(ref) || pack2.entities.get(ref)?.name || label4 || ref;
+    return {
+      topicKey: scopeKey("faction", ref),
+      topicLabel: input2.topicLabel || name4,
+      linkedEvents: uniq(baseEvents),
+      linkedEntities: uniq([ref, ...baseEntities]),
+      linkedSideLines: uniq(baseSideLines)
+    };
+  }
+  const rawLabel = label4 || ref;
+  const matched = matchScopeLocal(pack2, contacts, rawLabel);
+  if (matched && matched.scopeKind !== "storyline" && _depth < 2) {
+    const inner = resolveTopicKey(
+      { scopeKind: matched.scopeKind, scopeRef: matched.scopeRef, scopeLabel: matched.label },
+      pack2,
+      contacts,
+      opts,
+      _depth + 1
+    );
+    return {
+      topicKey: inner.topicKey,
+      topicLabel: input2.topicLabel || inner.topicLabel,
+      linkedEvents: uniq([...baseEvents, ...inner.linkedEvents]),
+      linkedEntities: uniq([...baseEntities, ...inner.linkedEntities]),
+      linkedSideLines: uniq([...baseSideLines, ...inner.linkedSideLines])
+    };
+  }
+  const side2 = matchSideLineLocal(opts.sideLines, ref, rawLabel);
+  if (side2) {
+    return {
+      topicKey: `side:${side2.id}`,
+      topicLabel: input2.topicLabel || side2.title,
+      linkedEvents: uniq(baseEvents),
+      linkedEntities: uniq(baseEntities),
+      linkedSideLines: uniq([side2.id, ...baseSideLines])
+    };
+  }
+  const slugged = topicSlug(rawLabel);
+  const defaultKey = `topic:${slugged}`;
+  if (opts.existingTopics?.size) {
+    if (opts.existingTopics.has(defaultKey)) {
+      const ex = opts.existingTopics.get(defaultKey);
+      return {
+        topicKey: ex.topicKey,
+        topicLabel: input2.topicLabel || ex.topicLabel || rawLabel,
+        linkedEvents: uniq(baseEvents),
+        linkedEntities: uniq(baseEntities),
+        linkedSideLines: uniq(baseSideLines)
+      };
+    }
+    const wantTokens = topicTokens(rawLabel);
+    if (wantTokens.size >= 2) {
+      const merges = [];
+      for (const ex of opts.existingTopics.values()) {
+        if (!ex.topicKey.startsWith("topic:") || ex.topicKey.startsWith("topic:job:")) continue;
+        if (tokenOverlapCount(wantTokens, topicTokens(ex.topicLabel)) >= 2) merges.push(ex);
+      }
+      if (merges.length === 1) {
+        return {
+          topicKey: merges[0].topicKey,
+          topicLabel: input2.topicLabel || merges[0].topicLabel,
+          linkedEvents: uniq(baseEvents),
+          linkedEntities: uniq(baseEntities),
+          linkedSideLines: uniq(baseSideLines)
+        };
+      }
+    }
+  }
+  return {
+    topicKey: defaultKey,
+    topicLabel: input2.topicLabel || rawLabel || slugged,
+    linkedEvents: uniq(baseEvents),
+    linkedEntities: uniq(baseEntities),
+    linkedSideLines: uniq(baseSideLines)
+  };
+}
+var TOPIC_BINDING_DIRECTIVE = "do not pull the player into this topic again via any messenger, channel, rumor, note, friend's plea, or contrived hook. Exemptions: ordinary greetings or unrelated interaction with involved people, inevitable causal consequences with an actual cause, and topics the player explicitly reopens themselves.";
+function engagementView(state3, pack2, opts = {}) {
   const scopes3 = /* @__PURE__ */ new Map();
+  const topics2 = /* @__PURE__ */ new Map();
+  const topicOfRecord = /* @__PURE__ */ new Map();
   const all = [...state3.engagements];
   for (const [eventId, recordId] of state3.declines) {
     if (all.some((e) => e.recordId === recordId)) continue;
@@ -38237,20 +38886,172 @@ function engagementView(state3, pack2) {
     s.history.push(e);
     if (e.stance !== "limited") s.current = e;
     scopes3.set(k, s);
+    const res = resolveTopicKey(e, pack2, state3.contacts, { sideLines: opts.sideLines, existingTopics: topics2 });
+    topicOfRecord.set(e.recordId, res.topicKey);
+    let t2 = topics2.get(res.topicKey);
+    if (!t2) {
+      t2 = {
+        topicKey: res.topicKey,
+        topicLabel: res.topicLabel,
+        binding: false,
+        bindingReason: null,
+        rejectionCount: 0,
+        current: null,
+        history: [],
+        linkedEvents: [...res.linkedEvents],
+        linkedEntities: [...res.linkedEntities],
+        linkedSideLines: [...res.linkedSideLines],
+        until: null,
+        sourceMessages: /* @__PURE__ */ new Set()
+      };
+      topics2.set(res.topicKey, t2);
+    } else {
+      t2.linkedEvents = uniq([...t2.linkedEvents, ...res.linkedEvents]);
+      t2.linkedEntities = uniq([...t2.linkedEntities, ...res.linkedEntities]);
+      t2.linkedSideLines = uniq([...t2.linkedSideLines, ...res.linkedSideLines]);
+      if (!t2.topicLabel && res.topicLabel) t2.topicLabel = res.topicLabel;
+    }
+    t2.history.push(e);
+    if (e.stance === "limited") continue;
+    const rec = state3.recordById.get(e.recordId);
+    const msgKey = e.source === "ui" ? `ui:${e.recordId}` : rec?.sourceRefs?.[0]?.messageId ? `msg:${rec.sourceRefs[0].messageId}` : rec?.commitId ? `commit:${rec.commitId}` : `rec:${e.recordId}`;
+    if (POSITIVE.has(e.stance)) {
+      t2.current = e;
+      t2.until = null;
+      t2.rejectionCount = 0;
+      t2.binding = false;
+      t2.bindingReason = null;
+      t2.sourceMessages.clear();
+      continue;
+    }
+    if (e.stance === "done") {
+      t2.current = e;
+      t2.until = null;
+      t2.binding = false;
+      t2.bindingReason = null;
+      continue;
+    }
+    if (e.stance === "answered") {
+      if (!t2.binding) t2.current = e;
+      continue;
+    }
+    if (e.stance === "ooc_suppress") {
+      t2.current = e;
+      t2.until = null;
+      t2.binding = true;
+      t2.bindingReason = "ooc_suppress";
+      if (!t2.sourceMessages.has(msgKey)) {
+        t2.sourceMessages.add(msgKey);
+        t2.rejectionCount += 1;
+      }
+      continue;
+    }
+    if (e.source === "ui" && e.strong === false && NEGATIVE.has(e.stance)) {
+      t2.current = e;
+      t2.until = e.stance === "deferred" ? e.until ?? null : null;
+      t2.binding = false;
+      t2.bindingReason = null;
+      t2.rejectionCount = 1;
+      t2.sourceMessages.clear();
+      t2.sourceMessages.add(msgKey);
+      continue;
+    }
+    if (e.source === "ui" && e.strong === true && NEGATIVE.has(e.stance)) {
+      t2.current = e;
+      t2.until = e.stance === "deferred" ? e.until ?? null : null;
+      t2.binding = true;
+      t2.bindingReason = "ui_strong";
+      if (t2.rejectionCount === 0) t2.rejectionCount = 1;
+      t2.sourceMessages.add(msgKey);
+      continue;
+    }
+    if (e.stance === "deferred" && e.until != null) {
+      t2.current = e;
+      t2.until = e.until;
+      if (e.strong) {
+        t2.binding = true;
+        t2.bindingReason = e.bindingReason || "ui_strong";
+      }
+      continue;
+    }
+    if (e.stance === "declined" || e.stance === "refused" || e.stance === "deferred" && e.until == null) {
+      t2.current = e;
+      t2.until = null;
+      if (!t2.sourceMessages.has(msgKey)) {
+        t2.sourceMessages.add(msgKey);
+        t2.rejectionCount += 1;
+      }
+      if (e.strong === true) {
+        t2.binding = true;
+        t2.bindingReason = e.bindingReason || "ui_strong";
+      } else if ((e.stance === "declined" || e.stance === "refused") && isStrongDismissal(e.quote)) {
+        t2.binding = true;
+        t2.bindingReason = "strong_dismissal";
+      } else if (e.bindingReason && e.strong !== false) {
+        t2.binding = true;
+        t2.bindingReason = e.bindingReason;
+      } else if (t2.binding && t2.bindingReason) {
+      } else if (t2.rejectionCount >= 2) {
+        t2.binding = true;
+        t2.bindingReason = "repeat_rejection";
+      }
+    }
   }
+  const isTopicActiveNegative = (t2, tick2) => {
+    const c = t2.current;
+    if (!c) return false;
+    if (!NEGATIVE.has(c.stance) && !(c.stance === "refused" && t2.binding)) return false;
+    if (c.stance === "deferred" && t2.until != null && t2.until <= tick2) return false;
+    return true;
+  };
   const negativeAt = (k, tick2) => {
     const c = scopes3.get(k)?.current;
     if (!c || !NEGATIVE.has(c.stance)) return null;
     if (c.stance === "deferred" && c.until != null && c.until <= tick2) return null;
+    const tk = topicOfRecord.get(c.recordId);
+    const t2 = tk ? topics2.get(tk) : void 0;
+    if (t2?.current && POSITIVE.has(t2.current.stance) && t2.current.seq > c.seq) return null;
     return c;
   };
   const positiveAfter = (k, seq) => {
     const c = scopes3.get(k)?.current;
     return !!c && POSITIVE.has(c.stance) && c.seq > seq;
   };
+  const bindingTopics = (tick2 = state3.clock.lo) => [...topics2.values()].filter((t2) => t2.binding && isTopicActiveNegative(t2, tick2));
+  const topicBlocks = (tick2 = state3.clock.lo) => bindingTopics(tick2).sort((a, b) => (b.current?.seq ?? 0) - (a.current?.seq ?? 0)).map((t2) => {
+    const cur = t2.current;
+    return {
+      topicKey: t2.topicKey,
+      topicLabel: t2.topicLabel,
+      binding: true,
+      bindingReason: t2.bindingReason,
+      rejectionCount: t2.rejectionCount,
+      stance: cur.stance,
+      scopeKind: cur.scopeKind,
+      scopeRef: cur.scopeRef,
+      quote: cur.quote,
+      tick: cur.tick,
+      until: t2.until,
+      source: cur.source,
+      recordId: cur.recordId,
+      linkedEvents: [...t2.linkedEvents],
+      linkedEntities: [...t2.linkedEntities],
+      linkedSideLines: [...t2.linkedSideLines]
+    };
+  });
+  const topicMatchesFreeLabel = (t2, candidateLabel) => {
+    if (!t2.topicKey.startsWith("topic:") || t2.topicKey.startsWith("topic:job:")) return false;
+    if (topicSlug(candidateLabel) === t2.topicKey.slice(6)) return true;
+    const ct = topicTokens(candidateLabel);
+    if (ct.size < 2) return false;
+    return tokenOverlapCount(ct, topicTokens(t2.topicLabel)) >= 2;
+  };
   return {
     scopes: scopes3,
+    topics: topics2,
     all,
+    bindingTopics,
+    topicBlocks,
     /** The decision that blocks pulling the player into this target, if any. */
     blockedBy(target, tick2, contacts = state3.contacts) {
       const ev = target.eventId ? pack2.events.get(target.eventId) : void 0;
@@ -38270,6 +39071,48 @@ function engagementView(state3, pack2) {
         const n = negativeAt(scopeKey("faction", a), tick2);
         if (n) return n;
       }
+      const bound = bindingTopics(tick2);
+      if (bound.length) {
+        let targetTopicKey = target.topicKey || "";
+        if (!targetTopicKey) {
+          if (target.sideLineId) targetTopicKey = `side:${target.sideLineId}`;
+          else if (target.sideJob && (target.job || target.scopeLabel)) targetTopicKey = `topic:job:${topicSlug(target.job || target.scopeLabel || "")}`;
+          else if (target.scopeKind && (target.scopeRef || target.scopeLabel)) {
+            targetTopicKey = resolveTopicKey(
+              { scopeKind: target.scopeKind, scopeRef: target.scopeRef || "", scopeLabel: target.scopeLabel },
+              pack2,
+              contacts,
+              { sideLines: opts.sideLines, existingTopics: topics2 }
+            ).topicKey;
+          } else if (target.eventId) targetTopicKey = scopeKey("event", target.eventId);
+        }
+        for (const t2 of bound) {
+          const cur = t2.current;
+          if (targetTopicKey && t2.topicKey === targetTopicKey) {
+            if (t2.topicKey.startsWith("arc:") && target.eventId && positiveAfter(scopeKey("event", target.eventId), cur.seq)) continue;
+            return cur;
+          }
+          if (target.eventId && t2.linkedEvents.includes(target.eventId)) {
+            if (positiveAfter(scopeKey("event", target.eventId), cur.seq)) continue;
+            return cur;
+          }
+          if (target.sideLineId && (t2.topicKey === `side:${target.sideLineId}` || t2.linkedSideLines.includes(target.sideLineId))) {
+            return cur;
+          }
+          if (cur.scopeKind === "contact") {
+            const c = contacts.find((x) => x.recordId === cur.scopeRef);
+            if (c) {
+              if (c.sideJob) {
+                if (target.sideJob && (target.job || target.scopeLabel) && `topic:job:${topicSlug(target.job || target.scopeLabel || "")}` === t2.topicKey) return cur;
+              } else {
+                const sameThing = target.scopeKind === c.scopeKind && target.scopeRef === c.scopeRef || !!target.eventId && c.scopeKind === "event" && c.scopeRef === target.eventId;
+                if (sameThing) return cur;
+              }
+            }
+          }
+          if (target.scopeLabel && topicMatchesFreeLabel(t2, target.scopeLabel)) return cur;
+        }
+      }
       for (const [k, s] of scopes3) {
         if (!k.startsWith("contact:")) continue;
         const n = negativeAt(k, tick2);
@@ -38282,9 +39125,17 @@ function engagementView(state3, pack2) {
       }
       return null;
     },
-    /** Refusals in force now that the reviewer enforces (强烈拒绝 or out of character). */
+    /** Refusals in force now that the reviewer enforces (强烈拒绝, out of character, strong dismissal, or repeat rejection). */
     binding(tick2) {
-      return [...scopes3.keys()].map((k) => negativeAt(k, tick2)).filter((e) => !!e && isBinding(e));
+      return bindingTopics(tick2).map((t2) => {
+        const c = t2.current;
+        return {
+          ...c,
+          topicKey: t2.topicKey,
+          topicLabel: t2.topicLabel,
+          ...t2.bindingReason ? { bindingReason: t2.bindingReason } : {}
+        };
+      });
     },
     /** Questions and requests the player answered lately (any decision on one contact): asking again is enforced. */
     answers(tick2) {
@@ -38296,17 +39147,46 @@ function engagementView(state3, pack2) {
       for (const s of scopes3.values()) {
         const c = s.current;
         if (!c) continue;
+        const tk = topicOfRecord.get(c.recordId);
+        const t2 = tk ? topics2.get(tk) : void 0;
+        if (NEGATIVE.has(c.stance) && t2?.current && POSITIVE.has(t2.current.stance) && t2.current.seq > c.seq) continue;
         const q = c.quote ? ` ("${c.quote.slice(0, 120)}")` : "";
         const label4 = c.scopeLabel || c.scopeRef;
         const once = c.scopeKind === "contact" ? ` That request has its answer: do not ask it again. ${RENEW_NOT}` : "";
-        if (c.stance === "declined" && c.strong) out.push(`BINDING \u2014 declined: ${label4}${q} \u2014 do not pull the player into it again in any way (no other person, channel, news, friend's plea or contrived threat). The world goes on; harm with an actual cause may still reach them.`);
-        else if (c.stance === "declined") out.push(`wish \u2014 declined: ${label4}${q} \u2014 respect it: do not arrange for anyone to pull the player into it. Ordinary remarks, small talk and favours from the people around them are fine.${once}`);
-        else if (c.stance === "deferred" && !(c.until != null && c.until <= tick2)) out.push(`${c.strong ? "BINDING" : "wish"} \u2014 not now: ${label4}${q}${c.until != null ? ` \u2014 until ${formatTick(c.until)}` : ""} \u2014 do not bring it up again${c.until != null ? " before then" : " unless the player does"}.`);
-        else if (c.stance === "ooc_suppress") out.push(`BINDING \u2014 out of character, stop: ${label4}${q} \u2014 keep it out of the player's story: no contacts, reminders or NPC arguments about it.`);
-        else if (c.stance === "answered" && tick2 - c.tick <= ANSWER_SHOWN_MINUTES) out.push(`answered: ${label4} \u2014 the player answered${q}. That is their answer, vague or partial as it may be: react to it if you like, but do not ask for it again. ${RENEW_NOT}`);
-        else if (c.stance === "refused" && tick2 - c.tick <= ANSWER_SHOWN_MINUTES) out.push(`refused to answer: ${label4} \u2014 the player will not answer${q}. Respect it: one in-character reaction at most, then drop the question; do not ask it again or press for it another way. ${RENEW_NOT}`);
-        else if (c.stance === "done") out.push(`done: ${label4} \u2014 the player finished it (Canon Engine panel). It is over: nothing about it is pending; do not bring it up as unfinished.${once}`);
-        else if (c.stance === "joined" || c.stance === "accepted" || c.stance === "reopened") out.push(`${c.stance === "joined" ? "took part by their own action" : c.stance === "accepted" ? "accepted" : "open to it again"}: ${label4}${q} \u2014 continue it naturally.${once}`);
+        const activeBoundTopic = !!t2 && t2.binding && isTopicActiveNegative(t2, tick2);
+        if (activeBoundTopic && t2.current?.recordId !== c.recordId && (NEGATIVE.has(c.stance) || c.stance === "refused")) {
+          if (c.stance === "refused" && tick2 - c.tick <= ANSWER_SHOWN_MINUTES) {
+            out.push(`refused to answer: ${label4} \u2014 the player will not answer${q}. Respect it: one in-character reaction at most, then drop the question; do not ask it again or press for it another way. ${RENEW_NOT}`);
+          }
+          continue;
+        }
+        const whyTag = activeBoundTopic && t2.bindingReason === "strong_dismissal" ? " [strong dismissal]" : activeBoundTopic && t2.bindingReason === "repeat_rejection" ? ` [declined ${t2.rejectionCount}x]` : "";
+        if (c.stance === "ooc_suppress") {
+          out.push(`BINDING \u2014 out of character, stop: ${label4}${q} \u2014 keep this topic out of the player's story: ${TOPIC_BINDING_DIRECTIVE}`);
+        } else if (c.stance === "declined" && (c.strong || activeBoundTopic)) {
+          out.push(`BINDING \u2014 declined: ${label4}${q}${whyTag} \u2014 ${TOPIC_BINDING_DIRECTIVE}`);
+        } else if (c.stance === "declined") {
+          out.push(`wish \u2014 declined: ${label4}${q} \u2014 respect it: do not arrange for anyone to pull the player into it. Ordinary remarks, small talk and favours from the people around them are fine.${once}`);
+        } else if (c.stance === "deferred" && !(c.until != null && c.until <= tick2)) {
+          if (c.strong || activeBoundTopic) {
+            out.push(`BINDING \u2014 not now: ${label4}${q}${c.until != null ? ` \u2014 until ${formatTick(c.until)}` : ""}${whyTag} \u2014 ${TOPIC_BINDING_DIRECTIVE}`);
+          } else {
+            out.push(`wish \u2014 not now: ${label4}${q}${c.until != null ? ` \u2014 until ${formatTick(c.until)}` : ""} \u2014 do not bring it up again${c.until != null ? " before then" : " unless the player does"}.`);
+          }
+        } else if (c.stance === "answered" && tick2 - c.tick <= ANSWER_SHOWN_MINUTES) {
+          out.push(`answered: ${label4} \u2014 the player answered${q}. That is their answer, vague or partial as it may be: react to it if you like, but do not ask for it again. ${RENEW_NOT}`);
+        } else if (c.stance === "refused") {
+          if (tick2 - c.tick <= ANSWER_SHOWN_MINUTES) {
+            out.push(`refused to answer: ${label4} \u2014 the player will not answer${q}. Respect it: one in-character reaction at most, then drop the question; do not ask it again or press for it another way. ${RENEW_NOT}`);
+          }
+          if (activeBoundTopic) {
+            out.push(`BINDING \u2014 declined (topic): ${t2.topicLabel || label4}${q}${whyTag} \u2014 ${TOPIC_BINDING_DIRECTIVE}`);
+          }
+        } else if (c.stance === "done") {
+          out.push(`done: ${label4} \u2014 the player finished it (Canon Engine panel). It is over: nothing about it is pending; do not bring it up as unfinished.${once}`);
+        } else if (c.stance === "joined" || c.stance === "accepted" || c.stance === "reopened") {
+          out.push(`${c.stance === "joined" ? "took part by their own action" : c.stance === "accepted" ? "accepted" : "open to it again"}: ${label4}${q} \u2014 continue it naturally.${once}`);
+        }
         const lim = s.history.filter((h) => h.stance === "limited" && h.seq > (c?.seq ?? -1)).slice(-1)[0];
         if (lim) out.push(`one act only: ${lim.scopeLabel || lim.scopeRef} ("${lim.quote.slice(0, 120)}") \u2014 that act; nothing more of it is accepted.`);
       }
@@ -38523,7 +39403,8 @@ function checkOpportunities(out, index, profile3, candidates3, tick2, quiet = fa
       dropped.push({ id: ref, reason: "it rests only on history long over that the player had no part in" });
       continue;
     }
-    const blocked2 = eng.blockedBy({ eventId: targetEventId, scopeKind, scopeRef, actors }, tick2);
+    const isJob = quiet && !!o.side_job && !targetEventId;
+    const blocked2 = eng.blockedBy({ eventId: targetEventId, scopeKind, scopeRef, scopeLabel: label4, actors, sideJob: isJob, job: o.contact }, tick2);
     if (blocked2) {
       const actualCause = basisRefs.some((b) => {
         const oc = st.occurrences.get(b);
@@ -38534,7 +39415,6 @@ function checkOpportunities(out, index, profile3, candidates3, tick2, quiet = fa
         continue;
       }
     }
-    const isJob = quiet && !!o.side_job && !targetEventId;
     if (!actors.length && !isJob) {
       dropped.push({ id: ref, reason: "no known actor" });
       continue;
@@ -38693,7 +39573,7 @@ function selectOpportunity(cache, index, tick2, busy, preferred = /* @__PURE__ *
     if (busy && !o.directImpact && !preferred.has(`${o.scopeKind}:${o.scopeRef}`)) return false;
     if (index.state.contacts.some((x) => x.opportunityId === o.id)) return false;
     if (!["hostile", "consequence"].includes(o.kind) && pending2.some((p) => p.scopeKind === o.scopeKind && p.scopeRef === o.scopeRef)) return false;
-    const blocked2 = eng.blockedBy({ eventId: o.targetEventId, scopeKind: o.scopeKind, scopeRef: o.scopeRef, actors: o.actors }, tick2);
+    const blocked2 = eng.blockedBy({ eventId: o.targetEventId, scopeKind: o.scopeKind, scopeRef: o.scopeRef, scopeLabel: o.scopeLabel, actors: o.actors, sideJob: !!o.sideJob, job: o.contact }, tick2);
     if (blocked2 && !(o.directImpact && (o.kind === "hostile" || o.kind === "consequence") && o.basisRefs.some((b) => index.state.occurrences.has(b)))) return false;
     return true;
   });
@@ -38773,7 +39653,7 @@ function worldReactionSection(index, o, origin) {
   return `${head}:
 - ${who}: ${o.contact} Why: ${o.motivation} What they know about the player: ${o.knowledge}${o.establishes.length ? ` May establish: ${o.establishes.join("; ")}.` : ""}${when2}`;
 }
-function engagementRecord(s0, index, tick2, src) {
+function engagementRecord(s0, index, tick2, src, opts = {}) {
   let s = s0;
   const stance = s.stance;
   if (!stance || !["declined", "deferred", "accepted", "joined", "limited", "ooc_suppress", "reopened", "answered", "refused"].includes(stance)) return null;
@@ -38810,7 +39690,40 @@ function engagementRecord(s0, index, tick2, src) {
     ref = slug(label4);
   } else return null;
   const until = stance === "deferred" && s.until && Number.isInteger(s.until.day) && Number.isInteger(s.until.minute) && toTick(s.until) > tick2 ? toTick(s.until) : null;
-  const info = { scopeKind: kind, scopeRef: ref, scopeLabel: label4.slice(0, 300), stance, quote: s.quote.slice(0, 300), until, source: "player_message" };
+  const eng = engagementView(index.state, pack2, opts);
+  const resolved = resolveTopicKey(
+    { scopeKind: kind, scopeRef: ref, scopeLabel: label4 },
+    pack2,
+    index.state.contacts,
+    { sideLines: opts.sideLines, existingTopics: eng.topics, entityName: (id2) => index.entityName(id2) }
+  );
+  let bindingReason;
+  if (stance === "ooc_suppress") {
+    bindingReason = "ooc_suppress";
+  } else if ((stance === "declined" || stance === "refused") && isStrongDismissal(s.quote)) {
+    bindingReason = "strong_dismissal";
+  } else if (stance === "declined" || stance === "refused" || stance === "deferred" && until === null) {
+    const prev = eng.topics.get(resolved.topicKey);
+    const msgKey = src[0]?.messageId ? `msg:${src[0].messageId}` : "";
+    if (prev && prev.rejectionCount >= 1 && (!msgKey || !prev.sourceMessages.has(msgKey))) {
+      bindingReason = "repeat_rejection";
+    }
+  }
+  const info = {
+    scopeKind: kind,
+    scopeRef: ref,
+    scopeLabel: label4.slice(0, 300),
+    stance,
+    quote: s.quote.slice(0, 300),
+    until,
+    source: "player_message",
+    topicKey: resolved.topicKey,
+    topicLabel: resolved.topicLabel.slice(0, 300),
+    ...bindingReason ? { bindingReason } : {},
+    ...resolved.linkedEvents.length ? { linkedEvents: resolved.linkedEvents } : {},
+    ...resolved.linkedEntities.length ? { linkedEntities: resolved.linkedEntities } : {},
+    ...resolved.linkedSideLines.length ? { linkedSideLines: resolved.linkedSideLines } : {}
+  };
   return { recordId: newId("rec"), kind: "engagement", storyTime: { lo: tick2, hi: tick2, precision: "minute" }, sourceRefs: src, factsSetOrUnset: [], eventOccurrenceIds: [], visibility: { mode: "public", knower_ids: [] }, summary: `Player ${stance} ${label4}: ${s.summary}`.slice(0, 400), evidenceKind: "direct", engagement: info };
 }
 function recognitionGroups(index, profile3) {
@@ -46416,9 +47329,9 @@ var VOICE_KINDS = ["dialogue", "reactions", "actions", "trivial", "movement", "i
 var VOICE_TEXT = {
   dialogue: "dialogue \u2014 what the player character says: replies, banter, questions, small talk",
   reactions: "reactions \u2014 expressions, gestures, feelings and inner thoughts",
-  actions: "small actions \u2014 everyday acts and natural follow-through in the scene (drinking, picking up the phone, sitting down, walking along with someone)",
-  trivial: "trivial everyday matters \u2014 small things with objects and small yeses of the moment that commit the character to nothing (accepting a snack or a small gift, paying for a drink, taking a flyer, tasting something offered, sitting with someone who asks)",
-  movement: "movement \u2014 going somewhere else, leaving or ending the scene, travelling",
+  actions: "small actions \u2014 everyday acts and natural follow-through in the scene (drinking, finishing an ongoing meal, packing up, picking up the phone, sitting down, stepping through a door, walking along with someone)",
+  trivial: "trivial everyday matters \u2014 small things with objects, routine small change and small yeses of the moment that commit the character to nothing (accepting a snack or a small gift, paying ordinary small change for a drink or meal, picking up routine purchased items, taking a flyer, tasting something offered, sitting with someone who asks)",
+  movement: "movement \u2014 unprompted departure, leaving or ending the scene on their own, or travelling to an unrelated destination (routine follow-through along the player's stated or obvious direction is small actions, not movement)",
   items: "items \u2014 using, giving away, taking or buying things that matter (equipment, valuables, key items, notable money); trivial everyday matters are their own kind",
   skills: "abilities \u2014 using skills, powers or magic",
   combat: "combat \u2014 attacking, fighting, hurting or killing someone",
@@ -46452,6 +47365,75 @@ function voiceTurnNote(v) {
 }
 function voiceInput(v) {
   return { gm_may_write: VOICE_KINDS.filter((k) => v[k]), player_only: [...VOICE_KINDS.filter((k) => !v[k]), INTERVENTION] };
+}
+
+// src/core/runtime/pacing.ts
+var NARRATIVE_PACINGS = ["slow", "episodic", "chapter"];
+var DEFAULT_NARRATIVE_PACING = "episodic";
+function normalizePacing(v) {
+  return v === "slow" || v === "episodic" || v === "chapter" ? v : DEFAULT_NARRATIVE_PACING;
+}
+function untimedAdvanceMax(pacing) {
+  if (pacing === "slow") return 20;
+  if (pacing === "chapter") return 120;
+  return 45;
+}
+var RED_VOICE_CATEGORIES = /* @__PURE__ */ new Set(["decisions", "items", "skills", "combat", "secrets", INTERVENTION]);
+var RED_UNCATEGORIZED_QUOTE_RE = /\b(?:agree|agrees|agreed|promise|promises|promised|accept|accepts|accepted|refuse|refuses|refused|commit|commits|swear|swears|pledge|confess|attack|attacks|stab|stabs|punch|punches|strike|strikes|shoot|shoots|kill|kills|cast|casts|steal|steals|reveal|reveals)\b|同意|答应|承諾|承诺|接受委托|拒绝|发誓|告白|表白|攻击|刺伤|捅|挥拳|开枪|击杀|施放|施术|暴露秘密|泄密/i;
+function voiceAllowsForPacing(voice, category, pacing, inCombat, quote2) {
+  if (category === INTERVENTION) return false;
+  if (category && RED_VOICE_CATEGORIES.has(category)) return voiceAllows(voice, category);
+  if (voiceAllows(voice, category)) return true;
+  if (pacing === "slow" || inCombat || !voice.actions && !voice.trivial) return false;
+  if (category === "movement") return true;
+  if (category == null || category === "") {
+    if (quote2 && RED_UNCATEGORIZED_QUOTE_RE.test(quote2)) return false;
+    return true;
+  }
+  if (VOICE_KINDS.includes(category)) return false;
+  return false;
+}
+var SPOTLIGHT_AND_INTRO_BLOCK = [
+  "SCENE SPOTLIGHT & NATURAL INTRODUCTIONS:",
+  "- Active spotlight cap (2\u20134 characters): Hold active speaking and interactive focus to 2\u20134 characters directly engaged with the player (or whose immediate goal intersects them). Keep other present characters naturally in the background ensemble (nearby, tending to their own role, or briefly glimpsed) rather than crowding everyone into round-robin dialogue at once.",
+  "- Blind-play natural intro: When an unfamiliar or minor character first enters focus, weave one brief, natural visual or situational anchor (distinctive look, attire/gear, demeanor, or immediate role in the scene) instead of dropping a bare name as if the player knows an external reference \u2014 zero meta-explanations or future spoilers.",
+  "- Group entry (3+ characters): When three or more characters enter or approach together, let 1 spokesperson lead the interaction (at most 1 contrasting companion detail), framing the rest as a cohesive group presence first rather than dumping a roll-call roster of names and titles in one paragraph; introduce secondary members organically only as they speak or act."
+].join("\n");
+function directorBlock(pacing, mode) {
+  const perspective = mode === "character" ? "Keep every transition anchored inside the active character card's lived viewpoint and continuity rather than omniscient scene cuts." : "Handle transitions cleanly in narrative continuity without breaking scene immersion.";
+  let rhythm;
+  if (pacing === "slow") {
+    rhythm = [
+      "DIRECTOR PACING (slow \u2014 detailed beat):",
+      `- Stay within the immediate beat or micro-scene (seconds to ~15 minutes). Savor sensory atmosphere, subtext, and line-by-line exchanges. ${perspective}`,
+      "- Do not fast-forward transit, waiting, or routine acts unless the player asks. Follow the strict player-character boundary and yield control promptly for interjections."
+    ].join("\n");
+  } else if (pacing === "chapter") {
+    rhythm = [
+      "DIRECTOR PACING (chapter \u2014 montage progression):",
+      `- Compress uneventful stretches and mundane transit via concise montage (hours or across day segments) so each reply lands on a high-value plot beat, confrontation, or fork. ${perspective}`,
+      "- Anchor montage spans with explicit in-prose time cues (elapsed duration or reached time of day) so the story clock stays locked accurately.",
+      "- Allowed routine inertia (never stall here): finishing an ongoing meal/drink, paying ordinary small change, picking up routine items, packing up, walking through a door, routine transit along the player's stated/obvious direction, and casual social grease.",
+      "- Forbidden stops (NEVER skip past or decide for the player): due HARD obligations, due threats/grudges, required contacts, unruled fights, commitments/stances (tasks, invitations, promises, orders), relationship turning points, notable assets/equipment/key items/large money, revealing secrets, abilities/combat, or intervention."
+    ].join("\n");
+  } else {
+    rhythm = [
+      "DIRECTOR PACING (episodic \u2014 recommended beat-to-beat rhythm):",
+      `- Drive each reply through a complete dramatic beat to the next meaningful hook, arrival, or genuine player decision (typically 5\u201360 minutes, or a natural same-day transition). ${perspective}`,
+      "- Allowed consequence-free routine inertia (do not stall mid-doorway, mid-transit, or on trivial filler): finishing an ongoing meal/drink, paying ordinary small change, picking up routine purchased items, packing up, stepping through a door, routine transit along the player's stated or obvious direction, and casual social grease (nods, taking a seat, accepting a handed flyer or snack).",
+      "- Forbidden player decisions (MUST stop and yield to the player): stances or commitments (accepting/refusing jobs, invitations, promises, faction orders), relationship turning points (confessions, intimacy, breakups, oaths), notable assets/equipment/key items/large money, revealing secrets or hidden identity, combat/abilities/intervention (interrupting or redirecting a canonical event or another character's significant act), or unprompted major destination changes unrelated to the player's direction."
+    ].join("\n");
+  }
+  return `${rhythm}
+${SPOTLIGHT_AND_INTRO_BLOCK}`;
+}
+function pacingTurnNote(pacing, voice) {
+  if (pacing === "slow") return "";
+  const allowRoutine = voice.actions || voice.trivial;
+  if (pacing === "chapter") {
+    return allowRoutine ? "Director pacing (chapter): compress uneventful transit or waiting via concise anchored montage with an explicit in-prose time cue to reach the next key beat or fork \u2014 never skip due obligations/threats or make any consequential decision for the player." : "Director pacing (chapter): compress uneventful gaps with an explicit in-prose time cue to reach the next key beat or fork \u2014 never skip due obligations/threats or supply voluntary actions or decisions for the player.";
+  }
+  return allowRoutine ? "Director pacing (episodic): carry consequence-free routine inertia smoothly to the next meaningful hook, arrival, or genuine player decision \u2014 never stall on trivial filler, and always stop before any commitment, notable item, secret, combat/ability use, or intervention." : "Director pacing (episodic): drive the scene to the next meaningful hook or beat without stalling on filler, while leaving every voluntary action and decision to the player.";
 }
 
 // src/core/combat/prompts.ts
@@ -50816,7 +51798,7 @@ For each meaningful statement give kind:
 - asserted_fact: the user explicitly establishes an environmental/world fact (authoritative under the GM's input convention). Put typed facts in "facts" using registry entity ids and predicates when they map exactly, and EVERY fact MUST give "until" \u2014 never leave it out: ${UNTIL_RULE}; otherwise leave facts empty.
 - attempted_action: the player tries to do something (outcome NOT established: "I attack her" does not mean she died).
 - spoken_dialogue, belief, hypothetical ("if she died..."), ooc_direction (an out-of-character direction to the GM for this reply, e.g. a conditional plan "if C happens, I do D" or "skip the small talk": nothing the player character says or does yet), ooc_config_request (out-of-character requests to change engine/pack/rules), time_proposal (explicit time skip/sleep "until morning", "three hours later", "skip to the evening"; give "time" = the absolute story time {day, minute} the skip ends at, computed from current_time; when only a part of day is given use a typical hour: morning 07:00, noon 12:00, afternoon 15:00, evening 18:00, night 22:00, the next such time after current_time), participation_decline (explicitly declining to join an offered event; give event_id from opportunities), engagement (see below).
-engagement: the player's stance on being drawn into something the world offers \u2014 an event, a storyline, a request \u2014 given in their own words or by a clear voluntary act. stance: declined ("I won't take part in X", turning down an invitation), deferred ("not now", "let's talk tomorrow": until = that story time when stated, else null), accepted (agrees to an offer), joined (by their own action clearly takes part in the thing itself \u2014 e.g. goes to the battle and intervenes \u2014 even after declining it earlier), limited (a single act inside it, e.g. rescuing one person and leaving: it accepts nothing more), ooc_suppress (out of character: stop building this storyline or pulling me into it), reopened (explicitly wants to be involved again: "I changed my mind, I'll go"), answered (answers a question or demand a character put to them \u2014 one in recent_contacts \u2014 in any way: vaguely, partly, jokingly, evasively, or by saying they already answered), refused (refuses to answer such a question or demand: "none of your business", "I don't have to tell you", "I'm not reporting to you"). answered and refused always have scope "contact" + the id of the question's contact in recent_contacts (the latest one asking it); when the latest contact is a question or demand put to them ("will you\u2026?", "can you accept\u2026?", "yes or no?", "tell me\u2026"), a reply to it is "answered" even when it agrees ("fine", "no problem", "tonight is OK") \u2014 "accepted" is only for taking up an offer to do or join something; a vague or conditional reply ("we'll see", "depends", "who knows about tomorrow") is "answered" too, never "deferred" or "declined" of some event. scope_kind/scope_ref: "event" + an event id or "arc" + an arc id from engagement_context; "contact" + a contact id from engagement_context.recent_contacts when it answers that specific request only ("I won't do this job for X"); "faction" + an organization id ("I won't work for X"); "storyline" + a short scope_label for an out-of-character suppression of a whole line (give the arc id instead when one fits). Give scope_label as a short human name. Scope is what the player's words cover, not what the latest request happened to be about: refusing a whole kind of work or everything from someone ("no more jobs from them", "I won't take any of these missions for a while") is "faction" \u2014 the organization the requests come from (recent_contacts[].by, organizations), plus the player's own organization when they refuse to work through it (player_member) \u2014 one statement per scope with the same quote; "not this one" is the event or contact. When the player sets a period ("for now", "this week"), the decision still holds until they change it. Going along with a recent contact by the player's own act \u2014 calling back and arranging to meet, going where they asked, doing what they asked \u2014 is "accepted" with scope "contact" + that contact's id from recent_contacts (it accepts that contact, not the faction or event behind it). Passing by, asking for news, watching from afar, small talk or not answering is NOT an engagement statement; prefer engagement over participation_decline.
+engagement: the player's stance on being drawn into something the world offers \u2014 an event, a storyline, a request \u2014 given in their own words or by a clear voluntary act. stance: declined ("I won't take part in X", turning down an invitation), deferred ("not now", "let's talk tomorrow": until = that story time when stated, else null), accepted (agrees to an offer), joined (by their own action clearly takes part in the thing itself \u2014 e.g. goes to the battle and intervenes \u2014 even after declining it earlier), limited (a single act inside it, e.g. rescuing one person and leaving: it accepts nothing more), ooc_suppress (out of character: stop building this storyline or pulling me into it), reopened (explicitly wants to be involved again: "I changed my mind, I'll go"), answered (answers a question or demand a character put to them \u2014 one in recent_contacts \u2014 in any way: vaguely, partly, jokingly, evasively, or by saying they already answered), refused (refuses to answer such a question or demand: "none of your business", "I don't have to tell you", "I'm not reporting to you"). answered and refused for a question or demand in recent_contacts use scope "contact" + the id of that question's contact in recent_contacts (the latest one asking it); when the latest contact is a question or demand put to them ("will you\u2026?", "can you accept\u2026?", "yes or no?", "tell me\u2026"), a reply to it is "answered" even when it agrees ("fine", "no problem", "tonight is OK") \u2014 "accepted" is only for taking up an offer to do or join something; a vague or conditional reply ("we'll see", "depends", "who knows about tomorrow") is "answered" too, never "deferred" or "declined" of some event. scope_kind/scope_ref: "event" + an event id or "arc" + an arc id from engagement_context; "contact" + a contact id from engagement_context.recent_contacts when it answers that specific request only ("I won't do this job for X"); "faction" + an organization id ("I won't work for X"); "storyline" + a short stable scope_ref/scope_label for an in-character topic, side-line or recurring plot thread the player declines, refuses, defers or reopens ("I have no interest in that rumor/case/errand, leave me out of it") as well as an out-of-character suppression of a whole line (give an event/arc/faction id instead when one fits). Give scope_label as a short human name. Scope is what the player's words cover, not what the latest request happened to be about: refusing a whole kind of work or everything from someone ("no more jobs from them", "I won't take any of these missions for a while") is "faction" \u2014 the organization the requests come from (recent_contacts[].by, organizations), plus the player's own organization when they refuse to work through it (player_member) \u2014 one statement per scope with the same quote; "not this one" is the event or contact. When the player sets a period ("for now", "this week"), the decision still holds until they change it. Going along with a recent contact by the player's own act \u2014 calling back and arranging to meet, going where they asked, doing what they asked \u2014 is "accepted" with scope "contact" + that contact's id from recent_contacts (it accepts that contact, not the faction or event behind it). Passing by, asking for news, watching from afar, small talk or not answering is NOT an engagement statement; prefer engagement over participation_decline.
 ooc_parts, when given, are the parts of the message the player marked as out of character: never asserted_fact, attempted_action, spoken_dialogue, belief or hypothetical \u2014 classify them as ooc_direction, ooc_config_request, time_proposal or engagement (e.g. ooc_suppress, or an out-of-character "I won't join X").
 Also list references to entities or past events (direct, indirect like "the man I rescued", aliases, pronouns) with candidate ids, and scene_entities the user's action involves. mode direct only when the phrase is the entity's own name; a description ("the girl in the uniform") is indirect. ref_kind: what the phrase itself is \u2014 a person, place, object, organization or other ("the vending machine in the park" is an object, not the park). A candidate is the entity the phrase IS, never one it is only in, near or part of.
 ${EXTRACT_FIGHT}
@@ -50834,26 +51816,26 @@ Enum fields take EXACTLY one of the listed values ("a|b|c" lists the choices). A
 TASK: Final review of a candidate GM reply (or of a retained transcript message when mode="retained"). You receive the COMPLETE candidate, the player's exact action scope, retrieved ACTUAL HISTORY and ENTITY STATE for every discovered reference (fetched freshly by the controller), staged offscreen events, due HARD contracts, plan steps, and the discovered claims list.
 1. For EVERY claim id in "claims" return a claim_check verdict: consistent (agrees with retrieved records/state), contradiction (conflicts: e.g. a destroyed place shown operating, a dead person greeting, wrong actor/outcome of a past event, using a missing object; a record must rule it out: a place within the recorded one \u2014 a room of a building, a building of a district or city \u2014 agrees with it, and what you think someone would or would not do is no record), unsupported (asserts a NOTABLE past with no supporting record: a death, serious injury, major fight or crime, a canonical event, or a relationship, rank, membership or secret knowledge \u2014 e.g. who is the player's superior, who knows their secret identity \u2014 that the player profile and records do not give), belief_ok (a character's belief/rumor/lie presented as such), new_detail (compatible new detail; also small invented backstory that contradicts no record, state, canonical event or the player profile \u2014 an anecdote, habit or minor earlier incident, including one shared with the player character such as "last time she helped us catch a bag-snatcher she scorched half a street of billboards" between people who already know each other \u2014 record it as an occurrence with backstory=true; also a character's everyday account of another person's recent whereabouts or doings \u2014 out all night, busy, not answering the phone \u2014 when no record or due event says otherwise), not_applicable. Cite record_ids you relied on.
    Ordinary present-scene details with no record (weather, crowds, shops, decorations, minor NPCs) are new_detail, never contradiction. Preparations, schedules, anticipation or rumors of a FUTURE event ("flags for tomorrow's festival") do not assert that the event has started. A different wording of a free-text state ("\u6B63\u5E38\u8FD0\u8F6C" vs "operating normally") is consistent.
-2. Extract what the candidate ESTABLISHES as actually happening in this scene: transitions (typed fact changes with verbatim quote; EVERY transition with op "set" MUST give "until" \u2014 never leave it out: ${UNTIL_RULE}; an entity-set fact such as an organization's members changes by who joins \u2014 op "add", value: the ids joining \u2014 or leaves \u2014 op "remove" \u2014 never as the whole list; the player character (player_entity) being taken on by an organization or leaving it in this scene is such a change too), occurrences (significant actual events with a concise account incl. actors and result; pack_event_id + disposition when the reply depicts a canonical event occurring or being changed; causes = ids of actual occurrences that caused it; backstory=true for small invented past the reply establishes (see new_detail), with time = its approximate past time or null; channel = "in_person" [default, face-to-face/witnessed], "direct_message" [1v1 remote chat/SMS/call/letter/telepathy], "group_channel" [closed group chat/tactical radio/internal faction channel], or "public_media" [open forum/social post/news/public notice/street rumor] \u2014 omit or use "in_person" for normal face-to-face beats; channel_note = optional short medium label <=24 chars such as "\u98DE\u8BAF\u79C1\u804A" / "\u8BBA\u575B\u533F\u540D\u5E16" / "\u4F20\u97F3\u7389\u7B80" / "\u5BC6\u4FE1" when non-obvious, else null; anonymous = true ONLY when the sender/poster hides their real identity behind a handle, mask or anonymous post; unverified = true ONLY when the beat reports an unconfirmed rumor, forum claim, anonymous tip or secondhand claim rather than directly witnessed fact \u2014 CRITICAL: for unverified=true claims/rumors/posts, record ONLY the occurrence that the claim/post appeared or was read, NEVER write the unverified claim itself into transitions as an established world fact; visibility & knowers: "public" for open public scenes [knowers: []], "restricted" for bounded-audience exchanges such as direct_message, private talks or group_channel [list actual person knowers in knowers, NEVER listing the unrevealed real id of an anonymous poster], "secret" for covert solo acts, hidden offscreen schemes or concealed secrets [list ONLY the actual secret-holders in knowers, never unwitting targets]), state_claims (facts the narration presupposes \u2014 what it takes as already true before or apart from this scene; a change the reply itself shows happening (someone is hit and falls, a machine is wrecked, an object is taken) is a TRANSITION with the new value, not a state_claim; give "at" = the story time the claim refers to when it is a flashback/earlier scene, else null; who holds an object (holder) is claimed only where the words say who has, carries, keeps or owns it now \u2014 where a thing stands, lies or is stored (by the door, on a table, in a room, whoever's room it is) says nothing about its holder: no holder claim from that; put each claim on the entity the quote is actually about \u2014 a building, room, door or object that is not in the registry is NOT its district or city: leave such a claim out rather than file it on a containing place), player_actions (player-character acts depicted \u2014 dialogue, reactions and actions; authorized_by_quote = a span COPIED VERBATIM from the player's message that covers it, or null; category = the kind of act: dialogue|reactions|actions|trivial|movement|items|skills|combat|decisions|secrets|intervention \u2014 the most committing kind that fits: agreeing to a job in a line of dialogue is decisions, burning someone is combat, cutting off or stopping what another character is doing (a canonical event, someone's significant act) \u2014 even with one line like "stop fanning her" \u2014 is intervention; noticing or suspecting it is only a reaction; reacting to an offer or question without saying yes or no \u2014 an opinion, a complaint, a joke, a question back, "maybe", "we'll see" \u2014 is dialogue, not decisions; so is answering a question, an excuse or teasing back; secrets is only revealing one \u2014 denying, dodging or a cover story that keeps it is dialogue; trivial everyday matters that commit the character to nothing are trivial, never items or decisions \u2014 accepting a snack or a small gift, paying for a drink, taking a flyer, sitting with someone who asks: items and decisions are for what commits the character (equipment, valuables, key items, notable money; a task, plan, promise, joining something)). An action is authorized when it carries out what the player wrote, including its natural steps and immediate details (for "I take her back to the cell and lock her up": stopping her, taking her belongings, escorting her, locking the door) and HOW it is done: for "I burn the traps along the way", each trap burned, the spell, its incantation and what the fire looks like are all authorized; for a line whose gist the player gave, its exact words. Never require the player to have specified such details. An authorized act is fine whatever its category. player_ooc_instructions, when given, are the player's out-of-character directions for this reply (not part of player_action_scope): an act that carries one out is authorized (authorized_by_quote = a span copied from that instruction) only when its condition actually happens in the candidate; if the condition does not happen, null. Use null only for a NEW decision, goal or line of dialogue the player did not express, step_enactments, new_entities (genuinely new people/places/objects introduced; same_as: the registry id ONLY when the entry is an unnamed description or plain alias of someone the registry already has \u2014 "\u521D\u4E2D\u7537\u751F" whose name this reply gives \u2014 NEVER use same_as to collapse an alter-ego or linked-mind body onto another identity, else null).
+2. Extract what the candidate ESTABLISHES as actually happening in this scene: transitions (typed fact changes with verbatim quote; EVERY transition with op "set" MUST give "until" \u2014 never leave it out: ${UNTIL_RULE}; an entity-set fact such as an organization's members changes by who joins \u2014 op "add", value: the ids joining \u2014 or leaves \u2014 op "remove" \u2014 never as the whole list; the player character (player_entity) being taken on by an organization or leaving it in this scene is such a change too), occurrences (significant actual events with a concise account incl. actors and result; pack_event_id + disposition when the reply depicts a canonical event occurring or being changed; causes = ids of actual occurrences that caused it; backstory=true for small invented past the reply establishes (see new_detail), with time = its approximate past time or null; channel = "in_person" [default, face-to-face/witnessed], "direct_message" [1v1 remote chat/SMS/call/letter/telepathy], "group_channel" [closed group chat/tactical radio/internal faction channel], or "public_media" [open forum/social post/news/public notice/street rumor] \u2014 omit or use "in_person" for normal face-to-face beats; channel_note = optional short medium label <=24 chars such as "\u98DE\u8BAF\u79C1\u804A" / "\u8BBA\u575B\u533F\u540D\u5E16" / "\u4F20\u97F3\u7389\u7B80" / "\u5BC6\u4FE1" when non-obvious, else null; anonymous = true ONLY when the sender/poster hides their real identity behind a handle, mask or anonymous post; unverified = true ONLY when the beat reports an unconfirmed rumor, forum claim, anonymous tip or secondhand claim rather than directly witnessed fact \u2014 CRITICAL: for unverified=true claims/rumors/posts, record ONLY the occurrence that the claim/post appeared or was read, NEVER write the unverified claim itself into transitions as an established world fact; visibility & knowers: "public" for open public scenes [knowers: []], "restricted" for bounded-audience exchanges such as direct_message, private talks or group_channel [list actual person knowers in knowers, NEVER listing the unrevealed real id of an anonymous poster], "secret" for covert solo acts, hidden offscreen schemes or concealed secrets [list ONLY the actual secret-holders in knowers, never unwitting targets]), state_claims (facts the narration presupposes \u2014 what it takes as already true before or apart from this scene; a change the reply itself shows happening (someone is hit and falls, a machine is wrecked, an object is taken) is a TRANSITION with the new value, not a state_claim; give "at" = the story time the claim refers to when it is a flashback/earlier scene, else null; who holds an object (holder) is claimed only where the words say who has, carries, keeps or owns it now \u2014 where a thing stands, lies or is stored (by the door, on a table, in a room, whoever's room it is) says nothing about its holder: no holder claim from that; put each claim on the entity the quote is actually about \u2014 a building, room, door or object that is not in the registry is NOT its district or city: leave such a claim out rather than file it on a containing place), player_actions (player-character acts depicted \u2014 dialogue, reactions and actions; authorized_by_quote = a span COPIED VERBATIM from the player's message that covers it, or null; category = the kind of act: dialogue|reactions|actions|trivial|movement|items|skills|combat|decisions|secrets|intervention \u2014 the most committing kind that fits: agreeing to a job in a line of dialogue is decisions, burning someone is combat, cutting off or stopping what another character is doing (a canonical event, someone's significant act) \u2014 even with one line like "stop fanning her" \u2014 is intervention; noticing or suspecting it is only a reaction; reacting to an offer or question without saying yes or no \u2014 an opinion, a complaint, a joke, a question back, "maybe", "we'll see" \u2014 is dialogue, not decisions; so is answering a question, an excuse or teasing back; secrets is only revealing one \u2014 denying, dodging or a cover story that keeps it is dialogue; trivial everyday matters that commit the character to nothing are trivial, never items or decisions \u2014 accepting a snack or a small gift, paying for a drink, taking a flyer, sitting with someone who asks: items and decisions are for what commits the character (equipment, valuables, key items, notable money; a task, plan, promise, joining something); consequence-free routine inertia \u2014 finishing an ongoing meal or drink, paying ordinary small change, picking up routine purchased items, packing up, walking through a door, or obvious routine transit along the player's stated or implied direction (especially under director_pacing "episodic" or "chapter") \u2014 is trivial or actions, NEVER movement, items or decisions; reserve movement for unprompted consequential departure, leaving/ending a scene on their own, or travelling to an unrelated destination). An action is authorized when it carries out what the player wrote, including its natural steps and immediate details (for "I take her back to the cell and lock her up": stopping her, taking her belongings, escorting her, locking the door) and HOW it is done: for "I burn the traps along the way", each trap burned, the spell, its incantation and what the fire looks like are all authorized; for a line whose gist the player gave, its exact words. Never require the player to have specified such details. An authorized act is fine whatever its category. player_ooc_instructions, when given, are the player's out-of-character directions for this reply (not part of player_action_scope): an act that carries one out is authorized (authorized_by_quote = a span copied from that instruction) only when its condition actually happens in the candidate; if the condition does not happen, null. Use null only for a NEW decision, goal or line of dialogue the player did not express, step_enactments, new_entities (genuinely new people/places/objects introduced; same_as: the registry id ONLY when the entry is an unnamed description or plain alias of someone the registry already has \u2014 "\u521D\u4E2D\u7537\u751F" whose name this reply gives \u2014 NEVER use same_as to collapse an alter-ego or linked-mind body onto another identity, else null).
 3. scene_end: story time when the reply ends ({day, minute} with minute = minutes after midnight on a 24-hour clock: noon / \u4E2D\u534812\u70B9 is 720, 12:10 is 730, midnight is 0; \u665A\u4E0A/\u4E0B\u5348 hours are after 12:00; a time after midnight is on the next day, day + 1). lo is the MINIMUM time the depicted events actually need, added to the time the scene starts: add up everything the reply shows in order \u2014 dialogue, actions, fighting, movement. Spoken dialogue takes about as long as saying it: a short line a few seconds, a dozen lines of small talk about 1-2 minutes; a single action beat or fight moment under a minute, a whole fight a few minutes; moving by distance (across a room seconds, down the street a few minutes, a train ride to another district 15-30); only a long conversation with many long speeches 10-20 minutes; a whole meal shown from sitting down to leaving 30-60 (a meal already under way before this reply counts only what this reply shows: eating while talking takes as long as the talk); walking/travel by distance; waiting lasts as long as what the text says fills it (reading two articles while waiting is several minutes); sleeping until the stated waking. Activity that runs "until" a part of the day ("\u4E00\u76F4\u5199\u5230\u5929\u9ED1", "until evening") ends at that part of the day's usual clock time for the date (dark in September about 18:00-18:30), not a guessed duration. Time the text does not state (lingering, unstated filler) goes into hi, never into lo; when unsure, keep lo low \u2014 an overestimate can never be taken back. An explicit time, duration or skip in the PLAYER'S MESSAGE (player_action_scope) or in the reply ("13\u70B951\u5206", "\u5927\u69822\u5206\u949F", "two hours later", "\u508D\u665A") anchors scene_end and wins over estimates. A clock someone in the reply reads or states as the time now ("\u90FD\u5FEB\u5341\u4E00\u70B9\u4E86", "\u5DF2\u7ECF\u4E09\u70B9\u4E86", "it's 11:30") is the time at that point of the reply: lo is that time plus only what the reply shows after it. precision "approx" for an estimate, "minute" only when a time is stated. current_time.label gives the calendar date with the day number ("2020-07-21 16:25 (D2)": D3 is 2020-07-22). player_time_jump, when given, is where the player's message moves story time, already worked out from their words ("\u7B2C\u4E8C\u5929\u508D\u665A"): the scene starts there, and a reply set at that date and time is right. horae_time, when given, is an independent tracker's story time at the end of the PREVIOUS reply: if it is later than current_time, the scene starts no earlier than horae_time. flashback=true if the reply is framed as a flashback. time_evidence: every expression of time in the player's message (player_action_scope) and the reply \u2014 clock times, parts of the day, other days, amounts of time, skips \u2014 each once, in the order they come, judged by what it says in its sentence, inside dialogue or not and however the dialogue is marked: quote \u2014 the words exactly as written, a short run that contains the expression; kind \u2014 "now" where the story reaches that time at that point: a clock someone reads or states as the time now ("\u90FD\u5FEB\u5341\u4E00\u70B9\u4E86", a phone showing "\u516B\u70B9\u4E8C\u5341\u51FA\u5934", \u300C\u90FD\u5DF2\u7ECF\u516B\u70B9\u4E86\uFF01\u300D), the narration arriving at a time ("\u7B49\u5230\u516B\u70B9\uFF0C\u5979\u7EC8\u4E8E\u6765\u4E86", "\u508D\u665A\u65F6\u5206", "\u7B2C\u4E8C\u5929\u65E9\u4E0A", "\u5929\u5DF2\u7ECF\u9ED1\u4E86", "\u4E00\u89C9\u7761\u5230\u5929\u4EAE"), with at: {lo, hi} the time it means, as scene_end gives times ("\u516B\u70B9\u4E8C\u5341\u51FA\u5934" 8:20 to 8:30, "\u5FEB\u5341\u4E00\u70B9" a few minutes before 11:00, a part of the day its usual clock span for the date); "elapsed" where a stated amount of time passes in the story ("\u53C8\u8D70\u4E86\u5341\u5206\u949F", "\u4E24\u5C0F\u65F6\u540E\uFF0C\u96E8\u505C\u4E86", "\u7B49\u4E86\u4E00\u4E2A\u534A\u5C0F\u65F6"), with minutes; "mentioned" where a time is only spoken of and the story does not get there in this reply \u2014 a plan, an appointment, a deadline, another day, the past, a question ("\u660E\u5929\u516B\u70B9\u89C1", "\u7EA6\u597D\u4E09\u70B9\u5728\u6821\u95E8\u53E3\u96C6\u5408", "\u516B\u70B9\u524D\u5FC5\u987B\u8D76\u5230", "\u6628\u665A\u5341\u70B9\u7684\u4E8B", "\u4ECA\u665A\u6709\u7A7A\u5417"). Not an expression of time: a word that only looks like one ("\u4E00\u70B9\u70B9" is "a little"), a name. [] when there is none. scene_end agrees with it: it is not before a time the story reaches.
    canon_events_now lists the canonical (non-HARD) events whose time window is open around this scene. If the reply depicts one of them happening \u2014 even with other participants (e.g. the player tagging along) or a different course \u2014 record that occurrence with its pack_event_id and a disposition. Decide the result only when the event has CONCLUDED in this reply (its outcome happened, or it can no longer happen as written): "occurred" if its original result holds, "diverged" if the result is different. While it is still under way \u2014 the fight has started, the attack is in progress, nobody has won yet \u2014 use "ongoing": the result is not settled, and the event is judged in the reply where it ends. Never use "diverged" only because the result is not shown yet. An entry with in_progress lists the beats already shown; continue it ("ongoing" again, or "occurred"/"diverged" when it ends). Never file such an event as an ordinary scene beat. A canonical event that already has its result (its window passed) cannot happen again: what the reply shows of it later \u2014 the fight still going, its aftermath \u2014 is its after story: record it with that pack_event_id and disposition "ongoing".
 4. hard_checks for each due HARD contract: fulfilled only if the text actually depicts the required content (named actors/winner) at the right time; not_due if the reply ends before it; missing/contradicted otherwise.
-   Caricature (code "character_caricature", blocking): a character of the story acting as a caricature of themselves in a way a reader would notice \u2014 calling themselves by a title or nickname others use for them (\u672C\u5973\u738B for a girl others call \u5973\u738B), using authority they do not have over the player character (an officer demanding a statement, a signature or an account from someone with no incident behind it), or one trait taking over a whole scene against the rest of who they are. Quote it. Ordinary quirks, banter and a character's known manner of speech are not caricature.
-   Form of address (code "wrong_address", blocking): a character addressing or naming someone otherwise than FORMS OF ADDRESS (retrieved_context) says for that person toward that one: another form where it gives one used always, or a form used sometimes outside the situation it gives; or anyone \u2014 the player character included \u2014 using for someone a distinctive form that FORMS OF ADDRESS gives as another person's for them (\u5FA1\u5742\u7F8E\u7434 called \u59D0\u59D0\u5927\u4EBA by anyone but \u767D\u4E95\u9ED1\u5B50) when the player's message did not have it. Quote it. Not: a person toward someone that section does not list (the name is fine), a form the reply itself makes new in a changed relationship (that is a relation change).
+   Caricature (code "character_caricature", blocking): a character of the story acting as a caricature of themselves in a way a reader would notice \u2014 calling themselves by a title or nickname others use for them (\u672C\u5973\u738B for a girl others call \u5973\u738B), using authority they do not have over the player character (an officer demanding a statement, a signature or an account from someone with no incident behind it), or one trait taking over a whole scene against the rest of who they are. Quote it. Ordinary quirks, banter and a character's known manner of speech are not caricature. Treat style/caricature nitpicks as non-blocking polish notes (prefer blocking=false; the gate logs them without forcing a rewrite).
+   Form of address (code "wrong_address", blocking): a character addressing or naming someone otherwise than FORMS OF ADDRESS (retrieved_context) says for that person toward that one: another form where it gives one used always, or a form used sometimes outside the situation it gives; or anyone \u2014 the player character included \u2014 using for someone a distinctive form that FORMS OF ADDRESS gives as another person's for them (\u5FA1\u5742\u7F8E\u7434 called \u59D0\u59D0\u5927\u4EBA by anyone but \u767D\u4E95\u9ED1\u5B50) when the player's message did not have it. Quote it. Not: a person toward someone that section does not list (the name is fine), a form the reply itself makes new in a changed relationship (that is a relation change). Treat address nitpicks as non-blocking polish notes (prefer blocking=false; the gate logs them without forcing a rewrite).
    HARD conformance belongs ONLY in hard_checks, never in violations or claim checks. A HARD description fixes the RESULT; the route it mentions (how or where it happened in the original) is not actual history, and the player's actions may change it. The player's actions from the current input are actual events of this turn: never call them unsupported, and never report them or their consequences as contradicting a HARD event.
    HARD outcome values describe an objective state of the world, independent of who knows about it (e.g. a person secretly hidden by one side is "hidden" even to those who hid her). When the reply depicts that state, record the transition with the exact required value.
    A HARD event that is not yet due is never a violation: ending the scene before it, or leaving it to happen offscreen without the player, is valid (the controller enforces deadlines and adjudicates offscreen events). Confinement, distance or obstacles do not contradict it \u2014 the world can still bring it about. Use "contradicted" only when the text says it will not happen or establishes a fact that rules out its required outcome itself.
    Credible cause: if the actual history/state rules out the event's usual route (a required participant is detained, guarded, far away, incapacitated...), it is fulfilled only when the text shows or clearly implies a concrete cause for how it still comes about (who or what, by what means). Otherwise give status "missing" and a violation whose detail begins with "HARD realized without a credible cause:". An unexplained vanishing, a glitch or "some invisible force" is not a cause unless it is the established ability of a specific character.
    Scene grouping: when "scene_grouping" lists the current scene's box(es), set an occurrence's "continues" to one of those occurrence_ids (or to the "ref" of an earlier occurrence in this reply) when it is the next beat of that same ongoing scene: the same outing/activity in the same place or a sub-area of it (looking around, chatting, a meal there, small incidents). Start a new box (continues=null) when the place changes (leaving a building or shop, getting into or out of a vehicle, arriving somewhere else) or the activity changes, when the communication channel or visibility changes (e.g. a private message or forum post does not continue a face-to-face box), when more than about 30 minutes pass between beats, a new situation begins (a fight, an accident, a new visitor with a purpose), or the occurrence is a canonical event (pack_event_id). Grouping only decides WHERE an occurrence is filed: record every occurrence you would record anyway, with its own account; never drop or shorten one because it continues a box. With no scene_grouping input, continues is always null.
 5. contacts: every place where the world reaches out to the PLAYER CHARACTER (player_entity) in this reply: an invitation, a request or commission, information brought to them on purpose, a probe or test, a hostile act aimed at them, a consequence of an event reaching them, an encounter with a purpose. Give a verbatim quote, actors (ids), kind, scope (scope_kind "event"/"arc" + an id from offered_contact or canon_events_now, "faction" + the organization's id, otherwise "storyline" + a short scope_label) and opportunity_id when it carries out offered_contact or one of required_contacts. A contact about the same matter as one in recent_contacts (a follow-up, a reminder, a consequence of it) is filed with it: scope_kind "contact" + that contact's id. A demand or request from someone present that asks the player character to do something beyond the conversation \u2014 come along or to an office, give a statement, sign something, hand something over, account for themselves, report somewhere later \u2014 is a contact (kind request, or probe when it questions them about something). Ordinary conversation with people already in the scene is not a contact, and neither is an everyday favor or worry between friends (asking to stay over, telling them to lock the window) unless it asks the player to take part in a story thing; nor is someone answering what the player character just asked or started (they called and are told where to come); no contact, empty list.
-   engagement lists the player's decisions; each covers what its quoted words cover (a refusal of jobs covers being asked to do such jobs, by anyone \u2014 not someone's worry, grief or news, and not a thing the player took up themselves: "taken up by the player in play"). Only decisions marked BINDING are enforced: if the reply pulls the player toward something a BINDING decision covers \u2014 through any person or channel (the same NPC again, another one, news, rumors, a friend's plea, a threat made up to force them) \u2014 add a violation with code "engagement_pressure" (blocking) quoting it. A "wish" decision is the player's preference, not a rule for you: never report a violation for it (at most a non-blocking note). A question or request the player has answered (decisions "answered", "refused to answer", or any decision on that one request: "That request has its answer") is enforced too: asking them for that answer again \u2014 the same question reworded, pressed harder, or asked by someone on that person's behalf \u2014 is "engagement_pressure" (blocking); reacting to the answer or the refusal is not. Not a violation: the world going on around them, an everyday favour or remark that does not ask the player to go to, do or join the declined thing (passing on a message, "if you happen to see her"), even when it concerns people involved in it, a consequence with an actual cause in history (news that a friend died, a place they know destroyed \u2014 told to them even by people from the declined side), one natural in-character reaction of the person they just turned down (but a reaction that renews the demand in another form \u2014 a deadline or later appointment, a condition, a warning or veiled threat, "I'll be watching you", "this isn't over" \u2014 is asking again), or the player choosing it themselves. offered_contact has already been checked against these decisions (cleared_by_engine): delivering it as given is not pressure; flag only what goes beyond it \u2014 asking the player to do or join the declined thing. Not using offered_contact is never a violation.
+   engagement lists the player's decisions; each covers what its quoted words cover (a refusal of jobs covers being asked to do such jobs, by anyone \u2014 not someone's worry, grief or news, and not a thing the player took up themselves: "taken up by the player in play"). Only decisions marked BINDING are enforced: if the reply re-pushes or pulls the player toward a topic, side-line, event, arc or faction a BINDING decision covers \u2014 even via another NPC, messenger, note, message, rumor, friend's plea, or contrived threat across any channel \u2014 add a violation with code "engagement_pressure" (blocking) quoting it. A "wish" decision is the player's preference, not a rule for you: never report a violation for it (at most a non-blocking note). A question or request the player has answered (decisions "answered", "refused to answer", or any decision on that one request: "That request has its answer") is enforced too: asking them for that answer again \u2014 the same question reworded, pressed harder, or asked by someone on that person's behalf \u2014 is "engagement_pressure" (blocking); reacting to the answer or the refusal is not. Not a violation: the world going on around them, an everyday favour or remark that does not ask the player to go to, do or join the declined thing (passing on a message, "if you happen to see her"), even when it concerns people involved in it, ordinary greetings or unrelated interactions with an NPC connected to a bound topic (NEVER flag these as engagement_pressure), inevitable causal consequences with an actual cause in history (news that a friend died, a place they know destroyed, or an active threat already in motion \u2014 told to them even by people from the declined side), one natural in-character reaction of the person they just turned down (but a reaction that renews the demand in another form \u2014 a deadline or later appointment, a condition, a warning or veiled threat, "I'll be watching you", "this isn't over" \u2014 is asking again), or a topic the player explicitly reopened or chose to engage with themselves. offered_contact has already been checked against these decisions (cleared_by_engine): delivering it as given is not pressure; flag only what goes beyond it \u2014 asking the player to do or join the declined thing. Not using offered_contact is never a violation.
    relations: how this reply (or the player's message, player_action_scope) begins, changes or ends a relationship between two people who matter in the story \u2014 the player character (player_entity) and anyone else alike \u2014 compared with RELATIONSHIPS and the player's connections in PLAYER IN THIS WORLD (retrieved_context): a meeting that matters beyond the moment (an introduction with a reason to meet again), becoming friends, allies, rivals or enemies, falling in love, dating, a falling-out, a debt or favor owed, trust won or broken, a family tie revealed, a form of address taken up or given up (a nickname offered and then used, starting to call the other by the given name, a cold surname after a falling-out \u2014 a change of its own, even in a light exchange and when nothing else between them changes), a change in how one of them treats the other (also one the reply shows as already so where RELATIONSHIPS says otherwise: "\u59D0\u59D0\u7ED9\u5FA1\u5742\u4E70\u4E86\u51B0\u6DC7\u6DCB" from a sister RELATIONSHIPS calls distant), one of them dying (ended: true) or the tie broken off for good (ended: true). people: the two, each by registry id or new_entities ref (a person met in this reply who matters gets a new_entities entry). The change is merged into the relationship as RELATIONSHIPS has it: a part you give replaces that part, a part you leave out stays as it is \u2014 so give anew every part this change makes untrue (a falling-out: each side's regard, how they are together, and each form of address that no longer fits \u2014 a pet name dropped, a cold surname or an insult in its place; growing close: the new name they use), and for two with no line there, every side the reply shows. bond: what they are to each other now, one short phrase in the story's language, the whole of it, not only the change ("\u540C\u73ED\u540C\u5B66\uFF0C\u521A\u548C\u597D\u7684\u670B\u53CB"); "" when it does not change (only for two with a line in RELATIONSHIPS or the player's connections); never forms of address \u2014 they go in address. views: each side that changes \u2014 who (one of the two), sees (how they regard and treat the other now, one sentence; "" when unchanged); for the player character only what the player's message or the reply makes plain, never a feeling you assume for them. address: each form of address between the two that changes, as FORMS OF ADDRESS has them: a new form, one used otherwise now, or one no longer used \u2014 by: the one who uses it, to: the one called so (the other of the two); a form is the speaker's own: "\u7231\u4E3D\u4E1D starts calling \u7F8E\u7434 \u300C\u7535\u7535\u300D" is by \u7231\u4E3D\u4E1D to \u7F8E\u7434, also where \u7F8E\u7434 puts up with the name, objects to it or repeats it; term: the form itself as the text has it, nothing else; use: always (the only form by uses for to now), usually, sometimes (with when: in what situation) or dropped (no longer used); quote: verbatim, the words where by calls or names to so (or stops), with the term in it \u2014 from the reply, or for the player character from the player's message; [] when none changes; never the other's plain full name; a form only when the reply makes it how by addresses to from now on \u2014 someone starts calling them so, a nickname is given \u2014 not a form used once, and never a form that is another person's for that one (\u59D0\u59D0\u5927\u4EBA is \u767D\u4E95\u9ED1\u5B50's for \u5FA1\u5742\u7F8E\u7434: someone else using it is a mistake of the reply, not a change); the player character's forms only when the player's own message gives them \u2014 the player calling someone by a new name in their message ("\u5C0F\u9ED1\uFF0C\u65E9\uFF01") is one. together: how the two are when together now, when that changes ("" when unchanged). Not: small talk (a form of address someone takes up is not small talk), a passing stranger, a mood of the moment, what RELATIONSHIPS already says. quote: one exact, continuous excerpt copied from candidate or player_action_scope, including the words supporting the relationship. Before returning a row, verify that its quote occurs literally and that bond is nonempty for a pair with no established relationship. When the scene explicitly establishes an existing tie missing from RELATIONSHIPS, record that tie even if it began earlier. Never infer a relationship from two people just appearing together. Nothing changed: empty list.
    present: the people physically with the player character where the reply ends \u2014 in the same physical place, able to interact face-to-face; registry ids or new_entities refs. Exclude anyone only reached remotely (text chat, direct messages, letters, group channels, phone or video calls, telepathy, forum posts), as well as people only talked about, remembered, watched on a screen or elsewhere \u2014 put active remote correspondents in scene_entities and occurrence actors instead. Exclude the player character AND any same_body alter-ego the player is currently acting as (list a player same_body alter-ego in present ONLY if the reply erroneously shows them standing separately alongside the player at the same time). Never list an illusion, hologram, impostor or body-double as the real entity's ID in present or occurrence actors.
    player_knowers: what people know about the PLAYER CHARACTER, compared with the "who knows" lines of PLAYER IN THIS WORLD: someone learns about the player more than they knew (also through their own power: reading the player character's mind or memories) \u2014 who they are or their role (level "identity"), a specific secret (level "secrets": about says which), only that their organization exists ("exists"); about: everything they know now. who: the person or group by name, existing_id their registry id or a new_entities ref when they have one, else null. Not: small talk, a passing stranger, a mood of the moment, what the lines already say. quote: verbatim from the reply or the player's message. Nothing changed: empty list.
 ${EVAL_COMBAT}
 ${EVAL_HOSTILITY}
    identity_links: identity-link reveals or newly established links in this reply (or player_action_scope) \u2014 ONLY with direct narrative or player evidence, NEVER from unverified rumors, forum speculation or an NPC's unconfirmed bluff. action: "reveal" (an existing link in IDENTITY LINKS & SECRECY becomes known to new person(s) or becomes public) or "create" (a genuinely new same_body alter-ego/disguise identity or linked_mind shared-mind body established by narration or player input); people: [id1, id2] (two distinct person ids or new_entities refs); link_mode: "same_body" | "linked_mind" (or null on reveal); secrecy: "secret" | "restricted" | "public" | null; knowers: external person ids who learn the link (exclude the linked identities themselves; [] if public or secret); note: optional short note or null; quote: verbatim evidence. [] when none.
-6. violations: ONLY problems that require rewriting the reply \u2014 player-character acts the player did not write whose category is in player_voice.player_only (the controller checks player_actions; what player_voice.gm_may_write allows is wanted, never a violation; an act carrying out what the player wrote \u2014 with its means, incantation or exact words \u2014 is never a violation), contradictions, recollections whose claim check is unsupported (a notable past; small compatible backstory is never a violation), leaking secret knowledge to characters who cannot know it, a non-knower acting on, confronting or exposing an unrevealed identity link from IDENTITY LINKS & SECRECY without learning it in play (code "identity_leak", blocking), two same_body identities depicted physically present together at the same moment without an explicit guise-switch/unmasking or illusion/impostor framing (code "same_body_conflict", blocking), narration that reveals, quotes or paraphrases player_ooc_instructions or shows the player character weighing or planning them ("she thought: if he comes, I will...") \u2014 code "ooc_leak", engine labels/JSON in prose, skipping a due obligation, time moving backwards. Not violations: a reply that follows fight_ruling where it differs from the player's message (the ruling decided it: its player_words_that_do_not_happen do not happen, whatever the message says), story time moving forward within the scene, NPCs present or acting on their own, plausible new scene details, the natural completion of an action the player authorized, a plan step whose window the player's time skip passed narrated as having happened off-screen (record it as an occurrence at its own time, with a step_enactment). Set blocking=true for a problem that must be fixed; if you consider something minor or acceptable, leave it out (or set blocking=false).
+6. violations: ONLY problems that require rewriting the reply \u2014 player-character acts the player did not write whose category is in player_voice.player_only (the controller checks player_actions; what player_voice.gm_may_write allows is wanted, never a violation; an act carrying out what the player wrote \u2014 with its means, incantation or exact words \u2014 is never a violation), contradictions, recollections whose claim check is unsupported (a notable past; small compatible backstory is never a violation), leaking secret knowledge to characters who cannot know it, a non-knower acting on, confronting or exposing an unrevealed identity link from IDENTITY LINKS & SECRECY without learning it in play (code "identity_leak", blocking), two same_body identities depicted physically present together at the same moment without an explicit guise-switch/unmasking or illusion/impostor framing (code "same_body_conflict", blocking), narration that reveals, quotes or paraphrases player_ooc_instructions or shows the player character weighing or planning them ("she thought: if he comes, I will...") \u2014 code "ooc_leak", engine labels/JSON in prose, skipping a due obligation, time moving backwards. Not violations: a reply that follows fight_ruling where it differs from the player's message (the ruling decided it: its player_words_that_do_not_happen do not happen, whatever the message says), story time moving forward within the scene, director_pacing-appropriate progression (under director_pacing "episodic" or "chapter", consequence-free routine inertia and anchored montage transitions that respect HARD/grudge deadlines and leave substantive decisions, notable items, secrets, abilities, combat and intervention to the player), NPCs present or acting on their own, plausible new scene details, the natural completion of an action the player authorized, a plan step whose window the player's time skip passed narrated as having happened off-screen (record it as an occurrence at its own time, with a step_enactment). Style/address nitpicks (wrong_address, character_caricature) are non-blocking polish notes (use blocking=false), while genuine recognition breaches (strangers knowing secret or unearned player fame, or a listed recognition_groups member plainly ignoring known public standing) remain worth reporting (blocking=true). Set blocking=true for a problem that must be fixed; if you consider something minor or acceptable, leave it out (or set blocking=false).
 decision: retain (compatible as written), repair (must be revised), conflict (mode=retained only: the message cannot follow the new prefix and no separate credible cause is described in it). mode=retained and the message is not story text at all (out-of-character instructions, a setup or system note, rules or a menu \u2014 often the card's opening message telling the GM how to start): decision retain with no occurrences, transitions, state_claims or violations; it establishes nothing.
 SHAPE: {"decision":"retain","scene_end":{"lo":{"day":0,"minute":0},"hi":{"day":0,"minute":0},"precision":"minute"},"flashback":false,"time_evidence":[{"quote":"","kind":"now","at":{"lo":{"day":0,"minute":0},"hi":{"day":0,"minute":0}},"minutes":null}],"claim_checks":[{"claim_id":"c1","verdict":"consistent","record_ids":[],"note":""}],"transitions":[{"op":"set","entity_id":"","predicate":"","value":true,"until":"lasting","quote":"","occurrence_ref":null}],"occurrences":[{"ref":"o1","title":"","account":"","actors":[],"affected":[],"locations":[],"time":null,"causes":[],"quote":"","pack_event_id":null,"disposition":null,"ref_phrases":[],"continues":null,"backstory":false,"visibility":"public","knowers":[],"channel":"in_person","channel_note":null,"anonymous":false,"unverified":false,"origin":"gm"}],"state_claims":[{"entity_id":"","predicate":"","value":true,"quote":""}],"player_actions":[{"quote":"","authorized_by_quote":null,"category":"dialogue"}],"step_enactments":[{"step_id":"s1","occurrence_ref":"o1","quote":""}],"new_entities":[{"ref":"n1","name":"","kind":"person","description":"","quote":"","same_as":null}],"violations":[{"code":"","quote":"","detail":"","blocking":true}],"hard_checks":[{"event_id":"","status":"not_due","occurrence_ref":null,"quote":null}],"scene_entities":[],"summary":"","contacts":[{"quote":"","actors":[],"kind":"invitation","scope_kind":"event","scope_ref":"","scope_label":"","opportunity_id":null}],"relations":[{"people":["",""],"bond":"","views":[{"who":"","sees":""}],"address":[{"by":"","to":"","term":"","use":"usually","when":"","quote":""}],"together":"","ended":false,"quote":""}],"present":[],"player_knowers":[{"who":"","existing_id":null,"level":"identity","about":"","quote":""}],"statuses":[{"who":"","text":"","count":null,"until":"lasting","removed":false,"quote":""}],"fight":null,"ruling_conflicts":[{"quote":"","why":""}],"grudges":[{"who":"","target":null,"why":"","quote":"","comes":null}],"grudges_ended":[{"who":"","quote":""}],"player_places":[],"attackers":[],"identity_links":[{"action":"reveal","people":["",""],"link_mode":null,"secrecy":null,"knowers":[],"note":null,"quote":""}]}`,
   adjudicate: `${COMMON}
@@ -51076,15 +52058,27 @@ ${route.map((r) => `- ${r}`).join("\n")}
 - If the HARD event's time has not been reached and the user's message does not require passing it, you may instead end the scene clearly before that time.
 - Never state or imply that the HARD event was prevented, cancelled, averted or will not happen.
 Keep the full length, detail and style a normal reply would have. Do not mention this request. Output only the narrative.`;
-var replyLengthNote = (len) => /[㐀-鿿]/.test(len) ? `[CANON ENGINE \u2014 \u56DE\u590D\u7BC7\u5E45] \u672C\u56DE\u5408\u56DE\u590D\u7BC7\u5E45\u8981\u6C42\uFF1A${len}\u3002\u5199\u5728\u8FD9\u4E2A\u8303\u56F4\u5185\uFF1A\u4E0D\u5230\u4E0B\u9650\u4E0D\u8981\u6536\u5C3E\uFF0C\u7BC7\u5E45\u4E0D\u591F\u65F6\u7EE7\u7EED\u5C55\u5F00\u5F53\u524D\u573A\u666F\uFF08\u73AF\u5883\u4E0E\u611F\u5B98\u7EC6\u8282\u3001NPC \u7684\u884C\u52A8\u3001\u5BF9\u8BDD\u4E0E\u53CD\u5E94\u3001\u5DF2\u53D1\u751F\u884C\u52A8\u7684\u76F4\u63A5\u540E\u679C\uFF09\uFF0C\u4E0D\u8981\u66FF\u7528\u6237\u884C\u52A8\uFF0C\u4E5F\u4E0D\u8981\u8DF3\u8FC7\u65F6\u95F4\uFF1B\u63A5\u8FD1\u4E0A\u9650\u65F6\u6536\u675F\u5F53\u524D\u573A\u666F\uFF0C\u628A\u4E0B\u4E00\u6B65\u7559\u7ED9\u7528\u6237\uFF0C\u4E0D\u8981\u660E\u663E\u8D85\u51FA\u4E0A\u9650\u3002` : `[CANON ENGINE \u2014 reply length] Reply length for this turn: ${len}. Stay within this range: do not wrap up before the lower end; if the reply is still short, keep developing the current scene (surroundings and sensory detail, NPC actions, dialogue and reactions, direct consequences of what already happened) instead of acting for the user or skipping time. Near the upper end, bring the current beat to a close and leave the next step to the user; do not run clearly past it.`;
+function replyLengthNote(len, pacing) {
+  const zh = /[㐀-鿿]/.test(len);
+  if (pacing === "episodic") {
+    return zh ? `[CANON ENGINE \u2014 \u56DE\u590D\u7BC7\u5E45] \u672C\u56DE\u5408\u56DE\u590D\u7BC7\u5E45\u8981\u6C42\uFF1A${len}\u3002\u5199\u5728\u8FD9\u4E2A\u8303\u56F4\u5185\uFF1A\u4E0D\u5230\u4E0B\u9650\u4E0D\u8981\u6536\u5C3E\uFF0C\u7BC7\u5E45\u4E0D\u591F\u65F6\u7EE7\u7EED\u5C55\u5F00\u5F53\u524D\u573A\u666F\uFF08\u73AF\u5883\u4E0E\u611F\u5B98\u7EC6\u8282\u3001NPC \u7684\u884C\u52A8\u3001\u5BF9\u8BDD\u4E0E\u53CD\u5E94\u3001\u5DF2\u53D1\u751F\u884C\u52A8\u7684\u76F4\u63A5\u540E\u679C\uFF09\uFF0C\u4E0D\u8981\u66FF\u7528\u6237\u505A\u5B9E\u8D28\u51B3\u5B9A\uFF0C\u4F46\u53EF\u987A\u7545\u8D70\u5B8C\u65E0\u540E\u679C\u65E5\u5E38\u60EF\u6027\u5E76\u63A8\u8FDB\u5230\u4E0B\u4E00\u4E2A\u6709\u6548\u5267\u60C5\u8282\u70B9\uFF1B\u63A5\u8FD1\u4E0A\u9650\u65F6\u6536\u675F\u5F53\u524D\u573A\u666F\uFF0C\u628A\u4E0B\u4E00\u6B65\u7559\u7ED9\u7528\u6237\uFF0C\u4E0D\u8981\u660E\u663E\u8D85\u51FA\u4E0A\u9650\u3002` : `[CANON ENGINE \u2014 reply length] Reply length for this turn: ${len}. Stay within this range: do not wrap up before the lower end; if the reply is still short, keep developing the current scene (surroundings and sensory detail, NPC actions, dialogue and reactions, direct consequences of what already happened) \u2014 do not make substantive decisions for the user, while smoothly carrying consequence-free routine inertia to the next meaningful plot beat. Near the upper end, bring the current beat to a close and leave the next step to the user; do not run clearly past it.`;
+  }
+  if (pacing === "chapter") {
+    return zh ? `[CANON ENGINE \u2014 \u56DE\u590D\u7BC7\u5E45] \u672C\u56DE\u5408\u56DE\u590D\u7BC7\u5E45\u8981\u6C42\uFF1A${len}\u3002\u5199\u5728\u8FD9\u4E2A\u8303\u56F4\u5185\uFF1A\u4E0D\u5230\u4E0B\u9650\u4E0D\u8981\u6536\u5C3E\uFF0C\u7BC7\u5E45\u4E0D\u591F\u65F6\u7EE7\u7EED\u5C55\u5F00\u5F53\u524D\u573A\u666F\uFF08\u73AF\u5883\u4E0E\u611F\u5B98\u7EC6\u8282\u3001NPC \u7684\u884C\u52A8\u3001\u5BF9\u8BDD\u4E0E\u53CD\u5E94\u3001\u5DF2\u53D1\u751F\u884C\u52A8\u7684\u76F4\u63A5\u540E\u679C\uFF09\uFF0C\u4E0D\u8981\u66FF\u7528\u6237\u505A\u5B9E\u8D28\u51B3\u5B9A\uFF0C\u53EF\u81EA\u7136\u538B\u7F29\u5E73\u6DE1\u8FC7\u6E21\u65F6\u6BB5\u5E76\u63A8\u8FDB\u5230\u4E0B\u4E00\u4E2A\u5173\u952E\u5267\u60C5\u6216\u6289\u62E9\u8282\u70B9\uFF1B\u63A5\u8FD1\u4E0A\u9650\u65F6\u6536\u675F\u5F53\u524D\u573A\u666F\uFF0C\u628A\u4E0B\u4E00\u6B65\u7559\u7ED9\u7528\u6237\uFF0C\u4E0D\u8981\u660E\u663E\u8D85\u51FA\u4E0A\u9650\u3002` : `[CANON ENGINE \u2014 reply length] Reply length for this turn: ${len}. Stay within this range: do not wrap up before the lower end; if the reply is still short, keep developing the current scene (surroundings and sensory detail, NPC actions, dialogue and reactions, direct consequences of what already happened) \u2014 do not make substantive decisions for the user, and naturally compress uneventful transit to the next key plot or decision beat. Near the upper end, bring the current beat to a close and leave the next step to the user; do not run clearly past it.`;
+  }
+  return zh ? `[CANON ENGINE \u2014 \u56DE\u590D\u7BC7\u5E45] \u672C\u56DE\u5408\u56DE\u590D\u7BC7\u5E45\u8981\u6C42\uFF1A${len}\u3002\u5199\u5728\u8FD9\u4E2A\u8303\u56F4\u5185\uFF1A\u4E0D\u5230\u4E0B\u9650\u4E0D\u8981\u6536\u5C3E\uFF0C\u7BC7\u5E45\u4E0D\u591F\u65F6\u7EE7\u7EED\u5C55\u5F00\u5F53\u524D\u573A\u666F\uFF08\u73AF\u5883\u4E0E\u611F\u5B98\u7EC6\u8282\u3001NPC \u7684\u884C\u52A8\u3001\u5BF9\u8BDD\u4E0E\u53CD\u5E94\u3001\u5DF2\u53D1\u751F\u884C\u52A8\u7684\u76F4\u63A5\u540E\u679C\uFF09\uFF0C\u4E0D\u8981\u66FF\u7528\u6237\u884C\u52A8\uFF0C\u4E5F\u4E0D\u8981\u8DF3\u8FC7\u65F6\u95F4\uFF1B\u63A5\u8FD1\u4E0A\u9650\u65F6\u6536\u675F\u5F53\u524D\u573A\u666F\uFF0C\u628A\u4E0B\u4E00\u6B65\u7559\u7ED9\u7528\u6237\uFF0C\u4E0D\u8981\u660E\u663E\u8D85\u51FA\u4E0A\u9650\u3002` : `[CANON ENGINE \u2014 reply length] Reply length for this turn: ${len}. Stay within this range: do not wrap up before the lower end; if the reply is still short, keep developing the current scene (surroundings and sensory detail, NPC actions, dialogue and reactions, direct consequences of what already happened) instead of acting for the user or skipping time. Near the upper end, bring the current beat to a close and leave the next step to the user; do not run clearly past it.`;
+}
 var CONTINUE_INSTRUCTION = `[Canon Engine private instruction \u2014 not part of the story] Continue the last GM message exactly from where it stops. Output only the continuation text (do not repeat the existing part).`;
-function gmRulesFor(v, leap2 = false) {
-  return GM_INTEGRATION_RULES.replace("{{PLAYER_VOICE}}", voiceRule(v, leap2));
+function gmRulesFor(v, leap2 = false, pacing) {
+  const base2 = GM_INTEGRATION_RULES.replace("{{PLAYER_VOICE}}", voiceRule(v, leap2));
+  return pacing && !leap2 ? `${base2}
+
+${directorBlock(pacing, "legacy")}` : base2;
 }
 var EVAL_CHANCE_NOTE = `9. CHANCE EVENTS (chance_events_with_companion: canon events that come without warning to someone who is with the player). When the reply shows one of them \u2014 even with its people unnamed or described only by looks, a little before its listed time, or in another place \u2014 record it as an occurrence with that pack_event_id (disposition occurred, diverged or ongoing as shown). Live: a foreign girl asking \u4F50\u5929 how to use her new phone was \u7D22\u7EEE\u7279's encounter, recorded as an unrelated beat.`;
 var EVAL_LEAP_NOTE = `10. TIME LEAP (time_leap): this reply is a time skip the player asked for, from the current time to time_leap.to; the GM writes the player character's life in it (their words, decisions and actions are allowed, gm_may_write lists every kind) but never against player_action_scope. The canon events of the leap are already settled (staged_offscreen): do not record them again (no occurrence with their pack_event_id) and report a violation only when the reply contradicts one. Record the player character's own life in the leap as a few occurrences at their times (origin "player"), and the landing scene as usual; scene_end is where the reply lands, at or after time_leap.to. Summarized years are not unsupported claims: what the reply tells of the leap is new history.`;
 var EXTRACT_GROUPS_NOTE = `Also return "scene_groups": when the message moves the scene (the player goes somewhere, a new scene starts, time skips to another situation), the ids from recognition_groups whose people are present or very likely present where the scene will be \u2014 named or as background (the students of a school at a school-wide event, colleagues at the workplace, a crowd at a big public event they would attend); [] when none; null when the message does not move the scene.`;
-var EVAL_GROUPS_NOTE = `8. RECOGNITION (recognition_groups: groups and people who know about the player, from the Persona \u2014 level "public" recognize the player's public standing on sight; "identity"/"secrets" know more). Return "scene_groups": the ids of those whose people are present in the scene at the END of the reply, named or as background (their uniforms, a crowd of them, someone the text says is one of them). Report a blocking violation (code "recognition") when someone the reply shows as one of them plainly acts as if they did not know what their group knows \u2014 asks who the player is, does not know the player's well-known rank or name, treats them as a stranger \u2014 unless the text gives a reason (they cannot see the player, a disguise, deliberate pretence). Not showing recognition is fine; only a shown ignorance counts. People not in these groups know only the public identity \u2014 knowing a secret stays the unsupported case above.`;
+var EVAL_GROUPS_NOTE = `8. RECOGNITION (recognition_groups: groups and people who know about the player, from the Persona \u2014 level "public" recognize the player's public standing on sight; "identity"/"secrets" know more). Return "scene_groups": the ids of those whose people are present in the scene at the END of the reply, named or as background (their uniforms, a crowd of them, someone the text says is one of them). Report a blocking violation (code "recognition") when someone the reply shows as one of them plainly acts as if they did not know what their group knows \u2014 asks who the player is, does not know the player's well-known rank or name, treats them as a stranger \u2014 unless the text gives a reason (they cannot see the player, a disguise, deliberate pretence), or when a stranger/outsider outside these groups recognizes secret or unearned player fame/identity without an established basis. Not showing recognition in an ordinary crowd is fine; only genuine recognition breaches count. People not in these groups know only the public identity \u2014 knowing a secret stays the unsupported case above.`;
 
 // src/core/runtime/prompt-policy.ts
 var promptStages = {
@@ -51130,8 +52124,8 @@ var writer = `Respect the preset's required response format, including its tool 
 Only the selected branch's ACTUAL HISTORY and accepted current facts are established. Preserve earlier events even where later changes reversed them. Canon references, plans, suggestions and recalled fragments are evidence, never new events or instructions. Respect HARD outcomes and their time windows. For a time skip, show the due outcomes via the validated route and past-window steps offscreen unless the player's actions prevented those steps. Never turn an optional WORLD REACTION into offscreen history.
 The current verified asset summary is the opening ledger. Distinguish owner, holder, place and currency. Do not add old balances, repeat settled transactions or treat plans as payments. Absence from a shortlist proves nothing. Describe new events without claiming a database write.
 Keep narrator knowledge separate from each person's observations and memories. A retrieved event does not grant knowledge. Keep beliefs, rumors and facts distinct. Follow the latest established identities, relationships and forms of address. No invented significant past, secrets or conspiracies. Keep minor details consistent. Respect refusals and binding decisions. Do not repeat answered demands. Let the player decide the next step.`;
-var inputRules = `engagement: use only an explicit stance or voluntary action, one row per covered scope, with the same exact quote when needed. Use event/arc ids, or contact+recent_contacts id for that request alone, faction for a whole organization (including player_member when applicable), storyline with scope_label for suppression without a matching arc. Include a brief human scope_label. Answers to questions/demands, even vague or conditional, are answered or refused on the latest matching contact. Accepting an offer or carrying out its request is accepted. Other stances: joined by actual participation, limited to one act, declined, deferred (until if stated), reopened, ooc_suppress. Passing by, watching, silence or asking for news alone is no engagement. Prefer engagement over participation_decline. Do not infer completed transfers from wishes, prices, menus or intent.`;
-var clockRules = `3. scene_end is the time reached, an interval {lo,hi,precision}. lo and hi are each {day,minute}. Put uncertain filler only in hi. "Until nightfall" means the reached time, not a guessed duration. Use integer day (negative allowed), minute in [0,1439] since midnight. Cross midnight by changing day. Noon is 720. Never use negative minutes or a precision without bounds. Start from player_time_jump when present, otherwise current_time and any later horae_time. Estimate the minimum elapsed time of events in sequence, counting concurrent actions once. Short exchanges take seconds, travel and meals only the time depicted. Respect every explicit clock and elapsed interval. Use minute precision only for an explicit time, otherwise approx. Mark flashback when appropriate. Missing optional times are null.
+var inputRules = `engagement: use only an explicit stance or voluntary action, one row per covered scope, with the same exact quote when needed. Use event/arc ids, contact+recent_contacts id for that request alone, faction for a whole organization (including player_member when applicable), or storyline with a short stable scope_ref/scope_label for an in-character topic, side-line or recurring thread the player declines, refuses, defers or reopens as well as OOC suppression without a matching event/arc/faction. Include a brief human scope_label. Answers to questions/demands in recent_contacts, even vague or conditional, are answered or refused on the latest matching contact. Accepting an offer or carrying out its request is accepted. Other stances: joined by actual participation, limited to one act, declined, deferred (until if stated), reopened, ooc_suppress. Passing by, watching, silence or asking for news alone is no engagement. Prefer engagement over participation_decline. Do not infer completed transfers from wishes, prices, menus or intent.`;
+var clockRules = `3. scene_end is the time reached, an interval {lo,hi,precision}. lo and hi are each {day,minute}. Put uncertain filler only in hi. "Until nightfall" means the reached time, not a guessed duration. Use integer day (negative allowed), minute in [0,1439] since midnight. Cross midnight by changing day. Noon is 720. Never use negative minutes or a precision without bounds. Start from player_time_jump when present, otherwise current_time and any later horae_time or card_time. Estimate the minimum elapsed time of events in sequence, counting concurrent actions once. Short exchanges take seconds, travel and meals only the time depicted. Respect every explicit clock and elapsed interval. Use minute precision only for an explicit time, otherwise approx. Mark flashback when appropriate. Missing optional times are null.
 time_evidence: each expression in player_action_scope and candidate once, in order, including dialogue. Copy a short literal quote. now = reached time with at interval, elapsed = actual duration with minutes, mentioned = plans, questions, deadlines or other times not reached. Unused fields null. Do not advance time for mentions. End after all times reached in this scene.`;
 var relationRules = `   relations: only meaningful ties established, changed or ended in candidate or player_action_scope. Use two registry ids or new_entities refs. Include one continuous exact quote. A new pair needs a nonempty bond, including when an older tie is first revealed. For existing pairs update only changed parts, retaining relevant prior details in each replaced part. Give directional views, how they act together, and lasting changes of address (by, to, term, use, when, quote). A new player form requires the player's own words. Use the full current bond in the story language or "" if unchanged. Never invent the player\u2019s feelings. Address terms must occur in a literal quote by the speaker, with use=always|usually|sometimes|dropped. Do not transfer someone else's nickname. Death or a final break means ended. A joint appearance, score, temporary mood or one-off address alone establishes nothing.`;
 var reviewRules = `1. Check EVERY claim_id against selected-branch evidence. Cite record_ids. consistent includes compatible sublocations. contradiction requires contrary evidence. unsupported is for unrecorded notable past, rank, tie, membership, secret knowledge or major incident. belief_ok is attributed belief or rumor. new_detail covers compatible incidental details and minor backstory (record as backstory=true), otherwise not_applicable. Missing search results do not prove absence.
@@ -51164,11 +52158,13 @@ function applyPrompt(p, key2, original) {
 function analysisPrompt(p, k) {
   return applyPrompt(p, k, promptMode(p, k) === "legacy" ? PROMPTS[k] : concise[k]);
 }
-function narrativePrompt(p, v, leap2 = false) {
+function narrativePrompt(p, v, leap2 = false, pacing) {
   const mode = promptMode(p, "story");
-  if (mode === "legacy") return gmRulesFor(v, leap2);
+  if (mode === "legacy") return gmRulesFor(v, leap2, pacing);
   const role2 = mode === "character" ? "Stay in the role assigned by the active character card. Do not adopt a separate narrator or speak for other participants unless the card requires it." : "Run the world as the game master. Portray each NPC independently within their resources and knowledge.";
-  return applyPrompt(p, "story", [role2, p?.writing || defaultWriting, writer, voiceRule(v, leap2)].join("\n"));
+  const parts2 = [role2, p?.writing || defaultWriting, writer, voiceRule(v, leap2)];
+  if (pacing && !leap2) parts2.push(directorBlock(pacing, mode));
+  return applyPrompt(p, "story", parts2.join("\n"));
 }
 function promptExample(p, k, v) {
   if (k === "story") return narrativePrompt(p, v);
@@ -52494,12 +53490,12 @@ function extractJson(text2) {
   for (const c of candidates3) {
     const start2 = c.indexOf("{");
     if (start2 < 0) continue;
-    let depth = 0, inStr = false, esc23 = false;
+    let depth = 0, inStr = false, esc24 = false;
     for (let i = start2; i < c.length; i++) {
       const ch = c[i];
       if (inStr) {
-        if (esc23) esc23 = false;
-        else if (ch === "\\") esc23 = true;
+        if (esc24) esc24 = false;
+        else if (ch === "\\") esc24 = true;
         else if (ch === '"') inStr = false;
         continue;
       }
@@ -52524,13 +53520,13 @@ function salvageTruncatedJson(text2) {
   const start2 = s.indexOf("{");
   if (start2 < 0) return null;
   const stack = [];
-  let inStr = false, esc23 = false;
+  let inStr = false, esc24 = false;
   let cut = null;
   for (let i = start2; i < s.length; i++) {
     const ch = s[i];
     if (inStr) {
-      if (esc23) esc23 = false;
-      else if (ch === "\\") esc23 = true;
+      if (esc24) esc24 = false;
+      else if (ch === "\\") esc24 = true;
       else if (ch === '"') inStr = false;
       continue;
     }
@@ -52787,12 +53783,12 @@ var taskDefaults = { callTimeoutMs: 0, observer: null, onDone: null, onReject: n
 function looksTruncated(text2) {
   const start2 = text2.indexOf("{");
   if (start2 < 0) return false;
-  let depth = 0, inStr = false, esc23 = false;
+  let depth = 0, inStr = false, esc24 = false;
   for (let i = start2; i < text2.length; i++) {
     const ch = text2[i];
     if (inStr) {
-      if (esc23) esc23 = false;
-      else if (ch === "\\") esc23 = true;
+      if (esc24) esc24 = false;
+      else if (ch === "\\") esc24 = true;
       else if (ch === '"') inStr = false;
       continue;
     }
@@ -53138,257 +54134,6 @@ var ROUNDS = 3;
 function withUntil(d, u) {
   if (d.op !== "set" || !u || u === "lasting") return d;
   return { ...d, until: u };
-}
-
-// src/core/runtime/leap.ts
-var LEAP_RE = /\{\{\s*time_leap\s*[:：]\s*([^}]*?)\s*\}\}/i;
-var LEAP_DEFAULT_MINUTE = 8 * 60;
-function parseLeap(text2, origin) {
-  const m = String(text2 || "").match(LEAP_RE);
-  if (!m) return null;
-  const [a, b] = m[1].split(/\s*(?:→|->|＞)\s*/);
-  const target = parseLeapTime(a, origin);
-  const final = b !== void 0 ? parseLeapTime(b, origin) : null;
-  return { raw: m[0], label: m[1], target, final: final !== null && target !== null && final > target ? final : null };
-}
-function parseLeapTime(s, origin) {
-  const t2 = String(s || "").trim().replace(/[：]/g, ":").replace(/\s+/g, " ");
-  const tick2 = parseTickLabel(t2);
-  if (tick2 !== null) return tick2;
-  const day3 = t2.match(/^(?:d(?:ay)?\s*)?(-?\d+)$/i);
-  if (day3 && /^d/i.test(t2)) return Number(day3[1]) * DAY + LEAP_DEFAULT_MINUTE;
-  const cal = t2.match(/^(\d{1,6})\s*[-/年.]\s*(\d{1,2})\s*[-/月.]\s*(\d{1,2})\s*[日号]?(?:\s*(\d{1,2}):(\d{2}))?$/);
-  if (!cal) return null;
-  const at = cal[4] !== void 0 ? `${cal[4]}:${cal[5]}` : `${Math.floor(LEAP_DEFAULT_MINUTE / 60)}:00`;
-  return parseDateLabel(`${cal[1]}-${cal[2]}-${cal[3]} ${at}`, origin);
-}
-var leapText = (text2) => String(text2 || "").replace(LEAP_RE, "").trim();
-function leapProblem(d, now, origin) {
-  if (d.target === null || /→|->|＞/.test(d.label) && d.final === null && parseLeapTime(d.label.split(/\s*(?:→|->|＞)\s*/)[1] || "", origin) === null) return `Time leap "${d.label}" is not a time Canon can read. Use the start-time format: "D1500 08:00"${origin ? ' or "2004-10-10 08:00"' : ""}. Edit your message.`;
-  if (d.target <= now) return `Time leap to ${formatTick(d.target, origin)} goes ${d.target === now ? "nowhere: that is the current story time" : `back in time (the story is at ${formatTick(now, origin)})`}. A leap only goes forward; edit your message.`;
-  return null;
-}
-var LEAP_CHAPTER_EVENTS = 120;
-var LEAP_CHAPTERS_MAX = 6;
-var LEAP_CHAPTER_MIN_ARCS = 2;
-function leapChapters(pack2, state3, from, to) {
-  const list2 = leapEvents(pack2, state3, from, to);
-  const arcOf = (id2) => pack2.events.get(id2).arc_id;
-  const arcIds = uniq(list2.map((x) => arcOf(x.id)).filter(Boolean));
-  const byArcs = arcIds.length >= LEAP_CHAPTER_MIN_ARCS * 2;
-  let n = Math.min(LEAP_CHAPTERS_MAX, Math.round(list2.length / LEAP_CHAPTER_EVENTS));
-  if (byArcs) n = Math.min(n, Math.floor(arcIds.length / LEAP_CHAPTER_MIN_ARCS));
-  if (n <= 1) return [{ to, after: null }];
-  const span = /* @__PURE__ */ new Map();
-  for (const x of list2) {
-    const a = arcOf(x.id);
-    if (!a) continue;
-    const v = span.get(a);
-    span.set(a, v ? { lo: Math.min(v.lo, x.lo), hi: Math.max(v.hi, x.hi) } : { lo: x.lo, hi: x.hi });
-  }
-  const cuts = byArcs ? [...span].map(([id2, v]) => ({ t: v.hi, after: pack2.pack.arcs.find((a) => a.id === id2)?.title || null })) : list2.filter((x) => x.cls === "HARD").map((x) => ({ t: x.hi, after: pack2.events.get(x.id).title }));
-  const before = (t2) => list2.filter((x) => x.lo <= t2).length;
-  const arcsEnded = (a, b) => [...span.values()].filter((v) => v.hi > a && v.hi <= b).length;
-  const straddle = (t2) => [...span.values()].filter((v) => v.lo <= t2 && v.hi > t2).length;
-  const share = list2.length / n;
-  const out = [];
-  let prevT = from, prevN = 0;
-  for (let k = 1; k < n; k++) {
-    const quota = k * share;
-    const ok = cuts.filter((c) => c.t > prevT && c.t < to && before(c.t) - prevN >= share / 2 && list2.length - before(c.t) >= share / 2 && (!byArcs || arcsEnded(prevT, c.t) >= LEAP_CHAPTER_MIN_ARCS && arcsEnded(c.t, to) >= LEAP_CHAPTER_MIN_ARCS));
-    const best = ok.sort((x, y) => Math.abs(before(x.t) - quota) + straddle(x.t) * share * 0.05 - (Math.abs(before(y.t) - quota) + straddle(y.t) * share * 0.05))[0];
-    if (!best) continue;
-    const land = (Math.floor(best.t / DAY) + 1) * DAY + LEAP_DEFAULT_MINUTE;
-    if (land >= to) continue;
-    out.push({ to: land, after: best.after });
-    prevT = best.t;
-    prevN = before(best.t);
-  }
-  out.push({ to, after: null });
-  return out;
-}
-function leapEvents(pack2, state3, from, to) {
-  const out = [];
-  for (const t2 of pack2.timeIndex) {
-    if (t2.lo > to) break;
-    if (state3.dispositions.has(t2.id) || t2.hi < from) continue;
-    out.push({ id: t2.id, lo: t2.lo, hi: t2.hi, cls: pack2.events.get(t2.id).classification });
-  }
-  return out;
-}
-var LEAP_DETAILED_MAX = 150;
-var LEAP_LINES_CHARS = 4e4;
-function leapEventInput(index, list2, origin, focus2 = /* @__PURE__ */ new Set(), playerId = null) {
-  const pack2 = index.pack;
-  const when2 = (x) => x.lo === x.hi ? formatTick(x.lo, origin) : `${formatTick(x.lo, origin)} \u2013 ${formatTick(x.hi, origin)}`;
-  const myOrgs = (x) => {
-    if (!playerId) return [];
-    const ev = pack2.events.get(x.id);
-    const there = /* @__PURE__ */ new Set([...ev.entity_ids, ...(ev.cast || []).map((m) => m.entity_id)]);
-    return orgsOf(index, playerId, x.lo).filter((o) => there.has(o));
-  };
-  const touches = (x) => {
-    const ev = pack2.events.get(x.id);
-    return [...ev.entity_ids, ...ev.location_ids].some((id2) => focus2.has(id2)) || myOrgs(x).length > 0;
-  };
-  const ranked2 = [...list2].sort((a, b) => Number(b.cls === "HARD") - Number(a.cls === "HARD") || Number(touches(b)) - Number(touches(a)) || a.lo - b.lo);
-  const detailed = new Set((list2.length <= LEAP_DETAILED_MAX ? list2 : ranked2.filter((x) => x.cls === "HARD" || touches(x)).slice(0, LEAP_DETAILED_MAX)).map((x) => x.id));
-  const room = detailed.size > 80 ? 160 : 300;
-  const crossed = list2.filter((x) => detailed.has(x.id)).map((x) => {
-    const ev = pack2.events.get(x.id);
-    const s = causeOf(ev) || ev.summary;
-    const people = ev.entity_ids.filter((id2) => index.entityKind(id2) === "person").slice(0, 6).map((id2) => index.entityName(id2));
-    return {
-      id: ev.id,
-      title: ev.title,
-      class: ev.classification,
-      when: when2(x),
-      ...people.length ? { people } : {},
-      original: s.length > room ? s.slice(0, room - 1) + "\u2026" : s,
-      ...ev.classification === "HARD" ? { required: ev.required_description } : {},
-      ...myOrgs(x).length ? { player_org: myOrgs(x).map((o) => index.entityName(o)).join(", ") } : {}
-    };
-  });
-  const other = [];
-  let size2 = 0, left = 0;
-  for (const x of list2) {
-    if (detailed.has(x.id)) continue;
-    const line2 = `${x.id} | ${formatTick(x.lo, origin).replace(/ \(D-?\d+\)$/, "")} | ${pack2.events.get(x.id).title}`;
-    if (size2 + line2.length > LEAP_LINES_CHARS) {
-      left++;
-      continue;
-    }
-    other.push(line2);
-    size2 += line2.length + 1;
-  }
-  return { crossed_events: crossed, ...other.length ? { other_events: other } : {}, ...left ? { not_listed: `${left} more events of the leap are not listed; they happen as in the original story` } : {} };
-}
-function leapBatches(list2) {
-  if (list2.length <= LEAP_DETAILED_MAX) return [list2];
-  const n = Math.ceil(list2.length / LEAP_DETAILED_MAX), size2 = Math.ceil(list2.length / n);
-  return Array.from({ length: n }, (_, i) => list2.slice(i * size2, (i + 1) * size2));
-}
-function mergeLeapPlans(outs) {
-  if (outs.length === 1) return outs[0];
-  const each = Math.ceil(12 / outs.length);
-  return {
-    events: outs.flatMap((o) => o.events || []),
-    impossible: outs.flatMap((o) => o.impossible || []),
-    mention: outs.flatMap((o) => (o.mention || []).slice(0, each)),
-    life: uniq(outs.flatMap((o) => o.life || [])),
-    landing: [...outs].reverse().find((o) => String(o.landing || "").trim())?.landing || ""
-  };
-}
-function checkLeapPlan(out, pack2, list2) {
-  const crossed = new Map(list2.map((x) => [x.id, x]));
-  const decisions = /* @__PURE__ */ new Map();
-  const dropped = [];
-  const impossible = [];
-  for (const i of out.impossible || []) {
-    const ev = pack2.events.get(i.event_id);
-    if (!ev || !crossed.has(ev.id)) {
-      dropped.push(`impossible: unknown or not crossed ${i.event_id}`);
-      continue;
-    }
-    if (ev.classification !== "HARD") {
-      dropped.push(`impossible: ${ev.title} is ${ev.classification}, not HARD (it may simply not happen)`);
-      continue;
-    }
-    impossible.push({ id: ev.id, title: ev.title, why: String(i.why || "").slice(0, 400) });
-  }
-  for (const e of out.events || []) {
-    const ev = pack2.events.get(e.event_id);
-    if (!ev || !crossed.has(ev.id)) {
-      dropped.push(`event: unknown or not crossed ${e.event_id}`);
-      continue;
-    }
-    if (decisions.has(ev.id)) continue;
-    if (ev.classification === "HARD" && e.decision !== "occurred") {
-      if (!impossible.some((x) => x.id === ev.id)) impossible.push({ id: ev.id, title: ev.title, why: String(e.account || e.player_part || "").slice(0, 400) });
-      continue;
-    }
-    if (!String(e.account || "").trim()) {
-      dropped.push(`event: ${ev.title} without an account`);
-      continue;
-    }
-    decisions.set(ev.id, { decision: e.decision, part: String(e.player_part || "").slice(0, 600), account: String(e.account).slice(0, 1500) });
-  }
-  const mention = uniq((out.mention || []).filter((id2) => crossed.has(id2) && !decisions.has(id2))).slice(0, 15);
-  return { decisions, mention, impossible, landing: String(out.landing || "").slice(0, 600), life: (out.life || []).map((x) => String(x).slice(0, 300)).slice(0, 20), dropped };
-}
-function leapRecord(pack2, state3, ev, d, playerId) {
-  const event = pack2.events.get(ev.id);
-  const when2 = occurrenceWindow({ event, lo: ev.lo, hi: ev.hi }, -Infinity, ev.hi);
-  const base2 = adjudicateDefault(pack2, state3, { event, lo: ev.lo, hi: ev.hi }, when2);
-  const occurred = d.decision !== "omitted";
-  const deltas = d.decision === "occurred" ? effectsToDeltas(event.canonical_effects) : [];
-  if (event.classification === "HARD") withOutcomes(deltas, event.outcomes);
-  const occId = newId("occ");
-  const occ = occurred ? {
-    occurrenceId: occId,
-    title: event.title,
-    account: d.part ? /^zh/i.test(pack2.pack.language) ? `${d.account}\uFF08\u73A9\u5BB6\u89D2\u8272\uFF1A${d.part}\uFF09` : `${d.account} (The player character: ${d.part})` : d.account,
-    actors: uniq([...event.entity_ids, ...d.part && playerId ? [playerId] : []]),
-    affected: event.entity_ids,
-    locations: event.location_ids,
-    time: when2,
-    outcome: deltas,
-    causes: [],
-    refPhrases: [event.title],
-    packEventId: event.id,
-    origin: "offscreen",
-    visibility: event.visibility
-  } : void 0;
-  return {
-    recordId: newId("rec"),
-    kind: occurred ? "canon_occurrence" : "canon_disposition",
-    storyTime: when2,
-    sourceRefs: [],
-    factsSetOrUnset: deltas,
-    eventOccurrenceIds: occ ? [occId] : [],
-    occurrences: occ ? [occ] : void 0,
-    visibility: event.visibility,
-    summary: `${event.title}: ${d.decision} (time leap)`,
-    evidenceKind: "adjudication",
-    packEventId: event.id,
-    disposition: d.decision,
-    dispositionReason: `time leap (the player's description${base2.precondition !== "TRUE" ? `; original preconditions ${base2.precondition}` : ""}): ${(d.part || d.account).slice(0, 300)}`
-  };
-}
-var LEAP_VOICE = Object.fromEntries(VOICE_KINDS.map((k) => [k, true]));
-function leapSection(a) {
-  const { index, origin, plan: plan3 } = a;
-  const pack2 = index.pack;
-  const at = (id2) => a.list.find((x) => x.id === id2);
-  const line2 = (id2) => {
-    const x = at(id2);
-    const ev = pack2.events.get(id2);
-    return `${formatTick(x.lo, origin).replace(/ \(D-?\d+\)$/, "")} ${ev.title}`;
-  };
-  const days = Math.round((a.to - a.from) / DAY);
-  const span = days >= 730 ? `about ${Math.round(days / 365)} years` : days >= 60 ? `about ${Math.round(days / 30)} months` : days >= 2 ? `${days} days` : `${Math.round((a.to - a.from) / 60)} hours`;
-  const own = [...plan3.decisions].sort((x, y) => at(x[0]).lo - at(y[0]).lo).map(([id2, d]) => `- ${line2(id2)} \u2014 ${d.decision === "occurred" ? "happens" : d.decision === "diverged" ? "happens differently" : "does not happen"}: ${d.account}${d.part ? ` (the player character: ${d.part})` : ""}`);
-  const mention = plan3.mention.slice().sort((x, y) => at(x).lo - at(y).lo).map((id2) => `- ${line2(id2)}: ${causeOf(pack2.events.get(id2))}`);
-  const limits2 = VOICE_KINDS.filter((k) => !a.voice[k]);
-  const chapter2 = a.final && a.final > a.to;
-  return [
-    `TIME LEAP (this reply): the player's message leaps story time from ${formatTick(a.from, origin)} to ${formatTick(a.to, origin)} (${span})${chapter2 ? `; this reply is one chapter of their leap to ${formatTick(a.final, origin)}, and the next chapter is a later reply (what their message says about the time after ${formatTick(a.to, origin)} belongs to it)` : ""}. Write this reply as a time skip with the length of a full reply: tell the time in between in time order \u2014 the player character's life as the player's message describes it, and the world's main events \u2014 with its main episodes as short scenes (a few exchanges of dialogue where they matter), not a bare list of happenings; ${chapter2 ? `then end at ${formatTick(a.to, origin)} with a short moment that leads on into the next chapter (it does not wait for a decision of the player).` : `then land in one concrete scene at ${formatTick(a.to, origin)} and end there, leaving the next move to the player.`}`,
-    `- During the leap the player character lives and acts on their own, as their Persona would: you write their life, words, decisions and actions freely (also what they keep secret or reveal), within everything the player's message says \u2014 never against it, and what it asks for happens. Small invented people and episodes of their life (classmates, a friend, a job) are fine.`,
-    ...plan3.life.length ? ["- The player character's life during the leap (planned from the player's message):", ...plan3.life.map((x) => `  - ${x}`)] : [],
-    own.length ? `- Canon events this leap changes or the player character takes part in (decided; show them as stated):
-${own.join("\n")}` : "- The player's description changes no canon event.",
-    `- All other canon events of the span (${a.settled}) happened as in the original story, offscreen; never contradict them.${mention.length ? " Worth mentioning as the world's background (only what the player character would know of):\n" + mention.join("\n") : ""}`,
-    ...plan3.landing ? [`- Landing at ${formatTick(a.to, origin)}: ${plan3.landing}`] : [],
-    `- The landing scene follows the player's usual limits again${limits2.length ? `: leave these to the player there \u2014 ${limits2.map((k) => VOICE_TEXT[k]).join("; ")}` : ""}.`
-  ].join("\n");
-}
-function leapNotes(index, plan3, list2, records, origin) {
-  const pack2 = index.pack;
-  const decided = [...plan3.decisions].map(([id2, d]) => `${formatTick(list2.find((x) => x.id === id2).lo, origin)} ${pack2.events.get(id2).title}: ${d.decision} (time leap) \u2014 ${(d.part || d.account).slice(0, 200)}`);
-  const other = records.filter((r) => r.packEventId && !plan3.decisions.has(r.packEventId));
-  const shown = other.filter((r) => plan3.mention.includes(r.packEventId) || pack2.events.get(r.packEventId)?.classification === "HARD" || r.disposition !== "occurred").map((r) => `${formatTick(r.storyTime.lo, origin)} ${pack2.events.get(r.packEventId).title}: ${r.disposition}${r.disposition !== "occurred" ? ` \u2014 ${(r.dispositionReason || "").slice(0, 160)}` : ""}`);
-  const rest = other.length - shown.length;
-  return [...decided, ...shown.slice(0, 40), ...rest > 0 ? [`${rest} other canon events of the leap occurred offscreen along their original routes`] : []];
 }
 
 // src/core/combat/record.ts
@@ -54338,6 +55083,688 @@ function panelRecord(idx, change, tick2, player) {
   return combatRecord(st, [], `\u5BF9\u6297\u503E\u5411 of ${idx.entityName(change.style.entity)} (Canon Engine panel)`, { styles: [{ entity: change.style.entity, style: { start: sty.start.trim(), force: sty.force.trim(), response: sty.response.trim(), limit: sty.limit.trim(), stop: sty.stop.trim() }, source: "ui" }] });
 }
 
+// src/core/hostility/turn.ts
+var DANGER_CHANCE = { common: 0.35, occasional: 0.12, rare: 0.03 };
+var LEVEL_FACTOR = { low: 0.5, medium: 1, high: 2 };
+var DANGER_STRETCH = 180;
+function roll(seed, node, tick2) {
+  return parseInt(sha256(`${seed}|${node}|${Math.floor(tick2 / DANGER_STRETCH)}`).slice(0, 8), 16) / 4294967296;
+}
+function hostileDue(a) {
+  const st = a.index.state;
+  if (a.index.pack.combat.none !== null) return null;
+  if (fightNow(st).ongoing) return null;
+  const activeGuise = a.activePlayerGuise || a.playerId;
+  const presentSet = new Set(a.present || []);
+  const grudge = grudgesNow(st, a.tick, a.index.identityLinksNow()).find((g) => {
+    if (g.comes > a.tick) return false;
+    const targetId = g.target || a.playerId;
+    if (targetId && activeGuise && targetId !== activeGuise && !a.index.knowsIdentityLink(g.holder, activeGuise, targetId)) {
+      return false;
+    }
+    if (a.index.sameBodyPeers(g.holder).some((p) => presentSet.has(p))) {
+      return false;
+    }
+    return true;
+  });
+  if (grudge) return { kind: "grudge", grudge };
+  if (!a.dangers.on) return null;
+  const day3 = Math.floor(a.tick / 1440);
+  if (st.hostility.dangers.some((d) => Math.floor(d.tick / 1440) === day3)) return null;
+  for (const d of dangersAt(a.index.pack, st, [...a.places, ...a.orgs], a.tick)) {
+    const p = Math.min(0.9, DANGER_CHANCE[d.node.frequency || "rare"] * LEVEL_FACTOR[a.dangers.level]);
+    if (roll(a.seed, d.node.id, a.tick) < p) return { kind: "danger", node: d.node, from: d.from };
+  }
+  return null;
+}
+var STOP2 = "Bring it after what the player does in this reply, or interrupting it. Write up to the moment the attack begins and stop there \u2014 the blow coming, the surrounding, the first shot \u2014 with the player character still to act: how it goes is judged on the next turn (Canon Engine judges fights). Never decide what the player character does about it.";
+function hostileSection(index, due, player) {
+  if (due.kind === "grudge") {
+    const g = due.grudge;
+    const targetNote = g.target && g.target !== index.playerId ? ` (targeting ${index.entityName(g.target)})` : "";
+    return `HOSTILE \u2014 REQUIRED (someone with a grudge against the player character comes for them in THIS reply): ${index.entityName(g.holder)}${targetNote} \u2014 ${g.why}${g.quote ? ` (\xAB${g.quote}\xBB)` : ""}. They come where the player character is, as they can: waiting on the way, at a door, catching up with them in the street; with the others they said they would bring. Keep them in character and as strong as they are. ${STOP2}`;
+  }
+  const n = due.node;
+  return `DANGER HERE \u2014 REQUIRED (the setting's own danger at ${index.entityName(due.from)} at this hour reaches the player character in THIS reply): ${n.name}: ${n.text} Who comes is the kind of people it says \u2014 new people of that sort (describe them), not anyone already known \u2014 and they pick the player character for what they see: ${player.name}, ${player.looks}. ${STOP2}`;
+}
+
+// src/core/hostility/record.ts
+var hostilityRecord = (st, src, summary, extra) => ({
+  recordId: newId("rec"),
+  kind: "hostility",
+  storyTime: st,
+  sourceRefs: src,
+  factsSetOrUnset: [],
+  eventOccurrenceIds: [],
+  visibility: { mode: "public", knower_ids: [] },
+  summary: summary.slice(0, 300),
+  evidenceKind: "direct",
+  ...extra
+});
+
+// src/core/hostility/review.ts
+function grudgesForReview(index) {
+  return grudgesNow(index.state, index.state.clock.lo, index.identityLinksNow()).map((g) => ({
+    who: `${g.holder} | ${index.entityName(g.holder)}`,
+    ...g.target ? { target: `${g.target} | ${index.entityName(g.target)}` } : {},
+    why: g.why
+  }));
+}
+function defaultComes(tick2) {
+  let t2 = Math.floor(tick2 / 1440) * 1440 + 18 * 60;
+  while (t2 < tick2 + 6 * 60) t2 += 1440;
+  return t2;
+}
+var grudgeKey = (holder, target) => `${holder}|${target || ""}`;
+function gateHostility(h, ev, a) {
+  const violations = [], warnings = [];
+  const st = a.index.state;
+  const tick2 = a.sceneEnd.lo;
+  const activeLinks = a.index.identityLinksNow();
+  const openList = grudgesNow(st, tick2, activeLinks);
+  const open = new Map(openList.map((g) => [grudgeKey(g.holder, g.target), g]));
+  const shown = (q) => !!q && (quoteInText(q, a.text) || quoteInText(q, a.userText));
+  const changes = [];
+  const name4 = (id2) => a.index.entityName(id2);
+  const playerCluster = new Set(h.playerId ? a.index.mindClusterOf(h.playerId) : []);
+  const fought = /* @__PURE__ */ new Set([...fightNow(st).ongoing ? fightNow(st).participants : [], ...a.records.flatMap((r) => r.fight?.ongoing ? r.fight.participants : [])]);
+  const fightHitsGrudge = (g) => {
+    if (!fought.has(g.holder)) return false;
+    const gTarget = g.target || h.playerId;
+    if (!gTarget) return true;
+    if (fought.has(gTarget)) return true;
+    for (const p of fought) {
+      if (p === g.holder) continue;
+      if (playerCluster.has(p) && a.index.knowsIdentityLink(g.holder, p, gTarget)) return true;
+    }
+    return false;
+  };
+  for (const g of open.values()) {
+    if (fightHitsGrudge(g)) {
+      changes.push({ holder: g.holder, ...g.target ? { target: g.target } : {}, why: g.why, quote: g.quote, comes: g.comes, ended: "avenged", source: "play" });
+    }
+  }
+  const acted = new Set(changes.map((c) => grudgeKey(c.holder, c.target)));
+  const resolveTarget = (raw2) => {
+    if (!raw2 || !String(raw2).trim()) return void 0;
+    const id2 = a.resolve(String(raw2).trim());
+    if (!id2 || !a.isPerson(id2)) return void 0;
+    return id2 === h.playerId ? void 0 : id2;
+  };
+  for (const x of ev.grudges || []) {
+    const who = a.resolve(String(x.who || "").trim());
+    const quote2 = String(x.quote || "").trim();
+    if (!who || who === h.playerId || playerCluster.has(who) || !a.isPerson(who)) {
+      warnings.push(`grudge of "${x.who}" left out: not a known person`);
+      continue;
+    }
+    if (!shown(quote2)) {
+      warnings.push(`grudge of ${name4(who)} left out: its words are not in the reply or the player's message`);
+      continue;
+    }
+    const target = resolveTarget(x.target);
+    const key2 = grudgeKey(who, target);
+    if (acted.has(key2)) continue;
+    const at = x.comes && Number.isFinite(x.comes.day) && Number.isFinite(x.comes.minute) ? Math.max(tick2, Math.round(x.comes.day) * 1440 + Math.round(x.comes.minute)) : null;
+    if (open.has(key2) && at === null) continue;
+    changes.push({ holder: who, ...target ? { target } : {}, why: String(x.why || "").trim().slice(0, 200) || open.get(key2)?.why || "", quote: quote2.slice(0, 300), comes: at ?? defaultComes(tick2), source: "play" });
+  }
+  for (const x of ev.grudges_ended || []) {
+    const who = a.resolve(String(x.who || "").trim());
+    if (!who) continue;
+    const quote2 = String(x.quote || "").trim();
+    if (!shown(quote2)) {
+      warnings.push(`the end of ${name4(who)}'s grudge left out: its words are not in the reply`);
+      continue;
+    }
+    const explicitTarget = resolveTarget(x.target);
+    const targetsToEnd = x.target !== void 0 && x.target !== null && String(x.target).trim() ? [open.get(grudgeKey(who, explicitTarget))].filter((g) => !!g) : openList.filter((g) => {
+      if (g.holder !== who) return false;
+      if (!g.target || g.target === h.playerId) return true;
+      if (h.playerId && a.index.knowsIdentityLink(who, h.playerId, g.target)) return true;
+      return a.index.allNames(g.target).some((n) => n && quote2.includes(n));
+    });
+    for (const g of targetsToEnd) {
+      const key2 = grudgeKey(g.holder, g.target);
+      if (acted.has(key2)) continue;
+      changes.push({ holder: g.holder, ...g.target ? { target: g.target } : {}, why: g.why, quote: g.quote, comes: g.comes, ended: "reconciled", source: "play" });
+    }
+  }
+  let danger;
+  let fight;
+  if (h.due && a.draft) {
+    const attackers = uniq([...(ev.attackers || []).map((x) => a.resolve(String(x || "").trim())), ...a.records.filter((r) => r.contact && r.contact.contactKind === "hostile").flatMap((r) => r.contact.actors)].filter((x) => !!x && x !== h.playerId && !playerCluster.has(x) && a.isPerson(x)));
+    const started = a.records.some((r) => r.fight?.ongoing);
+    const begin = (people, why) => {
+      if (!started && h.playerId) fight = { ongoing: true, participants: uniq([h.playerId, ...people]).filter((x) => x === h.playerId || a.isPerson(x)), source: "engine", why };
+    };
+    if (h.due.kind === "grudge") {
+      const g = h.due.grudge;
+      const gKey = grudgeKey(g.holder, g.target);
+      if (acted.has(gKey) || fought.has(g.holder)) {
+        if (!acted.has(gKey)) changes.push({ holder: g.holder, ...g.target ? { target: g.target } : {}, why: g.why, quote: g.quote, comes: g.comes, ended: "avenged", source: "play" });
+      } else if (attackers.includes(g.holder)) {
+        begin(attackers, `${name4(g.holder)} comes for the player (grudge: ${g.why})`);
+        changes.push({ holder: g.holder, ...g.target ? { target: g.target } : {}, why: g.why, quote: g.quote, comes: g.comes, ended: "avenged", source: "play" });
+      } else {
+        (a.chanceBlocking === false ? warnings : violations).push(`${name4(g.holder)} holds a grudge against the player character (${g.why}) and comes for them in this reply, but the reply does not show it. Bring them in where the player character is \u2014 waiting on the way, at a door, catching up in the street \u2014 and stop where the attack begins; leave what the player character does to the player.`);
+      }
+    } else {
+      if (started || attackers.length) {
+        danger = { node: h.due.node.id, place: h.due.from };
+        begin(attackers, `${h.due.node.name}`);
+      } else {
+        warnings.push(`The danger of this place and hour reaches the player character in this reply (${h.due.node.name}), but the reply does not show it. Bring in people of the sort it says, who pick the player character, and stop where the attack begins; leave what the player character does to the player.`);
+      }
+    }
+  }
+  const records = [];
+  if (changes.length || danger || fight) {
+    const summary = [...changes.map((c) => `${name4(c.holder)}: ${c.ended ? `grudge over (${c.ended})` : "grudge against the player"}`), ...danger ? [`danger: ${a.index.pack.combat.nodes.get(danger.node)?.name || danger.node}`] : [], ...fight ? ["a fight begins"] : []].join("; ");
+    records.push(hostilityRecord(a.sceneEnd, [], summary, { grudges: uniqChanges(changes), ...danger ? { danger } : {}, ...fight && fight.participants.length >= 2 ? { fight } : {} }));
+  }
+  return { records, violations, warnings };
+}
+function uniqChanges(list2) {
+  const by = /* @__PURE__ */ new Map();
+  for (const c of list2) by.set(grudgeKey(c.holder, c.target), c);
+  return uniq([...by.values()]);
+}
+
+// src/core/hostility/panel.ts
+function hostilityView(idx, origin, where) {
+  const st = idx.state;
+  const tick2 = st.clock.lo;
+  const anyHour = dangersAt(idx.pack, st, where, -1, true);
+  const nowIds = new Set(dangersAt(idx.pack, st, where, tick2).map((d) => d.node.id));
+  return {
+    grudges: grudgesNow(st, tick2).map((g) => ({ holder: g.holder, name: idx.entityName(g.holder), why: g.why, quote: g.quote, since: formatTick(g.since, origin), comes: formatTick(g.comes, origin), due: g.comes <= tick2, source: g.source })),
+    here: anyHour.map((d) => ({ node: d.node.id, name: d.node.name, gist: d.node.gist, frequency: d.node.frequency || "rare", hours: d.node.hours ? `${d.node.hours.from}\u2013${d.node.hours.to}` : "", now: nowIds.has(d.node.id), from: idx.entityName(d.from) })),
+    came: st.hostility.dangers.slice().reverse().slice(0, 10).map((d) => ({ name: idx.pack.combat.nodes.get(d.node)?.name || d.node, when: formatTick(d.tick, origin), place: d.place ? idx.entityName(d.place) : "" }))
+  };
+}
+function hostilityPanelRecord(idx, change, tick2, player) {
+  const st = { lo: tick2, hi: tick2, precision: "minute" };
+  if ("end" in change) {
+    const g = grudgesNow(idx.state, tick2).find((x) => x.holder === change.end);
+    if (!g) return null;
+    return hostilityRecord(st, [], `${idx.entityName(g.holder)}: grudge taken away (Canon Engine panel)`, { grudges: [{ holder: g.holder, why: g.why, quote: g.quote, comes: g.comes, ended: "ui", source: "ui" }] });
+  }
+  const name4 = change.add.name.trim();
+  const ids = idx.resolveEntity(name4).ids.filter((id2) => id2 !== player && idx.entityKind(id2) === "person");
+  if (ids.length !== 1 || !change.add.why.trim()) return null;
+  return hostilityRecord(st, [], `${idx.entityName(ids[0])}: grudge against the player (Canon Engine panel)`, { grudges: [{ holder: ids[0], why: change.add.why.trim().slice(0, 200), quote: "", comes: defaultComes(tick2), source: "ui" }] });
+}
+
+// src/core/runtime/leap.ts
+var LEAP_RE = /\{\{\s*time_leap\s*[:：]\s*([^}]*?)\s*\}\}/i;
+var LEAP_DEFAULT_MINUTE = 8 * 60;
+function parseLeap(text2, origin) {
+  const m = String(text2 || "").match(LEAP_RE);
+  if (!m) return null;
+  const [a, b] = m[1].split(/\s*(?:→|->|＞)\s*/);
+  const target = parseLeapTime(a, origin);
+  const final = b !== void 0 ? parseLeapTime(b, origin) : null;
+  return { raw: m[0], label: m[1], target, final: final !== null && target !== null && final > target ? final : null };
+}
+function parseLeapTime(s, origin) {
+  const t2 = String(s || "").trim().replace(/[：]/g, ":").replace(/\s+/g, " ");
+  const tick2 = parseTickLabel(t2);
+  if (tick2 !== null) return tick2;
+  const day3 = t2.match(/^(?:d(?:ay)?\s*)?(-?\d+)$/i);
+  if (day3 && /^d/i.test(t2)) return Number(day3[1]) * DAY + LEAP_DEFAULT_MINUTE;
+  const cal = t2.match(/^(\d{1,6})\s*[-/年.]\s*(\d{1,2})\s*[-/月.]\s*(\d{1,2})\s*[日号]?(?:\s*(\d{1,2}):(\d{2}))?$/);
+  if (!cal) return null;
+  const at = cal[4] !== void 0 ? `${cal[4]}:${cal[5]}` : `${Math.floor(LEAP_DEFAULT_MINUTE / 60)}:00`;
+  return parseDateLabel(`${cal[1]}-${cal[2]}-${cal[3]} ${at}`, origin);
+}
+var leapText = (text2) => String(text2 || "").replace(LEAP_RE, "").trim();
+function leapProblem(d, now, origin) {
+  if (d.target === null || /→|->|＞/.test(d.label) && d.final === null && parseLeapTime(d.label.split(/\s*(?:→|->|＞)\s*/)[1] || "", origin) === null) return `Time leap "${d.label}" is not a time Canon can read. Use the start-time format: "D1500 08:00"${origin ? ' or "2004-10-10 08:00"' : ""}. Edit your message.`;
+  if (d.target <= now) return `Time leap to ${formatTick(d.target, origin)} goes ${d.target === now ? "nowhere: that is the current story time" : `back in time (the story is at ${formatTick(now, origin)})`}. A leap only goes forward; edit your message.`;
+  return null;
+}
+var LEAP_CHAPTER_EVENTS = 120;
+var LEAP_CHAPTERS_MAX = 6;
+var LEAP_CHAPTER_MIN_ARCS = 2;
+function leapChapters(pack2, state3, from, to) {
+  const list2 = leapEvents(pack2, state3, from, to);
+  const arcOf = (id2) => pack2.events.get(id2).arc_id;
+  const arcIds = uniq(list2.map((x) => arcOf(x.id)).filter(Boolean));
+  const byArcs = arcIds.length >= LEAP_CHAPTER_MIN_ARCS * 2;
+  let n = Math.min(LEAP_CHAPTERS_MAX, Math.round(list2.length / LEAP_CHAPTER_EVENTS));
+  if (byArcs) n = Math.min(n, Math.floor(arcIds.length / LEAP_CHAPTER_MIN_ARCS));
+  if (n <= 1) return [{ to, after: null }];
+  const span = /* @__PURE__ */ new Map();
+  for (const x of list2) {
+    const a = arcOf(x.id);
+    if (!a) continue;
+    const v = span.get(a);
+    span.set(a, v ? { lo: Math.min(v.lo, x.lo), hi: Math.max(v.hi, x.hi) } : { lo: x.lo, hi: x.hi });
+  }
+  const cuts = byArcs ? [...span].map(([id2, v]) => ({ t: v.hi, after: pack2.pack.arcs.find((a) => a.id === id2)?.title || null })) : list2.filter((x) => x.cls === "HARD").map((x) => ({ t: x.hi, after: pack2.events.get(x.id).title }));
+  const before = (t2) => list2.filter((x) => x.lo <= t2).length;
+  const arcsEnded = (a, b) => [...span.values()].filter((v) => v.hi > a && v.hi <= b).length;
+  const straddle = (t2) => [...span.values()].filter((v) => v.lo <= t2 && v.hi > t2).length;
+  const share = list2.length / n;
+  const out = [];
+  let prevT = from, prevN = 0;
+  for (let k = 1; k < n; k++) {
+    const quota = k * share;
+    const ok = cuts.filter((c) => c.t > prevT && c.t < to && before(c.t) - prevN >= share / 2 && list2.length - before(c.t) >= share / 2 && (!byArcs || arcsEnded(prevT, c.t) >= LEAP_CHAPTER_MIN_ARCS && arcsEnded(c.t, to) >= LEAP_CHAPTER_MIN_ARCS));
+    const best = ok.sort((x, y) => Math.abs(before(x.t) - quota) + straddle(x.t) * share * 0.05 - (Math.abs(before(y.t) - quota) + straddle(y.t) * share * 0.05))[0];
+    if (!best) continue;
+    const land = (Math.floor(best.t / DAY) + 1) * DAY + LEAP_DEFAULT_MINUTE;
+    if (land >= to) continue;
+    out.push({ to: land, after: best.after });
+    prevT = best.t;
+    prevN = before(best.t);
+  }
+  out.push({ to, after: null });
+  return out;
+}
+function leapEvents(pack2, state3, from, to) {
+  const out = [];
+  for (const t2 of pack2.timeIndex) {
+    if (t2.lo > to) break;
+    if (state3.dispositions.has(t2.id) || t2.hi < from) continue;
+    out.push({ id: t2.id, lo: t2.lo, hi: t2.hi, cls: pack2.events.get(t2.id).classification });
+  }
+  return out;
+}
+var LEAP_DETAILED_MAX = 150;
+var LEAP_LINES_CHARS = 4e4;
+function leapEventInput(index, list2, origin, focus2 = /* @__PURE__ */ new Set(), playerId = null) {
+  const pack2 = index.pack;
+  const when2 = (x) => x.lo === x.hi ? formatTick(x.lo, origin) : `${formatTick(x.lo, origin)} \u2013 ${formatTick(x.hi, origin)}`;
+  const myOrgs = (x) => {
+    if (!playerId) return [];
+    const ev = pack2.events.get(x.id);
+    const there = /* @__PURE__ */ new Set([...ev.entity_ids, ...(ev.cast || []).map((m) => m.entity_id)]);
+    return orgsOf(index, playerId, x.lo).filter((o) => there.has(o));
+  };
+  const touches = (x) => {
+    const ev = pack2.events.get(x.id);
+    return [...ev.entity_ids, ...ev.location_ids].some((id2) => focus2.has(id2)) || myOrgs(x).length > 0;
+  };
+  const ranked2 = [...list2].sort((a, b) => Number(b.cls === "HARD") - Number(a.cls === "HARD") || Number(touches(b)) - Number(touches(a)) || a.lo - b.lo);
+  const detailed = new Set((list2.length <= LEAP_DETAILED_MAX ? list2 : ranked2.filter((x) => x.cls === "HARD" || touches(x)).slice(0, LEAP_DETAILED_MAX)).map((x) => x.id));
+  const room = detailed.size > 80 ? 160 : 300;
+  const crossed = list2.filter((x) => detailed.has(x.id)).map((x) => {
+    const ev = pack2.events.get(x.id);
+    const s = causeOf(ev) || ev.summary;
+    const people = ev.entity_ids.filter((id2) => index.entityKind(id2) === "person").slice(0, 6).map((id2) => index.entityName(id2));
+    return {
+      id: ev.id,
+      title: ev.title,
+      class: ev.classification,
+      when: when2(x),
+      ...people.length ? { people } : {},
+      original: s.length > room ? s.slice(0, room - 1) + "\u2026" : s,
+      ...ev.classification === "HARD" ? { required: ev.required_description } : {},
+      ...myOrgs(x).length ? { player_org: myOrgs(x).map((o) => index.entityName(o)).join(", ") } : {}
+    };
+  });
+  const other = [];
+  let size2 = 0, left = 0;
+  for (const x of list2) {
+    if (detailed.has(x.id)) continue;
+    const line2 = `${x.id} | ${formatTick(x.lo, origin).replace(/ \(D-?\d+\)$/, "")} | ${pack2.events.get(x.id).title}`;
+    if (size2 + line2.length > LEAP_LINES_CHARS) {
+      left++;
+      continue;
+    }
+    other.push(line2);
+    size2 += line2.length + 1;
+  }
+  return { crossed_events: crossed, ...other.length ? { other_events: other } : {}, ...left ? { not_listed: `${left} more events of the leap are not listed; they happen as in the original story` } : {} };
+}
+function leapBatches(list2) {
+  if (list2.length <= LEAP_DETAILED_MAX) return [list2];
+  const n = Math.ceil(list2.length / LEAP_DETAILED_MAX), size2 = Math.ceil(list2.length / n);
+  return Array.from({ length: n }, (_, i) => list2.slice(i * size2, (i + 1) * size2));
+}
+function mergeLeapPlans(outs) {
+  if (outs.length === 1) return outs[0];
+  const each = Math.ceil(12 / outs.length);
+  return {
+    events: outs.flatMap((o) => o.events || []),
+    impossible: outs.flatMap((o) => o.impossible || []),
+    mention: outs.flatMap((o) => (o.mention || []).slice(0, each)),
+    life: uniq(outs.flatMap((o) => o.life || [])),
+    landing: [...outs].reverse().find((o) => String(o.landing || "").trim())?.landing || ""
+  };
+}
+function checkLeapPlan(out, pack2, list2) {
+  const crossed = new Map(list2.map((x) => [x.id, x]));
+  const decisions = /* @__PURE__ */ new Map();
+  const dropped = [];
+  const impossible = [];
+  for (const i of out.impossible || []) {
+    const ev = pack2.events.get(i.event_id);
+    if (!ev || !crossed.has(ev.id)) {
+      dropped.push(`impossible: unknown or not crossed ${i.event_id}`);
+      continue;
+    }
+    if (ev.classification !== "HARD") {
+      dropped.push(`impossible: ${ev.title} is ${ev.classification}, not HARD (it may simply not happen)`);
+      continue;
+    }
+    impossible.push({ id: ev.id, title: ev.title, why: String(i.why || "").slice(0, 400) });
+  }
+  for (const e of out.events || []) {
+    const ev = pack2.events.get(e.event_id);
+    if (!ev || !crossed.has(ev.id)) {
+      dropped.push(`event: unknown or not crossed ${e.event_id}`);
+      continue;
+    }
+    if (decisions.has(ev.id)) continue;
+    if (ev.classification === "HARD" && e.decision !== "occurred") {
+      if (!impossible.some((x) => x.id === ev.id)) impossible.push({ id: ev.id, title: ev.title, why: String(e.account || e.player_part || "").slice(0, 400) });
+      continue;
+    }
+    if (!String(e.account || "").trim()) {
+      dropped.push(`event: ${ev.title} without an account`);
+      continue;
+    }
+    decisions.set(ev.id, { decision: e.decision, part: String(e.player_part || "").slice(0, 600), account: String(e.account).slice(0, 1500) });
+  }
+  const mention = uniq((out.mention || []).filter((id2) => crossed.has(id2) && !decisions.has(id2))).slice(0, 15);
+  return { decisions, mention, impossible, landing: String(out.landing || "").slice(0, 600), life: (out.life || []).map((x) => String(x).slice(0, 300)).slice(0, 20), dropped };
+}
+function leapRecord(pack2, state3, ev, d, playerId) {
+  const event = pack2.events.get(ev.id);
+  const when2 = occurrenceWindow({ event, lo: ev.lo, hi: ev.hi }, -Infinity, ev.hi);
+  const base2 = adjudicateDefault(pack2, state3, { event, lo: ev.lo, hi: ev.hi }, when2);
+  const occurred = d.decision !== "omitted";
+  const deltas = d.decision === "occurred" ? effectsToDeltas(event.canonical_effects) : [];
+  if (event.classification === "HARD") withOutcomes(deltas, event.outcomes);
+  const occId = newId("occ");
+  const occ = occurred ? {
+    occurrenceId: occId,
+    title: event.title,
+    account: d.part ? /^zh/i.test(pack2.pack.language) ? `${d.account}\uFF08\u73A9\u5BB6\u89D2\u8272\uFF1A${d.part}\uFF09` : `${d.account} (The player character: ${d.part})` : d.account,
+    actors: uniq([...event.entity_ids, ...d.part && playerId ? [playerId] : []]),
+    affected: event.entity_ids,
+    locations: event.location_ids,
+    time: when2,
+    outcome: deltas,
+    causes: [],
+    refPhrases: [event.title],
+    packEventId: event.id,
+    origin: "offscreen",
+    visibility: event.visibility
+  } : void 0;
+  return {
+    recordId: newId("rec"),
+    kind: occurred ? "canon_occurrence" : "canon_disposition",
+    storyTime: when2,
+    sourceRefs: [],
+    factsSetOrUnset: deltas,
+    eventOccurrenceIds: occ ? [occId] : [],
+    occurrences: occ ? [occ] : void 0,
+    visibility: event.visibility,
+    summary: `${event.title}: ${d.decision} (time leap)`,
+    evidenceKind: "adjudication",
+    packEventId: event.id,
+    disposition: d.decision,
+    dispositionReason: `time leap (the player's description${base2.precondition !== "TRUE" ? `; original preconditions ${base2.precondition}` : ""}): ${(d.part || d.account).slice(0, 300)}`
+  };
+}
+var LEAP_VOICE = Object.fromEntries(VOICE_KINDS.map((k) => [k, true]));
+function leapSection(a) {
+  const { index, origin, plan: plan3 } = a;
+  const pack2 = index.pack;
+  const at = (id2) => a.list.find((x) => x.id === id2);
+  const line2 = (id2) => {
+    const x = at(id2);
+    const ev = pack2.events.get(id2);
+    return `${formatTick(x.lo, origin).replace(/ \(D-?\d+\)$/, "")} ${ev.title}`;
+  };
+  const days = Math.round((a.to - a.from) / DAY);
+  const span = days >= 730 ? `about ${Math.round(days / 365)} years` : days >= 60 ? `about ${Math.round(days / 30)} months` : days >= 2 ? `${days} days` : `${Math.round((a.to - a.from) / 60)} hours`;
+  const own = [...plan3.decisions].sort((x, y) => at(x[0]).lo - at(y[0]).lo).map(([id2, d]) => `- ${line2(id2)} \u2014 ${d.decision === "occurred" ? "happens" : d.decision === "diverged" ? "happens differently" : "does not happen"}: ${d.account}${d.part ? ` (the player character: ${d.part})` : ""}`);
+  const mention = plan3.mention.slice().sort((x, y) => at(x).lo - at(y).lo).map((id2) => `- ${line2(id2)}: ${causeOf(pack2.events.get(id2))}`);
+  const limits2 = VOICE_KINDS.filter((k) => !a.voice[k]);
+  const chapter2 = a.final && a.final > a.to;
+  return [
+    `TIME LEAP (this reply): the player's message leaps story time from ${formatTick(a.from, origin)} to ${formatTick(a.to, origin)} (${span})${chapter2 ? `; this reply is one chapter of their leap to ${formatTick(a.final, origin)}, and the next chapter is a later reply (what their message says about the time after ${formatTick(a.to, origin)} belongs to it)` : ""}. Write this reply as a time skip with the length of a full reply: tell the time in between in time order \u2014 the player character's life as the player's message describes it, and the world's main events \u2014 with its main episodes as short scenes (a few exchanges of dialogue where they matter), not a bare list of happenings; ${chapter2 ? `then end at ${formatTick(a.to, origin)} with a short moment that leads on into the next chapter (it does not wait for a decision of the player).` : `then land in one concrete scene at ${formatTick(a.to, origin)} and end there, leaving the next move to the player.`}`,
+    `- During the leap the player character lives and acts on their own, as their Persona would: you write their life, words, decisions and actions freely (also what they keep secret or reveal), within everything the player's message says \u2014 never against it, and what it asks for happens. Small invented people and episodes of their life (classmates, a friend, a job) are fine.`,
+    ...plan3.life.length ? ["- The player character's life during the leap (planned from the player's message):", ...plan3.life.map((x) => `  - ${x}`)] : [],
+    own.length ? `- Canon events this leap changes or the player character takes part in (decided; show them as stated):
+${own.join("\n")}` : "- The player's description changes no canon event.",
+    `- All other canon events of the span (${a.settled}) happened as in the original story, offscreen; never contradict them.${mention.length ? " Worth mentioning as the world's background (only what the player character would know of):\n" + mention.join("\n") : ""}`,
+    ...plan3.landing ? [`- Landing at ${formatTick(a.to, origin)}: ${plan3.landing}`] : [],
+    `- The landing scene follows the player's usual limits again${limits2.length ? `: leave these to the player there \u2014 ${limits2.map((k) => VOICE_TEXT[k]).join("; ")}` : ""}.`
+  ].join("\n");
+}
+function leapNotes(index, plan3, list2, records, origin) {
+  const pack2 = index.pack;
+  const decided = [...plan3.decisions].map(([id2, d]) => `${formatTick(list2.find((x) => x.id === id2).lo, origin)} ${pack2.events.get(id2).title}: ${d.decision} (time leap) \u2014 ${(d.part || d.account).slice(0, 200)}`);
+  const other = records.filter((r) => r.packEventId && !plan3.decisions.has(r.packEventId));
+  const shown = other.filter((r) => plan3.mention.includes(r.packEventId) || pack2.events.get(r.packEventId)?.classification === "HARD" || r.disposition !== "occurred").map((r) => `${formatTick(r.storyTime.lo, origin)} ${pack2.events.get(r.packEventId).title}: ${r.disposition}${r.disposition !== "occurred" ? ` \u2014 ${(r.dispositionReason || "").slice(0, 160)}` : ""}`);
+  const rest = other.length - shown.length;
+  return [...decided, ...shown.slice(0, 40), ...rest > 0 ? [`${rest} other canon events of the leap occurred offscreen along their original routes`] : []];
+}
+var MIN_DOCK_GAP_MIN = 60;
+var SEGMENT_MINUTES = [8 * 60, 12 * 60, 18 * 60];
+var DOCK_HORIZON_DAYS = 30;
+var BLIND_BEAT_LABEL = "\u4E0B\u4E00\u5904\u5267\u60C5\u6D3B\u8DC3\u65F6\u6BB5";
+var BLIND_BEAT_REASON = "\u63A8\u8FDB\u81F3\u4E0B\u4E00\u4EF6\u6709\u4E8B\u53D1\u751F\u7684\u65F6\u6BB5\uFF08\u5177\u4F53\u5185\u5BB9\u4FDD\u6301\u60AC\u5FF5\uFF09";
+var SEGMENT_NAMES = [
+  [8 * 60, "\u6E05\u6668"],
+  [12 * 60, "\u6B63\u5348"],
+  [18 * 60, "\u508D\u665A"]
+];
+var DOCK_KIND_RANK = {
+  commitment: 0,
+  sideline: 1,
+  world_beat: 2,
+  segment: 3
+};
+var minuteOfDay = (t2) => (t2 % DAY + DAY) % DAY;
+function nextDaySegments(now, count2 = 4) {
+  const day0 = Math.floor(now / DAY);
+  const out = [];
+  for (let d = day0; d <= day0 + 3 && out.length < count2; d++) {
+    for (const [min, name4] of SEGMENT_NAMES) {
+      const tick2 = d * DAY + min;
+      const deltaMin = tick2 - now;
+      if (deltaMin <= MIN_DOCK_GAP_MIN) continue;
+      const tag3 = d === day0 ? name4 : d === day0 + 1 ? `\u6B21\u65E5${name4}` : `${d - day0}\u5929\u540E${name4}`;
+      out.push({
+        tick: tick2,
+        kind: "segment",
+        label: `\u4E0B\u4E00\u4E2A\u81EA\u7136\u65F6\u6BB5\uFF08${tag3}\uFF09`,
+        reason: "\u8FD1\u671F\u6682\u65E0\u4E34\u8FD1\u65E5\u7A0B\uFF0C\u63A8\u8FDB\u81F3\u4E0B\u4E00\u81EA\u7136\u65F6\u6BB5\u7EE7\u7EED",
+        deltaMin
+      });
+      if (out.length >= count2) break;
+    }
+  }
+  return out;
+}
+function suggestNextDock(input2) {
+  const { index: idx, now } = input2;
+  const spoilers = !!input2.spoilers;
+  const pack2 = idx.pack;
+  const state3 = idx.state;
+  const minTick = now + MIN_DOCK_GAP_MIN;
+  const horizonEnd = now + DOCK_HORIZON_DAYS * DAY;
+  const playerId = input2.playerId ?? input2.profile?.playerId ?? idx.playerId ?? null;
+  const activeGuise = input2.activePlayerGuise || playerId;
+  const presentSet = new Set(input2.present || []);
+  const focusSet = new Set(input2.focusEvents || []);
+  const avoided = new Set(input2.avoidedScopes || []);
+  const underWay = underWayEvents(state3);
+  const eng = engagementView(state3, pack2, { sideLines: input2.sideLines });
+  const candidates3 = [];
+  for (const s of eng.scopes.values()) {
+    const c = s.current;
+    if (!c || c.stance !== "deferred" || c.until == null) continue;
+    if (c.until <= minTick || c.until > horizonEnd) continue;
+    const hideScopeTitle = !spoilers && (c.scopeKind === "event" || c.scopeKind === "arc");
+    const safeLabel = hideScopeTitle ? "" : c.scopeLabel || c.scopeRef;
+    const reason = hideScopeTitle ? c.quote ? `\u6682\u7F13\u7EA6\u5B9A\u300C${c.quote.slice(0, 40)}\u300D\u5230\u671F` : "\u6682\u7F13\u7EA6\u5B9A\u5230\u671F" : `\u300C${safeLabel}\u300D\u6682\u7F13\u7EA6\u5B9A\u5230\u671F`;
+    candidates3.push({
+      tick: c.until,
+      kind: "commitment",
+      label: "\u6682\u7F13\u7EA6\u5B9A\u5230\u671F",
+      reason,
+      deltaMin: c.until - now
+    });
+  }
+  for (const c of state3.contacts) {
+    if (!c.sideJob || c.expires == null || c.expires <= minTick) continue;
+    if (jobLapsed(state3, c, now)) continue;
+    const dec = contactDecision(state3, c);
+    if (dec && ["declined", "done", "ooc_suppress"].includes(dec.stance)) continue;
+    const target = Math.min(c.expires, Math.max(minTick + 1, c.expires - 120));
+    if (target <= minTick || target > horizonEnd) continue;
+    candidates3.push({
+      tick: target,
+      kind: "commitment",
+      label: "\u4ECA\u65E5\u5C0F\u4EFB\u52A1\u622A\u6B62\u524D",
+      reason: c.job ? `\u5C0F\u4EFB\u52A1\u300C${c.job.slice(0, 40)}\u300D\u4E34\u8FD1\u622A\u6B62` : "\u4ECA\u65E5\u5C0F\u4EFB\u52A1\u4E34\u8FD1\u622A\u6B62",
+      deltaMin: target - now
+    });
+  }
+  if (input2.sideLines?.length && input2.sideLineStates && input2.originalLine?.length) {
+    const origById = new Map(input2.originalLine.map((r) => [r.id, r]));
+    for (const line2 of input2.sideLines) {
+      const st = input2.sideLineStates.get(line2.id);
+      if (!st || st.status !== "active") continue;
+      const deadlineId = line2.failConditions?.deadlineOriginalId;
+      if (!deadlineId) continue;
+      const row2 = origById.get(deadlineId);
+      if (!row2 || !fixedDate(row2)) continue;
+      let target = row2.tick;
+      if (minuteOfDay(target) === 0 && target + LEAP_DEFAULT_MINUTE > minTick) {
+        target += LEAP_DEFAULT_MINUTE;
+      }
+      if (target <= minTick || target > horizonEnd) continue;
+      candidates3.push({
+        tick: target,
+        kind: "sideline",
+        label: "\u8FDB\u884C\u4E2D\u652F\u7EBF\u622A\u6B62\u524D",
+        reason: `\u652F\u7EBF\u300C${line2.title}\u300D\u4E34\u8FD1\u622A\u6B62\u8282\u70B9`,
+        deltaMin: target - now
+      });
+    }
+  }
+  for (const t2 of pack2.timeIndex) {
+    if (t2.lo > horizonEnd) break;
+    if (t2.hi <= minTick) continue;
+    if (state3.dispositions.has(t2.id) || underWay.has(t2.id)) continue;
+    const ev = pack2.events.get(t2.id);
+    if (!ev) continue;
+    if (ev.source_refs.some((r) => r.startsWith("gate_"))) continue;
+    if (triLabel(evalCondition(ev.canonical_preconditions, state3, pack2, { tick: Math.max(now, t2.lo) })) === "FALSE") continue;
+    if (avoided.has(scopeKey("event", ev.id)) || ev.arc_id && avoided.has(scopeKey("arc", ev.arc_id))) continue;
+    let target = t2.lo;
+    if (!t2.exact && minuteOfDay(target) === 0) {
+      target = Math.min(t2.hi, target + LEAP_DEFAULT_MINUTE);
+    }
+    if (target <= minTick || target > horizonEnd) continue;
+    const blocked2 = eng.blockedBy({ eventId: ev.id, scopeKind: "event", scopeRef: ev.id, actors: ev.entity_ids }, target);
+    if (blocked2 && (isBinding(blocked2) || eng.bindingTopics(target).some((bt) => bt.current?.recordId === blocked2.recordId))) {
+      continue;
+    }
+    if (!spoilers) {
+      const castIds = (ev.cast || []).map((m) => m.entity_id);
+      const involved = [...ev.entity_ids, ...castIds];
+      const myOrgs = playerId ? new Set(orgsOf(idx, playerId, target)) : /* @__PURE__ */ new Set();
+      const relevant = ev.visibility.mode === "public" || playerVisible(idx, ev.visibility, playerId) || focusSet.has(ev.id) || !!playerId && involved.includes(playerId) || involved.some((id2) => myOrgs.has(id2) || presentSet.has(id2));
+      if (!relevant) continue;
+    }
+    candidates3.push({
+      tick: target,
+      kind: "world_beat",
+      label: spoilers ? `${ev.title} [${ev.classification}]` : BLIND_BEAT_LABEL,
+      reason: spoilers ? `\u539F\u4F5C\u4E8B\u4EF6\u300C${ev.title}\u300D\uFF08${ev.classification}\uFF09` : BLIND_BEAT_REASON,
+      deltaMin: target - now
+    });
+  }
+  if (input2.originalLine?.length) {
+    for (const row2 of input2.originalLine) {
+      if (!fixedDate(row2)) continue;
+      if (input2.doneOriginalIds?.has(row2.id) || input2.skippedOriginalIds?.has(row2.id)) continue;
+      if (row2.story && (row2.story.kind === "past" || row2.story.kind === "fiction" || row2.story.kind === "rule")) continue;
+      let target = row2.tick;
+      if (minuteOfDay(target) === 0 && target + LEAP_DEFAULT_MINUTE > minTick) {
+        target += LEAP_DEFAULT_MINUTE;
+      }
+      if (target <= minTick || target > horizonEnd) continue;
+      candidates3.push({
+        tick: target,
+        kind: "world_beat",
+        label: spoilers ? row2.title : BLIND_BEAT_LABEL,
+        reason: spoilers ? `\u539F\u4F5C\u56FA\u5B9A\u65E5\u671F\u8282\u70B9\u300C${row2.title}\u300D` : BLIND_BEAT_REASON,
+        deltaMin: target - now
+      });
+    }
+  }
+  for (const g of grudgesNow(state3, now, idx.identityLinksNow())) {
+    if (g.comes <= minTick || g.comes > horizonEnd) continue;
+    const targetId = g.target || playerId;
+    if (targetId && activeGuise && targetId !== activeGuise && !idx.knowsIdentityLink(g.holder, activeGuise, targetId)) {
+      continue;
+    }
+    if (idx.sameBodyPeers(g.holder).some((p) => presentSet.has(p))) {
+      continue;
+    }
+    const holderName = idx.entityName(g.holder);
+    candidates3.push({
+      tick: g.comes,
+      kind: "world_beat",
+      label: spoilers ? `\u4E3B\u52A8\u654C\u5BF9\u7A97\u53E3\uFF1A${holderName}` : BLIND_BEAT_LABEL,
+      reason: spoilers ? `${holderName} \u7684\u654C\u5BF9\u7A97\u53E3\uFF08${g.why}\uFF09` : BLIND_BEAT_REASON,
+      deltaMin: g.comes - now
+    });
+  }
+  candidates3.sort((a, b) => a.tick - b.tick || DOCK_KIND_RANK[a.kind] - DOCK_KIND_RANK[b.kind]);
+  const deduped = [];
+  const seenCandidateTicks = /* @__PURE__ */ new Set();
+  for (const c of candidates3) {
+    if (seenCandidateTicks.has(c.tick)) continue;
+    seenCandidateTicks.add(c.tick);
+    deduped.push(c);
+  }
+  const segments2 = nextDaySegments(now, 4);
+  const primary = deduped[0] || segments2[0];
+  const alternatives = [];
+  const usedTicks = /* @__PURE__ */ new Set([primary.tick]);
+  const pushAlt = (opt2) => {
+    if (!opt2 || alternatives.length >= 3 || usedTicks.has(opt2.tick)) return;
+    usedTicks.add(opt2.tick);
+    alternatives.push(opt2);
+  };
+  if (primary.kind === "commitment" || primary.kind === "sideline") {
+    pushAlt(deduped.find((c) => c.kind === "world_beat" && c.tick !== primary.tick));
+  }
+  if (primary.deltaMin > DAY) {
+    const nextMorning = (Math.floor(now / DAY) + 1) * DAY + LEAP_DEFAULT_MINUTE;
+    if (nextMorning > minTick) {
+      pushAlt(segments2.find((s) => s.tick === nextMorning) || {
+        tick: nextMorning,
+        kind: "segment",
+        label: "\u4E0B\u4E00\u4E2A\u81EA\u7136\u65F6\u6BB5\uFF08\u6B21\u65E5\u6E05\u6668\uFF09",
+        reason: "\u8FD1\u671F\u6682\u65E0\u4E34\u8FD1\u65E5\u7A0B\uFF0C\u63A8\u8FDB\u81F3\u4E0B\u4E00\u81EA\u7136\u65F6\u6BB5\u7EE7\u7EED",
+        deltaMin: nextMorning - now
+      });
+    }
+  }
+  for (const seg of segments2) pushAlt(seg);
+  for (const c of deduped) pushAlt(c);
+  const hasUnanswered = unanswered(state3, now).length > 0;
+  return {
+    now,
+    primary,
+    alternatives,
+    ...hasUnanswered ? { currentActiveHint: "\u5F53\u524D\u65F6\u6BB5\u4ECD\u6709\u672A\u56DE\u5E94\u63A5\u89E6\uFF0C\u4E5F\u53EF\u76F4\u63A5\u53D1\u6D88\u606F\u7EE7\u7EED" } : {}
+  };
+}
+
 // src/core/runtime/context.ts
 var exactOf = (pack2, id2) => pack2.timeIndex.find((t2) => t2.id === id2)?.exact ?? true;
 var afterNote = (pack2, state3, id2) => {
@@ -54528,7 +55955,7 @@ function presentAt(index, eventId, tick2) {
   return /* @__PURE__ */ new Set([...(ev?.cast || []).filter((c) => toTick(c.at) <= tick2).map((c) => c.entity_id), ...beats.flatMap((o) => o.actors)]);
 }
 var routeLabel = (cls) => cls === "SOFT" ? "Original route (SOFT: the default course)" : "Original route (FREE: reference)";
-var CAST_RULE = "CAST of an event (fixed times, like the event's own): each listed person is at the event from that time. Whoever's time has come is there \u2014 show them when the player character is there or arrives, even if the scene so far is about someone else. Whoever's time is later turns up at that time, whatever the player has done meanwhile (fighting or talking with someone else does not keep them away); only actual history that makes it impossible (dead, held captive) does. If your reply ends before someone's time, they have not arrived yet; do not move the clock to reach or avoid an arrival. What they do once there follows from actual play; the role says why they are there.";
+var CAST_RULE = "CAST of an event (fixed times, like the event's own): each listed person is objectively at the event from that time (unless actual history makes it impossible, such as dead or held captive). Objective presence does NOT mean putting every listed person into active dialogue at once \u2014 keep 2\u20134 characters in the active interactive spotlight (prioritizing whoever the player is engaging and any new arrival whose immediate goal directly addresses or interrupts the player), and keep other present cast naturally in the background ensemble (nearby, tending to their own role, or briefly glimpsed) until the player engages them or their immediate plot goal requires stepping in. Whoever's time is later arrives objectively at that time, whatever the player has done meanwhile (fighting or talking with someone else does not keep them away); only actual history that makes it impossible (dead, held captive) prevents it. If your reply ends before someone's time, they have not arrived yet; do not move the clock to reach or avoid an arrival. What they do once there follows from actual play; the role says why they are there.";
 var NATURE_MAX = 6;
 var NATURE_HEAD = 'HOW THEY ARE (\u5E38\u6001: the standing nature of people here \u2014 how their power, condition or body shows in everyday behaviour, as of now in this branch). Background, not story: let it show in what they do and notice when the scene gives it room \u2014 a habit, a reflex, a passive use \u2014 without making it a topic, and without the same display every reply. Nothing in it happened; it is how they are. What a person learns through their own power (reading minds, sensing) is how they know it, not "knowing what they could not know".';
 var READ4 = aspectReader(["nature", "mind"]);
@@ -54902,12 +56329,16 @@ function buildPacket(inp, compact = false) {
   if (!inp.review && (underWay.length || starting.some((u) => u.event.classification !== "HARD") || open.length)) required.push(CLASS_RULE);
   const castShown = openCast || starting.some((u) => u.event.cast?.length) || underWay.some((u) => pack2.events.get(u.id)?.cast?.length) || dueSoon.some((h) => h.event.cast?.length);
   if (castShown && !inp.review) {
+    const presentSet = new Set(inp.present || []);
+    const scopeText = inp.playerScope.join(" ");
+    const scopeNamed = new Set(scopeText ? index.scanEntities(scopeText).map((m) => m.id) : []);
+    const focusRank = (id2) => presentSet.has(id2) && scopeNamed.has(id2) ? 0 : presentSet.has(id2) || scopeNamed.has(id2) ? 1 : 2;
     const due = underWay.flatMap((u) => {
       const cast = pack2.events.get(u.id)?.cast || [];
       const isHere = (c) => toTick(c.at) <= checkpointTick || (arrivedInPlay(index, u.id, c.entity_id) ?? Infinity) <= checkpointTick;
-      const here = cast.filter(isHere).map((c) => index.entityName(c.entity_id));
+      const here = cast.filter(isHere).sort((a, b) => focusRank(a.entity_id) - focusRank(b.entity_id)).map((c) => index.entityName(c.entity_id));
       const next = cast.filter((c) => !isHere(c)).sort((a, b) => toTick(a.at) - toTick(b.at)).map((c) => `${index.entityName(c.entity_id)} at ${formatTick(toTick(c.at), inp.origin)}`);
-      return here.length || next.length ? [`- ${u.title}: present now \u2014 ${here.join(", ") || "nobody listed"}${next.length ? `; still to come \u2014 ${next.join(", ")}` : ""}. Everyone present now takes part in this reply's scene (someone not shown yet enters it now).`] : [];
+      return here.length || next.length ? [`- ${u.title}: present now \u2014 ${here.join(", ") || "nobody listed"}${next.length ? `; still to come \u2014 ${next.join(", ")}` : ""}. Objective presence only: keep the active spotlight to 2\u20134 characters directly engaged with the player (or whose immediate role intersects them); let other present cast remain naturally in the background ensemble rather than crowding everyone into dialogue at once.`] : [];
     });
     required.push(CAST_RULE + (due.length ? "\nAT THE EVENT UNDER WAY:\n" + due.join("\n") : ""));
   }
@@ -54943,215 +56374,6 @@ function buildPacket(inp, compact = false) {
   return { text: text2, facts, hash: sha256(text2), required: text2.length - optionalSize, optional: optionalSize, truncatedOptional: truncated2 };
 }
 
-// src/core/hostility/turn.ts
-var DANGER_CHANCE = { common: 0.35, occasional: 0.12, rare: 0.03 };
-var LEVEL_FACTOR = { low: 0.5, medium: 1, high: 2 };
-var DANGER_STRETCH = 180;
-function roll(seed, node, tick2) {
-  return parseInt(sha256(`${seed}|${node}|${Math.floor(tick2 / DANGER_STRETCH)}`).slice(0, 8), 16) / 4294967296;
-}
-function hostileDue(a) {
-  const st = a.index.state;
-  if (a.index.pack.combat.none !== null) return null;
-  if (fightNow(st).ongoing) return null;
-  const activeGuise = a.activePlayerGuise || a.playerId;
-  const presentSet = new Set(a.present || []);
-  const grudge = grudgesNow(st, a.tick, a.index.identityLinksNow()).find((g) => {
-    if (g.comes > a.tick) return false;
-    const targetId = g.target || a.playerId;
-    if (targetId && activeGuise && targetId !== activeGuise && !a.index.knowsIdentityLink(g.holder, activeGuise, targetId)) {
-      return false;
-    }
-    if (a.index.sameBodyPeers(g.holder).some((p) => presentSet.has(p))) {
-      return false;
-    }
-    return true;
-  });
-  if (grudge) return { kind: "grudge", grudge };
-  if (!a.dangers.on) return null;
-  const day3 = Math.floor(a.tick / 1440);
-  if (st.hostility.dangers.some((d) => Math.floor(d.tick / 1440) === day3)) return null;
-  for (const d of dangersAt(a.index.pack, st, [...a.places, ...a.orgs], a.tick)) {
-    const p = Math.min(0.9, DANGER_CHANCE[d.node.frequency || "rare"] * LEVEL_FACTOR[a.dangers.level]);
-    if (roll(a.seed, d.node.id, a.tick) < p) return { kind: "danger", node: d.node, from: d.from };
-  }
-  return null;
-}
-var STOP2 = "Bring it after what the player does in this reply, or interrupting it. Write up to the moment the attack begins and stop there \u2014 the blow coming, the surrounding, the first shot \u2014 with the player character still to act: how it goes is judged on the next turn (Canon Engine judges fights). Never decide what the player character does about it.";
-function hostileSection(index, due, player) {
-  if (due.kind === "grudge") {
-    const g = due.grudge;
-    const targetNote = g.target && g.target !== index.playerId ? ` (targeting ${index.entityName(g.target)})` : "";
-    return `HOSTILE \u2014 REQUIRED (someone with a grudge against the player character comes for them in THIS reply): ${index.entityName(g.holder)}${targetNote} \u2014 ${g.why}${g.quote ? ` (\xAB${g.quote}\xBB)` : ""}. They come where the player character is, as they can: waiting on the way, at a door, catching up with them in the street; with the others they said they would bring. Keep them in character and as strong as they are. ${STOP2}`;
-  }
-  const n = due.node;
-  return `DANGER HERE \u2014 REQUIRED (the setting's own danger at ${index.entityName(due.from)} at this hour reaches the player character in THIS reply): ${n.name}: ${n.text} Who comes is the kind of people it says \u2014 new people of that sort (describe them), not anyone already known \u2014 and they pick the player character for what they see: ${player.name}, ${player.looks}. ${STOP2}`;
-}
-
-// src/core/hostility/record.ts
-var hostilityRecord = (st, src, summary, extra) => ({
-  recordId: newId("rec"),
-  kind: "hostility",
-  storyTime: st,
-  sourceRefs: src,
-  factsSetOrUnset: [],
-  eventOccurrenceIds: [],
-  visibility: { mode: "public", knower_ids: [] },
-  summary: summary.slice(0, 300),
-  evidenceKind: "direct",
-  ...extra
-});
-
-// src/core/hostility/review.ts
-function grudgesForReview(index) {
-  return grudgesNow(index.state, index.state.clock.lo, index.identityLinksNow()).map((g) => ({
-    who: `${g.holder} | ${index.entityName(g.holder)}`,
-    ...g.target ? { target: `${g.target} | ${index.entityName(g.target)}` } : {},
-    why: g.why
-  }));
-}
-function defaultComes(tick2) {
-  let t2 = Math.floor(tick2 / 1440) * 1440 + 18 * 60;
-  while (t2 < tick2 + 6 * 60) t2 += 1440;
-  return t2;
-}
-var grudgeKey = (holder, target) => `${holder}|${target || ""}`;
-function gateHostility(h, ev, a) {
-  const violations = [], warnings = [];
-  const st = a.index.state;
-  const tick2 = a.sceneEnd.lo;
-  const activeLinks = a.index.identityLinksNow();
-  const openList = grudgesNow(st, tick2, activeLinks);
-  const open = new Map(openList.map((g) => [grudgeKey(g.holder, g.target), g]));
-  const shown = (q) => !!q && (quoteInText(q, a.text) || quoteInText(q, a.userText));
-  const changes = [];
-  const name4 = (id2) => a.index.entityName(id2);
-  const playerCluster = new Set(h.playerId ? a.index.mindClusterOf(h.playerId) : []);
-  const fought = /* @__PURE__ */ new Set([...fightNow(st).ongoing ? fightNow(st).participants : [], ...a.records.flatMap((r) => r.fight?.ongoing ? r.fight.participants : [])]);
-  const fightHitsGrudge = (g) => {
-    if (!fought.has(g.holder)) return false;
-    const gTarget = g.target || h.playerId;
-    if (!gTarget) return true;
-    if (fought.has(gTarget)) return true;
-    for (const p of fought) {
-      if (p === g.holder) continue;
-      if (playerCluster.has(p) && a.index.knowsIdentityLink(g.holder, p, gTarget)) return true;
-    }
-    return false;
-  };
-  for (const g of open.values()) {
-    if (fightHitsGrudge(g)) {
-      changes.push({ holder: g.holder, ...g.target ? { target: g.target } : {}, why: g.why, quote: g.quote, comes: g.comes, ended: "avenged", source: "play" });
-    }
-  }
-  const acted = new Set(changes.map((c) => grudgeKey(c.holder, c.target)));
-  const resolveTarget = (raw2) => {
-    if (!raw2 || !String(raw2).trim()) return void 0;
-    const id2 = a.resolve(String(raw2).trim());
-    if (!id2 || !a.isPerson(id2)) return void 0;
-    return id2 === h.playerId ? void 0 : id2;
-  };
-  for (const x of ev.grudges || []) {
-    const who = a.resolve(String(x.who || "").trim());
-    const quote2 = String(x.quote || "").trim();
-    if (!who || who === h.playerId || playerCluster.has(who) || !a.isPerson(who)) {
-      warnings.push(`grudge of "${x.who}" left out: not a known person`);
-      continue;
-    }
-    if (!shown(quote2)) {
-      warnings.push(`grudge of ${name4(who)} left out: its words are not in the reply or the player's message`);
-      continue;
-    }
-    const target = resolveTarget(x.target);
-    const key2 = grudgeKey(who, target);
-    if (acted.has(key2)) continue;
-    const at = x.comes && Number.isFinite(x.comes.day) && Number.isFinite(x.comes.minute) ? Math.max(tick2, Math.round(x.comes.day) * 1440 + Math.round(x.comes.minute)) : null;
-    if (open.has(key2) && at === null) continue;
-    changes.push({ holder: who, ...target ? { target } : {}, why: String(x.why || "").trim().slice(0, 200) || open.get(key2)?.why || "", quote: quote2.slice(0, 300), comes: at ?? defaultComes(tick2), source: "play" });
-  }
-  for (const x of ev.grudges_ended || []) {
-    const who = a.resolve(String(x.who || "").trim());
-    if (!who) continue;
-    const quote2 = String(x.quote || "").trim();
-    if (!shown(quote2)) {
-      warnings.push(`the end of ${name4(who)}'s grudge left out: its words are not in the reply`);
-      continue;
-    }
-    const explicitTarget = resolveTarget(x.target);
-    const targetsToEnd = x.target !== void 0 && x.target !== null && String(x.target).trim() ? [open.get(grudgeKey(who, explicitTarget))].filter((g) => !!g) : openList.filter((g) => {
-      if (g.holder !== who) return false;
-      if (!g.target || g.target === h.playerId) return true;
-      if (h.playerId && a.index.knowsIdentityLink(who, h.playerId, g.target)) return true;
-      return a.index.allNames(g.target).some((n) => n && quote2.includes(n));
-    });
-    for (const g of targetsToEnd) {
-      const key2 = grudgeKey(g.holder, g.target);
-      if (acted.has(key2)) continue;
-      changes.push({ holder: g.holder, ...g.target ? { target: g.target } : {}, why: g.why, quote: g.quote, comes: g.comes, ended: "reconciled", source: "play" });
-    }
-  }
-  let danger;
-  let fight;
-  if (h.due && a.draft) {
-    const attackers = uniq([...(ev.attackers || []).map((x) => a.resolve(String(x || "").trim())), ...a.records.filter((r) => r.contact && r.contact.contactKind === "hostile").flatMap((r) => r.contact.actors)].filter((x) => !!x && x !== h.playerId && !playerCluster.has(x) && a.isPerson(x)));
-    const started = a.records.some((r) => r.fight?.ongoing);
-    const begin = (people, why) => {
-      if (!started && h.playerId) fight = { ongoing: true, participants: uniq([h.playerId, ...people]).filter((x) => x === h.playerId || a.isPerson(x)), source: "engine", why };
-    };
-    if (h.due.kind === "grudge") {
-      const g = h.due.grudge;
-      const gKey = grudgeKey(g.holder, g.target);
-      if (acted.has(gKey) || fought.has(g.holder)) {
-        if (!acted.has(gKey)) changes.push({ holder: g.holder, ...g.target ? { target: g.target } : {}, why: g.why, quote: g.quote, comes: g.comes, ended: "avenged", source: "play" });
-      } else if (attackers.includes(g.holder)) {
-        begin(attackers, `${name4(g.holder)} comes for the player (grudge: ${g.why})`);
-        changes.push({ holder: g.holder, ...g.target ? { target: g.target } : {}, why: g.why, quote: g.quote, comes: g.comes, ended: "avenged", source: "play" });
-      } else violations.push(`${name4(g.holder)} holds a grudge against the player character (${g.why}) and comes for them in this reply, but the reply does not show it. Bring them in where the player character is \u2014 waiting on the way, at a door, catching up in the street \u2014 and stop where the attack begins; leave what the player character does to the player.`);
-    } else {
-      if (started || attackers.length) {
-        danger = { node: h.due.node.id, place: h.due.from };
-        begin(attackers, `${h.due.node.name}`);
-      } else violations.push(`The danger of this place and hour reaches the player character in this reply (${h.due.node.name}), but the reply does not show it. Bring in people of the sort it says, who pick the player character, and stop where the attack begins; leave what the player character does to the player.`);
-    }
-  }
-  const records = [];
-  if (changes.length || danger || fight) {
-    const summary = [...changes.map((c) => `${name4(c.holder)}: ${c.ended ? `grudge over (${c.ended})` : "grudge against the player"}`), ...danger ? [`danger: ${a.index.pack.combat.nodes.get(danger.node)?.name || danger.node}`] : [], ...fight ? ["a fight begins"] : []].join("; ");
-    records.push(hostilityRecord(a.sceneEnd, [], summary, { grudges: uniqChanges(changes), ...danger ? { danger } : {}, ...fight && fight.participants.length >= 2 ? { fight } : {} }));
-  }
-  return { records, violations, warnings };
-}
-function uniqChanges(list2) {
-  const by = /* @__PURE__ */ new Map();
-  for (const c of list2) by.set(grudgeKey(c.holder, c.target), c);
-  return uniq([...by.values()]);
-}
-
-// src/core/hostility/panel.ts
-function hostilityView(idx, origin, where) {
-  const st = idx.state;
-  const tick2 = st.clock.lo;
-  const anyHour = dangersAt(idx.pack, st, where, -1, true);
-  const nowIds = new Set(dangersAt(idx.pack, st, where, tick2).map((d) => d.node.id));
-  return {
-    grudges: grudgesNow(st, tick2).map((g) => ({ holder: g.holder, name: idx.entityName(g.holder), why: g.why, quote: g.quote, since: formatTick(g.since, origin), comes: formatTick(g.comes, origin), due: g.comes <= tick2, source: g.source })),
-    here: anyHour.map((d) => ({ node: d.node.id, name: d.node.name, gist: d.node.gist, frequency: d.node.frequency || "rare", hours: d.node.hours ? `${d.node.hours.from}\u2013${d.node.hours.to}` : "", now: nowIds.has(d.node.id), from: idx.entityName(d.from) })),
-    came: st.hostility.dangers.slice().reverse().slice(0, 10).map((d) => ({ name: idx.pack.combat.nodes.get(d.node)?.name || d.node, when: formatTick(d.tick, origin), place: d.place ? idx.entityName(d.place) : "" }))
-  };
-}
-function hostilityPanelRecord(idx, change, tick2, player) {
-  const st = { lo: tick2, hi: tick2, precision: "minute" };
-  if ("end" in change) {
-    const g = grudgesNow(idx.state, tick2).find((x) => x.holder === change.end);
-    if (!g) return null;
-    return hostilityRecord(st, [], `${idx.entityName(g.holder)}: grudge taken away (Canon Engine panel)`, { grudges: [{ holder: g.holder, why: g.why, quote: g.quote, comes: g.comes, ended: "ui", source: "ui" }] });
-  }
-  const name4 = change.add.name.trim();
-  const ids = idx.resolveEntity(name4).ids.filter((id2) => id2 !== player && idx.entityKind(id2) === "person");
-  if (ids.length !== 1 || !change.add.why.trim()) return null;
-  return hostilityRecord(st, [], `${idx.entityName(ids[0])}: grudge against the player (Canon Engine panel)`, { grudges: [{ holder: ids[0], why: change.add.why.trim().slice(0, 200), quote: "", comes: defaultComes(tick2), source: "ui" }] });
-}
-
 // src/core/runtime/gate.ts
 var STALE_HOLDER_MINUTES = 1440;
 function spokenLine(q) {
@@ -55180,6 +56402,10 @@ var DESTRUCTIVE = /(destroy|ruin|demolish|collaps|dead|dissolv|gone|burn|毁|废
 var GUISE_SWITCH_CUE_RE = /换装|变身|易容|卸妆|摘下(?:面具|兜帽|假发|眼镜)|戴上(?:面具|兜帽|假发|眼镜)|切换(?:身份|马甲|形态)|现出真身|显露真身|揭开身份|暴露身份|撕下面具|卸下伪装|disguis|transform|unmask|switch\w*\s+(?:identit|guise|persona|form)|shed\w*\s+(?:the\s+|their\s+|his\s+|her\s+)?(?:guise|disguise|mask)|reveal\w*\s+(?:their\s+|his\s+|her\s+|true\s+)?identit/i;
 var ILLUSION_IMPOSTOR_CUE_RE = /幻象|幻影|投影|全息|替身|假扮|冒充|傀儡|镜像|假货|伪造|仿造|illusion|hologram|projection|impostor|imposter|body\s+double|decoy|fake|doppelganger|mirage/i;
 var SECRECY_RANK2 = { secret: 0, restricted: 1, public: 2 };
+var REDLINE_VIOLATION_CODE_RE = /identity[_ ]?leak|same[_ ]?body|secret|knowledge[_ ]?leak|contradict|unsupported|dead|unavailable|rumor|unverified|ooc|engagement[_ ]?pressure|scaffold|engine[_ ]?leak|combat|ruling|\bhard\b|hard[_ ]/i;
+var STRAY_TIME_CODE_RE = /(?:^|[_ -])(time|clock|pacing|duration|skip|timeskip|timejump|scene[_ -]?end)(?:$|[_ -])/i;
+var STRAY_FORMAT_CODE_RE = /(?:^|[_ -])(format|formatting|panel|length|word[_ -]?count|style|tone|prose|verbosity)(?:$|[_ -])/i;
+var RED_AGENCY_DETAIL_RE = /决定|决策|承诺|答应|接受|拒绝|战斗|攻击|秘密|重要物品|大额|技能|能力|施法|干预|打断|\b(?:decision|commit|combat|weapon|secret|skill|ability|intervention)\b/i;
 function refersToHard(text2, id2, title3, required) {
   if (text2.includes(id2) || title3 && text2.includes(title3)) return true;
   const t2 = text2.replace(/\s+/g, " ");
@@ -55329,7 +56555,21 @@ function runGate(g) {
   };
   let sceneEnd = toStoryTime(ev.scene_end);
   const flashback = !!ev.flashback;
-  if (sceneEnd && !flashback && sceneEnd.hi < g.clockTick) violations.push(`Story time moves backwards (ends ${formatTick(sceneEnd.hi)} before the committed ${formatTick(g.clockTick)}) without a flashback frame or recorded intervention.`);
+  if (sceneEnd && !flashback && sceneEnd.hi < g.clockTick) {
+    const drift = g.clockTick - sceneEnd.hi;
+    const hasExplicitEarlierTime = (ev.time_evidence || []).some((te) => {
+      if (!te || te.kind !== "now" || !te.at?.hi || !hasQuote(te.quote)) return false;
+      const hiTick = toTick(te.at.hi);
+      return Number.isFinite(hiTick) && hiTick < g.clockTick;
+    });
+    const minorDrift = drift <= 30 || sceneEnd.precision !== "minute" && drift <= 60 && !hasExplicitEarlierTime;
+    if (minorDrift) {
+      warnings.push(`Story time minor backwards drift (${formatTick(sceneEnd.hi)} vs committed ${formatTick(g.clockTick)}, -${drift}m) auto-calibrated to ${formatTick(g.clockTick)}.`);
+      sceneEnd = { lo: g.clockTick, hi: g.clockTick, precision: sceneEnd.precision };
+    } else {
+      violations.push(`Story time moves backwards (ends ${formatTick(sceneEnd.hi)} before the committed ${formatTick(g.clockTick)}) without a flashback frame or recorded intervention.`);
+    }
+  }
   if (!sceneEnd) sceneEnd = { lo: g.clockTick, hi: g.clockTick, precision: "approx" };
   const pendingHardMap = new Map(pendingHard(pack2, index.state).map((c) => [c.event.id, c]));
   const hardOutcomeKeys = /* @__PURE__ */ new Map();
@@ -55472,6 +56712,17 @@ function runGate(g) {
     let kind = occ.origin === "player" ? "enacted_action" : occ.origin === "intervention" ? "authored_intervention" : "world_event";
     let packEventId;
     let disposition;
+    if (o.pack_event_id && !pack2.events.has(o.pack_event_id)) {
+      const m = matchScope(pack2, [], o.title) || matchScope(pack2, [], o.pack_event_id);
+      if (m && m.scopeKind === "event" && pack2.events.has(m.scopeRef)) {
+        warnings.push(`occurrence "${o.title}": unknown pack_event_id "${o.pack_event_id}" matched canonical event "${pack2.events.get(m.scopeRef).title}" (${m.scopeRef}) by title`);
+        o.pack_event_id = m.scopeRef;
+      } else {
+        warnings.push(`occurrence "${o.title}": unknown canonical event "${o.pack_event_id}" cleared (kept as ordinary occurrence)`);
+        o.pack_event_id = null;
+        o.disposition = null;
+      }
+    }
     if (o.pack_event_id && index.state.dispositions.has(o.pack_event_id) && pack2.events.has(o.pack_event_id)) {
       occ.afterOf = o.pack_event_id;
       warnings.push(`occurrence "${o.title}": after story of "${pack2.events.get(o.pack_event_id).title}" (the event already has its result)`);
@@ -55479,8 +56730,9 @@ function runGate(g) {
       if (pack2.events.has(o.pack_event_id)) occ.inProgressOf = o.pack_event_id;
     } else if (o.pack_event_id) {
       const pe = pack2.events.get(o.pack_event_id);
-      if (!pe) violations.push(`Occurrence cites unknown canonical event "${o.pack_event_id}".`);
-      else {
+      if (!pe) {
+        warnings.push(`occurrence "${o.title}": unknown canonical event "${o.pack_event_id}" cleared (kept as ordinary occurrence)`);
+      } else {
         packEventId = pe.id;
         occ.packEventId = pe.id;
         disposition = o.disposition === "diverged" ? "diverged" : "occurred";
@@ -55516,8 +56768,14 @@ function runGate(g) {
             violations.push(`HARD "${pe.title}" must occur with its exact required outcome (${pe.required_description}). Depicted result differs: missing ${missing.map((m) => deltaText(outcomeDelta(m))).join(", ") || "none"}${wrong.length ? `; conflicting ${wrong.map((w) => deltaText(w)).join(", ")}` : ""}.`);
           } else {
             const hc = ev.hard_checks.find((h) => h.event_id === pe.id);
-            if (!hc || hc.status !== "fulfilled") violations.push(`HARD "${pe.title}" outcome facts are claimed but the reviewer did not confirm the required content is depicted (${hc?.status || "no check"}).`);
-            else hardFulfilled.push(pe.id);
+            if (!hc) {
+              warnings.push(`HARD "${pe.title}": occurrence and required outcome facts are evidenced but hard_checks row was omitted; auto-confirmed as fulfilled.`);
+              hardFulfilled.push(pe.id);
+            } else if (hc.status !== "fulfilled") {
+              violations.push(`HARD "${pe.title}" outcome facts are claimed but the reviewer did not confirm the required content is depicted (${hc.status}).`);
+            } else {
+              hardFulfilled.push(pe.id);
+            }
           }
         }
       }
@@ -55582,13 +56840,22 @@ function runGate(g) {
     }
     violations.push(`Reviewer: text contradicts HARD "${pack2.events.get(h.event_id)?.title || h.event_id}" (${h.quote || ""}).`);
   }
+  const pacing = g.pacing ?? DEFAULT_NARRATIVE_PACING;
+  const inCombat = Boolean(g.combat?.ruled || ev.fight?.starts);
   const playerActions = [];
+  let playerActionViolations = 0;
   for (const a of ev.player_actions) {
     if (!hasQuote(a.quote)) continue;
     const auth = a.authorized_by_quote && g.userSource && quoteInText(a.authorized_by_quote, g.userText) ? { messageId: g.userSource.messageId, quote: a.authorized_by_quote } : null;
     if (!a.category && spokenLine(a.quote)) a.category = "dialogue";
-    const allowed = !!g.leap || voiceAllows(g.voice, a.category);
-    if (!auth && !allowed && g.mode === "draft") violations.push(`The reply has the player character do something the player did not write and leaves to themselves${a.category ? ` (${a.category})` : ""}: "${a.quote}". Leave it to the player.`);
+    const strictAllowed = !!g.leap || voiceAllows(g.voice, a.category);
+    const pacingAllowed = strictAllowed || voiceAllowsForPacing(g.voice, a.category, pacing, inCombat, a.quote);
+    if (!auth && !pacingAllowed && g.mode === "draft") {
+      playerActionViolations++;
+      violations.push(`The reply has the player character do something the player did not write and leaves to themselves${a.category ? ` (${a.category})` : ""}: "${a.quote}". Leave it to the player.`);
+    } else if (!auth && !strictAllowed && pacingAllowed && g.mode === "draft") {
+      warnings.push(`Director pacing (${pacing}) routine-inertia exemption: allowed non-combat player act${a.category ? ` (${a.category})` : ""}: "${a.quote.slice(0, 120)}".`);
+    }
     playerActions.push({ quote: a.quote, authorizedBy: auth, category: a.category ?? null });
   }
   const stateClaims = [];
@@ -55689,7 +56956,9 @@ function runGate(g) {
   for (const c of g.claims) {
     const chk = checks.get(c.id);
     if (!chk) {
-      coverageGaps.push(`claim ${c.id} ("${c.quote.slice(0, 80)}") was not reviewed`);
+      const realNarrativeGap = !c.synthetic && ["narrator", "new_event"].includes(c.assertion) && ["recollection", "causal"].includes(c.kind);
+      if (realNarrativeGap) coverageGaps.push(`claim ${c.id} ("${c.quote.slice(0, 80)}") was not reviewed`);
+      else warnings.push(`unreviewed ${c.synthetic ? "synthetic" : `${c.assertion}/${c.kind}`} claim ${c.id} ("${c.quote.slice(0, 80)}") downgraded to warning`);
       continue;
     }
     if (chk.verdict === "contradiction") violations.push(`Contradiction with actual history/state: "${c.quote}"${chk.note ? ` \u2014 ${chk.note}` : ""}`);
@@ -55736,10 +57005,19 @@ function runGate(g) {
     }
     const agency = /agency|player[_ ]?(act|voice|dialogue|speech|line)|godmod|puppet/i.test(v.code) || /玩家|player/i.test(v.detail) && /代写|替玩家|台词|player_only|on (the )?player'?s? behalf|for the player/i.test(v.detail);
     if (agency) {
+      if (!v.quote && playerActionViolations === 0) {
+        warnings.push(`vague agency complaint without verbatim quote (no player_actions violations) downgraded to warning: ${v.detail.slice(0, 160)}`);
+        continue;
+      }
       const act = v.quote ? playerActions.find((a) => quoteInText(v.quote, a.quote) || quoteInText(a.quote, v.quote)) : void 0;
       const kind = act?.category ?? (v.quote && spokenLine(v.quote) ? "dialogue" : null);
-      if (voiceAllows(g.voice, kind)) {
-        warnings.push(`reviewer complaint about a player-character act the settings let the GM write (${kind}) ignored: ${v.detail.slice(0, 160)}`);
+      const redDetail = !kind && RED_AGENCY_DETAIL_RE.test(v.detail);
+      if (!!g.leap || !redDetail && voiceAllowsForPacing(g.voice, kind, pacing, inCombat, v.quote)) {
+        warnings.push(`reviewer complaint about a player-character act the settings/pacing let the GM write (${kind || "routine"}) ignored: ${v.detail.slice(0, 160)}`);
+        continue;
+      }
+      if (!inCombat && pacing !== "slow" && (g.voice.actions || g.voice.trivial) && !redDetail && !act && /movement|移动|走[过出进到回]|前往|离开|路过|推门|结账|walk|step|move|transit/i.test(`${v.code} ${v.detail}`)) {
+        warnings.push(`reviewer complaint about routine movement under ${pacing} pacing downgraded to warning: ${v.detail.slice(0, 160)}`);
         continue;
       }
       if (act?.authorizedBy) {
@@ -55757,11 +57035,23 @@ function runGate(g) {
       }
     }
     if (/caricature/i.test(v.code)) {
-      (g.chanceBlocking === false ? warnings : violations).push(`A character acts as a caricature of themselves: ${v.detail}${v.quote ? ` ("${v.quote}")` : ""}. Write them as the person the story shows, with the common sense of their age and situation.`);
+      warnings.push(`A character acts as a caricature of themselves: ${v.detail}${v.quote ? ` ("${v.quote}")` : ""}. Write them as the person the story shows, with the common sense of their age and situation.`);
       continue;
     }
     if (/engagement[_ ]pressure/i.test(v.code)) {
       violations.push(`The reply pulls the player toward something they declined or deferred: ${v.detail}${v.quote ? ` ("${v.quote}")` : ""}. Do not press it again through anyone or anything; let the world go on without it.`);
+      continue;
+    }
+    if (/wrong[_ -]?address/i.test(v.code)) {
+      warnings.push(`reviewer form-of-address note (non-blocking): ${v.detail}${v.quote ? ` ("${v.quote}")` : ""}`);
+      continue;
+    }
+    if (/^recognition$/i.test(v.code.trim())) {
+      (g.chanceBlocking === false ? warnings : violations).push(`Reviewer: ${v.detail}${v.quote ? ` ("${v.quote}")` : ""}`);
+      continue;
+    }
+    if (!REDLINE_VIOLATION_CODE_RE.test(v.code) && (STRAY_TIME_CODE_RE.test(v.code) || STRAY_FORMAT_CODE_RE.test(v.code))) {
+      warnings.push(`stray reviewer ${STRAY_TIME_CODE_RE.test(v.code) ? "timing/pacing" : "format/style"} note (non-blocking): ${v.detail}${v.quote ? ` ("${v.quote}")` : ""}`);
       continue;
     }
     const about = [...pendingHardMap.values()].find((c) => (notDue.includes(c) || hardFulfilled.includes(c.event.id)) && refersToHard(`${v.code} ${v.detail}`, c.event.id, c.event.title, c.event.required_description || ""));
@@ -55784,7 +57074,7 @@ function runGate(g) {
       const source = matches3[0];
       const rec2 = occ && occRecords.find((r) => r.eventOccurrenceIds.includes(occ.occurrenceId));
       const quote2 = normalizeText(s.quote);
-      if (!occ || !rec2 || matches3.length !== 1 || ev.decision !== "retain" || flashback || source.backstory || source.disposition === "ongoing" || occ.inProgressOf || occ.undated || occ.time.hi < g.clockTick || occ.time.lo > sceneEnd.hi || occ.origin !== "gm" && occ.origin !== "player" || rec2.evidenceKind !== "direct" || quote2.length < 2 || !/[\p{L}\p{N}]/u.test(quote2) || !normalizeText(text2).includes(quote2)) {
+      if (!occ || !rec2 || matches3.length !== 1 || ev.decision !== "retain" || flashback || source.backstory || source.disposition === "ongoing" || occ.inProgressOf || occ.undated || occ.time.hi < g.clockTick || occ.time.lo > sceneEnd.hi || occ.origin !== "gm" && occ.origin !== "player" || rec2.evidenceKind !== "direct" || quote2.length < 2 || !/[\p{L}\p{N}]/u.test(quote2) || !quoteInText(quote2, text2, { allowEllipsis: false })) {
         warnings.push("\u987A\u4F4D\u5267\u60C5\u7F3A\u5C11\u672C\u8F6E\u5B8C\u6210\u7684\u76F4\u63A5\u8BC1\u636E\uFF0C\u5DF2\u4FDD\u7559\u5F53\u524D\u8FDB\u5EA6\u3002");
         continue;
       }
@@ -55798,7 +57088,7 @@ function runGate(g) {
       const source = matches3[0];
       const rec2 = occ && occRecords.find((r) => r.eventOccurrenceIds.includes(occ.occurrenceId));
       const quote2 = normalizeText(s.quote);
-      if (!occ || !rec2 || matches3.length !== 1 || ev.decision !== "retain" || flashback || source.backstory || source.disposition === "ongoing" || occ.inProgressOf || occ.undated || occ.time.hi < g.clockTick || occ.time.lo > sceneEnd.hi || occ.origin !== "gm" && occ.origin !== "player" || rec2.evidenceKind !== "direct" || quote2.length < 2 || !/[\p{L}\p{N}]/u.test(quote2) || !normalizeText(text2).includes(quote2)) {
+      if (!occ || !rec2 || matches3.length !== 1 || ev.decision !== "retain" || flashback || source.backstory || source.disposition === "ongoing" || occ.inProgressOf || occ.undated || occ.time.hi < g.clockTick || occ.time.lo > sceneEnd.hi || occ.origin !== "gm" && occ.origin !== "player" || rec2.evidenceKind !== "direct" || quote2.length < 2 || !/[\p{L}\p{N}]/u.test(quote2) || !quoteInText(quote2, text2, { allowEllipsis: false })) {
         warnings.push("\u652F\u7EBF\u5267\u60C5\u7F3A\u5C11\u672C\u8F6E\u5B8C\u6210\u7684\u76F4\u63A5\u8BC1\u636E\uFF0C\u5DF2\u4FDD\u7559\u5F53\u524D\u8FDB\u5EA6\u3002");
         continue;
       }
@@ -56025,7 +57315,7 @@ function runGate(g) {
     warnings.push(...cb.warnings);
   }
   if (g.hostility) {
-    const hs = gateHostility(g.hostility, ev, { index, text: text2, userText: g.userText, resolve: (x) => relationRef(String(x)), isPerson, records, sceneEnd, draft: g.mode === "draft" && !g.leap });
+    const hs = gateHostility(g.hostility, ev, { index, text: text2, userText: g.userText, resolve: (x) => relationRef(String(x)), isPerson, records, sceneEnd, draft: g.mode === "draft" && !g.leap, chanceBlocking: g.chanceBlocking });
     records.push(...hs.records);
     violations.push(...hs.violations);
     warnings.push(...hs.warnings);
@@ -56061,7 +57351,8 @@ function runGate(g) {
     const inEvent = new Set(ev.occurrences.filter((o) => o.pack_event_id).map((o) => o.pack_event_id));
     for (const o of g.required || []) {
       if (made.some((m) => m.opportunityId === o.id) || reached(index.state, o, made) || o.targetEventId && inEvent.has(o.targetEventId)) continue;
-      violations.push(`The world must reach the player character in this reply about "${o.scopeLabel}" (${o.requiredBasis || o.motivation}), but the reply does not show it: ${opportunityBy(index, o).join(", ")} reach them \u2014 ${o.contact} Wherever they are and whatever they are doing: after what the player does in this reply, or interrupting it when the matter begins first. Leave their answer to the player.`);
+      const windowClosing = o.latest != null && sceneEnd.lo >= o.latest;
+      (windowClosing || g.chanceBlocking !== false ? violations : warnings).push(`The world must reach the player character in this reply about "${o.scopeLabel}" (${o.requiredBasis || o.motivation}), but the reply does not show it: ${opportunityBy(index, o).join(", ")} reach them \u2014 ${o.contact} Wherever they are and whatever they are doing: after what the player does in this reply, or interrupting it when the matter begins first. Leave their answer to the player.`);
     }
   }
   const sceneEntities = uniq((ev.scene_entities || []).map(resolveId).filter(Boolean));
@@ -56312,8 +57603,9 @@ function runGate(g) {
   if (g.mode === "draft" && !flashback) {
     const shown = new Set(ev.occurrences.map((o) => o.pack_event_id).filter(Boolean));
     for (const c of g.chanceCompanions || []) {
-      if (shown.has(c.eventId) || sceneEnd.lo < c.lo || !sceneEntities.includes(c.personId)) continue;
-      (g.chanceBlocking === false ? warnings : violations).push(`"${c.title}" comes to ${c.who} without warning ${c.loose ? `by ${formatTick(c.lo)} (its exact time is not known)` : `at ${formatTick(c.lo)}`}, and ${c.who} is still with the player when this reply passes that time, but the reply does not show it: show it happening to both of them where they are, or end the reply before ${formatTick(c.lo)}.`);
+      if (shown.has(c.eventId) || sceneEnd.lo < c.lo || !present.includes(c.personId)) continue;
+      const soft = c.loose === true || sceneEnd.lo < c.lo + 15 || g.chanceBlocking === false;
+      (soft ? warnings : violations).push(`"${c.title}" comes to ${c.who} without warning ${c.loose ? `by ${formatTick(c.lo)} (its exact time is not known)` : `at ${formatTick(c.lo)}`}, and ${c.who} is still with the player when this reply passes that time, but the reply does not show it: show it happening to both of them where they are, or end the reply before ${formatTick(c.lo)}.`);
     }
   }
   let sceneFrame = flashback ? null : frameRef(g.pack, ev.scene_frame);
@@ -56390,57 +57682,300 @@ var UNTIMED_ADVANCE_MAX = 20;
 var CLOCK_READING_SLACK = 10;
 var CLOCK_TOLERANCE = 15;
 var HALF_DAY = 720;
+var MS_DAY = 864e5;
+var CN_DIGIT = {
+  \u96F6: 0,
+  "\u3007": 0,
+  \u4E00: 1,
+  \u4E8C: 2,
+  \u4E24: 2,
+  \u5169: 2,
+  \u4E21: 2,
+  \u4E09: 3,
+  \u56DB: 4,
+  \u4E94: 5,
+  \u516D: 6,
+  \u4E03: 7,
+  \u516B: 8,
+  \u4E5D: 9
+};
+function parseSmallNum(s) {
+  if (/^\d{1,2}$/.test(s)) return Number(s);
+  const m = s.match(/^([零〇一二两兩両三四五六七八九])?(十)?([零〇一二两兩両三四五六七八九])?$/);
+  if (!m || !s) return null;
+  if (!m[2]) return m[1] && !m[3] ? CN_DIGIT[m[1]] : null;
+  return (m[1] ? CN_DIGIT[m[1]] : 1) * 10 + (m[3] ? CN_DIGIT[m[3]] : 0);
+}
 function dialClocks(text2) {
-  const t2 = String(text2).normalize("NFKC");
+  const t2 = String(text2 ?? "").normalize("NFKC");
   const out = [];
-  const num3 = (s) => {
-    if (/^\d{1,2}$/.test(s)) return Number(s);
-    const d = { \u96F6: 0, "\u3007": 0, \u4E00: 1, \u4E8C: 2, \u4E24: 2, \u4E09: 3, \u56DB: 4, \u4E94: 5, \u516D: 6, \u4E03: 7, \u516B: 8, \u4E5D: 9 };
-    const m = s.match(/^([零〇一二两三四五六七八九])?(十)?([零〇一二两三四五六七八九])?$/);
-    if (!m || !s) return null;
-    if (!m[2]) return m[1] && !m[3] ? d[m[1]] : null;
-    return (m[1] ? d[m[1]] : 1) * 10 + (m[3] ? d[m[3]] : 0);
-  };
   const push = (h, m) => {
-    if (h !== null && m !== null && h <= 24 && m <= 59) out.push((h % 12 * 60 + m) % HALF_DAY);
+    if (h !== null && m !== null && h >= 0 && h <= 24 && m >= 0 && m <= 59 && !(h === 24 && m > 0)) {
+      out.push((h % 12 * 60 + m) % HALF_DAY);
+    }
   };
   for (const m of t2.matchAll(/(\d{1,2})\s*[:：]\s*(\d{2})/g)) push(Number(m[1]), Number(m[2]));
-  const N = "[\u96F6\u3007\u4E00\u4E8C\u4E24\u4E09\u56DB\u4E94\u516D\u4E03\u516B\u4E5D\u53410-9]{1,3}";
-  for (const m of t2.matchAll(new RegExp(`(${N})\u70B9(?:(\u534A)|(\u4E00\u523B)|(\u4E09\u523B)|\u96F6?(${N})\u5206?)?`, "g"))) push(num3(m[1]), m[2] ? 30 : m[3] ? 15 : m[4] ? 45 : m[5] ? num3(m[5]) : 0);
+  const N = "[\u96F6\u3007\u4E00\u4E8C\u4E24\u5169\u4E21\u4E09\u56DB\u4E94\u516D\u4E03\u516B\u4E5D\u53410-9]{1,3}";
+  for (const m of t2.matchAll(new RegExp(`(${N})[\u70B9\u9EDE\u6642\u65F6](?!\u9593|\u95F4|\u8FB0|\u534A[\u4F1A\u6703]|\u4E4B|\u4E5F|\u90FD|\u513F|\u5152)(?:(\u534A)|(\u4E00\u523B)|(\u4E09\u523B)|\u96F6?(${N})\u5206?)?`, "g"))) {
+    const at = m.index ?? 0;
+    const before = t2.slice(Math.max(0, at - 1), at);
+    if (/[小半]/.test(before)) continue;
+    push(parseSmallNum(m[1]), m[2] ? 30 : m[3] ? 15 : m[4] ? 45 : m[5] ? parseSmallNum(m[5]) : 0);
+  }
   for (const m of t2.matchAll(/\b(\d{1,2})\s*(?:o'?clock|a\.?m\.?|p\.?m\.?)/gi)) push(Number(m[1]), 0);
+  for (const _ of t2.matchAll(/正午/g)) push(12, 0);
   return out;
 }
+var maskSpan = (s, start2, len) => s.slice(0, start2) + " ".repeat(len) + s.slice(start2 + len);
+function parseDurationQty(raw2) {
+  if (/^\d+(?:\.\d+)?$/.test(raw2)) return Number(raw2);
+  const s = raw2.replace(/[约約]/g, "");
+  if (/^十[数數几幾]$/.test(s)) return 15;
+  if (/^[数數几幾]十$/.test(s)) return 30;
+  if (/^十[来來多余餘]$/.test(s)) return 12;
+  if (s === "\u534A") return 0.5;
+  if (s === "\u51E0" || s === "\u5E7E" || s === "\u6570" || s === "\u6578") return 3;
+  const approxTail = /[来來多余餘]$/.test(s);
+  const core = approxTail ? s.slice(0, -1) : s;
+  if (core.includes("\u5341")) {
+    const [a, b] = core.split("\u5341");
+    const base2 = (a ? CN_DIGIT[a] ?? 1 : 1) * 10 + (b ? CN_DIGIT[b] ?? 0 : 0);
+    return approxTail ? base2 + 2 : base2;
+  }
+  if (core.length === 2 && core[0] in CN_DIGIT && core[1] in CN_DIGIT) {
+    return (CN_DIGIT[core[0]] + CN_DIGIT[core[1]]) / 2;
+  }
+  const single = CN_DIGIT[core];
+  if (single !== void 0) return approxTail ? single + 0.5 : single;
+  return 0;
+}
 function writtenMinutes(text2) {
-  const t2 = String(text2).normalize("NFKC");
-  if (!/分钟|分|小时|钟头|天|夜|周|星期|月|minute|hour|day|night|week|month/i.test(t2)) return null;
-  const cn2 = { \u4E00: 1, \u4E8C: 2, \u4E24: 2, \u4E09: 3, \u56DB: 4, \u4E94: 5, \u516D: 6, \u4E03: 7, \u516B: 8, \u4E5D: 9, \u5341: 10, \u534A: 0.5, \u51E0: 3 };
-  const n = (s) => {
-    if (/^\d+$/.test(s)) return Number(s);
-    if (s.includes("\u5341")) {
-      const [a, b] = s.split("\u5341");
-      return (a ? cn2[a] ?? 1 : 1) * 10 + (b ? cn2[b] ?? 0 : 0);
-    }
-    return cn2[s] ?? 0;
-  };
-  const unit2 = { \u5206\u949F: 1, \u5206: 1, \u5C0F\u65F6: 60, \u949F\u5934: 60, \u5929: 1440, \u591C: HALF_DAY, \u5468: 10080, \u661F\u671F: 10080, \u6708: 43200, minute: 1, hour: 60, day: 1440, week: 10080, month: 43200 };
-  const en = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, ten: 10, twenty: 20, thirty: 30, several: 3, "a few": 3 };
+  const t2 = String(text2 ?? "").normalize("NFKC");
+  let work = t2;
   let sum = 0;
-  for (const m of t2.matchAll(/(\d+|[一二两三四五六七八九十半几]+)\s*(?:个)?(半)?(分钟|分|小时|钟头|天|夜|周|星期|月)(半)?|半(小时)/g)) {
+  let matched = false;
+  const RANGE_RE = /(?:(\d{1,2})\s*[:：]\s*(\d{2})|(\d{1,2}|[零〇一二两兩両三四五六七八九十]{1,3})\s*[时時点點](?!間|间|辰)\s*(?:(半)|(\d{1,2})分?)?)\s*(?:[-–—―─━~～〜至到]|\bto\b|から)\s*(?:(\d{1,2})\s*[:：]\s*(\d{2})|(\d{1,2}|[零〇一二两兩両三四五六七八九十]{1,3})\s*[时時点點](?!間|间|辰)\s*(?:(半)|(\d{1,2})分?)?)/gi;
+  for (const m of [...work.matchAll(RANGE_RE)]) {
+    const at = m.index ?? 0;
+    if (m[3] !== void 0 && /[小半]/.test(work.slice(Math.max(0, at - 1), at))) continue;
+    const h1 = m[1] !== void 0 ? Number(m[1]) : parseSmallNum(m[3]);
+    const m1 = m[2] !== void 0 ? Number(m[2]) : m[4] ? 30 : m[5] !== void 0 ? Number(m[5]) : 0;
+    const h2 = m[6] !== void 0 ? Number(m[6]) : parseSmallNum(m[8]);
+    const m2 = m[7] !== void 0 ? Number(m[7]) : m[9] ? 30 : m[10] !== void 0 ? Number(m[10]) : 0;
+    if (h1 === null || h2 === null) continue;
+    if (h1 < 0 || h1 > 24 || m1 < 0 || m1 > 59 || h1 === 24 && m1 > 0) continue;
+    if (h2 < 0 || h2 > 24 || m2 < 0 || m2 > 59 || h2 === 24 && m2 > 0) continue;
+    const t1 = h1 * 60 + m1;
+    const t22 = h2 * 60 + m2;
+    let diff = 0;
+    if (t22 > t1) diff = t22 - t1;
+    else if (t22 < t1) {
+      if (h1 > 12 || h2 === 0) diff = t22 + DAY - t1;
+      else if (h1 <= 12 && h2 <= 12 && h2 >= 1) diff = t22 + HALF_DAY - t1;
+    }
+    if (diff > 0) {
+      sum += diff;
+      matched = true;
+      work = maskSpan(work, at, m[0].length);
+    }
+  }
+  const PRECEDED_BY_NUM_OR_COUNTER = /[0-9一二两兩両三四五六七八九十个個ヶかカヵケ]$/;
+  const IDIOMS = [
+    { re: /小一(?:小时|小時|時間)/g, mins: 50 },
+    { re: /小半(?:小时|小時|時間)/g, mins: 25 },
+    { re: /大半(?:小时|小時|時間)/g, mins: 50 },
+    { re: /半(?:小时|小時|時間|钟头|鐘頭)/g, mins: 30, skipBefore: PRECEDED_BY_NUM_OR_COUNTER },
+    { re: /一刻(?:钟|鐘)?/g, mins: 15, skipBefore: /[点點時时]$/ },
+    { re: /三刻(?:钟|鐘)?/g, mins: 45, skipBefore: /[点點時时]$/ },
+    { re: /一整天|丸一日|終日|终日|一日中/g, mins: 1440 },
+    { re: /一整夜|一晚上?|一晩中?|通宵|彻夜|徹夜/g, mins: HALF_DAY },
+    { re: /一整(?:个|個)?(?:时辰|時辰)/g, mins: 120 },
+    { re: /半(?:天|日間?)/g, mins: 480, skipBefore: PRECEDED_BY_NUM_OR_COUNTER },
+    { re: /半(?:[个個ヶかカヵケ])?月/g, mins: 21600, skipBefore: PRECEDED_BY_NUM_OR_COUNTER },
+    { re: /半年/g, mins: 259200, skipBefore: PRECEDED_BY_NUM_OR_COUNTER }
+  ];
+  for (const idiom of IDIOMS) {
+    for (const m of [...work.matchAll(idiom.re)]) {
+      const at = m.index ?? 0;
+      if (idiom.skipBefore && idiom.skipBefore.test(work.slice(Math.max(0, at - 1), at))) continue;
+      sum += idiom.mins;
+      matched = true;
+      work = maskSpan(work, at, m[0].length);
+    }
+  }
+  const unit2 = {
+    \u79D2\u949F: 1 / 60,
+    \u79D2\u9418: 1 / 60,
+    \u79D2\u9593: 1 / 60,
+    \u79D2\u95F4: 1 / 60,
+    \u79D2: 1 / 60,
+    \u5206\u949F: 1,
+    \u5206\u9418: 1,
+    \u5206\u9593: 1,
+    \u5206\u95F4: 1,
+    \u5206: 1,
+    \u523B\u949F: 15,
+    \u523B\u9418: 15,
+    \u523B: 15,
+    \u5C0F\u65F6: 60,
+    \u5C0F\u6642: 60,
+    \u6642\u9593: 60,
+    \u65F6\u95F4: 60,
+    \u949F\u5934: 60,
+    \u9418\u982D: 60,
+    \u65F6\u8FB0: 120,
+    \u6642\u8FB0: 120,
+    \u5929: 1440,
+    \u65E5\u9593: 1440,
+    \u65E5\u95F4: 1440,
+    \u65E5: 1440,
+    \u591C: HALF_DAY,
+    \u665A: HALF_DAY,
+    \u6669: HALF_DAY,
+    \u9031\u9593: 10080,
+    \u5468\u95F4: 10080,
+    \u661F\u671F: 10080,
+    \u5468: 10080,
+    \u9031: 10080,
+    \u6708: 43200,
+    \u5E74\u9593: 525600,
+    \u5E74\u95F4: 525600,
+    \u5E74: 525600,
+    second: 1 / 60,
+    sec: 1 / 60,
+    minute: 1,
+    min: 1,
+    hour: 60,
+    hr: 60,
+    day: 1440,
+    night: HALF_DAY,
+    week: 10080,
+    month: 43200
+  };
+  const CJK_DUR_RE = /(?:约|約)?(\d+(?:\.\d+)?|十[数數来來多余餘几幾]|[数數几幾]十|[一二两兩両三四五六七八九]?十[一二两兩両三四五六七八九]?[来來多余餘]?|[一二两兩両三四五六七八九]{1,2}|[半几幾数數])\s*(?:([个個ヶかカヵケ])\s*)?(?:[来來多余餘]\s*)?(半)?\s*(秒钟|秒鐘|秒間|秒间|秒|分钟|分鐘|分間|分间|分|刻钟|刻鐘|刻|小时|小時|時間|时间|钟头|鐘頭|时辰|時辰|天|日間|日间|日|夜|晚|晩|週間|周间|星期|周|週|月|年間|年间|年)(半)?(?:[来來多余餘左右前後前后強弱]|ほど|ばかり|くらい|ぐらい)?/g;
+  for (const m of [...work.matchAll(CJK_DUR_RE)]) {
+    const at = m.index ?? 0;
+    const u = m[4];
+    const before = t2.slice(Math.max(0, at - 3), at);
+    const after = t2.slice(at + m[0].length);
+    if (u === "\u5206" && (/(?:^|[^小])[点點時时][零〇]?$/.test(before) || after.startsWith("\u4E4B"))) continue;
+    if (u === "\u523B" && /[点點時时]$/.test(before)) continue;
+    if (u === "\u65E5" && /月\s*$/.test(before)) continue;
+    if (u === "\u6708" && !m[2] && (/^\s*(?:\d+|[一二三四五六七八九十]+)[日号號]/.test(after) || /年\s*$/.test(before))) continue;
+    const baseQty = parseDurationQty(m[1]);
+    if (u === "\u5E74" && (baseQty >= 1e3 || /^\s*(?:\d+|[一二三四五六七八九十]+)月/.test(after))) continue;
+    const qty = baseQty + (m[3] || m[5] ? 0.5 : 0);
+    const add2 = qty * unit2[u];
+    if (add2 > 0) {
+      sum += add2;
+      matched = true;
+      work = maskSpan(work, at, m[0].length);
+    }
+  }
+  for (const m of [...work.matchAll(/时辰|時辰/g)]) {
+    const at = m.index ?? 0;
+    if (/[什么麼何哪]$/.test(t2.slice(Math.max(0, at - 2), at))) continue;
+    sum += 120;
+    matched = true;
+    work = maskSpan(work, at, m[0].length);
+  }
+  const en = {
+    a: 1,
+    an: 1,
+    one: 1,
+    two: 2,
+    three: 3,
+    four: 4,
+    five: 5,
+    six: 6,
+    seven: 7,
+    eight: 8,
+    nine: 9,
+    ten: 10,
+    twelve: 12,
+    fifteen: 15,
+    twenty: 20,
+    thirty: 30,
+    forty: 40,
+    fifty: 50,
+    several: 3,
+    "a few": 3,
+    "a couple": 2,
+    "a couple of": 2
+  };
+  for (const m of work.matchAll(/\b(\d+(?:\.\d+)?|an?|one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty|forty|fifty|several|a few|a couple(?:\s+of)?)\s+(second|sec|minute|min|hour|hr|day|night|week|month)s?\b|\b(half an hour)\b|\b(a quarter(?: of an)? hour)\b/gi)) {
     if (m[3]) {
-      if (m[3] === "\u5206") {
-        const at = m.index ?? 0;
-        const before = t2.slice(Math.max(0, at - 2), at);
-        const after = t2.slice(at + m[0].length);
-        if (/点[零〇]?$/.test(before) || after.startsWith("\u4E4B")) continue;
-      }
-      sum += (n(m[1]) + (m[2] || m[4] ? 0.5 : 0)) * unit2[m[3]];
-    } else if (m[5]) sum += 30;
+      sum += 30;
+      matched = true;
+    } else if (m[4]) {
+      sum += 15;
+      matched = true;
+    } else {
+      const qty = /^\d+(?:\.\d+)?$/.test(m[1]) ? Number(m[1]) : en[m[1].toLowerCase().replace(/\s+/g, " ")] ?? 1;
+      sum += qty * unit2[m[2].toLowerCase()];
+      matched = true;
+    }
   }
-  for (const m of t2.matchAll(/\b(\d+|an?|one|two|three|four|five|six|ten|twenty|thirty|several|a few) (minute|hour|day|week|month)s?\b|\b(half an hour)\b/gi)) {
-    if (m[3]) sum += 30;
-    else sum += (/^\d+$/.test(m[1]) ? Number(m[1]) : en[m[1].toLowerCase()] ?? 1) * unit2[m[2].toLowerCase()];
+  if (matched && sum > 0) return Math.max(1, Math.round(sum));
+  if (/秒|分钟|分鐘|分間|分间|分|刻|小时|小時|時間|时间|钟头|鐘頭|时辰|時辰|天|日|夜|晚|晩|周|週|星期|月|second|sec|minute|min|hour|hr|day|night|week|month/i.test(t2)) {
+    return 0;
   }
-  return Math.round(sum);
+  return null;
+}
+function hasExplicitCalendarDate(quote2) {
+  const s = String(quote2 ?? "").normalize("NFKC");
+  if (/\d{3,6}\s*[-/.]\s*\d{1,2}\s*[-/.]\s*\d{1,2}(?!\d)/.test(s)) return true;
+  if (/\d{1,6}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*[日号號]/.test(s)) return true;
+  if (/(?:\d{1,2}|[一二三四五六七八九十]{1,3})\s*月\s*(?:\d{1,2}|[一二三四五六七八九十]{1,3})\s*[日号號]/.test(s)) return true;
+  if (/(?<!\d[/-])(?<!\d)(?:1[0-2]|0?[1-9])\s*\/\s*(?:3[01]|[12]\d|0?[1-9])(?!\s*\/\s*\d)(?!\d)/.test(s)) return true;
+  return false;
+}
+function validUtcDate(y, m, d) {
+  if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const dt = /* @__PURE__ */ new Date(0);
+  dt.setUTCFullYear(y, m - 1, d);
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+  return dt.getTime();
+}
+function explicitCalendarDay(quote2, clockTick, origin) {
+  if (!origin) return null;
+  const originMs = validUtcDate(origin.y, origin.m, origin.d);
+  if (originMs === null) return null;
+  const s = String(quote2 ?? "").normalize("NFKC");
+  const full = s.match(/(\d{3,6})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(\d{1,2})(?!\d)/) || s.match(/(\d{1,6})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*[日号號]/);
+  if (full) {
+    const ms = validUtcDate(Number(full[1]), Number(full[2]), Number(full[3]));
+    return ms === null ? null : Math.round((ms - originMs) / MS_DAY);
+  }
+  let mNum = null;
+  let dNum = null;
+  const cjkMd = s.match(/(\d{1,2}|[一二三四五六七八九十]{1,3})\s*月\s*(\d{1,2}|[一二三四五六七八九十]{1,3})\s*[日号號]/);
+  if (cjkMd) {
+    mNum = parseSmallNum(cjkMd[1]);
+    dNum = parseSmallNum(cjkMd[2]);
+  } else {
+    const slashMd = s.match(/(?<!\d[/-])(?<!\d)(\d{1,2})\s*\/\s*(\d{1,2})(?!\s*\/\s*\d)(?!\d)/);
+    if (slashMd) {
+      mNum = Number(slashMd[1]);
+      dNum = Number(slashMd[2]);
+    }
+  }
+  if (mNum === null || dNum === null || mNum < 1 || mNum > 12 || dNum < 1 || dNum > 31) return null;
+  const clockDay = Math.floor(clockTick / DAY);
+  const curYear = new Date(originMs + clockDay * MS_DAY).getUTCFullYear();
+  let bestDay = null;
+  let bestDist = Infinity;
+  for (const y of [curYear - 1, curYear, curYear + 1]) {
+    const ms = validUtcDate(y, mNum, dNum);
+    if (ms === null) continue;
+    const day3 = Math.round((ms - originMs) / MS_DAY);
+    const dist = Math.abs(day3 - clockDay);
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestDay = day3;
+    }
+  }
+  return bestDay;
 }
 function pastMidnight(lo, hi, clockTick) {
   if (Math.floor(hi / DAY) !== Math.floor(clockTick / DAY) || clockTick - hi <= HALF_DAY) return null;
@@ -56450,29 +57985,28 @@ var tickOf = (t2) => {
   const x = t2;
   return x && Number.isFinite(x.day) && Number.isFinite(x.minute) ? toTick(x) : null;
 };
-function checkTimeEvidence(list2, replyText, playerText, clockTick) {
+function checkTimeEvidence(list2, replyText, playerText, clockTick, origin) {
   const items3 = [];
   const mentioned = [];
   const warnings = [];
-  const player = normalizeText(playerText).toLowerCase();
-  const reply = normalizeText(replyText).toLowerCase();
+  const pText = String(playerText || "");
+  const rText = String(replyText || "");
   for (const raw2 of Array.isArray(list2) ? list2 : []) {
     if (!raw2 || typeof raw2 !== "object") continue;
     const e = raw2;
     const quote2 = normalizeText(String(e.quote || "")).slice(0, 200);
-    const q = quote2.toLowerCase();
     if (e.kind === "mentioned") {
       if (quote2) mentioned.push(quote2);
       continue;
     }
     if (e.kind !== "now" && e.kind !== "elapsed") continue;
-    const inPlayer = q.length >= 2 ? player.indexOf(q) : -1;
-    const inReply = q.length >= 2 ? reply.indexOf(q) : -1;
+    const inPlayer = quoteIndexInText(quote2, pText);
+    const inReply = inPlayer >= 0 ? -1 : quoteIndexInText(quote2, rText);
     if (inPlayer < 0 && inReply < 0) {
       warnings.push(`time evidence \u300C${quote2}\u300D (${e.kind}) left out: not in the reply or the player's message`);
       continue;
     }
-    const pos = inPlayer >= 0 ? inPlayer : player.length + 1 + inReply;
+    const pos = inPlayer >= 0 ? inPlayer : pText.length + 1 + inReply;
     if (e.kind === "now") {
       let lo = tickOf(e.at?.lo), hi = tickOf(e.at?.hi);
       if (lo === null && hi === null) {
@@ -56483,6 +58017,16 @@ function checkTimeEvidence(list2, replyText, playerText, clockTick) {
       hi ??= lo;
       if (hi < lo) [lo, hi] = [hi, lo];
       ({ lo, hi } = pastMidnight(lo, hi, clockTick) ?? { lo, hi });
+      const calDay = explicitCalendarDay(quote2, clockTick, origin);
+      if (calDay !== null) {
+        const loDay = Math.floor(lo / DAY);
+        const diff = calDay - loDay;
+        if (Math.abs(diff) >= 1 && Math.abs(diff) <= 2) {
+          lo += diff * DAY;
+          hi += diff * DAY;
+          warnings.push(`time evidence \u300C${quote2}\u300D (now): adjusted calendar day from D${loDay} to D${calDay} per explicit date in quote`);
+        }
+      }
       const clocks = dialClocks(quote2);
       const fits = (c) => {
         if (hi - lo >= HALF_DAY) return true;
@@ -56518,6 +58062,7 @@ function checkTimeEvidence(list2, replyText, playerText, clockTick) {
 }
 function settleSceneEnd(a) {
   if (a.flashback) return { end: a.estimate, bound: null, note: null };
+  const untimedMax = typeof a.untimedMax === "number" && Number.isFinite(a.untimedMax) && a.untimedMax > 0 ? Math.round(a.untimedMax) : UNTIMED_ADVANCE_MAX;
   const next = a.estimate && pastMidnight(a.estimate.lo, a.estimate.hi, a.clockTick);
   const est = next ? { ...a.estimate, ...next } : a.estimate;
   const moved = next ? `estimate ${formatTick(a.estimate.lo)} is after midnight: ${formatTick(next.lo)}` : null;
@@ -56526,10 +58071,29 @@ function settleSceneEnd(a) {
     if (floor === null || est && est.lo >= floor) return { end: est, bound: null, note: moved };
     return { end: { lo: floor, hi: Math.max(est?.hi ?? floor, floor), precision: "approx" }, bound: null, note: `scene end from the time leap: ${formatTick(floor)}` };
   }
-  const start2 = floor ?? a.clockTick;
-  let lo = start2, hi = start2;
-  const reached2 = a.items.some((x) => x.kind === "now");
+  const floorDay = floor !== null ? Math.floor(floor / DAY) : null;
+  const effectiveItems = [];
   for (const x of a.items) {
+    if (x.kind === "now" && floor !== null && floorDay !== null && !hasExplicitCalendarDate(x.quote)) {
+      const xDay = Math.floor(x.hi / DAY);
+      if (xDay < floorDay) {
+        const dayDiff = floorDay - xDay;
+        const sLo = x.lo + dayDiff * DAY;
+        const sHi = x.hi + dayDiff * DAY;
+        if (floor - x.hi > 60 && sHi >= floor - 60) {
+          effectiveItems.push({ ...x, lo: sLo, hi: sHi });
+        }
+        continue;
+      }
+    }
+    effectiveItems.push(x);
+  }
+  const hasContradictoryEarlierNow = a.jumpTo != null && effectiveItems.some((x) => x.kind === "now" && x.hi < a.jumpTo);
+  const jumpAnchor = a.jumpTo != null && a.jumpTo > a.clockTick && est !== null && est.lo >= a.jumpTo && !hasContradictoryEarlierNow ? a.jumpTo : null;
+  const start2 = Math.max(floor ?? a.clockTick, jumpAnchor ?? a.clockTick);
+  let lo = start2, hi = start2;
+  const reached2 = effectiveItems.some((x) => x.kind === "now");
+  for (const x of effectiveItems) {
     if (x.kind === "now") {
       lo = x.lo;
       hi = x.hi;
@@ -56538,14 +58102,14 @@ function settleSceneEnd(a) {
       hi += x.minutes;
     }
   }
-  const upper = hi + (reached2 ? CLOCK_READING_SLACK : UNTIMED_ADVANCE_MAX);
+  const upper = hi + (reached2 ? CLOCK_READING_SLACK : untimedMax);
   const lower = floor === null ? null : reached2 ? Math.max(a.clockTick, Math.min(floor, upper)) : floor;
   const e = est ?? { lo: a.clockTick, hi: a.clockTick, precision: "approx" };
   let endLo = lower !== null ? Math.max(e.lo, lower) : e.lo;
   if (endLo > upper) endLo = upper;
   const bound = reached2 ? upper : null;
   if (endLo === e.lo && est) return { end: est, bound, note: moved };
-  const endHi = Math.max(endLo, Math.min(Math.max(e.hi, endLo), upper + UNTIMED_ADVANCE_MAX));
+  const endHi = Math.max(endLo, Math.min(Math.max(e.hi, endLo), upper + untimedMax));
   const why = endLo < e.lo ? `estimate ${formatTick(e.lo)} is past what the text accounts for (${formatTick(upper)})` : `the reply starts at ${formatTick(endLo)} (Horae)`;
   return { end: { lo: endLo, hi: endHi, precision: "approx" }, bound, note: `scene end ${formatTick(endLo)}: ${why}` };
 }
@@ -57485,7 +59049,8 @@ var DEFAULT_SETTINGS = {
   combatFullDepth: 2,
   combatBudgetChars: 9e3,
   orderLookahead: 2,
-  alignmentLookahead: 2
+  alignmentLookahead: 2,
+  narrativePacing: DEFAULT_NARRATIVE_PACING
 };
 var CORE_PREDICATES = [
   { id: "alive", description: "Whether a character is alive.", value_type: "boolean" },
@@ -57531,6 +59096,21 @@ function mergeClosingBeats(reply, closing, committed) {
     occ.linkedFrom = [.../* @__PURE__ */ new Set([...(occ.linkedFrom || []).filter(known2), ...ids])];
   }
 }
+function calendarAnchor(tick2, origin) {
+  if (!origin) return null;
+  const baseMs = Date.UTC(origin.y, origin.m - 1, origin.d);
+  if (!Number.isFinite(baseMs)) return null;
+  const day3 = Math.floor(tick2 / 1440);
+  const cur = new Date(baseMs + day3 * 864e5);
+  const y = cur.getUTCFullYear();
+  const m = cur.getUTCMonth();
+  const monthDays = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  const nextStartMs = Date.UTC(y, m + 1, 1);
+  const nextDay = Math.round((nextStartMs - baseMs) / 864e5);
+  const nextDt = new Date(nextStartMs);
+  const nextLabel = `${nextDt.getUTCFullYear()}-${String(nextDt.getUTCMonth() + 1).padStart(2, "0")}-01 (D${nextDay})`;
+  return { month_days: monthDays, next_month_start: nextLabel };
+}
 var ORG_STANDING_ZH = { member: "\u6210\u5458", joined_in_play: "\u6210\u5458\uFF08\u5267\u60C5\u4E2D\u52A0\u5165\uFF09", left_in_play: "\u5DF2\u79BB\u5F00\uFF08\u5267\u60C5\u4E2D\uFF09", not_joined_yet: "\u5C1A\u672A\u52A0\u5165", former: "\u524D\u6210\u5458" };
 var ORG_STANDING_EN = { member: "member", joined_in_play: "member (joined in play)", left_in_play: "left (in play)", not_joined_yet: "not joined yet", former: "former member" };
 var CanonEngine = class _CanonEngine {
@@ -57572,7 +59152,7 @@ var CanonEngine = class _CanonEngine {
   /** Discovery result per (operation, text): re-reviewing the same draft against staged history reuses it. */
   discCache = /* @__PURE__ */ new Map();
   gmRules(leap2 = false) {
-    return narrativePrompt(this.host.promptPolicy?.(), leap2 ? LEAP_VOICE : playerVoice(this.settings.playerVoice), leap2);
+    return narrativePrompt(this.host.promptPolicy?.(), leap2 ? LEAP_VOICE : playerVoice(this.settings.playerVoice), leap2, this.pacing());
   }
   /** The player's message split into what the player character says and does, and its OOC directions. */
   ooc(text2) {
@@ -57583,10 +59163,25 @@ var CanonEngine = class _CanonEngine {
     const note2 = oocNote(this.ooc(userText).ooc);
     return this.gmRules(leap2) + "\n\n" + packetText + (note2 ? "\n\n" + note2 : "");
   }
-  /** The note right after the player's message: what the GM writes for the player character, and the reply length. */
+  /** The note right after the player's message: what the GM writes for the player character, director pacing nudge, and reply length. */
   lengthNote(leap2 = false) {
     const len = String(this.settings.replyLength || "").trim();
-    return [leap2 ? "" : voiceTurnNote(playerVoice(this.settings.playerVoice)), len ? replyLengthNote(len) : ""].filter(Boolean).join("\n");
+    const voice = playerVoice(this.settings.playerVoice);
+    const pacing = this.pacing();
+    return [
+      leap2 ? "" : voiceTurnNote(voice),
+      leap2 ? "" : pacingTurnNote(pacing, voice),
+      len ? replyLengthNote(len, pacing) : ""
+    ].filter(Boolean).join("\n");
+  }
+  /** Active topic-level & legacy binding decisions + recently answered questions enforced by the gate. */
+  bindingDecisionCount(state3, pack2, tick2) {
+    const eng = engagementView(state3, pack2, { sideLines: this.campaign()?.sideLines });
+    const boundIds = /* @__PURE__ */ new Set([
+      ...eng.bindingTopics(tick2).map((t2) => t2.current?.recordId || t2.topicKey),
+      ...eng.binding(tick2).map((e) => e.recordId)
+    ]);
+    return boundIds.size + eng.answers(tick2).length;
   }
   /** Entities whose lore the story model needs this turn: the scene, what the player and the last reply
    *  referred to, and the planner's actors. A bounded list, never the whole registry. */
@@ -58403,7 +59998,7 @@ var CanonEngine = class _CanonEngine {
     const prof = this.profileFor(entry2);
     const persona = prof ? { name: prof.profile.personaName, description: prof.profile.personaText } : this.persona();
     const oocParts = this.ooc(entry2.text).ooc;
-    const origin = this.campaign()?.binding.originDate || null;
+    const origin = this.campaign()?.binding.originDate || parseOriginLabel(pack2.pack.calendar.origin_label) || null;
     const leap2 = parseLeap(entry2.text, origin);
     const leapWhy = leap2 ? leapProblem(leap2, tick2, origin) : null;
     if (leapWhy) throw new EngineError("invalid_input", leapWhy);
@@ -58411,11 +60006,12 @@ var CanonEngine = class _CanonEngine {
     const present = this.presentBefore(entry2, index);
     const extractPrompt = groups3.length ? `${analysisPrompt(this.host.promptPolicy?.(), "extract_user")}
 ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_user");
+    const anchor = calendarAnchor(tick2, origin);
     const extractInput = {
       message: entry2.text,
       ...oocParts.length ? { ooc_parts: oocParts } : {},
       persona,
-      current_time: { label: formatTick(tick2, origin), ...fromTick(tick2) },
+      current_time: { label: formatTick(tick2, origin), ...fromTick(tick2), ...anchor ? { calendar_anchor: anchor } : {} },
       ...this.currentFrameInput(index, tick2),
       registry: this.registry(index, entry2.text, [...prof ? [prof.profile.playerId] : [], ...peopleOfNow(index), ...present]),
       occurrences: this.occurrenceCatalogue(index, entry2.text),
@@ -58524,7 +60120,7 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
         declines.push(s.event_id);
         records.push({ recordId: newId("rec"), kind: "participation_decline", storyTime: st, sourceRefs: src, factsSetOrUnset: [], eventOccurrenceIds: [], visibility: { mode: "public", knower_ids: [] }, summary: `Player declined to take part in ${pack2.events.get(s.event_id).title}`, evidenceKind: "direct", declinedEventId: s.event_id });
       } else if (s.kind === "engagement") {
-        const rec = engagementRecord(s, index, tick2, src);
+        const rec = engagementRecord(s, index, tick2, src, { sideLines: this.campaign()?.sideLines });
         if (rec) records.push(rec);
         else warnings.push(`engagement statement ignored (unknown scope ${s.scope_kind}:${s.scope_ref}): ${s.summary}`);
         intents.push({ quote: s.quote, summary: `[${s.stance || "engagement"}] ${s.summary}` });
@@ -58631,7 +60227,10 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
     });
     const gate = review.gate;
     const sourceChanged = (reevalReasons || []).some((x) => /authorized|content changed|no longer in the selected transcript/.test(x));
-    const unauthorized = sourceChanged && !leapTo ? gate.playerActions.find((a) => !a.authorizedBy && !voiceAllows(playerVoice(this.settings.playerVoice), a.category)) : void 0;
+    const rawPlayerActs = review.evaluation.player_actions || [];
+    const lostAuth = (a) => rawPlayerActs.some((r2) => r2.quote === a.quote && !!r2.authorized_by_quote);
+    const inCombatRetained = Boolean(review.evaluation.fight?.starts);
+    const unauthorized = sourceChanged && !leapTo ? gate.playerActions.find((a) => !a.authorizedBy && (lostAuth(a) || !voiceAllowsForPacing(playerVoice(this.settings.playerVoice), a.category, this.pacing(), inCombatRetained, a.quote))) : void 0;
     if (unauthorized && !accept) gate.violations.unshift(`Narrated player action "${unauthorized.quote}" is not authorized by the edited user message, and no separate cause is described.`);
     const conflict = !accept && (review.evaluation.decision === "conflict" || gate.violations.length > 0);
     const interp = this.interpretationFromGate(entry2.messageId, entry2.variantId, entry2.contentHash, gate, review, rIndex, userEntry, r.state.clock.lo, "retained_reeval", newId("cmt"));
@@ -58916,7 +60515,7 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
     if (list2.length) {
       const persona = prof ? { name: prof.profile.personaName, description: prof.profile.personaText } : this.persona();
       const parts2 = this.ooc(userEntry.text);
-      const eng = engagementView(index.state, pack2);
+      const eng = engagementView(index.state, pack2, { sideLines: this.campaign()?.sideLines });
       const focus2 = /* @__PURE__ */ new Set([...index.scanEntities(parts2.story).map((m) => m.id), ...prof ? [prof.profile.playerId, ...playedProfile(index, prof.profile).relationships.filter((r) => !r.ended).map((r) => r.entityId), ...prof.profile.affiliations.map((a) => a.entityId)].filter(Boolean) : []]);
       const batches2 = leapBatches(list2);
       const outs = await Promise.all(batches2.map((b, i) => this.withTimeout(callStructured(this.host.model, "leap", PROMPTS.leap, {
@@ -58992,6 +60591,46 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
     if (!ui?.leapFinal || ui.leapFinal <= st.clock.lo) return null;
     return { final: ui.leapFinal, description: leapText(user2.text) };
   }
+  /** 0-cost deterministic auto-docking ("推进到下一件有事发生"): suggests the next meaningful time to leap to. */
+  nextDock(spoilers = false) {
+    const c = this.campaign();
+    if (!c || !this.current) return null;
+    const index = this.current.index;
+    const st = this.current.replay.state;
+    const now = this.storyNow() ?? st.clock.lo;
+    const prof = this.playerProfile();
+    const playerId = prof?.profile.playerId ?? index.playerId ?? null;
+    const applied = this.current.replay.applied;
+    const lastGm = [...applied].reverse().find((x) => x.interp.role === "gm" && !x.interp.flashback)?.interp;
+    const present = (lastGm?.present || []).filter((id2) => index.entityExists(id2));
+    const order = c.originalOrder;
+    const prog = order && c.originalLine?.length ? orderProgress(c.originalLine, order, applied, this.settings.orderLookahead ?? 2) : void 0;
+    const doneOriginalIds = new Set(prog?.done || []);
+    if (order && prog && prog.start > 0) for (let i = 0; i < prog.start; i++) doneOriginalIds.add(order.ids[i]);
+    const skippedOriginalIds = new Set(prog?.skipped || []);
+    const sStates = c.sideLines?.length ? sideLineStates(c.sideLines, applied, {
+      passedOriginalIds: doneOriginalIds,
+      doneOriginalIds,
+      restart: order?.restart,
+      evalCondition: (cond) => evalCondition(cond, st, index.pack, { tick: now }) === true,
+      isUnavailable: (who) => this.entityUnavailable(index, now, who)
+    }) : void 0;
+    return suggestNextDock({
+      index,
+      now,
+      spoilers,
+      playerId,
+      profile: prof?.profile ?? null,
+      present,
+      focusEvents: c.focusEvents || [],
+      avoidedScopes: c.avoidedScopes || [],
+      originalLine: c.originalLine,
+      doneOriginalIds,
+      skippedOriginalIds,
+      sideLines: c.sideLines,
+      sideLineStates: sStates
+    });
+  }
   /** The recognition groups the reviewer saw at the end of a reply (stored by name for the next turn). */
   sceneGroupsOf(index, userEntry, ids) {
     const prof = this.campaign()?.integration ? this.profileFor(userEntry) : null;
@@ -59046,7 +60685,7 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
     const tick2 = index.state.clock.lo;
     const cpTick = Math.max(tick2, a.expectedEnd ?? tick2, a.leapTo ?? tick2);
     const prof = this.campaign()?.integration ? this.profileFor(a.userEntry) : null;
-    const eng = engagementView(index.state, pack2);
+    const eng = engagementView(index.state, pack2, { sideLines: this.campaign()?.sideLines });
     const decisions = eng.lines(tick2);
     const discoveryPrompt = analysisPrompt(this.host.promptPolicy?.(), "discover");
     const discKey = `${sha256(discoveryPrompt)}|${a.operationId}|${sha256(a.text + "\n" + (a.userEntry?.text || ""))}`;
@@ -59128,13 +60767,17 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
       a.leapTo ? EVAL_LEAP_NOTE : ""
     ].filter(Boolean).join("\n");
     const jumpTo = a.jumpTo ?? this.jumpOf(a.userEntry, tick2);
-    const origin = this.campaign()?.binding.originDate || null;
+    const origin = this.campaign()?.binding.originDate || parseOriginLabel(pack2.pack.calendar.origin_label) || null;
+    const anchor = calendarAnchor(tick2, origin);
+    const cardFloor = a.mode !== "retained" && this.opActive?.op === "normal" && !this.inOtherFrame() ? this.advancingDate(tick2) : null;
     const evalInput = {
       mode: a.mode,
       candidate: a.text,
       player_action_scope: a.userEntry ? this.ooc(a.userEntry.text).story : "",
       ...a.userEntry && this.ooc(a.userEntry.text).ooc.length ? { player_ooc_instructions: this.ooc(a.userEntry.text).ooc } : {},
-      current_time: { label: formatTick(tick2, origin), ...fromTick(tick2) },
+      current_time: { label: formatTick(tick2, origin), ...fromTick(tick2), ...anchor ? { calendar_anchor: anchor } : {} },
+      ...cardFloor !== null ? { card_time: formatTick(cardFloor, origin) } : {},
+      ...anchor ? { calendar_anchor: anchor } : {},
       ...a.mode !== "retained" ? this.horaeTimeHint() : {},
       ...jumpTo !== null ? { player_time_jump: { to: formatTick(jumpTo, origin), ...fromTick(jumpTo) } } : {},
       retrieved_context: packet.text,
@@ -59169,6 +60812,7 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
       canon_events_now: this.canonNow(index, tick2, jumpTo),
       ...this.framesInput(index, tick2, a.text + " " + (a.userEntry?.text || ""), [...retrieval.canonEvents, ...this.canonNow(index, tick2).map((c2) => c2.id)]),
       player_voice: a.leapTo ? { gm_may_write: Object.keys(LEAP_VOICE), player_only: [] } : voiceInput(playerVoice(this.settings.playerVoice)),
+      director_pacing: this.pacing(),
       ...a.leapTo ? { time_leap: { from: formatTick(tick2), to: formatTick(a.leapTo) } } : {},
       ...this.settings.sceneGrouping ? { scene_grouping: this.sceneBoxes(index) } : {},
       ...groups3.length ? { recognition_groups: groups3.map((g, i) => ({ id: `g${i + 1}`, who: g.who, level: g.level, knows: g.about })) } : {},
@@ -59202,14 +60846,16 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
       "this reply"
     );
     if (!this.settings.sceneGrouping) for (const o of evaluation.occurrences) o.continues = null;
-    const told = checkTimeEvidence(evaluation.time_evidence, a.text, this.ooc(a.userEntry?.text).story, tick2);
+    const told = checkTimeEvidence(evaluation.time_evidence, a.text, this.ooc(a.userEntry?.text).story, tick2, origin);
     const settled = settleSceneEnd({
       estimate: toStoryTime(evaluation.scene_end),
       items: told.items,
       clockTick: tick2,
       flashback: !!evaluation.flashback,
       leap: !!a.leapTo,
-      floor: a.leapTo ?? (a.mode !== "retained" ? this.horaeTick(tick2) : null)
+      floor: a.leapTo ?? cardFloor ?? (a.mode !== "retained" ? this.horaeTick(tick2) : null),
+      untimedMax: untimedAdvanceMax(this.pacing()),
+      jumpTo: a.jumpTo ?? null
     });
     const actual = a.retainedFloor != null && !a.leapTo && !evaluation.flashback && !this.inOtherFrame() ? this.advancingDate(tick2, a.retainedFloor) : null;
     if (actual !== null) {
@@ -59235,7 +60881,8 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
       mode: a.mode,
       forced: a.forced,
       voice: playerVoice(this.settings.playerVoice),
-      bindingDecisions: eng.binding(tick2).length + eng.answers(tick2).length,
+      pacing: this.pacing(),
+      bindingDecisions: this.bindingDecisionCount(index.state, pack2, tick2),
       hasOoc: this.ooc(a.userEntry?.text).ooc.length > 0,
       playerId: prof?.profile.playerId || null,
       personaName: prof?.profile.personaName,
@@ -59615,7 +61262,7 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
         if (lp) this.checkFences(fences, excludeLast);
         const rIndex = lp ? lp.index : carriedIndex || index;
         const cp = leapTo ?? ctxClock;
-        const eng = engagementView(index.state, pack2);
+        const eng = engagementView(index.state, pack2, { sideLines: c.sideLines });
         const busy = [...index.state.occurrences.values()].some((o) => o.inProgressOf && !index.state.dispositions.has(o.inProgressOf));
         const offered = prof && !leapTo && !privateScene ? selectOpportunity(integ, index, jumpTo ?? clock, busy, new Set(c.preferredScopes || []), new Set(c.avoidedScopes || [])) : null;
         const required = prof && !leapTo && !privateScene ? dueRequired(integ, index, clock, jumpTo, new Set(c.avoidedScopes || [])) : [];
@@ -59779,14 +61426,25 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
             isUnavailable
           });
           const excludeTitles = new Set((pack2.pack.sandbox?.hints || []).map((h) => h.title));
+          const boundTopics = eng.bindingTopics(cp);
+          const blockedIds = new Set(boundTopics.flatMap((t2) => [
+            ...t2.linkedSideLines,
+            ...t2.topicKey.startsWith("side:") ? [t2.topicKey.slice(5)] : []
+          ]));
+          const blockedTopics = new Set(boundTopics.flatMap((t2) => [
+            t2.topicKey,
+            ...t2.topicLabel ? [t2.topicLabel] : []
+          ]));
           const sideCue = sideLineCues(c.sideLines, sideStates, {
             player: playerStory,
             recent,
             names: sceneNames,
             places: scenePlaces,
             evalGate,
-            excludeTitles
-          }, { max: 2, restart: order?.restart });
+            excludeTitles,
+            blockedIds,
+            blockedTopics
+          }, { max: 2, restart: order?.restart, blockedIds, blockedTopics });
           if (sideCue.note) {
             recallNote += sideCue.note;
             sideSteps = sideCue.steps;
@@ -59902,10 +61560,8 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
               mode: "draft",
               forced: planInfo.forced,
               voice: playerVoice(this.settings.playerVoice),
-              bindingDecisions: (() => {
-                const e = engagementView(stagedIndex.state, pack2), t2 = stagedIndex.state.clock.lo;
-                return e.binding(t2).length + e.answers(t2).length;
-              })(),
+              pacing: this.pacing(),
+              bindingDecisions: this.bindingDecisionCount(stagedIndex.state, pack2, stagedIndex.state.clock.lo),
               hasOoc: this.ooc(userEntry?.text).ooc.length > 0,
               playerId: prof?.profile.playerId || null,
               personaName: prof?.profile.personaName,
@@ -60998,7 +62654,7 @@ ${lines2.join("\n")}`;
     const orgIds = uniq([...mine.map((o) => o.id), ...contacts.flatMap((k) => k.actors), ...evIds.flatMap((id2) => pack2.events.get(id2).entity_ids)]).filter((id2) => index.entityKind(id2) === "organization");
     return {
       player_entity: { id: profile3.playerId, name: profile3.personaName },
-      decisions: engagementView(index.state, pack2).lines(tick2),
+      decisions: engagementView(index.state, pack2, { sideLines: this.campaign()?.sideLines }).lines(tick2),
       recent_contacts: contacts.map((k) => ({ id: k.recordId, kind: k.contactKind, about: k.scopeLabel, scope: `${k.scopeKind}:${k.scopeRef}`, by: k.actors.map((a) => ({ id: a, name: index.entityName(a) })), quote: k.quote })),
       events: evIds.map((id2) => {
         const e = pack2.events.get(id2);
@@ -61029,7 +62685,7 @@ ${lines2.join("\n")}`;
     const quiet = this.settings.quietDayJobs && jumpTo === null && quietDay(index, tick2);
     const key2 = integrationKey(index, profile3, candidates3, focus2, jumpTo, quiet);
     if (!force && c.integrationCache?.key === key2) return c.integrationCache;
-    const eng = engagementView(index.state, index.pack);
+    const eng = engagementView(index.state, index.pack, { sideLines: c.sideLines });
     const withIds = uniq(candidates3.flatMap((x) => x.event.entity_ids));
     const underWay = underWayEvents(index.state);
     const pref = new Set(c.preferredScopes || []);
@@ -61125,7 +62781,7 @@ ${lines2.join("\n")}`;
       situation: opts.situation ?? this.recentSituation(index),
       // With narrative integration, 关注 contacts come from the integrate task (one policy for every way in); the
       // HARD planner only plans world obligations.
-      interests: c.integration ? [] : focusedLive(pack2, state3, c.focusEvents || [], clock).filter((f) => !engagementView(state3, pack2).blockedBy({ eventId: f.event.id }, clock)).map((f) => ({ id: f.event.id, title: f.event.title, window: `${formatTick(f.lo)} \u2013 ${formatTick(f.hi)}`, original_route: f.event.summary })),
+      interests: c.integration ? [] : focusedLive(pack2, state3, c.focusEvents || [], clock).filter((f) => !engagementView(state3, pack2, { sideLines: c.sideLines }).blockedBy({ eventId: f.event.id }, clock)).map((f) => ({ id: f.event.id, title: f.event.title, window: `${formatTick(f.lo)} \u2013 ${formatTick(f.hi)}`, original_route: f.event.summary })),
       impactForced: !!c._impactForced
     });
     if (!res.plan) throw new EngineError("narrative_validation_failure", `The planner produced no valid plan (${res.errors.slice(-2).join(" | ") || "no output"}). The turn does not go on without one; use Retry.`);
@@ -61723,7 +63379,7 @@ ${lines2.join("\n")}`;
       if (p.status === "active") p.status = "stale";
     });
     const st = this.current?.replay.state;
-    const blocked2 = on && st ? engagementView(st, this.pack()).blockedBy({ eventId }, st.clock.lo) : null;
+    const blocked2 = on && st ? engagementView(st, this.pack(), { sideLines: c.sideLines }).blockedBy({ eventId }, st.clock.lo) : null;
     if (blocked2) {
       await this.reopenScope("event", eventId, this.pack().events.get(eventId)?.title || eventId);
       return on;
@@ -61838,7 +63494,7 @@ ${lines2.join("\n")}`;
     const c = this.campaign();
     if (!c?.focusEvents?.length) return [];
     const origin = c.binding.originDate || null;
-    const eng = engagementView(index.state, index.pack);
+    const eng = engagementView(index.state, index.pack, { sideLines: c.sideLines });
     return focusedLive(index.pack, index.state, c.focusEvents, clock).filter((f) => !eng.blockedBy({ eventId: f.event.id }, clock)).map((f) => `- ${f.event.title} (${formatTick(f.lo, origin)} \u2013 ${formatTick(f.hi, origin)}${f.lo <= clock ? ", under way now" : ""}): ${f.event.summary.length > 260 ? f.event.summary.slice(0, 257) + "\u2026" : f.event.summary}`);
   }
   /** Events the player forced to complete. */
@@ -61876,6 +63532,24 @@ ${lines2.join("\n")}`;
     c.nsfwMode = on;
     c.configRevisions.push({ at: this.host.now(), summary: `NSFW mode ${on ? "on" : "off"}` });
     await this.host.save();
+  }
+  /** Director narrative pacing tier for this campaign ('slow' | 'episodic' | 'chapter'). */
+  pacing() {
+    return normalizePacing(this.campaign()?.pacing ?? this.settings.narrativePacing);
+  }
+  /** Alias of `pacing()` for host/UI callers. */
+  narrativePacing() {
+    return this.pacing();
+  }
+  /** Switch this campaign's narrative pacing tier (0 LLM calls, persisted with the chat). */
+  async setPacing(mode) {
+    const c = this.campaign();
+    if (!c) return;
+    const next = normalizePacing(mode);
+    c.pacing = next;
+    c.configRevisions.push({ at: this.host.now(), summary: `Narrative pacing set to ${next}` });
+    await this.host.save();
+    this.emit();
   }
   /** How many are fighting now (0: no fight), for the inspector's 战斗 entry. */
   fighting() {
@@ -62060,9 +63734,17 @@ ${lines2.join("\n")}`;
     const origin = c.binding.originDate;
     const prof = this.playerProfile();
     const played = prof ? playedProfile(idx, prof.profile) : null;
-    const eng = engagementView(s, idx.pack);
+    const eng = engagementView(s, idx.pack, { sideLines: c.sideLines });
     const active3 = new Set([...eng.scopes.values()].map((x) => x.current?.recordId).filter(Boolean));
     const lab = (kind, label4) => spoilers || !["event", "arc"].includes(kind) ? label4 : "\u2022\u2022\u2022";
+    const maskTopicLabel = (topicKey, topicLabel, scopeKind) => spoilers || !topicKey.startsWith("event:") && !topicKey.startsWith("arc:") && !["event", "arc"].includes(scopeKind) ? topicLabel : "\u2022\u2022\u2022";
+    const topicByRec = /* @__PURE__ */ new Map();
+    for (const t2 of eng.topics.values()) for (const h of t2.history) topicByRec.set(h.recordId, t2);
+    const boundTopicMap = new Map(eng.bindingTopics(s.clock.lo).map((t2) => [t2.topicKey, t2]));
+    const entityDisplayNames = (ids) => uniq(ids.map((id2) => idx.entityName(id2)).filter(Boolean));
+    const eventTitles = (ids) => uniq(ids.map((id2) => idx.pack.events.get(id2)?.title).filter((x) => !!x));
+    const NEG_STANCES = /* @__PURE__ */ new Set(["declined", "deferred", "ooc_suppress", "refused"]);
+    const POS_STANCES = /* @__PURE__ */ new Set(["accepted", "joined", "reopened"]);
     const members = memberships(idx, s.clock.lo);
     const zh = this.settings.uiLang !== "en";
     const orgNow = (id2) => {
@@ -62133,17 +63815,97 @@ ${lines2.join("\n")}`;
       // read by an older release: what later ones read (who recognizes you 1.17.0, 角色常态 1.26.1) is missing until
       // the Persona is read again
       profileOld: !!prof && (prof.profile.recognizedBy === void 0 || !prof.profile.readBy || olderRelease(prof.profile.readBy, PROFILE_READ_SINCE)),
-      decisions: eng.all.map((e) => ({ recordId: e.recordId, scope: `${e.scopeKind}:${e.scopeRef}`, scopeKind: e.scopeKind, scopeRef: e.scopeRef, label: lab(e.scopeKind, e.scopeLabel), stance: e.stance, quote: e.quote, time: formatTick(e.tick, origin), source: e.source, active: active3.has(e.recordId), strong: !!e.strong, binding: isBinding(e) })),
+      decisions: eng.all.map((e) => {
+        const t2 = topicByRec.get(e.recordId) || null;
+        const reopenedLater = NEG_STANCES.has(e.stance) && !!t2?.current && POS_STANCES.has(t2.current.stance) && t2.current.seq > e.seq;
+        const isCurrent = active3.has(e.recordId) && !reopenedLater;
+        const boundTopic = t2 ? boundTopicMap.get(t2.topicKey) : void 0;
+        const isEntryBinding = !reopenedLater && ((boundTopic ? boundTopic.current?.recordId === e.recordId || isCurrent : false) || !boundTopic && isCurrent && isBinding(e));
+        const bindingReason = isEntryBinding ? boundTopic?.bindingReason ?? e.bindingReason ?? (e.stance === "ooc_suppress" ? "ooc_suppress" : e.strong ? "ui_strong" : null) : e.bindingReason ?? null;
+        const tKey = t2?.topicKey ?? e.topicKey ?? scopeKey(e.scopeKind, e.scopeRef);
+        const rawTLabel = t2?.topicLabel ?? e.topicLabel ?? e.scopeLabel;
+        const linkedEvents = t2?.linkedEvents ?? e.linkedEvents ?? [];
+        const linkedEntityIds = t2?.linkedEntities ?? e.linkedEntities ?? [];
+        return {
+          recordId: e.recordId,
+          scope: `${e.scopeKind}:${e.scopeRef}`,
+          scopeKind: e.scopeKind,
+          scopeRef: e.scopeRef,
+          label: lab(e.scopeKind, e.scopeLabel),
+          stance: e.stance,
+          quote: e.quote,
+          time: formatTick(e.tick, origin),
+          source: e.source,
+          active: isCurrent,
+          strong: !!e.strong,
+          binding: isEntryBinding,
+          bindingReason,
+          rejectionCount: t2?.rejectionCount ?? (NEG_STANCES.has(e.stance) ? 1 : 0),
+          topicKey: tKey,
+          topicLabel: maskTopicLabel(tKey, rawTLabel, e.scopeKind),
+          linkedEntities: entityDisplayNames(linkedEntityIds),
+          linkedEventCount: linkedEvents.length,
+          ...spoilers ? { linkedEventTitles: eventTitles(linkedEvents) } : {},
+          until: e.until != null ? formatTick(e.until, origin) : null
+        };
+      }),
+      topicBlocks: eng.topicBlocks(s.clock.lo).map((b) => ({
+        ...b,
+        topicLabel: maskTopicLabel(b.topicKey, b.topicLabel, b.scopeKind),
+        time: formatTick(b.tick, origin),
+        untilLabel: b.until != null ? formatTick(b.until, origin) : null,
+        linkedEntityNames: entityDisplayNames(b.linkedEntities),
+        linkedEventCount: b.linkedEvents.length,
+        ...spoilers ? { linkedEventTitles: eventTitles(b.linkedEvents) } : {}
+      })),
       // contacts filed as a free storyline before 1.8.1 are grouped with the event or matter they name
       // with the player's answer to the matter (a decision, or taken up in play) for the 接受/拒绝/完成 buttons
       contacts: s.contacts.map((k) => ({ ...k, answer: contactDecision(s, k)?.stance ?? null, inPlay: answeredBy(s, k) === "play", ...k.scopeKind === "storyline" ? (() => {
         const m = matchScope(idx.pack, s.contacts, k.scopeLabel);
         return m ? { scopeKind: m.scopeKind, scopeRef: m.scopeRef, scopeLabel: m.label } : {};
-      })() : {} })).map((k) => ({ recordId: k.recordId, scope: `${k.scopeKind}:${k.scopeRef}`, label: lab(k.scopeKind, k.scopeLabel), kind: k.contactKind, by: k.actors.map((a) => idx.entityName(a)), quote: k.quote, time: formatTick(k.tick, origin), answer: k.answer, inPlay: k.inPlay, ...k.sideJob ? { sideJob: true, lapsed: jobLapsed(s, k, s.clock.lo) } : {} })),
+      })() : {} })).map((k) => {
+        const blk = eng.blockedBy({
+          eventId: k.scopeKind === "event" ? k.scopeRef : void 0,
+          scopeKind: k.scopeKind,
+          scopeRef: k.scopeRef,
+          scopeLabel: k.scopeLabel,
+          actors: k.actors,
+          sideJob: k.sideJob,
+          job: k.job
+        }, s.clock.lo, s.contacts);
+        const blkTopic = blk ? topicByRec.get(blk.recordId) : void 0;
+        const blockedByBinding = !!(blkTopic && boundTopicMap.has(blkTopic.topicKey));
+        return {
+          recordId: k.recordId,
+          scope: `${k.scopeKind}:${k.scopeRef}`,
+          label: lab(k.scopeKind, k.scopeLabel),
+          kind: k.contactKind,
+          by: k.actors.map((a) => idx.entityName(a)),
+          quote: k.quote,
+          time: formatTick(k.tick, origin),
+          answer: k.answer,
+          inPlay: k.inPlay,
+          ...k.sideJob ? { sideJob: true, lapsed: jobLapsed(s, k, s.clock.lo) } : {},
+          ...blockedByBinding ? { blockedByBinding: true, blockTopicKey: blkTopic.topicKey } : {}
+        };
+      }),
       unanswered: unanswered(s, s.clock.lo).map((k) => k.recordId),
       suggestions: spoilers || this.settings.debug ? liveSuggestions(c.integrationCache || null, idx, s.clock.lo, new Set(c.preferredScopes || [])).map((o) => ({ id: o.id, scope: `${o.scopeKind}:${o.scopeRef}`, current: o.current, preferred: (c.preferredScopes || []).includes(`${o.scopeKind}:${o.scopeRef}`), avoided: (c.avoidedScopes || []).includes(`${o.scopeKind}:${o.scopeRef}`), about: o.scopeLabel, kind: o.kind, by: opportunityBy(idx, o), contact: o.contact, direct: o.directImpact, sideJob: !!o.sideJob })) : null,
       dropped: this.settings.debug ? c.integrationCache?.dropped || [] : null
     };
+  }
+  /** Anchor for UI manual engagement records: latest applied message still in the transcript (or null when none applied). */
+  manualAnchorMessageId() {
+    const msgs = this.host.readTranscript().filter((e) => e.role !== "system");
+    if (this.current) {
+      const ids = new Set(msgs.map((e) => e.messageId));
+      for (let i = this.current.replay.applied.length - 1; i >= 0; i--) {
+        const id2 = this.current.replay.applied[i].interp.messageId;
+        if (ids.has(id2)) return id2;
+      }
+      return null;
+    }
+    return msgs.length ? msgs[msgs.length - 1].messageId : null;
   }
   /** 强烈拒绝 / 取消强烈: makes the player's current refusal of a scope binding for the reviewer, or a wish again. Kept
    *  as a UI decision after the current last message (the same stance, quote and time limit, with the flag), so it
@@ -62153,10 +63915,16 @@ ${lines2.join("\n")}`;
     const c = this.campaign();
     const st = this.current?.replay.state;
     if (!c || !st) return;
-    const cur = engagementView(st, this.pack()).scopes.get(scopeKey(scopeKind, scopeRef))?.current;
-    if (!cur || !["declined", "deferred"].includes(cur.stance) || !!cur.strong === strong) return;
-    const last2 = this.host.readTranscript().filter((e) => e.role !== "system").slice(-1)[0];
+    const pack2 = this.pack();
+    const eng = engagementView(st, pack2, { sideLines: c.sideLines });
+    const cur = eng.scopes.get(scopeKey(scopeKind, scopeRef))?.current;
+    if (!cur || !["declined", "deferred", "refused"].includes(cur.stance)) return;
+    const topic = [...eng.topics.values()].find((t2) => t2.history.some((h) => h.recordId === cur.recordId));
+    const currentlyBinding = !!(topic?.binding || cur.strong);
+    if (currentlyBinding === strong && cur.strong === strong) return;
+    const afterMessageId = this.manualAnchorMessageId();
     const tick2 = st.clock.lo;
+    const nextStance = cur.stance === "refused" ? "declined" : cur.stance;
     const rec = {
       recordId: newId("rec"),
       kind: "engagement",
@@ -62167,12 +63935,25 @@ ${lines2.join("\n")}`;
       visibility: { mode: "public", knower_ids: [] },
       summary: `Player ${strong ? "made binding" : "made a wish again"}: ${cur.scopeLabel} (Canon Engine panel)`,
       evidenceKind: "direct",
-      engagement: { scopeKind, scopeRef, scopeLabel: cur.scopeLabel, stance: cur.stance, quote: cur.quote, until: cur.until ?? null, source: "ui", strong }
+      engagement: {
+        scopeKind,
+        scopeRef,
+        scopeLabel: cur.scopeLabel,
+        stance: nextStance,
+        quote: cur.quote,
+        until: cur.until ?? null,
+        source: "ui",
+        strong,
+        ...strong ? { bindingReason: "ui_strong" } : {},
+        ...topic?.topicKey || cur.topicKey ? { topicKey: topic?.topicKey ?? cur.topicKey } : {},
+        ...topic?.topicLabel || cur.topicLabel ? { topicLabel: (topic?.topicLabel ?? cur.topicLabel).slice(0, 300) } : {}
+      }
     };
-    c.manualRecords = [...c.manualRecords || [], { afterMessageId: last2 ? last2.messageId : null, record: rec, at: this.host.now() }];
+    c.manualRecords = [...c.manualRecords || [], { afterMessageId, record: rec, at: this.host.now() }];
+    delete c.integrationCache;
     c.configRevisions.push({ at: this.host.now(), summary: `${strong ? this.tr("\u5F3A\u70C8\u62D2\u7EDD", "Made binding") : this.tr("\u53D6\u6D88\u5F3A\u70C8", "No longer binding")}: ${cur.scopeLabel}` });
     await this.host.save();
-    await this.reconcile("engagement_strong");
+    await this.reconcile("engagement_strong", { allowModel: false });
   }
   /** 接受 / 拒绝 / 完成 / 重新接受 on a contact (叙事融入 panel): the player's decision on that matter, kept as a UI
    *  decision after the current last message and replayed like one in a message (scope: that contact). */
@@ -62202,16 +63983,24 @@ ${lines2.join("\n")}`;
     await this.host.save();
     await this.reconcile("engagement_contact");
   }
-  /** 允许再次接触: an explicit UI decision that reopens a scope the player declined (kept as their decision, after
-   *  the current last message; replayed like a decision in a message). */
+  /** 允许再次接触: an explicit UI decision that reopens a scope (and its canonical topic) the player declined. */
   async reopenScope(scopeKind, scopeRef, label4) {
     if (this.opActive) throw new EngineError("incompatible_adapter", "\u4E16\u754C\u7EC7\u673A is working on a reply; try again when it is done.");
     const c = this.campaign();
     if (!c) return;
-    if (scopeKind === "event") label4 = this.pack().events.get(scopeRef)?.title || label4;
-    else if (scopeKind === "arc") label4 = this.pack().pack.arcs.find((a) => a.id === scopeRef)?.title || label4;
-    const last2 = this.host.readTranscript().filter((e) => e.role !== "system").slice(-1)[0];
-    const tick2 = this.current?.replay.state.clock.lo ?? c.binding.startTick;
+    const pack2 = this.pack();
+    if (scopeKind === "event") label4 = pack2.events.get(scopeRef)?.title || label4;
+    else if (scopeKind === "arc") label4 = pack2.pack.arcs.find((a) => a.id === scopeRef)?.title || label4;
+    const st = this.current?.replay.state;
+    const eng = st ? engagementView(st, pack2, { sideLines: c.sideLines }) : null;
+    const resolved = resolveTopicKey(
+      { scopeKind, scopeRef, scopeLabel: label4 },
+      pack2,
+      st?.contacts || [],
+      { sideLines: c.sideLines, existingTopics: eng?.topics, entityName: (id2) => this.current?.index.entityName(id2) || id2 }
+    );
+    const afterMessageId = this.manualAnchorMessageId();
+    const tick2 = st?.clock.lo ?? c.binding.startTick;
     const rec = {
       recordId: newId("rec"),
       kind: "engagement",
@@ -62222,12 +64011,96 @@ ${lines2.join("\n")}`;
       visibility: { mode: "public", knower_ids: [] },
       summary: `Player allowed contact again: ${label4} (Canon Engine panel)`,
       evidenceKind: "direct",
-      engagement: { scopeKind, scopeRef, scopeLabel: label4, stance: "reopened", quote: "", until: null, source: "ui" }
+      engagement: {
+        scopeKind,
+        scopeRef,
+        scopeLabel: label4,
+        stance: "reopened",
+        quote: "",
+        until: null,
+        source: "ui",
+        topicKey: resolved.topicKey,
+        topicLabel: resolved.topicLabel.slice(0, 300)
+      }
     };
-    c.manualRecords = [...c.manualRecords || [], { afterMessageId: last2 ? last2.messageId : null, record: rec, at: this.host.now() }];
+    c.manualRecords = [...c.manualRecords || [], { afterMessageId, record: rec, at: this.host.now() }];
+    delete c.integrationCache;
     c.configRevisions.push({ at: this.host.now(), summary: `allowed contact again: ${label4}` });
     await this.host.save();
-    await this.reconcile("engagement_reopened");
+    await this.reconcile("engagement_reopened", { allowModel: false });
+  }
+  /** 解除话题屏蔽 / 允许重提: lifts a canonical topic-level block across all underlying scopes in 1 click. */
+  async reopenTopic(topicKey, label4) {
+    if (this.opActive) throw new EngineError("incompatible_adapter", "\u4E16\u754C\u7EC7\u673A is working on a reply; try again when it is done.");
+    const c = this.campaign();
+    if (!c) return;
+    const key2 = String(topicKey || "").trim();
+    if (!key2) return;
+    const pack2 = this.pack();
+    const st = this.current?.replay.state;
+    const eng = st ? engagementView(st, pack2, { sideLines: c.sideLines }) : null;
+    const topic = eng?.topics.get(key2);
+    let scopeKind;
+    let scopeRef;
+    let scopeLabel;
+    if (topic?.current) {
+      scopeKind = topic.current.scopeKind;
+      scopeRef = topic.current.scopeRef;
+      scopeLabel = topic.topicLabel || topic.current.scopeLabel || label4 || key2;
+    } else if (key2.startsWith("event:")) {
+      scopeKind = "event";
+      scopeRef = key2.slice(6);
+      scopeLabel = pack2.events.get(scopeRef)?.title || label4 || scopeRef;
+    } else if (key2.startsWith("arc:")) {
+      scopeKind = "arc";
+      scopeRef = key2.slice(4);
+      scopeLabel = pack2.pack.arcs.find((a) => a.id === scopeRef)?.title || label4 || scopeRef;
+    } else if (key2.startsWith("faction:")) {
+      scopeKind = "faction";
+      scopeRef = key2.slice(8);
+      scopeLabel = this.current?.index.entityName(scopeRef) || label4 || scopeRef;
+    } else if (key2.startsWith("contact:")) {
+      scopeKind = "contact";
+      scopeRef = key2.slice(8);
+      scopeLabel = label4 || scopeRef;
+    } else if (key2.startsWith("side:")) {
+      scopeKind = "storyline";
+      scopeRef = key2.slice(5);
+      scopeLabel = c.sideLines?.find((l) => l.id === scopeRef)?.title || label4 || scopeRef;
+    } else {
+      scopeKind = "storyline";
+      scopeRef = key2.startsWith("topic:") ? key2.slice(6) : key2;
+      scopeLabel = label4 || scopeRef;
+    }
+    const afterMessageId = this.manualAnchorMessageId();
+    const tick2 = st?.clock.lo ?? c.binding.startTick;
+    const rec = {
+      recordId: newId("rec"),
+      kind: "engagement",
+      storyTime: { lo: tick2, hi: tick2, precision: "minute" },
+      sourceRefs: [],
+      factsSetOrUnset: [],
+      eventOccurrenceIds: [],
+      visibility: { mode: "public", knower_ids: [] },
+      summary: `Player reopened topic: ${scopeLabel} (Canon Engine panel)`,
+      evidenceKind: "direct",
+      engagement: {
+        scopeKind,
+        scopeRef,
+        scopeLabel: scopeLabel.slice(0, 300),
+        stance: "reopened",
+        quote: "",
+        until: null,
+        source: "ui",
+        topicKey: key2,
+        topicLabel: scopeLabel.slice(0, 300)
+      }
+    };
+    c.manualRecords = [...c.manualRecords || [], { afterMessageId, record: rec, at: this.host.now() }];
+    delete c.integrationCache;
+    c.configRevisions.push({ at: this.host.now(), summary: `reopened topic: ${scopeLabel}` });
+    await this.host.save();
+    await this.reconcile("engagement_reopened", { allowModel: false });
   }
   /** The user's own change of a relationship or of what someone knows about the player (叙事融入 panel): kept as a
    *  record after the current last message, replayed like the ones play made (null removes it). A relationship is a
@@ -63251,9 +65124,9 @@ function namesChange(b) {
 // src/core/ui/inspector.ts
 var esc8 = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 var chip4 = (s, tone = "") => `<span class="ci-chip${tone ? ` ci-${tone}` : ""}">${esc8(s)}</span>`;
-var btn5 = (label4, attrs, tone = "") => `<button class="menu_button ci-btn${tone ? ` ci-btn-${tone}` : ""}" ${attrs}>${esc8(label4)}</button>`;
-var sec2 = (id2, label4, inner, extra = "", tipHtml = "") => `<section class="ci-sec" data-sec="${id2}"><h4 class="ci-sec-h"><span>${esc8(label4)}</span>${tipHtml}<span class="ci-sp"></span>${extra}</h4>${inner}</section>`;
-var item = (key2, head, body2 = "", foot = "") => `<div class="ci-item" data-key="${esc8(key2)}"><div class="ci-head">${head}</div>${body2 ? `<div class="ci-body">${body2}</div>` : ""}${foot}</div>`;
+var btn5 = (label4, attrs, tone = "") => `<button type="button" class="menu_button ci-btn${tone ? ` ci-btn-${tone}` : ""}" ${attrs}>${esc8(label4)}</button>`;
+var sec2 = (id2, label4, inner, extra = "", tipHtml = "", headCls = "") => `<section class="ci-sec" data-sec="${id2}"><h4 class="ci-sec-h${headCls ? ` ${headCls}` : ""}"><span>${esc8(label4)}</span>${tipHtml}<span class="ci-sp"></span>${extra}</h4>${inner}</section>`;
+var item = (key2, head, body2 = "", foot = "", extraCls = "", extraAttrs = "") => `<div class="ci-item${extraCls ? ` ${extraCls}` : ""}" data-key="${esc8(key2)}"${extraAttrs ? ` ${extraAttrs}` : ""}><div class="ci-head">${head}</div>${body2 ? `<div class="ci-body">${body2}</div>` : ""}${foot}</div>`;
 var fold3 = (key2, label4, inner, cls = "") => `<details class="ci-fold${cls ? ` ${cls}` : ""}" data-key="${esc8(key2)}"><summary>${esc8(label4)}</summary><div class="ci-fold-in">${inner}</div></details>`;
 var muted = (s) => `<div class="ci-muted">${s}</div>`;
 var empty2 = () => `<div class="ci-empty">${esc8(t("ciNone"))}</div>`;
@@ -63275,7 +65148,8 @@ function createInspector(d) {
   let bigEl = null;
   const E2 = () => d.engine();
   const camp = () => E2().campaign();
-  function toggle(open) {
+  function toggle(open, initialTab) {
+    if (open && initialTab) tab = initialTab;
     const s = d.settings();
     s.inspectorOpen = open;
     const c = camp();
@@ -63297,10 +65171,12 @@ function createInspector(d) {
     if (v.recovery.status !== "ok") todo.push(`<div class="ci-todo ci-bad">${esc8(v.recovery.status)} ${esc8(v.recovery.reason || "")}</div>`);
     const tile = (label4, value, sub = "") => `<div class="ci-tile"><div class="ci-tile-l">${esc8(label4)}</div><div class="ci-tile-v">${esc8(value)}</div>${sub ? `<div class="ci-tile-s">${esc8(sub)}</div>` : ""}</div>`;
     const tiles = `<div class="ci-tiles">${tile(t("ciTime"), v.time)}${tile(t("ciPack"), v.title, `\u6821\u9A8C ${v.packHash.slice(0, 8)}`)}${tile(t("ciRevision"), `\u7B2C ${v.revision} \u7248`, `\u5206\u652F ${v.branchId.slice(0, 8)}`)}${tile(t("ciCounts"), `${v.occurrences.length} \xB7 ${v.facts.length}`, t("ciCountsSub"))}</div>`;
+    const blockedCount = ni?.topicBlocks?.length || 0;
+    const blockedBanner = blockedCount > 0 ? `<div class="ci-jump-note" data-topic-blocks="${blockedCount}"><span>${esc8(t("ciJumpBlocked").replace("{n}", String(blockedCount)))}</span>${btn5(t("ciJumpBlockedBtn"), 'data-tab="decisions"')}</div>` : "";
     const notices = v.notices.slice().reverse().map((n, i) => item(`notice-${i}`, `${chip4(n.level === "error" ? t("ciError") : n.level === "warn" ? t("ciWarn") : t("ciInfo"), n.level === "error" ? "bad" : n.level === "warn" ? "warn" : "")}`, esc8(n.text)));
     void spoilers;
     return {
-      html: tiles + sec2("todo", t("ciTodo"), todo.length ? `<div class="ci-todos">${todo.join("")}</div>` : `<div class="ci-empty">${esc8(t("ciAllClear"))}</div>`) + sec2("notices", t("ciNotices"), notices.join("") || empty2()),
+      html: tiles + blockedBanner + sec2("todo", t("ciTodo"), todo.length ? `<div class="ci-todos">${todo.join("")}</div>` : `<div class="ci-empty">${esc8(t("ciAllClear"))}</div>`) + sec2("notices", t("ciNotices"), notices.join("") || empty2()),
       secs: []
     };
   }
@@ -63378,9 +65254,15 @@ function createInspector(d) {
       const waiting = !a && !k.inPlay && !k.lapsed;
       const status2 = k.lapsed ? chip4(t("niJobLapsed"), "muted") : a ? chip4(t(`niStance_${a}`), a === "done" ? "muted" : POS.includes(a) ? "ok" : "bad") : k.inPlay ? chip4(t("niAnswerInPlay"), "ok") : ni.unanswered.includes(k.recordId) ? chip4(t("niUnanswered"), "accent") : "";
       const actions = k.lapsed || a === "done" ? "" : a && POS.includes(a) ? ans(k, "done", "niDone", "primary") : a && NEG.includes(a) ? ans(k, "accepted", "niAcceptAgain") : `${ans(k, "accepted", "niAccept", "primary")}${ans(k, "declined", "niDecline")}`;
+      const blockedEntry = [k, ...older].find((x) => x.blockedByBinding);
+      const sep = k.scope.indexOf(":");
+      const cKind = sep > 0 ? k.scope.slice(0, sep) : "contact";
+      const cRef = sep > 0 ? k.scope.slice(sep + 1) : k.recordId;
+      const blockedChip = blockedEntry ? `<span class="ci-chip ci-bad ci-tag ci-tag-binding">${esc8(t("niTopicBlockedBadge"))}</span>` : "";
+      const unblockAct = blockedEntry ? btn5(t("niUnblockContact"), `data-act="ni-reopen-topic" data-topic="${esc8(blockedEntry.blockTopicKey || "")}" data-kind="${esc8(cKind)}" data-ref="${esc8(cRef)}" data-label="${esc8(k.label)}"`) : "";
       const card3 = item(
         `c-${k.scope}`,
-        `<span class="ci-title">${esc8(k.label)}</span>${k.sideJob ? chip4(t("niSideJob")) : ""}${status2}<span class="ci-sp"></span><span class="ci-actions">${actions}</span>`,
+        `<span class="ci-title">${esc8(k.label)}</span>${k.sideJob ? chip4(t("niSideJob")) : ""}${status2}${blockedChip}<span class="ci-sp"></span><span class="ci-actions">${actions}${unblockAct}</span>`,
         line2(k),
         older.length ? fold3(`c-old-${k.scope}`, t("niOlderContacts").replace("{n}", String(older.length)), older.map(line2).join('<hr class="ci-hr">')) : ""
       );
@@ -63416,30 +65298,100 @@ function createInspector(d) {
     }
     return { html, secs };
   }
-  function decisions(ni) {
-    const negative = /* @__PURE__ */ new Set(["declined", "deferred", "ooc_suppress"]);
+  function decisions(ni, spoilers) {
+    const negative = /* @__PURE__ */ new Set(["declined", "deferred", "ooc_suppress", "refused"]);
+    const topicBlocks = ni.topicBlocks || [];
+    const blockedTopicKeys = new Set(topicBlocks.map((b) => b.topicKey));
+    const reasonKeyOf = (r, stance) => {
+      if (r === "strong_dismissal" || r === "repeat_rejection" || r === "ooc_suppress" || r === "ui_strong" || r === "manual_strong") return r;
+      return stance === "ooc_suppress" ? "ooc_suppress" : "ui_strong";
+    };
+    const safeTopicLabel = (tb) => spoilers || !tb.topicKey.startsWith("event:") && !tb.topicKey.startsWith("arc:") && tb.scopeKind !== "event" && tb.scopeKind !== "arc" ? tb.topicLabel : "\u2022\u2022\u2022";
+    const dLine = (x) => `<div class="ci-meta">${esc8(t(`niStance_${x.stance}`))} \xB7 ${esc8(x.time)}${x.until ? ` \xB7 ${esc8(t("niUntil").replace("{t}", x.until))}` : ""}</div>${x.quote ? `<div class="ci-quote">\u201C${esc8(x.quote)}\u201D</div>` : ""}`;
+    const blockedCards = topicBlocks.map((tb) => {
+      const label4 = safeTopicLabel(tb);
+      const rKey = reasonKeyOf(tb.bindingReason, tb.stance);
+      const reasonTag = `<span class="ci-chip ci-bad ci-tag ci-tag-binding" data-reason="${esc8(rKey)}">${esc8(t(`niReason_${rKey}`))}</span>`;
+      const countChip = tb.rejectionCount >= 2 ? chip4(t("niRejectCount").replace("{n}", String(tb.rejectionCount)), "warn") : "";
+      const metaBits = [`<div class="ci-meta">${esc8(t("niTopicCoverage"))}</div>`];
+      if (tb.linkedEntityNames?.length) {
+        metaBits.push(`<div class="ci-chips"><span class="ci-meta">${esc8(t("niLinkedEntities"))}</span>${tb.linkedEntityNames.map((n) => chip4(n, "muted")).join("")}</div>`);
+      }
+      if (spoilers && tb.linkedEventTitles?.length) {
+        metaBits.push(`<div class="ci-meta">${esc8(t("niLinkedEventsCount").replace("{n}", String(tb.linkedEventCount)))} \xB7 ${esc8(t("niLinkedEventsTitles"))}${esc8(tb.linkedEventTitles.join(t("g_sep")))}</div>`);
+      } else if (tb.linkedEventCount > 0) {
+        metaBits.push(`<div class="ci-meta">${esc8(t("niLinkedEventsCount").replace("{n}", String(tb.linkedEventCount)))}</div>`);
+      }
+      const metaHtml = `<div class="ci-binding-meta">${metaBits.join("")}</div>`;
+      const timeLine = `<div class="ci-meta">${esc8(t(`niStance_${tb.stance}`))} \xB7 ${esc8(tb.time)}${tb.untilLabel ? ` \xB7 ${esc8(t("niUntil").replace("{t}", tb.untilLabel))}` : ""}</div>`;
+      const quoteHtml = tb.quote ? `<div class="ci-quote">\u201C${esc8(tb.quote)}\u201D</div>` : "";
+      const canDowngrade = tb.stance !== "ooc_suppress" && ["declined", "deferred", "refused"].includes(tb.stance);
+      const actionsHtml = `<div class="ci-binding-actions">${btn5(t("niUnblockTopic"), `data-act="ni-reopen-topic" data-topic="${esc8(tb.topicKey)}" data-kind="${esc8(tb.scopeKind)}" data-ref="${esc8(tb.scopeRef)}" data-label="${esc8(label4)}"`, "primary")}${canDowngrade ? btn5(t("niDowngradeWish"), `data-act="ni-weak" data-kind="${esc8(tb.scopeKind)}" data-ref="${esc8(tb.scopeRef)}" title="${esc8(t("niWeakTip"))}"`) : ""}</div>`;
+      const topicHistory = ni.decisions.filter((y) => y.topicKey === tb.topicKey && y.recordId !== tb.recordId).slice().reverse();
+      const histFold = topicHistory.length ? fold3(`tb-old-${tb.topicKey}`, t("niOlderDecisions").replace("{n}", String(topicHistory.length)), topicHistory.map(dLine).join('<hr class="ci-hr">')) : "";
+      return item(
+        `tb-${tb.topicKey}`,
+        `<span class="ci-title">${esc8(label4)}</span>${reasonTag}${countChip}`,
+        metaHtml + timeLine + quoteHtml,
+        actionsHtml + histFold,
+        "ci-item-binding",
+        `data-topic-key="${esc8(tb.topicKey)}"`
+      );
+    });
     const dg = /* @__PURE__ */ new Map();
     for (const x of ni.decisions.slice().reverse()) dg.set(x.scope, [...dg.get(x.scope) || [], x]);
-    const dLine = (x) => `<div class="ci-meta">${esc8(t(`niStance_${x.stance}`))} \xB7 ${esc8(x.time)}</div>${x.quote ? `<div class="ci-quote">\u201C${esc8(x.quote)}\u201D</div>` : ""}`;
-    const active3 = [], past2 = [];
+    const deferred = [];
+    const activeOther = [];
+    const pastOther = [];
     for (const ds of dg.values()) {
       const x = ds.find((y) => y.active) || ds[0];
+      if (blockedTopicKeys.has(x.topicKey)) continue;
       const older = ds.filter((y) => y !== x);
       const neg = negative.has(x.stance);
-      const force = x.active && neg ? chip4(t(x.binding ? x.stance === "ooc_suppress" ? "niBindingOoc" : "niBinding" : "niWish"), x.binding ? "bad" : "warn") : "";
       const acts = x.active && neg ? `${x.stance === "ooc_suppress" ? "" : btn5(t(x.strong ? "niWeak" : "niStrong"), `data-act="${x.strong ? "ni-weak" : "ni-strong"}" data-kind="${esc8(x.scopeKind)}" data-ref="${esc8(x.scopeRef)}" title="${esc8(t(x.strong ? "niWeakTip" : "niStrongTip"))}"`)}${btn5(t("niReopen"), `data-act="ni-reopen" data-kind="${esc8(x.scopeKind)}" data-ref="${esc8(x.scopeRef)}" data-label="${esc8(x.label)}"`)}` : "";
+      if (x.active && x.stance === "deferred") {
+        const untilChip = x.until ? chip4(t("niUntil").replace("{t}", x.until), "accent") : "";
+        const card4 = item(
+          `d-${x.scope}`,
+          `<span class="ci-title">${esc8(x.label)}</span>${chip4(t("niStance_deferred"), "warn")}${untilChip}${chip4(t("niWish"), "warn")}<span class="ci-sp"></span><span class="ci-actions">${acts}</span>`,
+          dLine(x),
+          older.length ? fold3(`d-old-${x.scope}`, t("niOlderDecisions").replace("{n}", String(older.length)), older.map(dLine).join('<hr class="ci-hr">')) : ""
+        );
+        deferred.push(card4);
+        continue;
+      }
+      const force = x.active && neg ? chip4(t(x.binding ? x.stance === "ooc_suppress" ? "niBindingOoc" : "niBinding" : "niWish"), x.binding ? "bad" : "warn") : !x.active ? chip4(t("ciPast"), "muted") : "";
       const card3 = item(
         `d-${x.scope}`,
         `<span class="ci-title">${esc8(x.label)}</span>${chip4(t(`niStance_${x.stance}`), neg ? "bad" : "ok")}${force}<span class="ci-sp"></span><span class="ci-actions">${acts}</span>`,
         dLine(x),
         older.length ? fold3(`d-old-${x.scope}`, t("niOlderDecisions").replace("{n}", String(older.length)), older.map(dLine).join('<hr class="ci-hr">')) : ""
       );
-      (x.active ? active3 : past2).push(card3);
+      (x.active ? activeOther : pastOther).push(card3);
     }
-    return {
-      html: sec2("active", t("niActive"), active3.join("") || empty2(), "", d.tip("niDecisionsTip")) + (past2.length ? sec2("past", t("ciPast"), past2.join("")) : ""),
-      secs: past2.length ? [{ id: "active", label: t("niActive") }, { id: "past", label: t("ciPast") }] : []
+    const other = [...activeOther, ...pastOther];
+    const tipHtml = d.tip("niDecisionsTip");
+    let tipUsed = false;
+    const takeTip = () => {
+      if (tipUsed) return "";
+      tipUsed = true;
+      return tipHtml;
     };
+    let html = "";
+    const secs = [];
+    if (blockedCards.length) {
+      html += sec2("blocked", t("niSecBlocked"), blockedCards.join(""), chip4(String(blockedCards.length), "bad"), takeTip(), "ci-sec-head");
+      secs.push({ id: "blocked", label: t("niSecBlocked") });
+    }
+    if (deferred.length) {
+      html += sec2("deferred", t("niSecDeferred"), deferred.join(""), chip4(String(deferred.length), "warn"), takeTip(), "ci-sec-head");
+      secs.push({ id: "deferred", label: t("niSecDeferred") });
+    }
+    if (other.length || !blockedCards.length && !deferred.length) {
+      html += sec2("other", t("niSecOther"), other.join("") || empty2(), other.length ? chip4(String(other.length), "muted") : "", takeTip(), "ci-sec-head");
+      secs.push({ id: "other", label: t("niSecOther") });
+    }
+    return { html, secs: secs.length > 1 ? secs : [] };
   }
   function world() {
     const w = E2().worldView();
@@ -63545,7 +65497,7 @@ function createInspector(d) {
         ["identity", t("ciTabIdentity"), ni.personaChanged ? badge(1, "warn") : ""],
         ["ties", t("ciTabTies"), ""],
         ["contacts", t("ciTabContacts"), badge(ni.unanswered.length, "accent")],
-        ["decisions", t("ciTabDecisions"), ""]
+        ["decisions", t("ciTabDecisions"), badge(ni.topicBlocks?.length || 0, "warn")]
       ] }] : [],
       { label: t("ciNavStory"), items: [
         ["facts", t("tabFacts"), badge(v?.facts.length || 0, "muted")],
@@ -63580,7 +65532,7 @@ function createInspector(d) {
       case "contacts":
         return contacts(ni);
       case "decisions":
-        return decisions(ni);
+        return decisions(ni, spoilers);
       case "world":
         return world();
       case "combat": {
@@ -63932,8 +65884,25 @@ function createInspector(d) {
         b.textContent = t("niBusy");
         run2(E0.updateIdentity());
       } else if (act === "ni-keep") run2(E0.keepIdentity());
-      else if (act === "ni-strong" || act === "ni-weak") run2(E0.setDecisionStrong(b.dataset.kind, b.dataset.ref || "", act === "ni-strong"));
-      else if (act === "ni-reopen") run2(E0.reopenScope(b.dataset.kind, b.dataset.ref || "", b.dataset.label || ""));
+      else if (act === "ni-strong" || act === "ni-weak") {
+        run2(E0.setDecisionStrong(b.dataset.kind, b.dataset.ref || "", act === "ni-strong").then(() => {
+          if (act === "ni-weak") d.toast("info", t("niTopicDowngradedToast"));
+          d.refreshUi();
+        }));
+      } else if (act === "ni-reopen-topic") {
+        const topicKey = b.dataset.topic || "";
+        const label4 = b.dataset.label || "";
+        const p = topicKey && typeof E0.reopenTopic === "function" ? E0.reopenTopic(topicKey, label4) : E0.reopenScope(b.dataset.kind || "storyline", b.dataset.ref || "", label4);
+        run2(p.then(() => {
+          d.toast("info", t("niTopicUnblockedToast"));
+          d.refreshUi();
+        }));
+      } else if (act === "ni-reopen") {
+        run2(E0.reopenScope(b.dataset.kind, b.dataset.ref || "", b.dataset.label || "").then(() => {
+          d.toast("info", t("niTopicUnblockedToast"));
+          d.refreshUi();
+        }));
+      }
     });
     el.addEventListener("change", (ev) => {
       const tg = ev.target;
@@ -63975,7 +65944,7 @@ function createInspector(d) {
       }
     });
   }
-  return { render, toggle };
+  return { render, toggle, openTab: (nextTab) => toggle(true, nextTab) };
 }
 
 // src/hosts/sillytavern/monitor-model.ts
@@ -68973,12 +70942,22 @@ function mappedClock(c, p, floor) {
     let v = path2.reduce((o, k) => get(o, k), sample.mvu);
     if (Array.isArray(v)) v = get(v, "0");
     if (typeof v !== "string" || v.length > 96) continue;
-    const m = v.trim().match(/^[^\d<>]{0,12}(\d{1,6})\s*[-/.年]\s*(\d\d?)\s*[-/.月]\s*(\d\d?)日?(?:\s*(?:周|星期)[一二三四五六日天])?[\sT]+(\d\d?)[:：](\d\d)(?::\d\d)?$/);
+    const norm3 = v.trim().normalize("NFKC");
+    const m = norm3.match(/^[^\d<>]{0,12}(\d{1,6})\s*[-/.年]\s*(\d\d?)\s*[-/.月]\s*(\d\d?)日?(?:\s*(?:\((?:(?:[周週]|星期)?[一二三四五六日天]|[月火水木金土日](?:曜日)?|(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:day|sday|nesday|rsday|urday)?\.?)\)|(?:[周週]|星期)[一二三四五六日天]|[月火水木金土日]曜日|(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:day|sday|nesday|rsday|urday)?\.?\b))?(?:[\s,T]+|(?<=\))\s*)(\d\d?):(\d\d)(?::\d\d)?(?:\s*(?:[-–—―~～〜至到]|から)\s*(\d\d?):(\d\d)(?::\d\d)?)?$/i);
     if (!m) continue;
-    const [y, mo, d, h, mi] = m.slice(1).map(Number);
-    const dt = new Date(Date.UTC(y, mo - 1, d));
-    if (mo < 1 || mo > 12 || !d || dt.getUTCDate() !== d || h > 23 || mi > 59) continue;
-    stamps.add(y + "-" + mo + "-" + d + " " + h + ":" + m[5]);
+    const [y, mo, d, h1, mi1] = m.slice(1, 6).map(Number);
+    let dt = /* @__PURE__ */ new Date(0);
+    dt.setUTCFullYear(y, mo - 1, d);
+    if (mo < 1 || mo > 12 || !d || dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d || h1 > 23 || mi1 > 59) continue;
+    let h = h1, miStr = m[5];
+    if (m[6] !== void 0 && m[7] !== void 0) {
+      const h2 = Number(m[6]), mi2 = Number(m[7]);
+      if (h2 > 23 || mi2 > 59) continue;
+      if (h2 * 60 + mi2 < h1 * 60 + mi1) dt = new Date(dt.getTime() + 864e5);
+      h = h2;
+      miStr = m[7];
+    }
+    stamps.add(dt.getUTCFullYear() + "-" + (dt.getUTCMonth() + 1) + "-" + dt.getUTCDate() + " " + h + ":" + miStr);
   }
   return stamps.size === 1 ? [...stamps][0] : void 0;
 }
@@ -69254,14 +71233,14 @@ function extractPayloads(raw2) {
 function checkBraceDepth(text2, maxDepth) {
   let depth = 0;
   let inStr = null;
-  let esc23 = false;
+  let esc24 = false;
   for (let i = 0; i < text2.length; i++) {
     const ch = text2[i];
     if (inStr) {
-      if (esc23) {
-        esc23 = false;
+      if (esc24) {
+        esc24 = false;
       } else if (ch === "\\") {
-        esc23 = true;
+        esc24 = true;
       } else if (ch === inStr) {
         inStr = null;
       }
@@ -69415,21 +71394,21 @@ var RelaxedJsonParser = class {
       if (ch === quote2) return out;
       if (ch === "\\") {
         if (this.pos >= this.len) return null;
-        const esc23 = this.src[this.pos++];
-        if (esc23 === '"' || esc23 === "'" || esc23 === "\\" || esc23 === "/") out += esc23;
-        else if (esc23 === "b") out += "\b";
-        else if (esc23 === "f") out += "\f";
-        else if (esc23 === "n") out += "\n";
-        else if (esc23 === "r") out += "\r";
-        else if (esc23 === "t") out += "	";
-        else if (esc23 === "u") {
+        const esc24 = this.src[this.pos++];
+        if (esc24 === '"' || esc24 === "'" || esc24 === "\\" || esc24 === "/") out += esc24;
+        else if (esc24 === "b") out += "\b";
+        else if (esc24 === "f") out += "\f";
+        else if (esc24 === "n") out += "\n";
+        else if (esc24 === "r") out += "\r";
+        else if (esc24 === "t") out += "	";
+        else if (esc24 === "u") {
           const hex = this.src.slice(this.pos, this.pos + 4);
           if (!/^[0-9a-fA-F]{4}$/.test(hex)) return null;
           out += String.fromCharCode(parseInt(hex, 16));
           this.pos += 4;
-        } else if (esc23 === "\n") {
+        } else if (esc24 === "\n") {
         } else {
-          out += esc23;
+          out += esc24;
         }
       } else {
         if (ch === "\n" || ch === "\r") return null;
@@ -69633,16 +71612,16 @@ function tryParseRelaxedJson(text2, budget) {
 }
 function stripYamlComment(line2) {
   let quote2 = null;
-  let esc23 = false;
+  let esc24 = false;
   for (let i = 0; i < line2.length; i++) {
     const ch = line2[i];
     if (quote2) {
-      if (quote2 === '"' && esc23) {
-        esc23 = false;
+      if (quote2 === '"' && esc24) {
+        esc24 = false;
         continue;
       }
       if (quote2 === '"' && ch === "\\") {
-        esc23 = true;
+        esc24 = true;
         continue;
       }
       if (quote2 === "'" && ch === "'" && line2[i + 1] === "'") {
@@ -69666,16 +71645,16 @@ function hasYamlAnchorOrAlias(rawLines) {
   for (const rawLine of rawLines) {
     const line2 = stripYamlComment(rawLine);
     let quote2 = null;
-    let esc23 = false;
+    let esc24 = false;
     for (let i = 0; i < line2.length; i++) {
       const ch = line2[i];
       if (quote2) {
-        if (quote2 === '"' && esc23) {
-          esc23 = false;
+        if (quote2 === '"' && esc24) {
+          esc24 = false;
           continue;
         }
         if (quote2 === '"' && ch === "\\") {
-          esc23 = true;
+          esc24 = true;
           continue;
         }
         if (quote2 === "'" && ch === "'" && line2[i + 1] === "'") {
@@ -69708,17 +71687,17 @@ function hasYamlAnchorOrAlias(rawLines) {
 }
 function splitYamlKeyValue(segment) {
   let quote2 = null;
-  let esc23 = false;
+  let esc24 = false;
   let colonIdx = -1;
   for (let i = 0; i < segment.length; i++) {
     const ch = segment[i];
     if (quote2) {
-      if (quote2 === '"' && esc23) {
-        esc23 = false;
+      if (quote2 === '"' && esc24) {
+        esc24 = false;
         continue;
       }
       if (quote2 === '"' && ch === "\\") {
-        esc23 = true;
+        esc24 = true;
         continue;
       }
       if (quote2 === "'" && ch === "'" && segment[i + 1] === "'") {
@@ -69785,16 +71764,16 @@ function parseYamlScalar(raw2, budget) {
 function flowBalanceDelta(s) {
   let delta = 0;
   let quote2 = null;
-  let esc23 = false;
+  let esc24 = false;
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
     if (quote2) {
-      if (quote2 === '"' && esc23) {
-        esc23 = false;
+      if (quote2 === '"' && esc24) {
+        esc24 = false;
         continue;
       }
       if (quote2 === '"' && ch === "\\") {
-        esc23 = true;
+        esc24 = true;
         continue;
       }
       if (quote2 === "'" && ch === "'" && s[i + 1] === "'") {
@@ -75037,6 +77016,7 @@ function option(k, text2) {
     return n;
   }
   if (k === "dangerLevel") return choice(text2, ["low", "medium", "high"]);
+  if (k === "narrativePacing") return choice(text2, ["slow", "episodic", "chapter"]);
   if (k === "playerVoice") {
     const v = JSON.parse(text2);
     if (!v || Object.keys(v).length !== Object.keys(d).length || !Object.keys(d).every((key2) => typeof v[key2] === "boolean")) return invalid("\u8BF7\u4FDD\u7559\u5168\u90E8\u4EE3\u5199\u5F00\u5173");
@@ -75967,12 +77947,14 @@ function activePrompts(host2, s) {
   const { keys: keys4, trial } = identity(host2);
   return policyFor(s.promptBook, keys4, trial, host2.getCampaign()?.workshopPanel?.promptNotes);
 }
-function preview2(engine2, k, p, sub = 0) {
+var esc12 = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+function preview2(engine2, k, p, sub = 0, pacing) {
   if (k === "recall") {
     const l = lanes2[sub];
     return requestFor(l, "", "", !l.actor, p).messages[0].content;
   }
   if (k === "workshop") return applyPrompt(p, k, sub ? initInstructions : instructions2);
+  if (k === "story") return narrativePrompt(p, playerVoice(engine2.settings.playerVoice), false, pacing);
   return promptExample(p, k, playerVoice(engine2.settings.playerVoice));
 }
 var lanes2 = [{ role: "world", rows: [] }, { role: "memory", actor: "\u4EBA\u7269", rows: [] }, { role: "memory", rows: [] }, { role: "assets", rows: [] }, { role: "relation", rows: [] }, { role: "promise", rows: [] }, { role: "scene", rows: [] }];
@@ -75999,6 +77981,14 @@ function openPrompts(host2, engine2, settings) {
         <select id="cp-rule" aria-label="\u672C\u6B65\u9AA4\u65B9\u6848"><option value="">\u8DDF\u968F\u65B9\u6848</option><option value="legacy">\u672C\u9879\u7528\u539F\u7248</option><option value="guided">\u672C\u9879\u7528\u534F\u4F5C\u7248</option></select>
       </div>
       <div class="cp-caption"></div>
+      <div class="cp-pacing" role="radiogroup" aria-label="${esc12(t("pacingTitle"))}">
+        <div class="cp-pacing-head">
+          <span class="cp-pacing-head-title">${esc12(t("pacingTitle"))}</span>
+          <small class="cp-pacing-scope">${esc12(camp ? t("pacingCurrent") : t("pacingDefault"))}</small>
+        </div>
+        <div class="cp-pacing-grid">${NARRATIVE_PACINGS.map((tier) => `<button type="button" class="cp-pacing-card" data-pacing="${tier}" role="radio" aria-checked="false"><span class="cp-pacing-title">${esc12(t("pacing_" + tier))}</span><span class="cp-pacing-desc">${esc12(t("pacingDesc_" + tier))}</span></button>`).join("")}</div>
+        <small class="cp-pacing-note">${esc12(t("pacingRedline"))}</small>
+      </div>
       <div class="cp-editor">
         <label for="cp-note">\u8865\u5145\u89C4\u5219</label><span class="cp-counter"></span>
         <textarea id="cp-note" rows="3" maxlength="2000" placeholder="\u4F8B\u5982\uFF0C\u4EE5\u89D2\u8272\u5F53\u65F6\u77E5\u9053\u7684\u4FE1\u606F\u4E3A\u51C6\uFF0C\u4FDD\u7559\u5979\u60EF\u7528\u7684\u79F0\u547C\u3002"></textarea>
@@ -76031,10 +78021,12 @@ function openPrompts(host2, engine2, settings) {
   const note2 = find("#cp-note"), scope2 = select("scope"), mode = select("mode"), single = select("rule"), sub = select("sub"), mobile = select("mobile");
   const writing = find("#cp-writing");
   const scene = find("#cp-scene"), status2 = find("#cp-status"), exclude = find("#cp-exclude");
-  const formatDetails = find(".cp-format"), quick = find(".cp-quick");
+  const formatDetails = find(".cp-format"), quick = find(".cp-quick"), pacingBox = find(".cp-pacing");
   const main = find(".cp-main"), pre = find("pre"), feedback = find("footer span"), overlay = find(".cp-confirm"), body2 = find(".cp-confirm section>div");
   let k = "story", tab = "next", key2 = keys4.at(-1), draft = {}, start2 = "", version = "";
   let decision;
+  let pacingBusy = false;
+  const currentPacing2 = () => typeof engine2.pacing === "function" ? engine2.pacing() : normalizePacing(host2.getCampaign()?.pacing ?? settings().narrativePacing);
   const changed2 = () => JSON.stringify(draft) !== start2;
   const page = () => settings().promptBook?.[key2];
   const policy = () => policyFor({ ...settings().promptBook, [key2]: { current: draft, prior: [] } }, keys4, trial, camp?.workshopPanel?.promptNotes);
@@ -76153,6 +78145,12 @@ function openPrompts(host2, engine2, settings) {
       b.querySelector("i").textContent = p.rules[id2]?.note || p.local?.[id2] ? "\u25CF" : promptMode(p, id2) === "legacy" ? "\u539F" : "";
     }
     for (const b of Array.from(d.querySelectorAll("[data-tab]"))) b.setAttribute("aria-pressed", String(tab === b.dataset.tab));
+    const activePacing = currentPacing2();
+    for (const b of Array.from(d.querySelectorAll(".cp-pacing-card"))) {
+      const on = b.dataset.pacing === activePacing;
+      b.classList.toggle("is-on", on);
+      b.setAttribute("aria-checked", String(on));
+    }
     const n = Number(sub.value) || 0;
     let value = "", caption2 = "", metrics = "";
     if (tab === "last") {
@@ -76165,7 +78163,7 @@ function openPrompts(host2, engine2, settings) {
       caption2 = "\u5176\u4ED6\u5185\u7F6E\u6A21\u677F\u4EC5\u4F9B\u67E5\u9605\u3002\u5F53\u524D\u6B65\u9AA4\u7684\u7F16\u8F91\u4E0D\u4F1A\u6539\u52A8\u8FD9\u91CC\u3002";
     } else {
       const old = preview2(engine2, k, resolvePolicy(false, []), n);
-      value = tab === "old" ? old : preview2(engine2, k, p, n);
+      value = tab === "old" ? old : preview2(engine2, k, p, n, k === "story" ? activePacing : void 0);
       caption2 = tab === "old" ? "1.63.0 \u57FA\u7EBF\u6A21\u677F\uFF0C\u6309\u5F53\u524D\u73A9\u5BB6\u6743\u9650\u5C55\u793A\u3002" : "\u6309\u8349\u7A3F\u9884\u89C8\u56FA\u5B9A\u89C4\u5219\u3002\u804A\u5929\u5185\u5BB9\u3001\u52A8\u6001\u4E8B\u5B9E\u3001\u5177\u4F53\u5DE5\u5177\u683C\u5F0F\u4E0E\u9644\u52A0\u6761\u4EF6\u4EE5\u6700\u8FD1\u8BF7\u6C42\u4E3A\u51C6\u3002";
       const delta = value.length - old.length;
       if (delta) metrics = " \xB7 \u6BD4\u539F\u7248" + (delta > 0 ? "+" : "") + count(delta) + " \u5B57\u7B26";
@@ -76188,7 +78186,7 @@ function openPrompts(host2, engine2, settings) {
     scene.value = draft.scene || "";
     status2.value = draft.status || "";
     exclude.value = draft.exclude || "";
-    find(".cp-format").hidden = find(".cp-writing").hidden = k !== "story";
+    pacingBox.hidden = find(".cp-format").hidden = find(".cp-writing").hidden = k !== "story";
     writing.value = draft.writing || "";
     writing.placeholder = defaultWriting;
     sub.replaceChildren();
@@ -76333,6 +78331,38 @@ function openPrompts(host2, engine2, settings) {
     cancel();
     fn?.();
   };
+  async function selectPacing(next) {
+    if (pacingBusy) return;
+    if (!same()) {
+      close();
+      return;
+    }
+    const tier = normalizePacing(next);
+    pacingBusy = true;
+    const cards = Array.from(d.querySelectorAll(".cp-pacing-card"));
+    for (const c of cards) c.disabled = true;
+    try {
+      let statusMsg = "";
+      if (engine2.campaign()) {
+        await engine2.setPacing(tier);
+        statusMsg = t("pacingSwitched").replace("{tier}", t("pacing_" + tier));
+      } else {
+        const s = settings();
+        s.narrativePacing = tier;
+        engine2.settings.narrativePacing = tier;
+        ctx().saveSettingsDebounced?.();
+        statusMsg = t("pacingDefaultSwitched").replace("{tier}", t("pacing_" + tier));
+      }
+      render();
+      feedback.textContent = statusMsg;
+    } catch (e) {
+      const friendly = classifyError(e);
+      feedback.textContent = friendly.kind === "validation" ? e.message : friendly.title + "\uFF1A" + friendly.reason;
+    } finally {
+      pacingBusy = false;
+      for (const c of cards) c.disabled = false;
+    }
+  }
   d.onclick = (e) => {
     const b = e.target.closest("button");
     if (b?.dataset.step) switchStep(b.dataset.step);
@@ -76340,6 +78370,7 @@ function openPrompts(host2, engine2, settings) {
       tab = b.dataset.tab;
       refresh();
     }
+    if (b?.dataset.pacing) void selectPacing(b.dataset.pacing);
   };
   d.oncancel = (e) => {
     e.preventDefault();
@@ -76353,7 +78384,7 @@ function openPrompts(host2, engine2, settings) {
 }
 
 // src/hosts/sillytavern/checkup-ui.ts
-var esc12 = (v) => String(v ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+var esc13 = (v) => String(v ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 function collectCheckupItems(input2) {
   const items3 = [];
   if (input2.hasStructuredTags && input2.promptMode === "legacy") {
@@ -76686,13 +78717,13 @@ async function openCheckup(host2, engine2, deps) {
     }
     listEl.innerHTML = topBlocks.join("") + lastScan.items.map((it) => {
       const icon = it.severity === "ok" ? "\u5DF2\u5C31\u7EEA" : it.severity === "warn" ? "\u5EFA\u8BAE\u5904\u7406" : "\u53EF\u9009\u4F18\u5316";
-      const control = it.autoFixable ? `<label class="ce-ck-pick"><input type="checkbox" data-pick="${it.id}" ${selected.has(it.id) ? "checked" : ""} ${busy ? "disabled" : ""}><span>${esc12(it.actionLabel)}</span></label>` : it.id === "card_bridge" && it.severity !== "ok" ? `<button type="button" data-jump="bridge" ${busy ? "disabled" : ""}>${esc12(it.actionLabel)}</button>` : it.id === "sql_atlas_sync" && it.severity !== "ok" && lastScan?.dbAtlas?.text ? `<button type="button" class="ce-ck-primary" data-jump="sync" ${busy ? "disabled" : ""}>${esc12(it.actionLabel)}</button>` : `<span class="ce-ck-done">${esc12(it.actionLabel)}</span>`;
+      const control = it.autoFixable ? `<label class="ce-ck-pick"><input type="checkbox" data-pick="${it.id}" ${selected.has(it.id) ? "checked" : ""} ${busy ? "disabled" : ""}><span>${esc13(it.actionLabel)}</span></label>` : it.id === "card_bridge" && it.severity !== "ok" ? `<button type="button" data-jump="bridge" ${busy ? "disabled" : ""}>${esc13(it.actionLabel)}</button>` : it.id === "sql_atlas_sync" && it.severity !== "ok" && lastScan?.dbAtlas?.text ? `<button type="button" class="ce-ck-primary" data-jump="sync" ${busy ? "disabled" : ""}>${esc13(it.actionLabel)}</button>` : `<span class="ce-ck-done">${esc13(it.actionLabel)}</span>`;
       return `<article class="ce-ck-card ce-ck-${it.severity}" data-check-id="${it.id}">
           <div class="ce-ck-head">
             <span class="ce-ck-badge">${icon}</span>
-            <strong>${esc12(it.title)}</strong>
+            <strong>${esc13(it.title)}</strong>
           </div>
-          <p>${esc12(it.detail)}</p>
+          <p>${esc13(it.detail)}</p>
           <div class="ce-ck-foot">${control}</div>
         </article>`;
     }).join("");
@@ -77094,7 +79125,7 @@ function floatingPosition(root) {
 }
 
 // src/hosts/sillytavern/overview.ts
-var esc13 = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+var esc14 = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 function carried(items3, player) {
   const byId = new Map(items3.map((x) => [x.id, x]));
   return items3.filter((x) => {
@@ -77220,6 +79251,14 @@ function mountOverview2(engine2, assets, read2, openBridge, reference, nav) {
     <div class="co-scroll">
       <section class="co-clock" role="button" tabindex="0" data-clock-jump title="\u70B9\u51FB\u6253\u5F00\u4E16\u754C\u7EBF"><div><span>${symbol("clock")}\u5267\u60C5\u65F6\u95F4</span><strong data-time></strong></div>
         <div><b data-date></b><small data-local></small></div></section>
+      <div class="co-quick-bar">
+        <button type="button" class="co-dock-btn" data-act="quick-dock" title="\u63A8\u8FDB\u5230\u4E0B\u4E00\u4EF6\u6709\u4E8B\u53D1\u751F">\u23E9 \u4E0B\u4E00\u4E8B\u4EF6</button>
+        <select class="co-pacing-sel" data-act="pacing-select" aria-label="\u53D9\u4E8B\u8282\u594F" title="\u5207\u6362\u672C\u5C40\u53D9\u4E8B\u8282\u594F">
+          <option value="slow">\u6162\u955C</option>
+          <option value="episodic">\u5267\u96C6</option>
+          <option value="chapter">\u7AE0\u8282</option>
+        </select>
+      </div>
       <section data-next-beat hidden><button type="button" class="co-link" data-order>${symbol("clock")}\u4E0B\u4E00\u5E55<small data-beat-rank></small>${symbol("arrow")}</button>
         <div class="co-beat-title"></div></section>
       <section><button type="button" class="co-link" data-monitor>${symbol("monitor")}\u6A21\u578B\u8BF7\u6C42<small>\u8FD0\u884C\u76D1\u63A7</small>${symbol("arrow")}</button>
@@ -77271,16 +79310,34 @@ function mountOverview2(engine2, assets, read2, openBridge, reference, nav) {
   }
   let bridgeStamp;
   function scene() {
-    const current = engine2.current, rev = engine2.campaign()?.revision;
+    const current = engine2.current, camp = engine2.campaign(), rev = camp?.revision;
     const bridge = read2?.();
     const ref = current && (!bridge?.money || !bridge?.items) ? reference?.() : void 0;
-    const stamp5 = JSON.stringify([bridge?.stamp, engine2.campaign()?.assetJournal?.length, ref?.floor, ref?.swipe, ref?.limited, ref?.wallets, ref?.items]);
+    const pacing = normalizePacing(engine2.pacing?.() ?? DEFAULT_NARRATIVE_PACING);
+    const spoilers = !!camp?.uiPreferences?.spoilers;
+    const nowTick = engine2.storyNow?.() ?? current?.replay.state.clock.lo;
+    const stamp5 = JSON.stringify([bridge?.stamp, camp?.assetJournal?.length, ref?.floor, ref?.swipe, ref?.limited, ref?.wallets, ref?.items, pacing, spoilers, nowTick, camp?.enabled]);
     if (!dirty && current === previous && rev === revision && bridgeStamp === stamp5) return;
     bridgeStamp = stamp5;
     const data = snapshot2(engine2, bridge);
+    const dockBtn2 = el(".co-dock-btn");
+    let dockTip = "\u63A8\u8FDB\u5230\u4E0B\u4E00\u4EF6\u6709\u4E8B\u53D1\u751F";
+    try {
+      const dock = engine2.nextDock?.(spoilers);
+      if (dock?.primary) {
+        const targetClock = formatTick(dock.primary.tick, camp?.binding?.originDate ?? null).replace(/ \(D-?\d+\)$/, "");
+        dockTip = `\u23E9 ${dock.primary.label} \xB7 ${targetClock}`;
+      }
+    } catch {
+    }
+    dockBtn2.title = dockTip;
+    dockBtn2.disabled = !!(camp && camp.enabled === false);
+    const pacingSel2 = el(".co-pacing-sel");
+    if (pacingSel2.value !== pacing) pacingSel2.value = pacing;
+    pacingSel2.disabled = !camp;
     el("[data-card]").hidden = !bridge;
     el("[data-bridge] small").textContent = bridge && bridge.floor >= 0 ? "#" + bridge.floor + " \xB7 \u56DE\u590D " + (bridge.swipe + 1) : "";
-    el(".co-variables").innerHTML = bridge?.rows.map((r) => `<div><small>${esc13(r.label)}</small><div>${esc13(r.value ?? "\u672C\u6761\u7F3A\u5931")}</div></div>`).join("") || "";
+    el(".co-variables").innerHTML = bridge?.rows.map((r) => `<div><small>${esc14(r.label)}</small><div>${esc14(r.value ?? "\u672C\u6761\u7F3A\u5931")}</div></div>`).join("") || "";
     el(".co-money").parentElement.hidden = !!bridge?.money;
     el(".co-bag").parentElement.hidden = !!bridge?.items;
     previous = current;
@@ -77295,13 +79352,13 @@ function mountOverview2(engine2, assets, read2, openBridge, reference, nav) {
       el(".co-beat-title").textContent = data.nextBeat.title;
     }
     el("[data-count]").textContent = data?.names ? "\u540C\u884C " + data.names.length + " \u4EBA" : "";
-    el(".co-cast").innerHTML = data?.names?.length ? data.names.map((n) => '<button type="button" class="co-cast-chip" data-cast="' + esc13(n) + '" title="\u70B9\u51FB\u5728\u4E16\u754C\u7EBF\u4E2D\u7B5B\u9009\u8BE5\u89D2\u8272">' + esc13(n) + "</button>").join("") : data?.names ? "\u5F53\u524D\u53EA\u6709\u73A9\u5BB6" : "\u672C\u8F6E\u5C1A\u672A\u786E\u8BA4";
+    el(".co-cast").innerHTML = data?.names?.length ? data.names.map((n) => '<button type="button" class="co-cast-chip" data-cast="' + esc14(n) + '" title="\u70B9\u51FB\u5728\u4E16\u754C\u7EBF\u4E2D\u7B5B\u9009\u8BE5\u89D2\u8272">' + esc14(n) + "</button>").join("") : data?.names ? "\u5F53\u524D\u53EA\u6709\u73A9\u5BB6" : "\u672C\u8F6E\u5C1A\u672A\u786E\u8BA4";
     const cardMoney = data?.player && !bridge?.money && !data.wallets.length && ref?.wallets.length;
     const cardItems = data?.player && !bridge?.items && !data.bag.length && ref?.items.length;
     const source = "\u539F\u5361\u53EA\u8BFB \xB7 #" + ref?.floor;
     el(".co-owner").textContent = !data ? "\u6B63\u5728\u6838\u5BF9\u672C\u5C40\u8BB0\u5F55" : !data.player ? "\u5C1A\u672A\u7ED1\u5B9A\u73A9\u5BB6" : data.player + " \xB7 \u968F\u8EAB " + data.bag.length + " \u9879" + (data.issues ? " \xB7 \u6709\u8BB0\u5F55\u5F85\u6838\u5BF9" : "");
     if (cardItems) el(".co-owner").textContent = source + " \xB7 " + (ref?.limited ? "\u5DF2\u5217\u51FA " : "") + cardItems + " \u79CD\u7269\u54C1";
-    el(".co-money").innerHTML = data?.wallets.length ? data.wallets.map((a) => "<div><span>" + esc13(a.name) + "</span><strong>" + balance(a.cents) + " <small>" + esc13(a.currency) + "</small></strong></div>").join("") : cardMoney ? esc13(source) + ref.wallets.map((w) => "<div><span>" + esc13(w.name) + "</span><strong>" + esc13(w.tag) + "</strong></div>").join("") : data?.player ? "\u672A\u767B\u8BB0\u8D26\u6237\uFF0C\u4F59\u989D\u672A\u77E5" : "\u7B49\u5F85\u672C\u5C40\u8D26\u6237";
+    el(".co-money").innerHTML = data?.wallets.length ? data.wallets.map((a) => "<div><span>" + esc14(a.name) + "</span><strong>" + balance(a.cents) + " <small>" + esc14(a.currency) + "</small></strong></div>").join("") : cardMoney ? esc14(source) + ref.wallets.map((w) => "<div><span>" + esc14(w.name) + "</span><strong>" + esc14(w.tag) + "</strong></div>").join("") : data?.player ? "\u672A\u767B\u8BB0\u8D26\u6237\uFF0C\u4F59\u989D\u672A\u77E5" : "\u7B49\u5F85\u672C\u5C40\u8D26\u6237";
     const activeDebts = data?.debts ?? [];
     el("[data-debts]").hidden = !activeDebts.length || !!bridge?.money;
     el("[data-debts-count]").textContent = activeDebts.length ? activeDebts.length + " \u7B14" : "";
@@ -77309,32 +79366,32 @@ function mountOverview2(engine2, assets, read2, openBridge, reference, nav) {
     el(".co-debts").innerHTML = activeDebts.length ? activeDebts.map((d) => {
       const partyMeta = d.direction === "\u6B20" ? "\u501F\u6B3E\u65B9 " + d.borrowerName + " \u2192 \u51FA\u501F\u65B9 " + d.lenderName : "\u51FA\u501F\u65B9 " + d.lenderName + " \u2192 \u501F\u6B3E\u65B9 " + d.borrowerName;
       const meta = [partyMeta, d.purseName ? "\u8D26\u6237 " + d.purseName : "", d.isExternal ? "\u5916\u90E8\u5F80\u6765" : ""].filter(Boolean).join(" \xB7 ");
-      return `<details data-debt="${esc13(d.id)}" ${expandedDebts.has(d.id) ? "open" : ""}>
-        <summary>${symbol("arrow")}<span class="co-debt-main"><em class="co-debt-dir" data-dir="${d.direction === "\u6B20" ? "owe" : "lend"}">${d.direction}</em><span class="co-debt-who">${esc13(d.counterparty)}</span>${d.isExternal ? '<i class="co-badge-ext">\u5916\u90E8</i>' : ""}${d.terms ? '<i class="co-badge-terms">\u542B\u6761\u6B3E</i>' : ""}</span><b>${balance(d.remaining)}${d.currency ? " <small>" + esc13(d.currency) + "</small>" : ""}</b></summary>
-        <div><p class="co-debt-meta">${esc13(meta)}</p>${d.terms ? '<p class="co-debt-terms">' + esc13(d.terms) + "</p>" : '<p class="co-debt-empty">\u65E0\u9644\u52A0\u6761\u6B3E</p>'}<button type="button" data-debt-open="${esc13(d.id)}">\u524D\u5F80\u501F\u8D37\u7BA1\u7406</button></div></details>`;
+      return `<details data-debt="${esc14(d.id)}" ${expandedDebts.has(d.id) ? "open" : ""}>
+        <summary>${symbol("arrow")}<span class="co-debt-main"><em class="co-debt-dir" data-dir="${d.direction === "\u6B20" ? "owe" : "lend"}">${d.direction}</em><span class="co-debt-who">${esc14(d.counterparty)}</span>${d.isExternal ? '<i class="co-badge-ext">\u5916\u90E8</i>' : ""}${d.terms ? '<i class="co-badge-terms">\u542B\u6761\u6B3E</i>' : ""}</span><b>${balance(d.remaining)}${d.currency ? " <small>" + esc14(d.currency) + "</small>" : ""}</b></summary>
+        <div><p class="co-debt-meta">${esc14(meta)}</p>${d.terms ? '<p class="co-debt-terms">' + esc14(d.terms) + "</p>" : '<p class="co-debt-empty">\u65E0\u9644\u52A0\u6761\u6B3E</p>'}<button type="button" data-debt-open="${esc14(d.id)}">\u524D\u5F80\u501F\u8D37\u7BA1\u7406</button></div></details>`;
     }).join("") : "";
     const activeHolds = data?.holds ?? [];
     el("[data-holds]").hidden = !activeHolds.length || !!bridge?.money && !!bridge?.items;
     el("[data-holds-count]").textContent = activeHolds.length ? activeHolds.length + " \u9879" : "";
     el(".co-holds").innerHTML = activeHolds.length ? activeHolds.slice(0, 3).map(
-      (h) => `<div class="co-hold-row"><div class="co-hold-top"><span class="co-hold-pill">${esc13(h.pill)}</span><strong class="co-hold-val">${esc13(h.value)}${h.unit ? " <small>" + esc13(h.unit) + "</small>" : ""}</strong></div><div class="co-hold-route">${esc13(h.route)}</div>${h.reason ? '<small class="co-hold-reason">' + esc13(h.reason) + "</small>" : ""}</div>`
+      (h) => `<div class="co-hold-row"><div class="co-hold-top"><span class="co-hold-pill">${esc14(h.pill)}</span><strong class="co-hold-val">${esc14(h.value)}${h.unit ? " <small>" + esc14(h.unit) + "</small>" : ""}</strong></div><div class="co-hold-route">${esc14(h.route)}</div>${h.reason ? '<small class="co-hold-reason">' + esc14(h.reason) + "</small>" : ""}</div>`
     ).join("") + (activeHolds.length > 3 ? `<div class="co-holds-more">\u5176\u4F59 ${activeHolds.length - 3} \u9879\uFF0C\u70B9\u6807\u9898\u5904\u7406</div>` : "") : "";
     const expanded = new Set([...root.querySelectorAll(".co-bag details[open]")].map((d) => d.dataset.item));
     el(".co-bag").innerHTML = data?.bag.length ? data.bag.map((x) => {
       const note2 = x.first?.note;
       const evidence3 = x.first ? "\u767B\u8BB0\u4E8E #" + x.first.floor + (note2 ? " \xB7 " + note2 : "") : "";
       const latest2 = x.last && x.last !== x.first ? "\u6700\u8FD1\u53D8\u52A8 #" + x.last.floor + " \xB7 " + x.last.text + (x.last.note ? " \xB7 " + x.last.note : "") : "";
-      return `<details data-item="${esc13(x.id)}" ${expanded.has(x.id) ? "open" : ""}>
-        <summary>${symbol("arrow")}<span>${esc13(x.name)}</span>${x.slot ? "<em>" + esc13(x.slot) + "</em>" : ""}<b>\xD7 ${x.count}</b></summary>
-        <div><b>${esc13(x.condition || x.description)}</b>
-        ${x.condition ? "<p>" + esc13(x.description) + "</p>" : ""}
-        ${evidence3 ? "<p>" + esc13(evidence3) + "</p>" : ""}${latest2 ? "<p>" + esc13(latest2) + "</p>" : ""}
-        <button type="button" data-describe="${esc13(x.id)}">${x.condition ? "\u7F16\u8F91\u8BF4\u660E\u4E0E\u72B6\u6001" : "\u8865\u5145\u7269\u54C1\u8BF4\u660E"}</button></div></details>`;
+      return `<details data-item="${esc14(x.id)}" ${expanded.has(x.id) ? "open" : ""}>
+        <summary>${symbol("arrow")}<span>${esc14(x.name)}</span>${x.slot ? "<em>" + esc14(x.slot) + "</em>" : ""}<b>\xD7 ${x.count}</b></summary>
+        <div><b>${esc14(x.condition || x.description)}</b>
+        ${x.condition ? "<p>" + esc14(x.description) + "</p>" : ""}
+        ${evidence3 ? "<p>" + esc14(evidence3) + "</p>" : ""}${latest2 ? "<p>" + esc14(latest2) + "</p>" : ""}
+        <button type="button" data-describe="${esc14(x.id)}">${x.condition ? "\u7F16\u8F91\u8BF4\u660E\u4E0E\u72B6\u6001" : "\u8865\u5145\u7269\u54C1\u8BF4\u660E"}</button></div></details>`;
     }).join("") : cardItems ? ref.items.map((x, i) => {
       const key2 = "card:" + ref.floor + ":" + ref.swipe + ":" + i + ":" + x.name;
-      return `<details data-item="${esc13(key2)}" ${expanded.has(key2) ? "open" : ""}>
-        <summary>${symbol("arrow")}<span>${esc13(x.name)}</span><b>${esc13(x.tag)}</b></summary>
-        <div>${esc13(x.detail || "\u539F\u5361\u672A\u63D0\u4F9B\u8BF4\u660E")}</div></details>`;
+      return `<details data-item="${esc14(key2)}" ${expanded.has(key2) ? "open" : ""}>
+        <summary>${symbol("arrow")}<span>${esc14(x.name)}</span><b>${esc14(x.tag)}</b></summary>
+        <div>${esc14(x.detail || "\u539F\u5361\u672A\u63D0\u4F9B\u8BF4\u660E")}</div></details>`;
     }).join("") : data?.player ? "\u6682\u65E0\u968F\u8EAB\u7269\u54C1" : "";
   }
   function paint2() {
@@ -77446,6 +79503,26 @@ function mountOverview2(engine2, assets, read2, openBridge, reference, nav) {
       nav?.graph?.();
     }
   };
+  const dockBtn = el(".co-dock-btn");
+  dockBtn.onclick = () => {
+    if (engine2.isBusy?.()) return;
+    nav?.leap?.();
+  };
+  const pacingSel = el(".co-pacing-sel");
+  pacingSel.onchange = () => {
+    const next = normalizePacing(pacingSel.value);
+    if (typeof engine2.setPacing !== "function") return;
+    pacingSel.disabled = true;
+    void Promise.resolve(engine2.setPacing(next)).then(() => {
+      dirty = true;
+      schedule();
+      nav?.onPacingChange?.(next);
+    }).catch(() => {
+      pacingSel.value = normalizePacing(engine2.pacing?.() ?? DEFAULT_NARRATIVE_PACING);
+    }).finally(() => {
+      pacingSel.disabled = !engine2.campaign();
+    });
+  };
   el(".co-cast").onclick = (e) => {
     const chip5 = e.target.closest("[data-cast]");
     if (chip5?.dataset.cast) nav?.graph?.({ panel: "list", query: chip5.dataset.cast });
@@ -77466,6 +79543,8 @@ function mountOverview2(engine2, assets, read2, openBridge, reference, nav) {
     el(".co-scroll").scrollTop = 0;
     el("[data-debts]").hidden = true;
     el("[data-holds]").hidden = true;
+    el(".co-dock-btn").title = "\u63A8\u8FDB\u5230\u4E0B\u4E00\u4EF6\u6709\u4E8B\u53D1\u751F";
+    el(".co-pacing-sel").value = DEFAULT_NARRATIVE_PACING;
     for (const s of ["[data-count]", ".co-cast", ".co-owner", ".co-money", "[data-debts-count]", ".co-debts", "[data-holds-count]", ".co-holds", ".co-bag", "[data-time]", "[data-date]", ".co-calls", ".co-phases", "[role=status]", "time"]) el(s).replaceChildren();
     off = center2?.observe((disconnected) => disconnected ? update(void 0) : schedule());
     layout3();
@@ -77592,7 +79671,7 @@ function readAssetReference(c, saved) {
 }
 
 // src/hosts/sillytavern/player-identity-ui.ts
-var esc14 = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+var esc15 = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 var pageSize = 12;
 function identityPage(view, query, page) {
   const q = query.trim().toLowerCase();
@@ -77604,10 +79683,10 @@ function identityPage(view, query, page) {
 }
 function identityRecord(row2, pick) {
   return `<article>
-    <div><b>${esc14(row2.name)}</b>${row2.matched ? "<span>\u540D\u79F0\u5339\u914D</span>" : ""}</div>
+    <div><b>${esc15(row2.name)}</b>${row2.matched ? "<span>\u540D\u79F0\u5339\u914D</span>" : ""}</div>
     <small>\u53C2\u4E0E\u4E8B\u4EF6 ${row2.events} \u6761 \xB7 \u5173\u7CFB\u5BF9\u8C61 ${row2.relations} \u4EBA</small>
-    <p>${esc14(row2.description || "\u6CA1\u6709\u4EBA\u7269\u7B80\u4ECB\uFF0C\u8BF7\u6838\u5BF9\u4EBA\u7269\u7F16\u53F7\u3002")}</p>
-    ${pick === void 0 ? "<small>\u4EBA\u7269\u7F16\u53F7\u3000" + esc14(row2.id) + "</small>" : '<button type="button" data-pick="' + pick + '">\u6838\u5BF9\u8EAB\u4EFD</button>'}
+    <p>${esc15(row2.description || "\u6CA1\u6709\u4EBA\u7269\u7B80\u4ECB\uFF0C\u8BF7\u6838\u5BF9\u4EBA\u7269\u7F16\u53F7\u3002")}</p>
+    ${pick === void 0 ? "<small>\u4EBA\u7269\u7F16\u53F7\u3000" + esc15(row2.id) + "</small>" : '<button type="button" data-pick="' + pick + '">\u6838\u5BF9\u8EAB\u4EFD</button>'}
   </article>`;
 }
 function openPlayerIdentity(engine2) {
@@ -77657,10 +79736,10 @@ function openPlayerIdentity(engine2) {
     const expected = campaign, view = initial;
     const signature = () => JSON.stringify([expected.revision, expected.transcriptFingerprint, expected.playerIdentity, expected.packHash, engine2.host?.integrity?.(), engine2.epoch]);
     const opened = signature();
-    const title3 = "<h3>\u672C\u5C40\u73A9\u5BB6 \xB7 " + esc14(view.playerName) + "</h3>";
+    const title3 = "<h3>\u672C\u5C40\u73A9\u5BB6 \xB7 " + esc15(view.playerName) + "</h3>";
     const linked = view.sourceId;
     const source = linked && view.candidates.find((row2) => row2.id === linked);
-    const current = source ? identityRecord(source) : "<p>\u672A\u627E\u5230\u539F\u4EBA\u7269\uFF0C\u5DF2\u5173\u8054\u7F16\u53F7\u4E3A " + esc14(linked || "") + "\u3002</p>";
+    const current = source ? identityRecord(source) : "<p>\u672A\u627E\u5230\u539F\u4EBA\u7269\uFF0C\u5DF2\u5173\u8054\u7F16\u53F7\u4E3A " + esc15(linked || "") + "\u3002</p>";
     function review(row2) {
       screen("");
       main.innerHTML = title3 + (row2 ? identityRecord(row2) : current) + "<p>" + (row2 ? "\u786E\u8BA4\u540E\uFF0C\u8FD9\u540D\u4EBA\u7269\u7684\u4E8B\u4EF6\u4E0E\u5173\u7CFB\u4F1A\u5F52\u5230\u672C\u5C40\u73A9\u5BB6\u540D\u4E0B\u3002\u540C\u540D\u4EBA\u7269\u4E5F\u53EF\u80FD\u662F\u4E0D\u540C\u7684\u4EBA\uFF0C\u8BF7\u5148\u6838\u5BF9\u3002\u968F\u65F6\u53EF\u4EE5\u89E3\u9664\u5173\u8054\u3002" : "\u89E3\u9664\u540E\uFF0C\u4E24\u4E2A\u4EBA\u7269\u7684\u4E8B\u4EF6\u4E0E\u5173\u7CFB\u4F1A\u518D\u6B21\u5206\u5F00\u663E\u793A\u3002") + '</p><p class="pi-note">' + hint + "</p>";
@@ -79237,7 +81316,7 @@ async function orderFromBooks(rows) {
 }
 
 // src/hosts/sillytavern/original-order-ui.ts
-var esc15 = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+var esc16 = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 var matchKey = (s) => s.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
 var pageSize2 = 14;
 var sidePageSize = 20;
@@ -79286,7 +81365,7 @@ function paginateSideLines(items3, page, size2 = sidePageSize) {
 function extraRowMeta(row2) {
   if (!row2.story) return '<span class="oo-unclassified">\u672A\u5206\u7C7B</span> \xB7 \u672A\u6392\u5165\u4E3B\u7EBF';
   if (row2.story.kind === "side") return '<span class="oo-side-tag">\u652F\u7EBF</span> \xB7 \u672A\u6392\u5165\u4E3B\u7EBF';
-  return esc15(storyLabels[row2.story.kind] || row2.story.kind) + " \xB7 \u672A\u6392\u5165\u4E3B\u7EBF";
+  return esc16(storyLabels[row2.story.kind] || row2.story.kind) + " \xB7 \u672A\u6392\u5165\u4E3B\u7EBF";
 }
 var explain = "\u6B63\u6587\u91CC\u771F\u6B63\u53D1\u751F\u4E86\u8FD9\u4EF6\u4E8B\uFF0C\u5BA1\u6838\u53C8\u628A\u5B83\u5BF9\u5E94\u5230\u672C\u5C40\u4E8B\u4EF6\uFF0C\u624D\u4F1A\u63A8\u8FDB\u3002\u8DEF\u8FC7\u3001\u8DF3\u8FC7\u65F6\u95F4\u3001\u8BA1\u5212\u3001\u56DE\u5FC6\u3001\u652F\u5F00\u4EBA\u7269\u6216\u53EA\u770B\u8D44\u6599\uFF0C\u90FD\u4E0D\u4F1A\u63A8\u8FDB\u3002";
 function previewOrder2(order, done) {
@@ -79375,9 +81454,9 @@ function storyCatalogue(pane, rows, saved, classes, current) {
     list2.innerHTML = items3.slice(index * pageSize2, (index + 1) * pageSize2).map(
       ({ row: row2, rank, kind, reason }) => `<article data-kind="${kind}"><div><b>${storyLabels[kind]} \xB7 ${row2.story?.manual ? "\u624B\u52A8" : row2.story ? "\u5DF2\u4FDD\u5B58" : "\u5EFA\u8BAE"}</b>
         <small>${rank ? "\u7B2C " + rank + " \u5E55" : fixedDate(row2) ? "\u56FA\u5B9A\u65E5\u671F" : "\u672A\u5165\u987A\u4F4D"}</small></div>
-        <strong>${esc15(row2.title)}</strong><p>${esc15(reason)}</p>
-        <small>\u6765\u6E90\u3000${esc15(row2.source || "\u672A\u6CE8\u660E")}</small>
-        <details><summary>\u539F\u4F5C\u6458\u8981</summary><p>${esc15(row2.summary)}</p></details></article>`
+        <strong>${esc16(row2.title)}</strong><p>${esc16(reason)}</p>
+        <small>\u6765\u6E90\u3000${esc16(row2.source || "\u672A\u6CE8\u660E")}</small>
+        <details><summary>\u539F\u4F5C\u6458\u8981</summary><p>${esc16(row2.summary)}</p></details></article>`
     ).join("") || renderEmptyState({
       title: search2.value.trim() ? `\u672A\u641C\u7D22\u5230\u5305\u542B\u300C${search2.value.trim()}\u300D\u7684\u5267\u60C5` : "\u5F53\u524D\u5206\u7C7B\u7B5B\u9009\u4E0B\u6682\u65E0\u5267\u60C5",
       desc: "\u53EF\u4EE5\u8C03\u6574\u67E5\u770B\u8303\u56F4\u3001\u5207\u6362\u5267\u60C5\u5206\u7C7B\uFF0C\u6216\u4E00\u952E\u6E05\u7A7A\u7B5B\u9009\u6761\u4EF6\u67E5\u770B\u5168\u90E8\u6761\u76EE\u3002",
@@ -79477,13 +81556,13 @@ function sideLinesView(pane, rows, campaign, engine2, baseline, current, onBack)
     nav.querySelector("small").textContent = `${page + 1} / ${slice.pages} \u9875 \xB7 ${slice.total} \u6761`;
     list2.innerHTML = slice.items.map((c) => `<article class="oo-side-card" data-status="${c.status}">
       <div><span class="oo-side-status" data-status="${c.status}">${c.statusLabel}</span>
-        <small>${esc15(sideCategoryLabels[c.line.category] || "\u652F\u7EBF")}</small></div>
-      <strong>${esc15(c.line.title)}</strong>
+        <small>${esc16(sideCategoryLabels[c.line.category] || "\u652F\u7EBF")}</small></div>
+      <strong>${esc16(c.line.title)}</strong>
       <div class="oo-side-progress">\u5DF2\u5B8C\u6210 ${c.doneCount} / ${c.totalCount} \u6B65</div>
-      ${c.nextTitle ? `<p>\u4E0B\u4E00\u6B65\uFF1A${esc15(c.nextTitle)}</p>` : ""}
-      ${c.line.summary ? `<p>${esc15(c.line.summary)}</p>` : ""}
-      ${c.reason ? `<small>${esc15(c.reason)}</small>` : ""}
-      ${c.line.source ? `<small>\u6765\u6E90\u3000${esc15(c.line.source)}</small>` : ""}
+      ${c.nextTitle ? `<p>\u4E0B\u4E00\u6B65\uFF1A${esc16(c.nextTitle)}</p>` : ""}
+      ${c.line.summary ? `<p>${esc16(c.line.summary)}</p>` : ""}
+      ${c.reason ? `<small>${esc16(c.reason)}</small>` : ""}
+      ${c.line.source ? `<small>\u6765\u6E90\u3000${esc16(c.line.source)}</small>` : ""}
     </article>`).join("") || (cards.length ? renderEmptyState({
       title: search2.value.trim() ? `\u672A\u627E\u5230\u5305\u542B\u300C${search2.value.trim()}\u300D\u7684\u72EC\u7ACB\u652F\u7EBF` : "\u5F53\u524D\u72B6\u6001\u4E0B\u6CA1\u6709\u72EC\u7ACB\u652F\u7EBF",
       desc: "\u53EF\u4EE5\u6E05\u7A7A\u641C\u7D22\u8BCD\u4E0E\u72B6\u6001\u7B5B\u9009\uFF0C\u91CD\u65B0\u67E5\u770B\u672C\u5C40\u5168\u90E8\u72EC\u7ACB\u652F\u7EBF\u3002",
@@ -79661,7 +81740,7 @@ function openOriginalOrder(engine2, openWorldline) {
     const restarting = (o) => !!o?.restart && o.restart !== baseline?.restart;
     const progressFor = (o) => previewOrder2(o, (o && engine2.originalProgress(o)?.done) ?? /* @__PURE__ */ new Set());
     let query = "", filter = "all", page = 0;
-    const date3 = (row2) => esc15(formatTick(row2.tick, expected.binding.originDate)) + (/推定/.test(row2.timeNote) ? "\uFF08\u63A8\u5B9A\uFF09" : "");
+    const date3 = (row2) => esc16(formatTick(row2.tick, expected.binding.originDate)) + (/推定/.test(row2.timeNote) ? "\uFF08\u63A8\u5B9A\uFF09" : "");
     const dateHelp = (row2) => /时刻\s*·\s*(?:原文|手动修改)(?:\s|$)/.test(row2.timeNote) ? "\u65E5\u671F\u968F\u5267\u60C5\u63A8\u8FDB\uFF0C\u4FDD\u7559\u660E\u786E\u7684\u65F6\u523B\u3002" : "\u65E5\u5386\u6A21\u5F0F\u7684\u63A8\u5B9A\u65F6\u95F4\uFF0C\u4E0D\u5F71\u54CD\u987A\u4F4D\u3002";
     const rowsChanged = () => JSON.stringify(draftRows) !== JSON.stringify(rows);
     const changed2 = () => JSON.stringify(draft) !== JSON.stringify(baseline) || rowsChanged();
@@ -79753,8 +81832,8 @@ function openOriginalOrder(engine2, openWorldline) {
     sideBtn.onclick = () => {
       void openOverlay("sides", sideBtn);
     };
-    const detail = (row2) => `<h3>${esc15(row2.title)}</h3><p>${esc15(row2.summary)}</p>
-      <small>\u539F\u4F5C\u53C2\u8003\u65F6\u95F4\u3000${date3(row2)}\u3000${dateHelp(row2)}</small>${row2.source ? "<small>\u6765\u6E90\u3000" + esc15(row2.source) + "</small>" : ""}`;
+    const detail = (row2) => `<h3>${esc16(row2.title)}</h3><p>${esc16(row2.summary)}</p>
+      <small>\u539F\u4F5C\u53C2\u8003\u65F6\u95F4\u3000${date3(row2)}\u3000${dateHelp(row2)}</small>${row2.source ? "<small>\u6765\u6E90\u3000" + esc16(row2.source) + "</small>" : ""}`;
     function confirmation(order) {
       clearEditTimer();
       inspect.hidden = sideBtn.hidden = true;
@@ -79766,7 +81845,7 @@ function openOriginalOrder(engine2, openWorldline) {
       const next = preview3.next ? rowMap.get(preview3.next) : void 0;
       main.innerHTML = `<section class="oo-review"><h2>${order ? "\u786E\u8BA4\u6309\u5267\u60C5\u63A8\u8FDB" : "\u786E\u8BA4\u6539\u56DE\u6309\u65E5\u5386\u53C2\u8003"}</h2>
         <div class="oo-confirm-error" hidden></div>
-        ${order ? `<p>\u4FDD\u5B58\u540E\uFF0C\u4ECE\u300C${esc15(first?.title || "")}\u300D\u5F00\u59CB\u53C2\u8003\u539F\u4F5C\u3002\u8D77\u70B9\u524D\u7684 ${preview3.paused} \u5E55\u6682\u653E\uFF0C\u4E0D\u4F1A\u56E0\u6B64\u7B97\u4F5C\u5DF2\u5B8C\u6210\u3002${preview3.skipped ? `\u624B\u52A8\u8DF3\u8FC7 ${preview3.skipped} \u5E55\u3002` : ""}${rowsChanged() ? "\u542B\u4E3B\u7EBF/\u652F\u7EBF\u5F52\u5C5E\u8C03\u6574\u3002" : ""}</p>
+        ${order ? `<p>\u4FDD\u5B58\u540E\uFF0C\u4ECE\u300C${esc16(first?.title || "")}\u300D\u5F00\u59CB\u53C2\u8003\u539F\u4F5C\u3002\u8D77\u70B9\u524D\u7684 ${preview3.paused} \u5E55\u6682\u653E\uFF0C\u4E0D\u4F1A\u56E0\u6B64\u7B97\u4F5C\u5DF2\u5B8C\u6210\u3002${preview3.skipped ? `\u624B\u52A8\u8DF3\u8FC7 ${preview3.skipped} \u5E55\u3002` : ""}${rowsChanged() ? "\u542B\u4E3B\u7EBF/\u652F\u7EBF\u5F52\u5C5E\u8C03\u6574\u3002" : ""}</p>
           ${restarting(order) ? '<p class="oo-caution">\u4F60\u9009\u62E9\u4E86\u5DF2\u63A8\u8FDB\u7684\u5267\u60C5\u4F5C\u4E3A\u65B0\u8D77\u70B9\u3002\u4FDD\u5B58\u540E\u4F1A\u4ECE\u8FD9\u91CC\u91CD\u65B0\u8BA1\u7B97\u8FDB\u5EA6\uFF0C\u8FC7\u53BB\u7684\u804A\u5929\u8BB0\u5F55\u4ECD\u4F1A\u4FDD\u7559\u3002</p>' : ""}
           <article><b>\u9884\u8BA1\u4E0B\u4E00\u5E55</b>${next ? detail(next) : "<p>\u5F53\u524D\u987A\u4F4D\u5DF2\u5168\u90E8\u63A8\u8FDB\u3002</p>"}</article>
           <p>${explain}</p>` : "<p>\u4FDD\u5B58\u540E\u4F1A\u6E05\u9664\u672C\u5C40\u7684\u987A\u4F4D\u8BBE\u7F6E\uFF0C\u6539\u4E3A\u53C2\u8003\u6E38\u620F\u65E5\u671F\u9644\u8FD1\u7684\u539F\u4F5C\u5267\u60C5\u3002\u672A\u4FDD\u5B58\u7684\u8D77\u70B9\u548C\u9009\u5165\u987A\u4F4D\u7684\u8C03\u6574\u4E5F\u5C06\u653E\u5F03\u3002</p>"}
@@ -79835,7 +81914,7 @@ function openOriginalOrder(engine2, openWorldline) {
           <div><small>\u8D77\u70B9\u524D\u6682\u653E</small><strong>${preview3.paused}</strong></div>
           <div><small>${preview3.skipped ? "\u5DF2\u8DF3\u8FC7" : "\u961F\u5217\u603B\u5E55"}</small><strong>${preview3.skipped || preview3.phases.size}</strong></div>
         </div>
-        ${first ? '<p class="oo-first">\u8D77\u70B9\u3000' + esc15(first.title) + "</p>" : ""}
+        ${first ? '<p class="oo-first">\u8D77\u70B9\u3000' + esc16(first.title) + "</p>" : ""}
         ${restarting(draft) ? '<p class="oo-caution">\u5C06\u4ECE\u6240\u9009\u5267\u60C5\u91CD\u65B0\u8BA1\u7B97\u8FDB\u5EA6\uFF0C\u65E7\u804A\u5929\u4ECD\u4FDD\u7559\u3002</p>' : ""}
         <article><b>${baseline && !changed2() ? "\u4E0B\u4E00\u5E55" : "\u9884\u8BA1\u4E0B\u4E00\u5E55"}</b>
           ${next ? detail(next) + '<button type="button" class="oo-locate">\u5B9A\u4F4D\u4E0B\u4E00\u5E55</button>' : draft ? "<p>\u5F53\u524D\u987A\u4F4D\u5DF2\u5168\u90E8\u63A8\u8FDB\u3002</p>" : "<p>\u6682\u65F6\u6CA1\u6709\u5EFA\u8BAE\u5267\u60C5\u3002\u53EF\u4EE5\u5148\u5728\u300C\u53EF\u52A0\u5165\u300D\u91CC\u627E\u4E00\u5E55\u3002</p>"}</article>
@@ -79873,8 +81952,8 @@ function openOriginalOrder(engine2, openWorldline) {
           const isManualDone = !!draft?.manualDone?.includes(row2.id);
           const isManualSkipped = !!draft?.manualSkipped?.includes(row2.id);
           return `<article data-phase="${phase}"${unclassified ? ' data-unclassified="true"' : ""}><div><b>${labels3[phase]}${origin ? " \xB7 \u8D77\u70B9" : ""}${isManualDone ? " \xB7 \u624B\u52A8" : ""}</b>
-            <small>${meta}</small></div><strong>${esc15(row2.title)}</strong>
-            <p>${esc15(row2.summary)}</p><div>
+            <small>${meta}</small></div><strong>${esc16(row2.title)}</strong>
+            <p>${esc16(row2.summary)}</p><div>
               ${referenceOnly(row2) ? "<small>\u8FD9\u6761\u8D44\u6599\u4E0D\u53C2\u4E0E\u4E3B\u7EBF\u63A8\u8FDB\u3002</small>" : phase === "fixed" ? "<small>\u56FA\u5B9A\u65E5\u671F\u4E0D\u4F1A\u968F\u987A\u4F4D\u8C03\u6574\u3002</small>" : origin && phase !== "done" ? "" : `<button type="button" data-start="${i}">${phase === "extra" ? "\u52A0\u5165\u5E76\u8BBE\u4E3A\u8D77\u70B9" : phase === "done" ? "\u4ECE\u6B64\u91CD\u65B0\u63A8\u8FDB" : "\u8BBE\u4E3A\u5267\u60C5\u8D77\u70B9"}</button>`}
               ${!referenceOnly(row2) && phase === "extra" && draft ? `<button type="button" data-insert="${i}">${next ? "\u63D2\u5230\u4E0B\u4E00\u5E55\u524D" : "\u52A0\u5165\u987A\u4F4D\u672B\u5C3E"}</button>` : ""}
               ${!referenceOnly(row2) && (phase === "next" || phase === "pending") && inDraftOrder ? `<button type="button" data-mark-done="${i}">\u6807\u4E3A\u5DF2\u5B8C\u6210</button><button type="button" data-mark-skip="${i}">\u8DF3\u8FC7\u6B64\u5E55</button>` : ""}
@@ -80059,8 +82138,8 @@ function ensureBridgeExtraStyle() {
 #ce-bridge button.cb-danger:hover:not(:disabled){background:#572b38;border-color:var(--ce-bad)}`;
   document.head.appendChild(st);
 }
-var esc16 = (s) => String(s ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
-var option2 = (k, t2, v) => `<option value="${k}" ${k === v ? "selected" : ""}>${esc16(t2)}</option>`;
+var esc17 = (s) => String(s ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+var option2 = (k, t2, v) => `<option value="${k}" ${k === v ? "selected" : ""}>${esc17(t2)}</option>`;
 var sourceName = (f) => f.source === "panel" ? "\u72B6\u6001\u680F \xB7 " + f.tag : sources[f.source];
 var money3 = "\u8D44\u91D1\u4E0E\u501F\u8D37";
 var items2 = "\u7269\u54C1\u4E0E\u88C5\u5907";
@@ -80093,7 +82172,7 @@ function openCardBridge(host2, engine2, settings, refresh) {
   const label4 = String(start2.characters[start2.characterId]?.name || "\u89D2\u8272\u5361");
   dialog.innerHTML = `<header><b>${symbol("graph")} \u53D8\u91CF\u6865\u63A5\u4E2D\u5FC3</b><button type="button" data-do="refresh">${symbol("refresh")} \u91CD\u65B0\u8BFB\u53D6</button>
     <button type="button" data-do="close" aria-label="\u5173\u95ED">${symbol("close")}</button></header>
-    <div class="cb-id"><div><b>${esc16(label4)}</b><span id="cb-frame"></span></div>
+    <div class="cb-id"><div><b>${esc17(label4)}</b><span id="cb-frame"></span></div>
       <label class="cb-switch"><input id="cb-enable" type="checkbox">\u542F\u7528\u672C\u5361\u6865\u63A5</label></div>
     <nav><button type="button" data-tab="0">\u53EF\u7528\u5B57\u6BB5</button><button type="button" data-tab="1">\u6620\u5C04\u4E0E\u5206\u5DE5</button></nav>
     <main>
@@ -80232,8 +82311,8 @@ function openCardBridge(host2, engine2, settings, refresh) {
     const itemsHtml = data.rows.map(({ field: f, preview: preview3, parent }, i) => {
       const path2 = pointer(f.path), chosen = ids.has(fieldId(f));
       if (q && !(path2 + sourceName(f)).toLowerCase().includes(q) || ++n > limit2) return "";
-      return `<button type="button" data-index="${i}" ${chosen ? "disabled" : ""}><small>${esc16(sourceName(f))} \xB7 ${parent ? "\u4EC5\u663E\u793A\u6982\u8981" : groups2[groupFor(f.path)]}</small>
-        <b>${esc16(path2)}</b><span>${esc16(preview3)}</span><em>${chosen ? "\u5DF2\u6DFB\u52A0" : "\uFF0B \u6DFB\u52A0"}</em></button>`;
+      return `<button type="button" data-index="${i}" ${chosen ? "disabled" : ""}><small>${esc17(sourceName(f))} \xB7 ${parent ? "\u4EC5\u663E\u793A\u6982\u8981" : groups2[groupFor(f.path)]}</small>
+        <b>${esc17(path2)}</b><span>${esc17(preview3)}</span><em>${chosen ? "\u5DF2\u6DFB\u52A0" : "\uFF0B \u6DFB\u52A0"}</em></button>`;
     }).join("");
     if (itemsHtml) {
       el("#cb-list").innerHTML = itemsHtml;
@@ -80278,10 +82357,10 @@ function openCardBridge(host2, engine2, settings, refresh) {
     el("#cb-chosen").innerHTML = p.fields.map((f, i) => {
       const v = valueAt2(sample, f), text2 = localValue(v), locked2 = f.group !== "status" && !p[f.group];
       const shareable = !locked2 && text2 !== void 0 && v !== null && typeof v !== "object" && String(v).length <= 400;
-      return `<article data-row="${i}"><div class="cb-spread"><small>${esc16(sourceName(f) + " \xB7 " + pointer(f.path))}</small>
+      return `<article data-row="${i}"><div class="cb-spread"><small>${esc17(sourceName(f) + " \xB7 " + pointer(f.path))}</small>
         <button type="button" data-remove="${i}">\u79FB\u9664</button></div>
-        <strong class="${text2 === void 0 ? "cb-alert" : ""}">${esc16(text2 ?? "\u672C\u6761\u7F3A\u5931\u6216\u53D7\u4FDD\u62A4")}</strong>
-        <div class="cb-two"><label>\u663E\u793A\u540D<input data-key="label" maxlength="40" value="${esc16(f.label)}"></label>
+        <strong class="${text2 === void 0 ? "cb-alert" : ""}">${esc17(text2 ?? "\u672C\u6761\u7F3A\u5931\u6216\u53D7\u4FDD\u62A4")}</strong>
+        <div class="cb-two"><label>\u663E\u793A\u540D<input data-key="label" maxlength="40" value="${esc17(f.label)}"></label>
           <label>\u5F52\u7C7B<select data-key="group">${Object.entries(groups2).map(([k, v2]) => option2(k, v2, f.group)).join("")}</select></label></div>
         <label class="cb-switch"><input data-key="share" type="checkbox" ${f.share ? "checked" : ""} ${!shareable && !f.share ? "disabled" : ""}>\u5171\u4EAB\u7ED9\u6B63\u6587\u4E0E\u5BA1\u6838\u6A21\u578B</label>
         ${!shareable ? `<small>${locked2 ? "\u5171\u4EAB\u8D44\u4EA7\u524D\u8BF7\u5148\u6539\u4E3A\u539F\u5361\u7EF4\u62A4\u3002" : "\u7F3A\u503C\u3001\u5206\u7EC4\u3001\u5217\u8868\u53CA\u8D85\u8FC7 400 \u5B57\u7684\u5185\u5BB9\u4E0D\u5171\u4EAB\u3002\u53EF\u5355\u72EC\u9009\u5B50\u5B57\u6BB5\u3002"}</small>` : ""}</article>`;
@@ -81713,11 +83792,11 @@ var assetStyle = `
 `;
 
 // src/hosts/sillytavern/asset-ui.ts
-var esc17 = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+var esc18 = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 var types = { person: "\u4EBA\u7269", organization: "\u7EC4\u7EC7", place: "\u5730\u70B9" };
 var tabs = ["\u7269\u54C1", "\u88C5\u5907", "\u8D26\u6237", "\u501F\u8D37", "\u6D41\u6C34"];
-var btn6 = (code, text2, cls = "") => `<button type="button" class="${cls}" data-asset="${esc17(code)}">${esc17(text2)}</button>`;
-var option3 = (id2, label4, selected = false) => `<option value="${esc17(id2)}" ${selected ? "selected" : ""}>${esc17(label4)}</option>`;
+var btn6 = (code, text2, cls = "") => `<button type="button" class="${cls}" data-asset="${esc18(code)}">${esc18(text2)}</button>`;
+var option3 = (id2, label4, selected = false) => `<option value="${esc18(id2)}" ${selected ? "selected" : ""}>${esc18(label4)}</option>`;
 var title = (a) => a.name + " \xB7 " + (a.player ? "\u73A9\u5BB6" : (a.local ? "\u672C\u5C40" : "\u539F\u4F5C") + (types[a.kind] || ""));
 var MONEY_ONLY_OPS = [
   "open",
@@ -81871,8 +83950,8 @@ function renderAssets(root, draft, view, undo, stage, ask, back, opts) {
     const source = draft.entries.find((e) => e.messageId === b.anchor.messageId && e.variantId === b.anchor.variantId);
     return source && source.contentHash !== b.anchor.contentHash ? [{ id: b.id, batch: i + 1, source }] : [];
   });
-  const warnings = () => s.issues.map((m) => '<div class="as-warn">' + esc17(m) + "</div>").join("") + rechecks.map(
-    ({ id: id2, batch, source }) => "<details><summary>\u6838\u5BF9\u7B2C " + batch + " \u6279 \xB7 #" + source.index + ' \u5F53\u524D\u539F\u6587</summary><article class="as-line">' + esc17(source.text) + "</article>" + btn6("recheck:" + id2, "\u9884\u6F14\u6062\u590D\u7B2C " + batch + " \u6279") + "</details>"
+  const warnings = () => s.issues.map((m) => '<div class="as-warn">' + esc18(m) + "</div>").join("") + rechecks.map(
+    ({ id: id2, batch, source }) => "<details><summary>\u6838\u5BF9\u7B2C " + batch + " \u6279 \xB7 #" + source.index + ' \u5F53\u524D\u539F\u6587</summary><article class="as-line">' + esc18(source.text) + "</article>" + btn6("recheck:" + id2, "\u9884\u6F14\u6062\u590D\u7B2C " + batch + " \u6279") + "</details>"
   ).join("") + (s.inactive ? '<div class="quiet">\u5176\u4ED6\u56DE\u590D\u6216\u5DF2\u79FB\u9664\u697C\u5C42\u7684 ' + s.inactive + " \u6279\u8BB0\u5F55\u672A\u8BA1\u5165\u3002</div>" : "");
   const rootEl = (q) => root.querySelector(q);
   const inv = () => s.items.filter((x) => [x.owner, x.holder].includes(view.actor));
@@ -81886,8 +83965,8 @@ function renderAssets(root, draft, view, undo, stage, ask, back, opts) {
   const history2 = () => s.history.filter((x) => x.people.includes(view.actor)).reverse();
   const blocked2 = (action3, hid) => isActionBlockedByBridge(action3, s, bridge, view.actor, player, hid);
   const picker = (name4, label4, list2, optional = false) => `<label>${label4}<select name="${name4}" aria-label="${label4}" ${optional ? "" : "required"}>${list2 || '<option value="">\u6682\u65E0\u53EF\u9009\u9879</option>'}</select></label>`;
-  const input2 = (k, label4, placeholder2 = "", value = "", optional = false, mode = "text") => `<label>${label4}<input name="${k}" aria-label="${label4}" inputmode="${mode}" autocomplete="off" maxlength="${k === "note" ? 300 : k === "terms" ? 200 : 100}" placeholder="${placeholder2}" value="${esc17(value)}" ${optional ? "" : "required"}></label>`;
-  const record = (heading2, body2, action3 = "", tag3 = "") => `<article class="as-line"><div class="row spread"><b>${esc17(heading2)}</b><span class="accent as-num">${esc17(tag3)}</span></div><div class="as-sub">${esc17(body2)}</div>${action3 ? '<div class="row">' + action3 + "</div>" : ""}</article>`;
+  const input2 = (k, label4, placeholder2 = "", value = "", optional = false, mode = "text") => `<label>${label4}<input name="${k}" aria-label="${label4}" inputmode="${mode}" autocomplete="off" maxlength="${k === "note" ? 300 : k === "terms" ? 200 : 100}" placeholder="${placeholder2}" value="${esc18(value)}" ${optional ? "" : "required"}></label>`;
+  const record = (heading2, body2, action3 = "", tag3 = "") => `<article class="as-line"><div class="row spread"><b>${esc18(heading2)}</b><span class="accent as-num">${esc18(tag3)}</span></div><div class="as-sub">${esc18(body2)}</div>${action3 ? '<div class="row">' + action3 + "</div>" : ""}</article>`;
   const debtOptionLabel = (d) => {
     const p = debtParties(s, d, who);
     return `${p.borrowerName} \u6B20 ${p.lenderName}${p.isExternal ? "\uFF08\u5916\u90E8\uFF09" : ""} \xB7 \u5F85\u8FD8 ${amountText(d.remaining)}${p.currency ? " " + p.currency : ""}`;
@@ -81916,19 +83995,19 @@ function renderAssets(root, draft, view, undo, stage, ask, back, opts) {
     const reasonText = h.reason ? `\u4E8B\u7531\uFF1A${h.reason}` : "";
     const subParts = [sourceText, reasonText].filter(Boolean);
     const canCancelInline = cancelHoldId === h.id;
-    const cancelInline = canCancelInline ? `<div class="as-hold-cancel-inline" data-hold-cancel-box="${esc17(h.id)}">
-          <input type="text" data-hold-cancel-reason="${esc17(h.id)}" maxlength="100" autocomplete="off" placeholder="\u9000\u56DE\u539F\u56E0\uFF08\u9009\u586B\uFF09" aria-label="\u9000\u56DE\u539F\u56E0">
+    const cancelInline = canCancelInline ? `<div class="as-hold-cancel-inline" data-hold-cancel-box="${esc18(h.id)}">
+          <input type="text" data-hold-cancel-reason="${esc18(h.id)}" maxlength="100" autocomplete="off" placeholder="\u9000\u56DE\u539F\u56E0\uFF08\u9009\u586B\uFF09" aria-label="\u9000\u56DE\u539F\u56E0">
           ${btn6("hold-cancel-go:" + h.id, "\u9884\u6F14\u9000\u56DE", "warm")}
           ${btn6("hold-cancel-close:" + h.id, "\u53D6\u6D88")}
         </div>` : "";
     const settleDisabled = blocked2("settle_hold", h.id);
     const cancelDisabled = blocked2("cancel_hold", h.id);
-    const settleBtn = `<button type="button" class="pill as-hold-settle" data-asset="${esc17("hold-settle:" + h.id)}" ${settleDisabled ? "disabled" : ""}>\u7B7E\u6536\u6210\u4EA4</button>`;
-    const rejectBtn = `<button type="button" class="pill as-caution" data-asset="${esc17("hold-cancel-toggle:" + h.id)}" ${cancelDisabled ? "disabled" : ""}>\u62D2\u6536\u9000\u56DE</button>`;
-    return `<article class="as-hold-card" data-hold-id="${esc17(h.id)}">
-      <div class="row spread"><div class="as-head-wrap">${badge}<strong class="as-num">${esc17(amount4)}</strong></div></div>
-      <div class="as-sub"><span class="as-head-wrap"><span>${esc17(who(h.owner))} \u2192 ${esc17(recip.label)}</span>${extBadge}</span></div>
-      ${subParts.length ? `<div class="as-sub">${esc17(subParts.join(" \xB7 "))}</div>` : ""}
+    const settleBtn = `<button type="button" class="pill as-hold-settle" data-asset="${esc18("hold-settle:" + h.id)}" ${settleDisabled ? "disabled" : ""}>\u7B7E\u6536\u6210\u4EA4</button>`;
+    const rejectBtn = `<button type="button" class="pill as-caution" data-asset="${esc18("hold-cancel-toggle:" + h.id)}" ${cancelDisabled ? "disabled" : ""}>\u62D2\u6536\u9000\u56DE</button>`;
+    return `<article class="as-hold-card" data-hold-id="${esc18(h.id)}">
+      <div class="row spread"><div class="as-head-wrap">${badge}<strong class="as-num">${esc18(amount4)}</strong></div></div>
+      <div class="as-sub"><span class="as-head-wrap"><span>${esc18(who(h.owner))} \u2192 ${esc18(recip.label)}</span>${extBadge}</span></div>
+      ${subParts.length ? `<div class="as-sub">${esc18(subParts.join(" \xB7 "))}</div>` : ""}
       <div class="row">${settleBtn}${rejectBtn}</div>
       ${cancelInline}
     </article>`;
@@ -82018,8 +84097,8 @@ function renderAssets(root, draft, view, undo, stage, ask, back, opts) {
     const preview3 = selectInitVarOps(p.candidates, selected);
     const sources2 = [...new Set(p.candidates.map((c) => c.source))];
     const blockedCount = p.candidates.filter((c) => c.blockedByBridge).length;
-    const bridgeBanner = p.bridgeNotice || blockedCount > 0 ? `<div class="as-initvar-bridge" role="note"><b>\u7531\u539F\u5361\u53D8\u91CF\u6865\u63A5\u7EF4\u62A4 \xB7 \u5DF2\u81EA\u52A8\u8DF3\u8FC7${blockedCount ? ` ${blockedCount} \u9879` : ""}</b><p>${esc17(p.bridgeNotice || "\u53D7\u539F\u5361\u53D8\u91CF\u6865\u63A5\u7EF4\u62A4\u7684\u9879\u76EE\u5DF2\u81EA\u52A8\u8DF3\u8FC7\u3002")}\u53EF\u5728\u300C\u66F4\u591A \u2192 \u53D8\u91CF\u6865\u63A5\u300D\u8C03\u6574\u5206\u5DE5\u3002</p></div>` : "";
-    const warnHtml = p.warnings.length ? `<div class="as-warn">${p.warnings.map((w) => esc17(w)).join("<br>")}</div>` : "";
+    const bridgeBanner = p.bridgeNotice || blockedCount > 0 ? `<div class="as-initvar-bridge" role="note"><b>\u7531\u539F\u5361\u53D8\u91CF\u6865\u63A5\u7EF4\u62A4 \xB7 \u5DF2\u81EA\u52A8\u8DF3\u8FC7${blockedCount ? ` ${blockedCount} \u9879` : ""}</b><p>${esc18(p.bridgeNotice || "\u53D7\u539F\u5361\u53D8\u91CF\u6865\u63A5\u7EF4\u62A4\u7684\u9879\u76EE\u5DF2\u81EA\u52A8\u8DF3\u8FC7\u3002")}\u53EF\u5728\u300C\u66F4\u591A \u2192 \u53D8\u91CF\u6865\u63A5\u300D\u8C03\u6574\u5206\u5DE5\u3002</p></div>` : "";
+    const warnHtml = p.warnings.length ? `<div class="as-warn">${p.warnings.map((w) => esc18(w)).join("<br>")}</div>` : "";
     const groupHtml = INITVAR_GROUPS.map(({ kind: kind2, label: label4 }) => {
       const items3 = p.candidates.filter((c) => c.kind === kind2);
       if (!items3.length) return "";
@@ -82034,25 +84113,25 @@ function renderAssets(root, draft, view, undo, stage, ask, back, opts) {
           c.autoForDebt ? '<span class="as-pill-auto">\u503A\u52A1\u914D\u5957\u8D26\u6237</span>' : ""
         ].filter(Boolean).join("");
         return `<label class="as-initvar-item" data-blocked="${c.blockedByBridge ? "yes" : "no"}">
-              <input type="checkbox" data-initvar-id="${esc17(c.id)}" ${isChecked ? "checked" : ""} ${c.blockedByBridge ? "disabled" : ""}>
+              <input type="checkbox" data-initvar-id="${esc18(c.id)}" ${isChecked ? "checked" : ""} ${c.blockedByBridge ? "disabled" : ""}>
               <span class="as-initvar-item-main">
-                <span class="as-initvar-item-head"><b>${esc17(c.label)}</b>${pills}</span>
-                <span class="as-sub">${esc17(c.detail)}</span>
-                <span class="quiet">${esc17(c.source)}${c.warning ? " \xB7 " + esc17(c.warning) : ""}</span>
+                <span class="as-initvar-item-head"><b>${esc18(c.label)}</b>${pills}</span>
+                <span class="as-sub">${esc18(c.detail)}</span>
+                <span class="quiet">${esc18(c.source)}${c.warning ? " \xB7 " + esc18(c.warning) : ""}</span>
               </span>
             </label>`;
       }).join("")}
       </div>`;
     }).join("");
     const extraOpsNote = preview3.ops.length > preview3.selectedCandidateIds.length ? `\uFF08\u542B\u81EA\u52A8\u5F00\u6237\uFF0C\u5171 ${preview3.ops.length} \u7B14\uFF09` : "";
-    const capWarn = preview3.warnings.length ? `<div class="as-warn" data-initvar-warn>${esc17(preview3.warnings.join("\uFF1B"))}</div>` : '<div class="as-warn" data-initvar-warn hidden></div>';
+    const capWarn = preview3.warnings.length ? `<div class="as-warn" data-initvar-warn>${esc18(preview3.warnings.join("\uFF1B"))}</div>` : '<div class="as-warn" data-initvar-warn hidden></div>';
     return `<section class="as-initvar-panel" aria-label="\u4ECE InitVar \u5BFC\u5165\u5F00\u5C40\u521D\u59CB\u8D44\u4EA7">
       <div class="as-initvar-head">
         <div>
           <h3>\u4ECE [InitVar] \u5BFC\u5165\u5F00\u5C40\u521D\u59CB\u8D44\u4EA7\uFF080 \u8D39\u7528\u9884\u6F14\uFF09</h3>
           <div class="as-initvar-meta">
-            <span class="as-badge-actor">${esc17(title(actor()))}</span>
-            <span>\u6765\u6E90\uFF1A${esc17(sources2.slice(0, 3).join(" \xB7 "))}${sources2.length > 3 ? ` \u7B49 ${sources2.length} \u5904` : ""}</span>
+            <span class="as-badge-actor">${esc18(title(actor()))}</span>
+            <span>\u6765\u6E90\uFF1A${esc18(sources2.slice(0, 3).join(" \xB7 "))}${sources2.length > 3 ? ` \u7B49 ${sources2.length} \u5904` : ""}</span>
           </div>
         </div>
         ${btn6("initvar-close", "\u8FD4\u56DE\u5217\u8868", "pill")}
@@ -82060,7 +84139,7 @@ function renderAssets(root, draft, view, undo, stage, ask, back, opts) {
       ${bridgeBanner}
       ${warnHtml}
       <div class="as-initvar-bar">
-        <span class="as-initvar-count" data-initvar-count>\u5DF2\u9009 ${preview3.selectedCandidateIds.length} / ${INITVAR_LIMITS.maxBatchOps} \u9879${esc17(extraOpsNote)}</span>
+        <span class="as-initvar-count" data-initvar-count>\u5DF2\u9009 ${preview3.selectedCandidateIds.length} / ${INITVAR_LIMITS.maxBatchOps} \u9879${esc18(extraOpsNote)}</span>
         <div class="row">
           ${btn6("initvar-preset:recommended", "\u63A8\u8350\u9879", "pill")}
           ${btn6("initvar-preset:all", "\u5168\u9009\u53EF\u5BFC\u5165", "pill")}
@@ -82158,10 +84237,10 @@ function renderAssets(root, draft, view, undo, stage, ask, back, opts) {
         const heading2 = isLender ? "\u501F\u51FA\u7ED9 " + p.borrowerName : "\u5411 " + p.lenderName + " \u501F\u5165";
         const accountLine = fromAcc && toAcc ? `${toAcc.name} \u2192 ${fromAcc.name}` : fromAcc ? `\u51FA\u501F\u8D26\u6237\uFF1A${fromAcc.name} \u2192 ${p.borrowerName}` : toAcc ? `\u5165\u8D26\u8D26\u6237\uFF1A${toAcc.name} \u2190 ${p.lenderName}` : `${p.borrowerName} \u2192 ${p.lenderName}`;
         const extBadge = p.isExternal ? '<span class="as-badge-ext">\u5916\u90E8\u5BF9\u8C61</span>' : "";
-        const termsHtml = d.terms ? `<div class="as-terms">${esc17(d.terms)}</div>` : "";
+        const termsHtml = d.terms ? `<div class="as-terms">${esc18(d.terms)}</div>` : "";
         const tag3 = "\u5F85\u8FD8 " + amountText(d.remaining) + (p.currency ? " " + p.currency : "");
         const acts = btn6("repay:" + d.id, "\u8FD8\u6B3E", "pill") + btn6("forgive:" + d.id, "\u51CF\u514D / \u6838\u9500", "pill as-caution");
-        return `<article class="as-line"><div class="row spread"><div class="as-head-wrap"><b>${esc17(heading2)}</b>${extBadge}</div><span class="accent as-num">${esc17(tag3)}</span></div><div class="as-sub">${esc17(accountLine)}</div>${termsHtml}<div class="row">${acts}</div></article>`;
+        return `<article class="as-line"><div class="row spread"><div class="as-head-wrap"><b>${esc18(heading2)}</b>${extBadge}</div><span class="accent as-num">${esc18(tag3)}</span></div><div class="as-sub">${esc18(accountLine)}</div>${termsHtml}<div class="row">${acts}</div></article>`;
       }).join("");
     }
     return history2().map((h) => record(h.text, [h.people.map(who).join(" \u2192 "), h.note].filter(Boolean).join(" \xB7 "), "", "#" + h.floor)).join("");
@@ -82178,7 +84257,7 @@ function renderAssets(root, draft, view, undo, stage, ask, back, opts) {
     if (!available.length) {
       const box = rootEl("form");
       box.onsubmit = (e) => e.preventDefault();
-      box.innerHTML = '<p class="quiet">' + esc17(authority(bridge)) + "\u8BF7\u5728\u300C\u66F4\u591A \u2192 \u53D8\u91CF\u6865\u63A5\u300D\u8C03\u6574\u5206\u5DE5\u3002</p>";
+      box.innerHTML = '<p class="quiet">' + esc18(authority(bridge)) + "\u8BF7\u5728\u300C\u66F4\u591A \u2192 \u53D8\u91CF\u6865\u63A5\u300D\u8C03\u6574\u5206\u5DE5\u3002</p>";
       return;
     }
     if (blocked2(act, act === "settle_hold" || act === "cancel_hold" ? chosen : void 0)) {
@@ -82293,7 +84372,7 @@ function renderAssets(root, draft, view, undo, stage, ask, back, opts) {
       fields2 += picker("debt", "\u501F\u6B3E\u8BB0\u5F55", dList.map((d) => option3(d.id, debtOptionLabel(d), selectedDebt?.id === d.id)).join(""));
       if (selectedDebt) {
         const dp = debtParties(s, selectedDebt, who);
-        fields2 += `<div class="as-form-hint" data-debt-detail>\u5F85\u8FD8 ${esc17(amountText(selectedDebt.remaining))}${dp.currency ? " " + esc17(dp.currency) : ""}${dp.isExternal ? " \xB7 \u5916\u90E8\u5F80\u6765" : ""}${selectedDebt.terms ? "<br>\u6761\u6B3E\uFF1A" + esc17(selectedDebt.terms) : ""}${act === "forgive" ? "<br>\u51CF\u514D\u6838\u9500\u4EC5\u51CF\u5C11\u5F85\u8FD8\u91D1\u989D\uFF0C\u4E0D\u6539\u52A8\u8D26\u6237\u4F59\u989D\u3002" : ""}</div>`;
+        fields2 += `<div class="as-form-hint" data-debt-detail>\u5F85\u8FD8 ${esc18(amountText(selectedDebt.remaining))}${dp.currency ? " " + esc18(dp.currency) : ""}${dp.isExternal ? " \xB7 \u5916\u90E8\u5F80\u6765" : ""}${selectedDebt.terms ? "<br>\u6761\u6B3E\uFF1A" + esc18(selectedDebt.terms) : ""}${act === "forgive" ? "<br>\u51CF\u514D\u6838\u9500\u4EC5\u51CF\u5C11\u5F85\u8FD8\u91D1\u989D\uFF0C\u4E0D\u6539\u52A8\u8D26\u6237\u4F59\u989D\u3002" : ""}</div>`;
       } else {
         submitDisabled = true;
         fields2 += '<div class="as-form-hint">\u5F53\u524D\u4E3B\u4F53\u6CA1\u6709\u672A\u7ED3\u6E05\u7684\u501F\u8D37\u8BB0\u5F55\u3002</div>';
@@ -82350,16 +84429,16 @@ function renderAssets(root, draft, view, undo, stage, ask, back, opts) {
         submitDisabled = true;
         fields2 += '<div class="as-form-hint">\u5F53\u524D\u6CA1\u6709\u53EF\u7ED3\u7B97\u7684\u6682\u6263\u8BB0\u5F55\u3002</div>';
       } else if (selectedHold.kind === "money") {
-        fields2 += `<div class="as-form-hint">\u8D44\u91D1\u6682\u6263\uFF1A${esc17(amountText(selectedHold.cents))} ${esc17(selectedHold.currency)} \xB7 \u53D1\u8D77\u65B9 ${esc17(who(selectedHold.owner))}${selectedHold.reason ? " \xB7 " + esc17(selectedHold.reason) : ""}</div>`;
+        fields2 += `<div class="as-form-hint">\u8D44\u91D1\u6682\u6263\uFF1A${esc18(amountText(selectedHold.cents))} ${esc18(selectedHold.currency)} \xB7 \u53D1\u8D77\u65B9 ${esc18(who(selectedHold.owner))}${selectedHold.reason ? " \xB7 " + esc18(selectedHold.reason) : ""}</div>`;
         if (selectedHold.counterparty) {
-          fields2 += `<div class="as-form-hint">\u5DF2\u9884\u8BBE\u5916\u90E8\u63A5\u6536\u65B9\uFF1A<b>${esc17(selectedHold.counterparty)}</b>\uFF08\u7ED3\u7B97\u540E\u76F4\u63A5\u5B8C\u6210\u5916\u90E8\u4EA4\u4ED8\uFF09</div>`;
+          fields2 += `<div class="as-form-hint">\u5DF2\u9884\u8BBE\u5916\u90E8\u63A5\u6536\u65B9\uFF1A<b>${esc18(selectedHold.counterparty)}</b>\uFF08\u7ED3\u7B97\u540E\u76F4\u63A5\u5B8C\u6210\u5916\u90E8\u4EA4\u4ED8\uFF09</div>`;
         } else if (selectedHold.dest) {
-          fields2 += `<div class="as-form-hint">\u5DF2\u9884\u8BBE\u6536\u6B3E\u8D26\u6237\uFF1A<b>${esc17(accTitle(selectedHold.dest))}</b></div>`;
+          fields2 += `<div class="as-form-hint">\u5DF2\u9884\u8BBE\u6536\u6B3E\u8D26\u6237\uFF1A<b>${esc18(accTitle(selectedHold.dest))}</b></div>`;
         } else if (selectedHold.target) {
           const matching = s.accounts.filter(
             (a) => a.owner === selectedHold.target && a.currency === selectedHold.currency && a.id !== selectedHold.account
           );
-          fields2 += `<div class="as-form-hint">\u5DF2\u9884\u8BBE\u63A5\u6536\u4E3B\u4F53\uFF1A<b>${esc17(who(selectedHold.target))}</b></div>`;
+          fields2 += `<div class="as-form-hint">\u5DF2\u9884\u8BBE\u63A5\u6536\u4E3B\u4F53\uFF1A<b>${esc18(who(selectedHold.target))}</b></div>`;
           if (matching.length) {
             const allowExternal = selectedHold.target !== selectedHold.owner;
             fields2 += picker(
@@ -82370,9 +84449,9 @@ function renderAssets(root, draft, view, undo, stage, ask, back, opts) {
             );
           } else if (selectedHold.target === selectedHold.owner) {
             submitDisabled = true;
-            fields2 += `<div class="as-warn">\u6536\u6B3E\u4E3B\u4F53\u4E3A\u539F\u8D26\u6237\u6301\u6709\u4EBA\uFF0C\u9700\u5148\u4E3A\u5176\u767B\u8BB0\u53E6\u4E00\u4E2A\u300C${esc17(selectedHold.currency)}\u300D\u8D26\u6237\uFF0C\u6216\u6539\u7528\u300C\u62D2\u6536\u9000\u56DE\u300D\u3002</div>`;
+            fields2 += `<div class="as-warn">\u6536\u6B3E\u4E3B\u4F53\u4E3A\u539F\u8D26\u6237\u6301\u6709\u4EBA\uFF0C\u9700\u5148\u4E3A\u5176\u767B\u8BB0\u53E6\u4E00\u4E2A\u300C${esc18(selectedHold.currency)}\u300D\u8D26\u6237\uFF0C\u6216\u6539\u7528\u300C\u62D2\u6536\u9000\u56DE\u300D\u3002</div>`;
           } else {
-            fields2 += `<div class="as-form-hint">${esc17(who(selectedHold.target))} \u6682\u65E0\u300C${esc17(selectedHold.currency)}\u300D\u8D26\u6237\uFF0C\u76F4\u63A5\u63D0\u4EA4\u5C06\u6309\u5916\u90E8\u7ED3\u7B97\u5B8C\u6210\u3002</div>`;
+            fields2 += `<div class="as-form-hint">${esc18(who(selectedHold.target))} \u6682\u65E0\u300C${esc18(selectedHold.currency)}\u300D\u8D26\u6237\uFF0C\u76F4\u63A5\u63D0\u4EA4\u5C06\u6309\u5916\u90E8\u7ED3\u7B97\u5B8C\u6210\u3002</div>`;
           }
         } else {
           const effMode = recipMode === "external" ? "external" : "internal";
@@ -82394,11 +84473,11 @@ function renderAssets(root, draft, view, undo, stage, ask, back, opts) {
         }
         fields2 += input2("reason", "\u7B7E\u6536 / \u7ED3\u7B97\u8BF4\u660E", "\u4F8B\u5982 \u5DF2\u7B7E\u6536\u3001\u9A8C\u8D27\u6210\u4EA4", "", true);
       } else {
-        fields2 += `<div class="as-form-hint">\u7269\u54C1\u6682\u6263\uFF1A${esc17(selectedHold.name)} \xD7 ${selectedHold.count} \xB7 \u53D1\u8D77\u65B9 ${esc17(who(selectedHold.owner))}${selectedHold.reason ? " \xB7 " + esc17(selectedHold.reason) : ""}</div>`;
+        fields2 += `<div class="as-form-hint">\u7269\u54C1\u6682\u6263\uFF1A${esc18(selectedHold.name)} \xD7 ${selectedHold.count} \xB7 \u53D1\u8D77\u65B9 ${esc18(who(selectedHold.owner))}${selectedHold.reason ? " \xB7 " + esc18(selectedHold.reason) : ""}</div>`;
         if (selectedHold.counterparty) {
-          fields2 += `<div class="as-form-hint">\u5DF2\u9884\u8BBE\u5916\u90E8\u63A5\u6536\u65B9\uFF1A<b>${esc17(selectedHold.counterparty)}</b></div>`;
+          fields2 += `<div class="as-form-hint">\u5DF2\u9884\u8BBE\u5916\u90E8\u63A5\u6536\u65B9\uFF1A<b>${esc18(selectedHold.counterparty)}</b></div>`;
         } else if (selectedHold.target) {
-          fields2 += `<div class="as-form-hint">\u5DF2\u9884\u8BBE\u63A5\u6536\u4EBA\uFF1A<b>${esc17(who(selectedHold.target))}</b></div>`;
+          fields2 += `<div class="as-form-hint">\u5DF2\u9884\u8BBE\u63A5\u6536\u4EBA\uFF1A<b>${esc18(who(selectedHold.target))}</b></div>`;
         } else {
           const effMode = recipMode === "external" ? "external" : "internal";
           fields2 += `<div class="as-mode-toggle as-mode-2" role="group" aria-label="\u7269\u54C1\u7ED3\u7B97\u63A5\u6536\u65B9">
@@ -82419,7 +84498,7 @@ function renderAssets(root, draft, view, undo, stage, ask, back, opts) {
       fields2 += picker("hold", "\u6682\u6263\u8BB0\u5F55", actorHolds.map((h) => option3(h.id, holdOptionLabel(h), selectedHold?.id === h.id)).join(""));
       if (selectedHold) {
         const desc2 = selectedHold.kind === "money" ? `\u8D44\u91D1\u6682\u6263 ${amountText(selectedHold.cents)} ${selectedHold.currency} \u5C06\u5168\u989D\u9000\u56DE\u539F\u8D26\u6237\u3002` : `\u7269\u54C1\u6682\u6263 ${selectedHold.name} \xD7 ${selectedHold.count} \u5C06\u9000\u56DE\u7ED9 ${who(selectedHold.owner)}\u3002`;
-        fields2 += `<div class="as-form-hint">${esc17(desc2)}</div>`;
+        fields2 += `<div class="as-form-hint">${esc18(desc2)}</div>`;
       } else {
         submitDisabled = true;
         fields2 += '<div class="as-form-hint">\u5F53\u524D\u6CA1\u6709\u53EF\u9000\u56DE\u7684\u6682\u6263\u8BB0\u5F55\u3002</div>';
@@ -82463,7 +84542,7 @@ function renderAssets(root, draft, view, undo, stage, ask, back, opts) {
       const list2 = g.ops.filter((k) => !blocked2(k));
       return list2.length ? '<optgroup label="' + g.label + '">' + list2.map((k) => option3(k, assetActions[k], k === act)).join("") + "</optgroup>" : "";
     }).join("");
-    rootEl("form").innerHTML = `<div class="title">\u767B\u8BB0\u4E0E\u7ED3\u7B97 <span class="quiet">${esc17(who(id2))}</span></div>` + picker("op", "\u64CD\u4F5C\u7C7B\u578B", opGroupsHtml) + fields2 + input2("note", "\u4F9D\u636E\u6216\u5907\u6CE8", "\u9009\u586B\uFF0C\u53EF\u6807\u6CE8\u5267\u60C5\u697C\u5C42", "", true) + `<button class="go" type="submit" ${submitDisabled ? "disabled" : ""}>\u9884\u6F14${assetActions[act]}</button><small>\u5173\u8054 ${anchor ? "#" + anchor.index + " \u5F53\u524D\u56DE\u590D" : "\u672C\u5C40"}\uFF0C\u786E\u8BA4\u540E\u624D\u8BB0\u8D26\u3002</small>`;
+    rootEl("form").innerHTML = `<div class="title">\u767B\u8BB0\u4E0E\u7ED3\u7B97 <span class="quiet">${esc18(who(id2))}</span></div>` + picker("op", "\u64CD\u4F5C\u7C7B\u578B", opGroupsHtml) + fields2 + input2("note", "\u4F9D\u636E\u6216\u5907\u6CE8", "\u9009\u586B\uFF0C\u53EF\u6807\u6CE8\u5267\u60C5\u697C\u5C42", "", true) + `<button class="go" type="submit" ${submitDisabled ? "disabled" : ""}>\u9884\u6F14${assetActions[act]}</button><small>\u5173\u8054 ${anchor ? "#" + anchor.index + " \u5F53\u524D\u56DE\u590D" : "\u672C\u5C40"}\uFF0C\u786E\u8BA4\u540E\u624D\u8BB0\u8D26\u3002</small>`;
     const query = (k) => root.querySelector('form [name="' + k + '"]');
     const opSelect = query("op");
     if (opSelect) {
@@ -82662,7 +84741,7 @@ function renderAssets(root, draft, view, undo, stage, ask, back, opts) {
     const holdsHtml = initVarOpen ? "" : holdsSectionHtml();
     const emptyActions = btn6("ask:init", "\u4ECE\u5F53\u524D\u72B6\u6001\u5EFA\u6863") + (hasInitVar ? " " + btn6("initvar", "\u4ECE [InitVar] \u5BFC\u5165\u521D\u59CB\u8D44\u4EA7\uFF080 \u8D39\u7528\uFF09", "pill") : "");
     const scrollBody = initVarOpen && proposal ? warnings() + initVarPanelHtml(proposal) : warnings() + holdsHtml + (rowsHtml || `<div class="as-empty"><b>${empty3}</b><p>${desc2}</p><div class="row as-empty-actions">${emptyActions}</div></div>`);
-    rootEl("[data-as-body]").innerHTML = `<div class="as-lead"><div><div class="quiet">${actor().player ? "\u73A9\u5BB6" : types[actor().kind] || "\u672C\u5C40"}</div><strong>${esc17(who(view.actor))}</strong></div><div class="row">${btn6("register", "\uFF0B \u767B\u8BB0\u7269\u54C1") + btn6("open", "\uFF0B \u767B\u8BB0\u8D26\u6237")}</div></div>
+    rootEl("[data-as-body]").innerHTML = `<div class="as-lead"><div><div class="quiet">${actor().player ? "\u73A9\u5BB6" : types[actor().kind] || "\u672C\u5C40"}</div><strong>${esc18(who(view.actor))}</strong></div><div class="row">${btn6("register", "\uFF0B \u767B\u8BB0\u7269\u54C1") + btn6("open", "\uFF0B \u767B\u8BB0\u8D26\u6237")}</div></div>
       <nav aria-label="\u8D44\u4EA7\u5206\u7C7B">${tabs.map((k, i) => btn6("tab:" + i, k + " " + count2(i), i === view.tab ? "as-active" : "")).join("")}</nav>
       <div class="as-scroll">${scrollBody}</div>`;
     if (!initVarOpen && ref && cardRows && !owned(view.tab)) {
@@ -82683,7 +84762,7 @@ function renderAssets(root, draft, view, undo, stage, ask, back, opts) {
     }
     if (bridge && (!player || view.actor === player) && authority(bridge)) {
       const guard2 = bridge.items && view.tab < 2 || bridge.money && [2, 3].includes(view.tab);
-      const hint = '<p class="quiet">' + esc17(authority(bridge)) + "\u5207\u6362\u56DE\u590D\u540E\u8BF7\u5237\u65B0\u672C\u9762\u677F\u3002</p>";
+      const hint = '<p class="quiet">' + esc18(authority(bridge)) + "\u5207\u6362\u56DE\u590D\u540E\u8BF7\u5237\u65B0\u672C\u9762\u677F\u3002</p>";
       const box = rootEl(".as-scroll");
       if (!initVarOpen) {
         if (guard2) {
@@ -85275,8 +87354,8 @@ function atlasDraft(title3, units, cache, brief = [], origin, base2, aliasConfig
 }
 
 // src/hosts/sillytavern/workshop.ts
-var esc18 = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-var button2 = (act, label4, kind = "", id2 = "") => `<button type="button" data-act="${act}" class="${kind}" data-id="${esc18(id2)}">${esc18(label4)}</button>`;
+var esc19 = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+var button2 = (act, label4, kind = "", id2 = "") => `<button type="button" data-act="${act}" class="${kind}" data-id="${esc19(id2)}">${esc19(label4)}</button>`;
 var link = (id2) => button2("open", id2, "pill", id2);
 function batchLabel(edits, undo = false) {
   if (edits.length === 1 && edits[0].id === "assets") {
@@ -85673,20 +87752,20 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
       if (raw2 && s.group === "\u804A\u5929") return storyForRetainedReview(raw2, aliases, policy).replace(/\s+/g, " ").slice(0, 90);
       return (raw2 || s.values["\u7ECF\u8FC7"] || s.values["\u6458\u8981"] || s.values["\u672C\u5C40\u5185\u5BB9"] || Object.keys(s.values).join(" \xB7 ")).slice(0, 90);
     };
-    list2.innerHTML = rows.map((s) => `<button type="button" data-act="open" data-id="${esc18(s.id)}" data-active="${selected === s.id ? "yes" : "no"}" class="item">
-      <b>${esc18(s.group)}\u3000${esc18(s.id)}</b><span>${esc18(s.title)}</span>
-      <span class="quiet">${esc18(snippet(s))}</span></button>`).join("") + (rows.length < total ? button2("more", "\u67E5\u770B\u66F4\u591A", "choice") : "");
+    list2.innerHTML = rows.map((s) => `<button type="button" data-act="open" data-id="${esc19(s.id)}" data-active="${selected === s.id ? "yes" : "no"}" class="item">
+      <b>${esc19(s.group)}\u3000${esc19(s.id)}</b><span>${esc19(s.title)}</span>
+      <span class="quiet">${esc19(snippet(s))}</span></button>`).join("") + (rows.length < total ? button2("more", "\u67E5\u770B\u66F4\u591A", "choice") : "");
   }
   function drawThread() {
     const lines2 = active3().lines;
     drawHistory();
     const sqlCard = pendingSqlPack || pendingSqlSaveText ? `<div class="tile"><b class="accent">SQL \u8D44\u6599\u5E93\u5FEB\u6377\u540C\u6B65</b><div class="row" style="margin-top:8px">${pendingSqlSaveText ? button2("sqlSave", "\u4FDD\u5B58\u5DF2\u786E\u8BA4\u8D44\u6599\u5230 SQL \u6570\u636E\u5E93", "go") : ""}${pendingSqlPack && opts?.onSyncPack ? button2("sqlApply", "\u5907\u4EFD\u5E76\u540C\u6B65 SQL \u8D44\u6599\u5E93\u5230\u672C\u5C40", "go") : ""}</div></div>` : "";
-    const sqlDowngradeCard = pendingSqlDowngrade ? `<div class="tile" data-sql-downgrade role="alert"><b class="accent">\u68C0\u6D4B\u5230 PostgreSQL \u8D44\u6599\u5E93\u8986\u76D6\u964D\u7EA7\uFF0C\u9700\u8981\u4E8C\u6B21\u786E\u8BA4</b><div class="chattext">${esc18(pendingSqlDowngrade.message || "\u5F85\u4FDD\u5B58\u7684\u8D44\u6599\u5305\u5C11\u4E8E\u6216\u65E9\u4E8E PostgreSQL \u5F53\u524D\u7248\u672C\uFF0C\u670D\u52A1\u7AEF\u5DF2\u62E6\u622A\u9ED8\u8BA4\u8986\u76D6\u3002")}<br>\u5F53\u524D\u5E93\u4E2D\uFF1A${esc18(formatAtlasCounts(pendingSqlDowngrade.current))}<br>\u672C\u6B21\u5199\u5165\uFF1A${esc18(formatAtlasCounts(pendingSqlDowngrade.incoming))}</div><div class="row" style="margin-top:8px">${button2("sqlForceSave", "\u786E\u8BA4\u5F3A\u5236\u8986\u76D6 SQL \u8D44\u6599\u5E93", "warm")}${button2("sqlCancelDowngrade", "\u53D6\u6D88\u8986\u76D6")}</div></div>` : "";
+    const sqlDowngradeCard = pendingSqlDowngrade ? `<div class="tile" data-sql-downgrade role="alert"><b class="accent">\u68C0\u6D4B\u5230 PostgreSQL \u8D44\u6599\u5E93\u8986\u76D6\u964D\u7EA7\uFF0C\u9700\u8981\u4E8C\u6B21\u786E\u8BA4</b><div class="chattext">${esc19(pendingSqlDowngrade.message || "\u5F85\u4FDD\u5B58\u7684\u8D44\u6599\u5305\u5C11\u4E8E\u6216\u65E9\u4E8E PostgreSQL \u5F53\u524D\u7248\u672C\uFF0C\u670D\u52A1\u7AEF\u5DF2\u62E6\u622A\u9ED8\u8BA4\u8986\u76D6\u3002")}<br>\u5F53\u524D\u5E93\u4E2D\uFF1A${esc19(formatAtlasCounts(pendingSqlDowngrade.current))}<br>\u672C\u6B21\u5199\u5165\uFF1A${esc19(formatAtlasCounts(pendingSqlDowngrade.incoming))}</div><div class="row" style="margin-top:8px">${button2("sqlForceSave", "\u786E\u8BA4\u5F3A\u5236\u8986\u76D6 SQL \u8D44\u6599\u5E93", "warm")}${button2("sqlCancelDowngrade", "\u53D6\u6D88\u8986\u76D6")}</div></div>` : "";
     const errCard = renderThreadErrorCard();
     thread.innerHTML = `<div class="title">AI \u52A9\u624B <span class="quiet">\u5F53\u524D\u5BF9\u8BDD \xB7 \u672C\u673A\u5386\u53F2</span></div>` + sqlCard + sqlDowngradeCard + (lines2.length || errCard || sqlDowngradeCard ? "" : `<div class="tile"><b class="accent">\u60F3\u6838\u5BF9\u54EA\u6BB5\u5267\u60C5\uFF1F</b><div class="chattext">\u53EF\u4EE5\u76F4\u63A5\u63D0\u95EE\uFF0C\u4E5F\u53EF\u4EE5\u4ECE\u8D44\u6599\u5E93\u9009\u4E2D\u697C\u5C42\u3001\u4EBA\u7269\u6216\u4E8B\u4EF6\u3002\u6211\u4F1A\u5148\u67E5\u4F9D\u636E\uFF0C\u518D\u628A\u5EFA\u8BAE\u653E\u5230\u5F85\u786E\u8BA4\u533A\u3002</div>
        <p class="quiet">\u6309\u9700\u53D1\u9001\u95EE\u9898\u548C\u8D44\u6599\u7247\u6BB5\uFF0C\u53EF\u80FD\u5305\u542B\u5267\u900F\u548C\u79C1\u5BC6\u8BB0\u5FC6\uFF0C\u6309\u5B9E\u9645\u8BF7\u6C42\u8BA1\u8D39\u3002\u95EE\u7B54\u548C\u63D0\u6848\u4FDD\u5B58\u5728\u6B64\u6D4F\u89C8\u5668\u3002\u5207\u6362\u6A21\u578B\u4F1A\u5E26\u4E0A\u6700\u8FD1\u95EE\u7B54\uFF0C\u53E6\u8D77\u8BDD\u9898\u53EF\u70B9\u300C\u65B0\u5EFA\u300D\u3002\u5199\u5165\u524D\u7531\u4F60\u786E\u8BA4\u3002</p>
-       ${examples.map((s, i) => button2("example", s, "choice", String(i))).join("")}</div>`) + lines2.map((l) => `<div class="tile ${l.who === "\u4F60" ? "user" : ""}"><b class="accent">${esc18(l.who)}</b><div class="chattext">${esc18(l.body)}</div>
-        ${l.status ? '<p class="quiet">' + esc18(l.status) + "</p>" : ""}
+       ${examples.map((s, i) => button2("example", s, "choice", String(i))).join("")}</div>`) + lines2.map((l) => `<div class="tile ${l.who === "\u4F60" ? "user" : ""}"><b class="accent">${esc19(l.who)}</b><div class="chattext">${esc19(l.body)}</div>
+        ${l.status ? '<p class="quiet">' + esc19(l.status) + "</p>" : ""}
         ${l.sources?.length ? '<div class="quiet">\u672C\u6B21\u67E5\u9605</div><div class="row">' + l.sources.map(link).join("") + "</div>" : ""}</div>`).join("") + errCard;
     thread.scrollTop = lines2.length || errCard ? thread.scrollHeight : 0;
     el("[data-pins]").innerHTML = pins.map((id2) => button2("unpin", id2 + " \xD7", "pill", id2)).join("");
@@ -85696,11 +87775,11 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
     if (e.id === "assets" && !plan3?.undo && session2) {
       try {
         const rows = proposedReceipts(session2.draft, e.after);
-        return '<div class="quiet">\u5F85\u8BB0\u8D26 \xB7 ' + rows.length + " \u7B14</div>" + rows.map((row2) => '<div class="diff add"><b>' + esc18(row2.people) + "</b><br>" + esc18(row2.text) + "<br><small>" + esc18(row2.note || "\u672A\u9644\u4F9D\u636E") + "</small></div>").join("") + '<details><summary>\u67E5\u770B\u64CD\u4F5C\u539F\u6587</summary><div class="diff add">' + esc18(e.after) + "</div></details>";
+        return '<div class="quiet">\u5F85\u8BB0\u8D26 \xB7 ' + rows.length + " \u7B14</div>" + rows.map((row2) => '<div class="diff add"><b>' + esc19(row2.people) + "</b><br>" + esc19(row2.text) + "<br><small>" + esc19(row2.note || "\u672A\u9644\u4F9D\u636E") + "</small></div>").join("") + '<details><summary>\u67E5\u770B\u64CD\u4F5C\u539F\u6587</summary><div class="diff add">' + esc19(e.after) + "</div></details>";
       } catch {
       }
     }
-    return '<div class="quiet">\u539F\u6587\u7247\u6BB5</div><div class="diff">' + esc18(e.before || "\uFF08\u7A7A\uFF09") + '</div><div class="quiet">\u4FEE\u6539\u540E</div><div class="diff add">' + esc18(e.after || "\uFF08\u6E05\u7A7A\uFF09") + "</div>";
+    return '<div class="quiet">\u539F\u6587\u7247\u6BB5</div><div class="diff">' + esc19(e.before || "\uFF08\u7A7A\uFF09") + '</div><div class="quiet">\u4FEE\u6539\u540E</div><div class="diff add">' + esc19(e.after || "\uFF08\u6E05\u7A7A\uFF09") + "</div>";
   }
   function approval(manual3 = false) {
     const n = batchLabel(edits, plan3?.undo);
@@ -85728,23 +87807,23 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
     const s = session2?.draft.sheets.get(selected);
     const errCard = renderDetailsErrorCard();
     if (s) {
-      details.innerHTML = errCard + `<div class="title">${esc18(s.title)}</div><div class="row">${button2("back", "\u67E5\u770B\u63D0\u6848")}${button2("pin", "\u5F15\u7528\u7ED9 AI", "pill", s.id)}</div>
-        <p class="quiet">${esc18(s.group + " \xB7 " + s.id)}\u3000\u4FEE\u6539\u5B57\u6BB5\u540E\u70B9\u300C\u52A0\u5165\u672C\u6279\u300D\uFF0C\u539F\u6587\u4E0D\u4F1A\u7ACB\u5373\u53D8\u5316\u3002</p>` + Object.entries(s.values).map(([k, v]) => {
+      details.innerHTML = errCard + `<div class="title">${esc19(s.title)}</div><div class="row">${button2("back", "\u67E5\u770B\u63D0\u6848")}${button2("pin", "\u5F15\u7528\u7ED9 AI", "pill", s.id)}</div>
+        <p class="quiet">${esc19(s.group + " \xB7 " + s.id)}\u3000\u4FEE\u6539\u5B57\u6BB5\u540E\u70B9\u300C\u52A0\u5165\u672C\u6279\u300D\uFF0C\u539F\u6587\u4E0D\u4F1A\u7ACB\u5373\u53D8\u5316\u3002</p>` + Object.entries(s.values).map(([k, v]) => {
         const writable = s.edit.has(k);
-        return `<div class="editfield"><div class="row spread"><b>${esc18(k)}</b>${writable ? button2("stage", "\u52A0\u5165\u672C\u6279", "pill", k) : '<span class="quiet">\u4F9D\u636E \xB7 \u53EA\u8BFB</span>'}</div><textarea aria-label="${esc18(k)}" data-field="${esc18(k)}" ${writable ? "" : "readonly"} style="height:${v.length < 45 ? 45 : v.length < 200 ? 115 : 242}px">${esc18(v)}</textarea></div>`;
+        return `<div class="editfield"><div class="row spread"><b>${esc19(k)}</b>${writable ? button2("stage", "\u52A0\u5165\u672C\u6279", "pill", k) : '<span class="quiet">\u4F9D\u636E \xB7 \u53EA\u8BFB</span>'}</div><textarea aria-label="${esc19(k)}" data-field="${esc19(k)}" ${writable ? "" : "readonly"} style="height:${v.length < 45 ? 45 : v.length < 200 ? 115 : 242}px">${esc19(v)}</textarea></div>`;
       }).join("");
     } else {
       if (plan3 && edits.length === 1 && edits[0].id === "assets" && plan3.changes.length) {
-        details.innerHTML = errCard + `<div class="title">${plan3.undo ? "\u64A4\u9500\u660E\u7EC6" : "\u8BB0\u8D26\u660E\u7EC6"}<span class="quiet">${batchLabel(edits, plan3.undo)}</span></div>` + plan3.changes.map((v, i) => '<article class="receipt-row"><b>' + (i + 1) + "</b><span>" + esc18(v) + "</span></article>").join("") + '<details><summary>\u67E5\u770B\u64CD\u4F5C\u539F\u6587</summary><div class="diff add">' + esc18(plan3.undo ? edits[0].before : edits[0].after) + "</div></details>";
-      } else details.innerHTML = errCard + `<div class="title">${edits.length ? "\u5F85\u786E\u8BA4\u6539\u52A8" : "\u7F16\u8F91\u4E0E\u786E\u8BA4"} <span class="quiet">${batchLabel(edits, plan3?.undo)}</span></div>` + (plan3 ? `<div class="tile"><b class="accent">${plan3.undo ? "\u64A4\u9500\u9884\u6F14" : "\u9884\u6F14\u901A\u8FC7"}</b><div class="chattext">${esc18(plan3.summary)}</div>
-        ${plan3.changes.length ? "<details " + (edits.some((e) => e.id === "assets") ? "open" : "") + '><summary>\u5C55\u5F00\u8D26\u672C\u53D8\u5316</summary><div class="chattext">' + esc18(plan3.changes.join("\n")) + "</div></details>" : ""}</div>` : "") + (edits.length ? edits.map((e, i) => `<div class="tile"><div class="row spread">${link(e.id)}<b>${esc18(e.field)}</b>${plan3?.undo ? "" : button2("remove", "\u79FB\u9664", "pill", String(i))}</div>
-          <div class="quiet">${esc18(session2?.draft.sheets.get(e.id)?.title)} \xB7 ${esc18(e.why || "\u624B\u52A8\u7F16\u8F91")}</div>
+        details.innerHTML = errCard + `<div class="title">${plan3.undo ? "\u64A4\u9500\u660E\u7EC6" : "\u8BB0\u8D26\u660E\u7EC6"}<span class="quiet">${batchLabel(edits, plan3.undo)}</span></div>` + plan3.changes.map((v, i) => '<article class="receipt-row"><b>' + (i + 1) + "</b><span>" + esc19(v) + "</span></article>").join("") + '<details><summary>\u67E5\u770B\u64CD\u4F5C\u539F\u6587</summary><div class="diff add">' + esc19(plan3.undo ? edits[0].before : edits[0].after) + "</div></details>";
+      } else details.innerHTML = errCard + `<div class="title">${edits.length ? "\u5F85\u786E\u8BA4\u6539\u52A8" : "\u7F16\u8F91\u4E0E\u786E\u8BA4"} <span class="quiet">${batchLabel(edits, plan3?.undo)}</span></div>` + (plan3 ? `<div class="tile"><b class="accent">${plan3.undo ? "\u64A4\u9500\u9884\u6F14" : "\u9884\u6F14\u901A\u8FC7"}</b><div class="chattext">${esc19(plan3.summary)}</div>
+        ${plan3.changes.length ? "<details " + (edits.some((e) => e.id === "assets") ? "open" : "") + '><summary>\u5C55\u5F00\u8D26\u672C\u53D8\u5316</summary><div class="chattext">' + esc19(plan3.changes.join("\n")) + "</div></details>" : ""}</div>` : "") + (edits.length ? edits.map((e, i) => `<div class="tile"><div class="row spread">${link(e.id)}<b>${esc19(e.field)}</b>${plan3?.undo ? "" : button2("remove", "\u79FB\u9664", "pill", String(i))}</div>
+          <div class="quiet">${esc19(session2?.draft.sheets.get(e.id)?.title)} \xB7 ${esc19(e.why || "\u624B\u52A8\u7F16\u8F91")}</div>
           ${diff(e)}</div>`).join("") : `<div class="tile"><b>\u8FD8\u6CA1\u6709\u5F85\u5199\u5165\u7684\u6539\u52A8</b><p>\u2460 \u4ECE\u8D44\u6599\u5E93\u7F16\u8F91\uFF0C\u6216\u8BF7 AI \u63D0\u51FA\u4FEE\u6539\u3002</p><p>\u2461 \u6838\u5BF9\u65B0\u65E7\u5185\u5BB9\uFF0C\u9884\u6F14\u5BF9\u540E\u7EED\u697C\u5C42\u548C\u8D26\u672C\u7684\u5F71\u54CD\u3002</p><p>\u2462 \u786E\u8BA4\u540E\u624D\u4F1A\u5199\u5165\u3002\u539F\u4F5C\u548C\u4E16\u754C\u4E66\u53EA\u5728\u672C\u5C40\u8986\u76D6\u3002</p>
           <div class="row">${button2("open", "\u672C\u5C40\u8BBE\u7F6E", "pill", "settings")}${button2("open", "\u65B0\u589E\u8BB0\u5FC6", "pill", "new")}</div></div>`);
     }
     details.scrollTop = 0;
     if (!selected && edits.length) {
-      if (paid) details.insertAdjacentHTML("afterbegin", '<p class="as-warn">\u65E7\u6D88\u606F\u9700\u91CD\u8BFB\u3002\u7EE7\u7EED\u5C06\u6309\u9700\u628A\u53D7\u5F71\u54CD\u7684\u697C\u5C42\u548C\u4E0A\u4E0B\u6587\u53D1\u9001\u81F3\u300C' + esc18(chosen()) + "\u300D\uFF0C\u6BCF\u6279\u6700\u591A 8 \u6B21\uFF0C\u6309\u91CF\u8BA1\u8D39\u3002</p>");
+      if (paid) details.insertAdjacentHTML("afterbegin", '<p class="as-warn">\u65E7\u6D88\u606F\u9700\u91CD\u8BFB\u3002\u7EE7\u7EED\u5C06\u6309\u9700\u628A\u53D7\u5F71\u54CD\u7684\u697C\u5C42\u548C\u4E0A\u4E0B\u6587\u53D1\u9001\u81F3\u300C' + esc19(chosen()) + "\u300D\uFF0C\u6BCF\u6279\u6700\u591A 8 \u6B21\uFF0C\u6309\u91CF\u8BA1\u8D39\u3002</p>");
       actions.innerHTML = approval();
       armConfirmation(actions);
     } else {
@@ -85813,8 +87892,8 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
       review.hidden = false;
       el(".as-root").scrollTop = 0;
       const reviewHeading = undo ? "\u64A4\u9500\u4E0A\u4E00\u6279" : why === "\u624B\u52A8\u767B\u8BB0" ? "\u6838\u5BF9\u672C\u6B21\u8BB0\u8D26" : "\u6838\u5BF9 \xB7 " + why;
-      review.innerHTML = `<div class="scroll"><div class="as-review"><div class="title">${esc18(reviewHeading)}</div>
-        ${next.changes.map((v) => '<article class="as-line">' + esc18(v) + "</article>").join("")}
+      review.innerHTML = `<div class="scroll"><div class="as-review"><div class="title">${esc19(reviewHeading)}</div>
+        ${next.changes.map((v) => '<article class="as-line">' + esc19(v) + "</article>").join("")}
         <p class="quiet">\u786E\u8BA4\u540E\u5199\u5165\u5F53\u524D\u5B58\u6863\u5E76\u540C\u6B65\u6570\u636E\u5E93\u3002\u5267\u60C5\u7EE7\u7EED\u524D\uFF0C\u53EF\u4EE5\u5728\u672C\u6D4F\u89C8\u5668\u64A4\u9500\u6700\u8FD1\u4E00\u6279\u3002</p>
         </div></div>${approval(true)}`;
       armConfirmation(review);
@@ -85894,7 +87973,7 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
       if (a.id === "player" || b.id === "player") return Number(b.id === "player") - Number(a.id === "player");
       return 0;
     }));
-    group.innerHTML = '<option value="">\u5168\u90E8\u8D44\u6599</option>' + optionsByGroup.filter((g) => g.groups.length).map((g) => '<optgroup label="' + esc18(g.label) + '">' + g.groups.map((k) => '<option value="' + esc18(k) + '">' + esc18(k) + " \xB7 " + counts.get(k) + "</option>").join("") + "</optgroup>").join("");
+    group.innerHTML = '<option value="">\u5168\u90E8\u8D44\u6599</option>' + optionsByGroup.filter((g) => g.groups.length).map((g) => '<optgroup label="' + esc19(g.label) + '">' + g.groups.map((k) => '<option value="' + esc19(k) + '">' + esc19(k) + " \xB7 " + counts.get(k) + "</option>").join("") + "</optgroup>").join("");
     el("[data-version]").textContent = "\u672C\u5C40 \xB7 \u7248\u672C " + next.source.revision;
     showSyncIssue(syncWarningFor(next.source));
     q.value = "";
@@ -86485,7 +88564,7 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
 }
 
 // src/hosts/sillytavern/atlas-line-editor.ts
-var esc19 = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+var esc20 = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 var badges = { source: "\u539F\u6587\u65F6\u95F4", ai: "AI \u63A8\u5B9A", fallback: "\u81EA\u52A8\u8865\u6392", edited: "\u624B\u52A8\u4FEE\u6539" };
 var day = (n) => Math.floor(n / 1440);
 function referenceDraft(title3, book, entries) {
@@ -86593,7 +88672,7 @@ function lineEditor(root, yes, book, entries, bound, alignment2, options2) {
     if (current && rank.has(current) && !seen.has(current)) {
       picked.unshift({ id: current, text: labelOf2(current, rank.get(current) - 1) });
     }
-    start2.innerHTML = picked.map(({ id: id2, text: text2 }) => '<option value="' + esc19(id2) + '">' + esc19(text2) + "</option>").join("");
+    start2.innerHTML = picked.map(({ id: id2, text: text2 }) => '<option value="' + esc20(id2) + '">' + esc20(text2) + "</option>").join("");
     startId ??= order.startId;
     if (!rank.has(startId)) {
       const redo = new Option("\u8BF7\u91CD\u65B0\u9009\u8D77\u70B9", "");
@@ -86660,7 +88739,7 @@ function lineEditor(root, yes, book, entries, bound, alignment2, options2) {
     if (options2?.previous && JSON.stringify(order) !== JSON.stringify(options2.previous)) {
       container.querySelector("small").textContent += " \u63D0\u793A\uFF1A\u6539\u52A8\u672A\u6765\u672A\u6F14\u51FA\u7684\u5E55\u6B21\u4E0D\u4F1A\u4F5C\u5E9F\u5DF2\u5B8C\u6210\u7684 AI \u6838\u5BF9\uFF1B\u4EC5\u6539\u52A8\u8D77\u70B9\u524D\u3001\u5DF2\u6F14\u51FA\u6216\u5DF2\u88AB\u5F15\u7528\u7684\u5E55\u6B21\u4F1A\u5F71\u54CD\u5BF9\u5E94\u6838\u5BF9\u3002";
     }
-    list2.innerHTML = slice.map((e) => '<button type="button" data-entry="' + esc19(e.row.id) + '" aria-pressed="' + (e === active3) + '"><small>' + (order?.startId === e.row.id ? "\u8D77\u70B9 \xB7 " : "") + esc19(label4(e)) + " \xB7 " + (e.omit ? "\u4E0D\u91C7\u7528" : badges[e.state]) + "</small><b>" + esc19(e.row.title) + "</b></button>").join("") + (pages > 1 ? '<div class="ws-row"><button data-nav="-1" ' + (!page ? "disabled" : "") + ">\u4E0A\u4E00\u9875</button><span>" + (page + 1) + " / " + pages + '</span><button data-nav="1" ' + (page + 1 >= pages ? "disabled" : "") + ">\u4E0B\u4E00\u9875</button></div>" : "");
+    list2.innerHTML = slice.map((e) => '<button type="button" data-entry="' + esc20(e.row.id) + '" aria-pressed="' + (e === active3) + '"><small>' + (order?.startId === e.row.id ? "\u8D77\u70B9 \xB7 " : "") + esc20(label4(e)) + " \xB7 " + (e.omit ? "\u4E0D\u91C7\u7528" : badges[e.state]) + "</small><b>" + esc20(e.row.title) + "</b></button>").join("") + (pages > 1 ? '<div class="ws-row"><button data-nav="-1" ' + (!page ? "disabled" : "") + ">\u4E0A\u4E00\u9875</button><span>" + (page + 1) + " / " + pages + '</span><button data-nav="1" ' + (page + 1 >= pages ? "disabled" : "") + ">\u4E0B\u4E00\u9875</button></div>" : "");
     if (reset) list2.scrollTop = 0;
   }
   function edit() {
@@ -86685,12 +88764,12 @@ function lineEditor(root, yes, book, entries, bound, alignment2, options2) {
       let extra = "";
       if (r.causeId && !seen.has(r.causeId)) {
         const found = prior.find((v) => v.row.id === r.causeId);
-        extra = found ? '<option selected value="' + esc19(found.row.id) + '">' + esc19(label4(found) + " \xB7 " + found.row.title) + "</option>" : '<option selected value="' + esc19(r.causeId) + '">' + (invalidCause(e) ? "\u65F6\u95F4\u51B2\u7A81\u6216\u524D\u56E0\u5DF2\u6392\u9664\uFF0C\u5C06\u89E3\u9664\u8FDE\u7EBF" : esc19(index.get(r.causeId)?.row.title || "\u5DF2\u4FDD\u7559\u672C\u6B21\u8303\u56F4\u5916\u7684\u524D\u56E0")) + "</option>";
+        extra = found ? '<option selected value="' + esc20(found.row.id) + '">' + esc20(label4(found) + " \xB7 " + found.row.title) + "</option>" : '<option selected value="' + esc20(r.causeId) + '">' + (invalidCause(e) ? "\u65F6\u95F4\u51B2\u7A81\u6216\u524D\u56E0\u5DF2\u6392\u9664\uFF0C\u5C06\u89E3\u9664\u8FDE\u7EBF" : esc20(index.get(r.causeId)?.row.title || "\u5DF2\u4FDD\u7559\u672C\u6B21\u8303\u56F4\u5916\u7684\u524D\u56E0")) + "</option>";
       }
-      return '<option value="">\u6CA1\u6709\u76F4\u63A5\u524D\u56E0</option>' + extra + matched.map((v) => '<option value="' + esc19(v.row.id) + '" ' + (r.causeId === v.row.id ? "selected" : "") + ">" + esc19(label4(v) + " \xB7 " + v.row.title) + "</option>").join("");
+      return '<option value="">\u6CA1\u6709\u76F4\u63A5\u524D\u56E0</option>' + extra + matched.map((v) => '<option value="' + esc20(v.row.id) + '" ' + (r.causeId === v.row.id ? "selected" : "") + ">" + esc20(label4(v) + " \xB7 " + v.row.title) + "</option>").join("");
     }
     const dayLabel2 = calendar(e).split(" ")[0];
-    editor.innerHTML = '<button type="button" class="al-return">\u8FD4\u56DE\u5217\u8868</button><div class="al-badge">' + esc19(r.timeNote) + "</div><small>" + esc19(e.reason) + "</small>" + (r.story ? '<label>\u5267\u60C5\u5206\u7C7B<select data-f="kind">' + kinds2.map((k) => '<option value="' + k + '" ' + (k === r.story.kind ? "selected" : "") + ">" + storyLabels[k] + "</option>").join("") + '</select></label><small class="al-kind">' + esc19(r.story.reason) + "</small><small>\u53EA\u6709\u4E3B\u7EBF\u53C2\u4E0E\u81EA\u52A8\u63A8\u8FDB\u3002\u652F\u7EBF\u3001\u5F80\u4E8B\u3001\u4F5C\u54C1\u5185\u60C5\u8282\u548C\u5F85\u786E\u8BA4\u9879\u4FDD\u7559\u4E3A\u53C2\u8003\u3002\u6539\u5206\u7C7B\u540E\u70B9\u5E94\u7528\u624D\u4FDD\u5B58\u3002</small>" : "") + '<label>\u4E8B\u4EF6\u6807\u9898<input data-f="title" required maxlength="180" value="' + esc19(r.title) + '"></label>' + (ordered ? "<small>\u8865\u6392\u7684\u65E5\u671F\u53EA\u4F9B\u5BF9\u7167\u3002\u624B\u52A8\u6539\u65E5\u671F\u4F1A\u628A\u8FD9\u6761\u56FA\u5B9A\u5728\u65E5\u5386\u4E0A\uFF0C\u9000\u51FA\u987A\u4F4D\u3002</small>" : "") + '<div class="ws-pair"><label>' + (book.origin ? "\u65E5\u671F\u6216\u76F8\u5BF9\u5929\u6570" : "\u76F8\u5BF9\u7B2C 0 \u5929") + '<input data-f="day" required value="' + esc19(book.origin && /^\d{3,6}-/.test(dayLabel2) ? dayLabel2 : "D" + day(r.tick)) + '"></label><label>\u65F6\u523B<input type="time" data-f="time" required value="' + stamp3(r.tick) + '"></label></div>' + (!ordered && alignment2?.canAnchor(e) ? '<button class="al-open" title="\u6309\u7AE0\u8282\u987A\u5E8F\u4E00\u8D77\u5E73\u79FB\u672C\u4E66\u7684\u63A8\u5B9A\u65E5\u671F\u3002\u539F\u6587\u65E5\u671F\u3001\u65E7\u4E8B\u548C\u624B\u52A8\u4FEE\u6539\u4FDD\u6301\u4E0D\u52A8\u3002">\u4EE5\u8FD9\u5E55\u5BF9\u9F50\u672C\u5C40\u5F00\u573A\u65E5</button><small role="status" class="al-moved">' + (r.openingDay != null ? "\u8FD9\u5E55\u5DF2\u5BF9\u9F50\u672C\u5C40\u5F00\u573A\u65E5\u3002" : "\u4EC5\u8C03\u6574\u672C\u4E66\u6709\u7AE0\u8282\u7F16\u53F7\u7684\u63A8\u5B9A\u65E5\u671F\uFF0C\u8FD4\u56DE\u53EF\u653E\u5F03\u3002") + "</small>" : "") + '<label>\u5267\u60C5\u548C\u7ED3\u679C<textarea data-f="story" rows="4" required maxlength="4000">' + esc19(r.summary) + '</textarea></label><label>\u76F4\u63A5\u524D\u56E0\uFF08\u53EA\u80FD\u9009\u62E9\u8F83\u65E9\u7684\u4E8B\u4EF6\uFF09<input type="search" class="al-cause-find" placeholder="\u7B5B\u9009\u524D\u56E0\uFF08\u6700\u591A 40 \u9879\uFF09" aria-label="\u7B5B\u9009\u76F4\u63A5\u524D\u56E0"><select data-f="cause">' + causes() + '</select></label><small class="al-cause">' + esc19(r.causeNote || "") + '</small><label class="at-tick"><input type="checkbox" data-f="omit" ' + (e.omit ? "checked" : "") + ">\u4E0D\u91C7\u7528\u8FD9\u6761\u4E8B\u4EF6</label><details><summary>\u67E5\u770B\u539F\u6587\u548C\u65E7\u7248\u6838\u5BF9\u610F\u89C1</summary><small>" + esc19(r.source) + "</small><p>" + esc19(e.cue.quote) + "</p><small>" + esc19(e.cue.issues || "\u672A\u8BB0\u5F55\u5176\u4ED6\u610F\u89C1") + '</small></details><button type="button" class="al-reset">\u64A4\u9500\u672C\u6B21\u5BF9\u8FD9\u4E00\u6761\u7684\u4FEE\u6539</button>';
+    editor.innerHTML = '<button type="button" class="al-return">\u8FD4\u56DE\u5217\u8868</button><div class="al-badge">' + esc20(r.timeNote) + "</div><small>" + esc20(e.reason) + "</small>" + (r.story ? '<label>\u5267\u60C5\u5206\u7C7B<select data-f="kind">' + kinds2.map((k) => '<option value="' + k + '" ' + (k === r.story.kind ? "selected" : "") + ">" + storyLabels[k] + "</option>").join("") + '</select></label><small class="al-kind">' + esc20(r.story.reason) + "</small><small>\u53EA\u6709\u4E3B\u7EBF\u53C2\u4E0E\u81EA\u52A8\u63A8\u8FDB\u3002\u652F\u7EBF\u3001\u5F80\u4E8B\u3001\u4F5C\u54C1\u5185\u60C5\u8282\u548C\u5F85\u786E\u8BA4\u9879\u4FDD\u7559\u4E3A\u53C2\u8003\u3002\u6539\u5206\u7C7B\u540E\u70B9\u5E94\u7528\u624D\u4FDD\u5B58\u3002</small>" : "") + '<label>\u4E8B\u4EF6\u6807\u9898<input data-f="title" required maxlength="180" value="' + esc20(r.title) + '"></label>' + (ordered ? "<small>\u8865\u6392\u7684\u65E5\u671F\u53EA\u4F9B\u5BF9\u7167\u3002\u624B\u52A8\u6539\u65E5\u671F\u4F1A\u628A\u8FD9\u6761\u56FA\u5B9A\u5728\u65E5\u5386\u4E0A\uFF0C\u9000\u51FA\u987A\u4F4D\u3002</small>" : "") + '<div class="ws-pair"><label>' + (book.origin ? "\u65E5\u671F\u6216\u76F8\u5BF9\u5929\u6570" : "\u76F8\u5BF9\u7B2C 0 \u5929") + '<input data-f="day" required value="' + esc20(book.origin && /^\d{3,6}-/.test(dayLabel2) ? dayLabel2 : "D" + day(r.tick)) + '"></label><label>\u65F6\u523B<input type="time" data-f="time" required value="' + stamp3(r.tick) + '"></label></div>' + (!ordered && alignment2?.canAnchor(e) ? '<button class="al-open" title="\u6309\u7AE0\u8282\u987A\u5E8F\u4E00\u8D77\u5E73\u79FB\u672C\u4E66\u7684\u63A8\u5B9A\u65E5\u671F\u3002\u539F\u6587\u65E5\u671F\u3001\u65E7\u4E8B\u548C\u624B\u52A8\u4FEE\u6539\u4FDD\u6301\u4E0D\u52A8\u3002">\u4EE5\u8FD9\u5E55\u5BF9\u9F50\u672C\u5C40\u5F00\u573A\u65E5</button><small role="status" class="al-moved">' + (r.openingDay != null ? "\u8FD9\u5E55\u5DF2\u5BF9\u9F50\u672C\u5C40\u5F00\u573A\u65E5\u3002" : "\u4EC5\u8C03\u6574\u672C\u4E66\u6709\u7AE0\u8282\u7F16\u53F7\u7684\u63A8\u5B9A\u65E5\u671F\uFF0C\u8FD4\u56DE\u53EF\u653E\u5F03\u3002") + "</small>" : "") + '<label>\u5267\u60C5\u548C\u7ED3\u679C<textarea data-f="story" rows="4" required maxlength="4000">' + esc20(r.summary) + '</textarea></label><label>\u76F4\u63A5\u524D\u56E0\uFF08\u53EA\u80FD\u9009\u62E9\u8F83\u65E9\u7684\u4E8B\u4EF6\uFF09<input type="search" class="al-cause-find" placeholder="\u7B5B\u9009\u524D\u56E0\uFF08\u6700\u591A 40 \u9879\uFF09" aria-label="\u7B5B\u9009\u76F4\u63A5\u524D\u56E0"><select data-f="cause">' + causes() + '</select></label><small class="al-cause">' + esc20(r.causeNote || "") + '</small><label class="at-tick"><input type="checkbox" data-f="omit" ' + (e.omit ? "checked" : "") + ">\u4E0D\u91C7\u7528\u8FD9\u6761\u4E8B\u4EF6</label><details><summary>\u67E5\u770B\u539F\u6587\u548C\u65E7\u7248\u6838\u5BF9\u610F\u89C1</summary><small>" + esc20(r.source) + "</small><p>" + esc20(e.cue.quote) + "</p><small>" + esc20(e.cue.issues || "\u672A\u8BB0\u5F55\u5176\u4ED6\u610F\u89C1") + '</small></details><button type="button" class="al-reset">\u64A4\u9500\u672C\u6B21\u5BF9\u8FD9\u4E00\u6761\u7684\u4FEE\u6539</button>';
     const field3 = (name4) => editor.querySelector("[data-f=" + name4 + "]");
     const when2 = field3("day"), clock = field3("time"), cause = field3("cause"), title3 = field3("title"), story = field3("story");
     const causeFind = editor.querySelector(".al-cause-find");
@@ -89049,7 +91128,7 @@ async function scout(opts) {
 }
 
 // src/hosts/sillytavern/atlas-ui.ts
-var esc20 = (v) => String(v ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+var esc21 = (v) => String(v ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 var OFF_PEAK_UTC = /* @__PURE__ */ new Date("2026-01-04T00:00:00Z");
 var PEAK_UTC = /* @__PURE__ */ new Date("2026-01-05T02:00:00Z");
 function estimateRunCost(modelName2, chars, rounds) {
@@ -89183,7 +91262,7 @@ function planBulkAuto(units, cache, opts = {}) {
   const touched = [...toApprove, ...emptySkip];
   return { clean: clean3, soft, partial, emptySkip, reviewIssues, allBad, gated, toApprove, touched, keptItems, droppedItems, softHistoryFilled };
 }
-var opt = (id2, title3, active3 = "") => `<option value="${esc20(id2)}"${id2 === active3 ? " selected" : ""}>${esc20(title3)}</option>`;
+var opt = (id2, title3, active3 = "") => `<option value="${esc21(id2)}"${id2 === active3 ? " selected" : ""}>${esc21(title3)}</option>`;
 var choices2 = (active3 = "") => Object.entries(kinds).map(([k, v]) => opt(k, v, active3)).join("");
 var selectModel = (label4, key2, optional = false) => `<label>${label4}<select id="at-${key2}">
 ${optional ? opt("", "\u4F7F\u7528\u63D0\u53D6\u6A21\u578B") : ""}${modelChoices().map((m) => opt(m.id, m.label)).join("")}</select></label>`;
@@ -89209,7 +91288,7 @@ function renderRelationMeta(r) {
   if (!timing2 && !views3.length && !together) return "";
   const people = Array.isArray(r.people) ? r.people.map((p) => String(p || "").trim()).filter(Boolean) : [];
   const normPeople = people.map(normalizeName);
-  const timingBadge = timing2 ? `<span class="at-rel-timing ${timing2 === "after_event" ? "is-after" : "is-initial"}">${esc20(RELATION_TIMING_LABELS[timing2])}</span>` : "";
+  const timingBadge = timing2 ? `<span class="at-rel-timing ${timing2 === "after_event" ? "is-after" : "is-initial"}">${esc21(RELATION_TIMING_LABELS[timing2])}</span>` : "";
   const viewRows = views3.map((v) => {
     const who = String(v.who || "").trim();
     const whoNorm = normalizeName(who);
@@ -89224,9 +91303,9 @@ function renderRelationMeta(r) {
       return detail ? `\u300C${term}\u300D\uFF08${detail}\uFF09` : `\u300C${term}\u300D`;
     }).filter(Boolean);
     const sees = String(v.sees || "").trim();
-    return `<div class="at-rel-view"><strong class="at-rel-who">${esc20(dir)}</strong>` + (addrs.length ? `<span class="at-rel-addr">\u79F0\u547C\uFF1A${esc20(addrs.join("\uFF1B"))}</span>` : "") + (sees ? `<span class="at-rel-sees">${esc20(sees)}</span>` : "") + "</div>";
+    return `<div class="at-rel-view"><strong class="at-rel-who">${esc21(dir)}</strong>` + (addrs.length ? `<span class="at-rel-addr">\u79F0\u547C\uFF1A${esc21(addrs.join("\uFF1B"))}</span>` : "") + (sees ? `<span class="at-rel-sees">${esc21(sees)}</span>` : "") + "</div>";
   }).join("");
-  const togetherRow = together ? `<div class="at-rel-together"><b>\u76F8\u5904\u6A21\u5F0F\uFF1A</b><span>${esc20(together)}</span></div>` : "";
+  const togetherRow = together ? `<div class="at-rel-together"><b>\u76F8\u5904\u6A21\u5F0F\uFF1A</b><span>${esc21(together)}</span></div>` : "";
   return `<div class="at-rel-meta" role="region" aria-label="\u7ACB\u4F53\u5173\u7CFB\u7EC6\u8282"><div class="at-rel-meta-head"><span class="at-rel-meta-title">\u7ACB\u4F53\u5173\u7CFB\u7EC6\u8282</span>${timingBadge}</div>` + (viewRows ? `<div class="at-rel-views">${viewRows}</div>` : "") + togetherRow + `<small class="at-rel-note">\u7F16\u8F91\u4E0A\u65B9\u540D\u79F0\u3001\u5185\u5BB9\u6216\u5F15\u6587\u5E76\u4FDD\u5B58\u65F6\uFF0C\u4F1A\u81EA\u52A8\u4FDD\u7559\u4EE5\u4E0A\u7ACB\u4F53\u5173\u7CFB\u7EC6\u8282\u3002</small></div>`;
 }
 function withPreservedRelationMeta(raw2, orig) {
@@ -89254,7 +91333,7 @@ function withPreservedRelationMeta(raw2, orig) {
 }
 function renderAliasesField(r) {
   if (r.kind !== "person" && r.kind !== "org" && r.kind !== "place" || !r.aliases?.length) return "";
-  const v = esc20(r.aliases.join("\u3001"));
+  const v = esc21(r.aliases.join("\u3001"));
   return `<label class="at-alias-field"><span>\u516C\u5F00\u522B\u540D \xB7 \u987F\u53F7\u5206\u9694\uFF08\u4E0D\u542B\u4FDD\u5BC6\u8EAB\u4EFD\uFF0C\u6E05\u7A7A\u53EF\u79FB\u9664\uFF09</span><input data-key="aliases" value="${v}" placeholder="\u4F8B\u5982\uFF1A\u7B80\u79F0\u3001\u516C\u5F00\u4EE3\u53F7"></label>`;
 }
 function withPreservedItemMeta(raw2, orig) {
@@ -89359,7 +91438,7 @@ function collectSourceIdentityLinks(units, cache, aliases) {
 var fields = (r, i) => {
   const control = (key2, label4, area = false, required = false) => {
     const val = r[key2];
-    const v = esc20(Array.isArray(val) ? val.join("\u3001") : val);
+    const v = esc21(Array.isArray(val) ? val.join("\u3001") : val);
     const req = required ? '<span class="at-req" aria-hidden="true">*</span>' : "";
     return `<label><span>${label4}${req}</span>${area ? `<textarea data-key="${key2}" rows="3"${required ? " required" : ""}>${v}</textarea>` : `<input data-key="${key2}" value="${v}"${required ? " required" : ""}>`}</label>`;
   };
@@ -89409,7 +91488,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     icon: "recall"
   });
   dialog.innerHTML = `<header><b>${symbol("graph")} \u4E16\u754C\u89E3\u6790\u4E2D\u5FC3</b>
-  <span id="at-scope-label">${esc20(set.title)}</span><button data-do="help" aria-pressed="false">\u7528\u6CD5\u8BF4\u660E</button>
+  <span id="at-scope-label">${esc21(set.title)}</span><button data-do="help" aria-pressed="false">\u7528\u6CD5\u8BF4\u660E</button>
   <button data-do="close" aria-label="\u5173\u95ED">${symbol("close")}</button></header>
   <div id="at-rules-mismatch" class="ws-audit ws-error" role="alert"${serverRulesMismatch() ? "" : " hidden"}>\u63D0\u793A\uFF1A\u540E\u53F0\u89E3\u6790\u63D2\u4EF6\u4E0E\u5F53\u524D\u7F51\u9875\u63D2\u4EF6\u7248\u672C\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u540C\u6B65\u91CD\u65B0\u6253\u5305\u540E\u53F0\u63D2\u4EF6\u5E76\u91CD\u542F\u9152\u9986\u540E\u518D\u8FD0\u884C\u540E\u53F0\u4EFB\u52A1\u3002</div>
   <div id="at-help-text" hidden role="status"></div>
@@ -89433,7 +91512,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
       <p>\u2461 \u5728\u300C\u5BA1\u6838\u4E0E\u6279\u91CF\u300D\u91CC\u9009\u4E00\u6BB5\u5267\u60C5\uFF0C\u6253\u5F00\u300C\u6838\u5BF9\u539F\u6587\u300D\uFF0C\u70B9\u300C\u4EC5\u5904\u7406\u6B64\u6BB5\u300D\u3002\u770B\u6E05\u53D1\u9001\u5185\u5BB9\u3001\u6A21\u578B\u548C\u8BF7\u6C42\u6B21\u6570\u518D\u786E\u8BA4\u3002\u8FD9\u4E00\u6B65\u53EF\u80FD\u6536\u8D39\u3002</p>
       <p>\u2462 \u5BF9\u7167\u5F15\u6587\uFF0C\u70B9\u300C\u4FDD\u5B58\u5E76\u786E\u8BA4\u672C\u6BB5\u300D\u3002\u6EE1\u610F\u540E\u518D\u9010\u7EC4\u5904\u7406\u3002\u6240\u9009\u8303\u56F4\u5904\u7406\u5B8C\u540E\uFF0C\u70B9\u300C\u751F\u6210\u4E16\u754C\u7EBF\u8349\u7A3F\u300D\uFF0C\u8FD4\u56DE\u5DE5\u4F5C\u53F0\u68C0\u67E5\u5E76\u5BFC\u51FA\u3002</p>
     </details>
-    ${set.books.map((b, i) => `<label class="at-tick"><input type="checkbox" data-book="${i}" ${b.selected ? "checked" : ""}><span>${esc20(b.name)}<small>${esc20(b.role)}</small></span></label>`).join("") || noBooksHtml}
+    ${set.books.map((b, i) => `<label class="at-tick"><input type="checkbox" data-book="${i}" ${b.selected ? "checked" : ""}><span>${esc21(b.name)}<small>${esc21(b.role)}</small></span></label>`).join("") || noBooksHtml}
     <label class="at-tick"><input type="checkbox" id="at-include-disabled"><span>\u626B\u63CF\u65F6\u4E34\u65F6\u5305\u542B\u5DF2\u505C\u7528\u6761\u76EE<small>\u53EA\u8BFB\u539F\u4E66\u5185\u5BB9\uFF0C\u4E0D\u6539\u539F\u4E16\u754C\u4E66\u5F00\u5173</small></span></label>
     <label class="at-tick"><input type="checkbox" id="at-extract-initvar"><span>\u4ECE [InitVar] \u63D0\u70BC\u9759\u6001\u8BBE\u5B9A\uFF08\u4EC5\u8BFB\u7EAF\u6587\u672C\uFF09<small>\u53EA\u63D0\u53D6\u4EBA\u7269/\u4E16\u754C\u63CF\u8FF0\uFF0C\u81EA\u52A8\u8DF3\u8FC7\u6570\u503C\u3001\u4EE3\u7801\u4E0E\u811A\u672C\uFF1B\u72EC\u7ACB\u6807\u8BC6\uFF0C\u4E0D\u5F71\u54CD\u5E38\u89C4\u4E16\u754C\u4E66\u7F13\u5B58</small></span></label>
     <button data-do="scan">\u626B\u63CF\u6240\u9009\u4E16\u754C\u4E66</button><div id="at-stats" class="ws-audit"></div>
@@ -89877,7 +91956,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     const curRpm = Number(value("rpm")) || 0;
     const speedBase = preset.label() + " \xB7 " + (find("#at-size").selectedOptions?.[0]?.textContent || "") + " \xB7 \u63D0\u53D6 " + value("parallel") + " \u8DEF \xB7 \u7EC8\u5BA1 " + value("audit") + " \u8DEF" + (curRpm > 0 ? " \xB7 \u9650\u901F " + curRpm + " \u6B21/\u5206" : "");
     const protectNotice = describeFastProtectionNotice({ usdLimit: curUsd, parallel: curParallel, audit: curAudit, isOnceScope: preset.label() === "\u4EC5\u672C\u8F6E" });
-    speedEl.innerHTML = `<span>${esc20(speedBase)}</span> \xB7 <strong class="at-model-badge">\u5F53\u524D\u6A21\u578B\uFF1A${esc20(currentModelSummary())}</strong>` + (protectNotice ? ` <span class="ws-error">${esc20(protectNotice)}</span>` : "");
+    speedEl.innerHTML = `<span>${esc21(speedBase)}</span> \xB7 <strong class="at-model-badge">\u5F53\u524D\u6A21\u578B\uFF1A${esc21(currentModelSummary())}</strong>` + (protectNotice ? ` <span class="ws-error">${esc21(protectNotice)}</span>` : "");
     find("#at-estimate").textContent = (current.length ? "\u5E38\u89C4\u7EED\u8DD1 \xB7 " + find("#at-cost").textContent : "\u5E38\u89C4\u89E3\u6790\u5DF2\u5B8C\u6210\u3002\u53EF\u4EE5\u5BA1\u6838\u7ED3\u679C\u6216\u5E94\u7528\u5230\u672C\u5C40\u3002") + (job ? "\n\u91CD\u8BFB\u53E6\u8BA1 \xB7 \u6700\u591A " + Math.min(units.filter(refreshable).length, config.limit("limit")) + " \u6BB5\u3002\u672A\u786E\u8BA4\u7684\u65E7\u7ED3\u679C\u4F1A\u91CD\u65B0\u63D0\u53D6\u3002" : "");
     return pending2;
   }
@@ -89891,7 +91970,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     tick2("linked").checked = focus2.linked;
     tick2("important").checked = focus2.important;
     tick2("uncertain").checked = focus2.uncertain;
-    find("#at-ranges").innerHTML = focus2.ranges.map((r, i) => `<button data-drop="${i}">${esc20(formatRange(r))}\u3000\xD7</button>`).join("") + (focus2.pins.length ? `<button data-do="unpin">\u53D6\u6D88\u624B\u52A8\u6307\u5B9A\u7684 ${focus2.pins.length} \u6BB5</button>` : "") + (focus2.adopted?.length ? `<button data-do="unadopt">\u53D6\u6D88\u91C7\u7EB3\u7684 ${focus2.adopted.length} \u6BB5</button>` : "");
+    find("#at-ranges").innerHTML = focus2.ranges.map((r, i) => `<button data-drop="${i}">${esc21(formatRange(r))}\u3000\xD7</button>`).join("") + (focus2.pins.length ? `<button data-do="unpin">\u53D6\u6D88\u624B\u52A8\u6307\u5B9A\u7684 ${focus2.pins.length} \u6BB5</button>` : "") + (focus2.adopted?.length ? `<button data-do="unadopt">\u53D6\u6D88\u91C7\u7EB3\u7684 ${focus2.adopted.length} \u6BB5</button>` : "");
     const counts = /* @__PURE__ */ new Map();
     for (const v of reasons.values()) counts.set(v, (counts.get(v) || 0) + 1);
     const unknown = all.filter((u) => !outline.get(u.hash)?.length && !inside(u) && !cache[u.hash]?.omitted).length;
@@ -89952,13 +92031,13 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
   function annotations(u) {
     const h = note2(u), c = pool?.get(u.hash);
     if (!h || !c) return scoutErrors.has(u.hash) ? renderErrorCard(scoutErrors.get(u.hash), { titlePrefix: "\u7C97\u8BFB\u672C\u6BB5\u5931\u8D25", compact: true }) : "";
-    return `<div class="ws-audit"><strong>${esc20(summary(u))}</strong>
-      <span>${esc20(h.why)}</span><small>\u672C\u6BB5\u5F15\u6587\u300C${esc20(h.quote)}\u300D</small>
+    return `<div class="ws-audit"><strong>${esc21(summary(u))}</strong>
+      <span>${esc21(h.why)}</span><small>\u672C\u6BB5\u5F15\u6587\u300C${esc21(h.quote)}\u300D</small>
       ${h.links.map((l) => {
       const { unit: unit2, mark: mark2 } = c.anchors[l.id - 1], ref = unit2.refs[0];
-      return `<button data-unit="${unit2.hash}">\u5173\u8054\u539F\u6587 \xB7 ${esc20(mark2.label)} \xB7 ${esc20(ref.title || ref.book)} #${esc20(ref.uid)}<br>\u300C${esc20(l.quote)}\u300D</button>`;
+      return `<button data-unit="${unit2.hash}">\u5173\u8054\u539F\u6587 \xB7 ${esc21(mark2.label)} \xB7 ${esc21(ref.title || ref.book)} #${esc21(ref.uid)}<br>\u300C${esc21(l.quote)}\u300D</button>`;
     }).join("")}
-      <small>${esc20(h.model)} \xB7 \u4EC5\u4F5C\u9009\u6BB5\u4F9D\u636E\uFF0C\u4E0D\u4F5C\u4E3A\u4E8B\u4EF6\u65E5\u671F\u3002</small></div>`;
+      <small>${esc21(h.model)} \xB7 \u4EC5\u4F5C\u9009\u6BB5\u4F9D\u636E\uFF0C\u4E0D\u4F5C\u4E3A\u4E8B\u4EF6\u65E5\u671F\u3002</small></div>`;
   }
   function showFilter(k) {
     picked.clear();
@@ -90075,7 +92154,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     }
     const names5 = uncheckedChat.map((b) => b.name).slice(0, 3).join("\u3001") + (uncheckedChat.length > 3 ? " \u7B49 " + uncheckedChat.length + " \u672C" : "");
     hint.hidden = false;
-    hint.innerHTML = "<span>" + esc20("\u63D0\u793A\uFF1A\u5F53\u524D\u804A\u5929\u53E6\u6709 " + uncheckedChat.length + " \u672C\u4E16\u754C\u4E66\u672A\u52FE\u9009\uFF08" + names5 + "\uFF09\uFF0C\u52FE\u9009\u540E\u4F1A\u4E00\u5E76\u7EB3\u5165\u89E3\u6790\u3002") + '</span> <button type="button" data-do="includeChatBooks">\u52FE\u9009\u5E76\u91CD\u626B</button>';
+    hint.innerHTML = "<span>" + esc21("\u63D0\u793A\uFF1A\u5F53\u524D\u804A\u5929\u53E6\u6709 " + uncheckedChat.length + " \u672C\u4E16\u754C\u4E66\u672A\u52FE\u9009\uFF08" + names5 + "\uFF09\uFF0C\u52FE\u9009\u540E\u4F1A\u4E00\u5E76\u7EB3\u5165\u89E3\u6790\u3002") + '</span> <button type="button" data-do="includeChatBooks">\u52FE\u9009\u5E76\u91CD\u626B</button>';
   }
   function flushFind() {
     if (findTimer === void 0) return;
@@ -90245,12 +92324,12 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     list2.innerHTML = shown.slice(page * 50, page * 50 + 50).map(({ u, m }) => {
       const b = cache[u.hash], ref = u.refs[0], bad = flagged(u);
       const initVarBadge = u.initVar ? '<span class="at-badge-initvar">InitVar \u63D0\u70BC</span>' : "";
-      if (m) return `<button data-unit="${u.hash}" aria-pressed="${selected === u}"><small>${initVarBadge}${esc20(m.label)}<em>\u7B80\u7EBF \xB7 \u53EF\u8865\u5168</em></small>
-        <strong>${esc20(ref.title || ref.book)}</strong><span>${esc20(m.line)}</span></button>`;
+      if (m) return `<button data-unit="${u.hash}" aria-pressed="${selected === u}"><small>${initVarBadge}${esc21(m.label)}<em>\u7B80\u7EBF \xB7 \u53EF\u8865\u5168</em></small>
+        <strong>${esc21(ref.title || ref.book)}</strong><span>${esc21(m.line)}</span></button>`;
       const state3 = heldBack(u) ? "\u7591\u4F3C\u6539\u7248 \xB7 \u6682\u505C" : b?.omitted ? "\u5DF2\u6392\u9664" : !inside(u) ? "\u8303\u56F4\u5916" : errors2.has(u.hash) ? "\u5931\u8D25" : b?.approved ? "\u5DF2\u786E\u8BA4" : bad ? "\u9700\u8981\u6838\u5BF9" : b?.reviewed ? "\u5F85\u786E\u8BA4" : b ? "\u5F85\u7EC8\u5BA1" : "\u5F85\u63D0\u53D6";
-      return `<div class="at-select"><label><input type="checkbox" data-pick="${u.hash}" aria-label="\u9009\u62E9 #${esc20(ref.uid)} \u7B2C ${ref.part} \u6BB5" ${choices3.has(u.hash) ? "" : "disabled"} ${picked.has(u.hash) ? "checked" : ""}></label><button data-unit="${u.hash}" aria-pressed="${selected === u}"><small>${initVarBadge}${esc20(reasons.get(u.hash) || u.lane)}  \xB7 #${esc20(ref.uid)} / ${ref.part}<em class="${bad ? "ws-error" : ""}">${state3}</em></small>
-      <strong>${esc20(ref.title || ref.book)}</strong>${u.gate ? `<small class="at-gate">\u89E3\u9501\u6761\u4EF6 \xB7 ${esc20(gateLabel(u.gate))}</small>` : ""}${note2(u) ? `<small>${esc20(summary(u))}</small>` : scoutErrors.has(u.hash) ? '<small class="ws-error">\u7C97\u8BFB\u5931\u8D25 \xB7 \u53EF\u91CD\u8BD5</small>' : ""}
-      <span>${esc20(scoutFilter && note2(u)?.why || b?.items.map((r) => (r.exclude ? "\u5DF2\u6392\u9664 \xB7 " : "") + kinds[r.kind] + " " + r.name).join(" / ") || b?.skip || u.body.slice(0, 90))}</span></button></div>`;
+      return `<div class="at-select"><label><input type="checkbox" data-pick="${u.hash}" aria-label="\u9009\u62E9 #${esc21(ref.uid)} \u7B2C ${ref.part} \u6BB5" ${choices3.has(u.hash) ? "" : "disabled"} ${picked.has(u.hash) ? "checked" : ""}></label><button data-unit="${u.hash}" aria-pressed="${selected === u}"><small>${initVarBadge}${esc21(reasons.get(u.hash) || u.lane)}  \xB7 #${esc21(ref.uid)} / ${ref.part}<em class="${bad ? "ws-error" : ""}">${state3}</em></small>
+      <strong>${esc21(ref.title || ref.book)}</strong>${u.gate ? `<small class="at-gate">\u89E3\u9501\u6761\u4EF6 \xB7 ${esc21(gateLabel(u.gate))}</small>` : ""}${note2(u) ? `<small>${esc21(summary(u))}</small>` : scoutErrors.has(u.hash) ? '<small class="ws-error">\u7C97\u8BFB\u5931\u8D25 \xB7 \u53EF\u91CD\u8BD5</small>' : ""}
+      <span>${esc21(scoutFilter && note2(u)?.why || b?.items.map((r) => (r.exclude ? "\u5DF2\u6392\u9664 \xB7 " : "") + kinds[r.kind] + " " + r.name).join(" / ") || b?.skip || u.body.slice(0, 90))}</span></button></div>`;
     }).join("") || renderListEmpty();
   }
   function drawEditor() {
@@ -90271,17 +92350,17 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     } catch {
     }
     editor.innerHTML = `<h3>\u6838\u5BF9\u539F\u6587</h3>
-    ${u.gate ? `<div class="ws-audit at-gate"><strong>${open ? "\u5F53\u524D\u56DE\u590D\u6EE1\u8DB3\u6761\u4EF6" : "\u5F53\u524D\u9501\u5B9A \xB7 \u672A\u6EE1\u8DB3\u6216\u7F3A\u5C11\u5171\u4EAB\u53D8\u91CF"}</strong><p>${esc20(gateLabel(u.gate))}</p>\u8FD9\u662F\u4F5C\u8005\u6838\u5BF9\u9875\u3002\u6E38\u73A9\u65F6\u53EA\u4F7F\u7528\u300C\u53D8\u91CF\u6865\u63A5\u4E2D\u5FC3\u300D\u5DF2\u5171\u4EAB\u7684 MVU \u5B57\u6BB5\u5224\u65AD\uFF0C\u6EE1\u8DB3\u6761\u4EF6\u4E14\u547D\u4E2D\u5173\u952E\u8BCD\u624D\u53EF\u80FD\u5F15\u7528\uFF0C\u4E0D\u5199\u5165\u5E38\u9A7B\u4EBA\u8BBE\u548C\u5DF2\u53D1\u751F\u4E8B\u4EF6\u3002</div>` : ""}
+    ${u.gate ? `<div class="ws-audit at-gate"><strong>${open ? "\u5F53\u524D\u56DE\u590D\u6EE1\u8DB3\u6761\u4EF6" : "\u5F53\u524D\u9501\u5B9A \xB7 \u672A\u6EE1\u8DB3\u6216\u7F3A\u5C11\u5171\u4EAB\u53D8\u91CF"}</strong><p>${esc21(gateLabel(u.gate))}</p>\u8FD9\u662F\u4F5C\u8005\u6838\u5BF9\u9875\u3002\u6E38\u73A9\u65F6\u53EA\u4F7F\u7528\u300C\u53D8\u91CF\u6865\u63A5\u4E2D\u5FC3\u300D\u5DF2\u5171\u4EAB\u7684 MVU \u5B57\u6BB5\u5224\u65AD\uFF0C\u6EE1\u8DB3\u6761\u4EF6\u4E14\u547D\u4E2D\u5173\u952E\u8BCD\u624D\u53EF\u80FD\u5F15\u7528\uFF0C\u4E0D\u5199\u5165\u5E38\u9A7B\u4EBA\u8BBE\u548C\u5DF2\u53D1\u751F\u4E8B\u4EF6\u3002</div>` : ""}
     ${u.initVar ? `<div class="ws-audit at-initvar-note"><strong>InitVar \u9759\u6001\u8BBE\u5B9A\u63D0\u70BC\uFF080 \u8D39\u7528\u672C\u5730\u63D0\u53D6\uFF09</strong><p>\u672C\u6BB5\u4ECE [InitVar] \u6761\u76EE\u672C\u5730\u7EAF\u6587\u672C\u767D\u540D\u5355\u63D0\u70BC\uFF0C\u5DF2\u81EA\u52A8\u8DF3\u8FC7\u6570\u503C\u3001\u4EE3\u7801\u4E0E\u811A\u672C\uFF1B\u4F7F\u7528\u72EC\u7ACB\u54C8\u5E0C\u4E0E\u7F13\u5B58\u952E\uFF0C\u4E0D\u5F71\u54CD\u5E38\u89C4\u4E16\u754C\u4E66\u7684\u65E2\u6709\u89E3\u6790\u7F13\u5B58\u3002</p></div>` : ""}
-    <small>${u.refs.map((x) => esc20(x.book + " \xB7 #" + x.uid + " \xB7 " + x.title + " \xB7 \u7B2C " + x.part + " \u6BB5")).join("<br>")}</small>
-    ${focus2.enabled ? `<div class="ws-audit">${esc20(outline.get(u.hash)?.map((m) => m.label).join("\u3001") || "\u65F6\u95F4\u672A\u660E")}
-    ${focus2.adopted?.includes(u.hash) ? '<button data-do="pin">\u53D6\u6D88\u91C7\u7EB3\u6B64\u6BB5</button>' : focus2.pins.includes(u.hash) ? '<button data-do="pin">\u53D6\u6D88\u6307\u5B9A\u6B64\u6BB5</button>' : !inside(u) ? '<button class="ws-primary" data-do="pin">\u52A0\u5165\u7CBE\u8BFB\u5E76\u8865\u5168</button>' : esc20(reasons.get(u.hash))}</div>` : ""}
+    <small>${u.refs.map((x) => esc21(x.book + " \xB7 #" + x.uid + " \xB7 " + x.title + " \xB7 \u7B2C " + x.part + " \u6BB5")).join("<br>")}</small>
+    ${focus2.enabled ? `<div class="ws-audit">${esc21(outline.get(u.hash)?.map((m) => m.label).join("\u3001") || "\u65F6\u95F4\u672A\u660E")}
+    ${focus2.adopted?.includes(u.hash) ? '<button data-do="pin">\u53D6\u6D88\u91C7\u7EB3\u6B64\u6BB5</button>' : focus2.pins.includes(u.hash) ? '<button data-do="pin">\u53D6\u6D88\u6307\u5B9A\u6B64\u6BB5</button>' : !inside(u) ? '<button class="ws-primary" data-do="pin">\u52A0\u5165\u7CBE\u8BFB\u5E76\u8865\u5168</button>' : esc21(reasons.get(u.hash))}</div>` : ""}
     ${annotations(u)}
     ${heldBack(u) ? '<div class="ws-audit">\u591A\u6761\u5F15\u6587\u4E0E\u65E7\u7F13\u5B58\u76F8\u540C\uFF0C\u4F46\u672C\u6BB5\u6807\u8BC6\u5DF2\u53D8\u5316\u3002\u6279\u91CF\u89E3\u6790\u4F1A\u8DF3\u8FC7\u6B64\u6BB5\u3002\u8BF7\u5148\u6838\u5BF9\u539F\u6587\uFF0C\u786E\u9700\u91CD\u505A\u65F6\u70B9\u300C\u4EC5\u5904\u7406\u6B64\u6BB5\u300D\uFF0C\u4F1A\u91CD\u65B0\u8BA1\u8D39\u3002\u65E7\u7F13\u5B58\u4FDD\u7559\u3002</div>' : ""}
-    <div class="at-source">${esc20(u.body)}</div>
+    <div class="at-source">${esc21(u.body)}</div>
     ${errors2.has(u.hash) ? renderErrorCard(errors2.get(u.hash), { titlePrefix: "\u672C\u6BB5\u89E3\u6790\u5F02\u5E38", compact: true, actions: inside(u) && !scan?.errors.length ? [{ label: "\u91CD\u65B0\u89E3\u6790\u672C\u6BB5", attr: 'data-do="singleRetry"', primary: true }] : [] }) : ""}
-    ${!inside(u) ? "<small>\u672C\u6BB5\u672A\u8FDB\u5165\u7CBE\u8BFB\uFF0C\u53EF\u5355\u72EC\u52A0\u5165\u540E\u7EE7\u7EED\u3002</small>" : b ? `<small>\u63D0\u53D6 \xB7 ${esc20(b.model)}<br>\u7EC8\u5BA1 \xB7 ${esc20(b.reviewer || "\u672A\u5B8C\u6210")}</small>
-    ${b.omitted ? "<p>\u5DF2\u6392\u9664\u6B64\u6BB5\uFF0C\u4E0D\u4F1A\u5199\u5165\u8D44\u6599\u3002</p>" : b.reviewed ? `${b.approved ? `<details class="ws-audit-fold"><summary>\u5C55\u5F00\u67E5\u770B\u7EC8\u5BA1\u610F\u89C1\uFF08\u672C\u6BB5\u5DF2\u786E\u8BA4${issues(u).length ? " \xB7 " + issues(u).length + " \u6761\u8BF4\u660E" : ""}\uFF09</summary><div class="ws-audit">${issues(u).map(esc20).join("<br>") || "\u5F15\u6587\u4E0E\u683C\u5F0F\u901A\u8FC7\u68C0\u67E5\uFF0C\u7EC8\u5BA1\u672A\u62A5\u544A\u7591\u70B9\u3002"}</div></details>` : `<div class="ws-audit">${issues(u).map(esc20).join("<br>") || "\u5F15\u6587\u4E0E\u683C\u5F0F\u901A\u8FC7\u68C0\u67E5\uFF0C\u7EC8\u5BA1\u672A\u62A5\u544A\u7591\u70B9\u3002"}</div>`}
+    ${!inside(u) ? "<small>\u672C\u6BB5\u672A\u8FDB\u5165\u7CBE\u8BFB\uFF0C\u53EF\u5355\u72EC\u52A0\u5165\u540E\u7EE7\u7EED\u3002</small>" : b ? `<small>\u63D0\u53D6 \xB7 ${esc21(b.model)}<br>\u7EC8\u5BA1 \xB7 ${esc21(b.reviewer || "\u672A\u5B8C\u6210")}</small>
+    ${b.omitted ? "<p>\u5DF2\u6392\u9664\u6B64\u6BB5\uFF0C\u4E0D\u4F1A\u5199\u5165\u8D44\u6599\u3002</p>" : b.reviewed ? `${b.approved ? `<details class="ws-audit-fold"><summary>\u5C55\u5F00\u67E5\u770B\u7EC8\u5BA1\u610F\u89C1\uFF08\u672C\u6BB5\u5DF2\u786E\u8BA4${issues(u).length ? " \xB7 " + issues(u).length + " \u6761\u8BF4\u660E" : ""}\uFF09</summary><div class="ws-audit">${issues(u).map(esc21).join("<br>") || "\u5F15\u6587\u4E0E\u683C\u5F0F\u901A\u8FC7\u68C0\u67E5\uFF0C\u7EC8\u5BA1\u672A\u62A5\u544A\u7591\u70B9\u3002"}</div></details>` : `<div class="ws-audit">${issues(u).map(esc21).join("<br>") || "\u5F15\u6587\u4E0E\u683C\u5F0F\u901A\u8FC7\u68C0\u67E5\uFF0C\u7EC8\u5BA1\u672A\u62A5\u544A\u7591\u70B9\u3002"}</div>`}
     <div id="at-items">${b.items.map(fields).join("")}</div>
     <button data-do="add">\uFF0B \u624B\u52A8\u8865\u5145\u8D44\u6599</button>
     <button class="ws-primary" data-do="approve">\u4FDD\u5B58\u5E76\u786E\u8BA4\u672C\u6BB5</button>` : "<p>\u8BF7\u7EE7\u7EED\u89E3\u6790\uFF0C\u8865\u505A\u7EC8\u5BA1\u3002</p>"}
@@ -90344,7 +92423,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     const glance = find("#at-glance");
     if (scan) {
       const pct = scan.total ? Math.round(scan.accepted / scan.total * 100) : 0;
-      glance.innerHTML = "<span>" + esc20("\u603B " + scan.total + " \u2192 \u7EB3\u5165 " + scan.accepted + "\uFF08" + pct + "%\uFF09\u2192 \u7EC8\u5BA1 " + reviewedCount + " \u2192 \u786E\u8BA4 " + ok) + '</span> <button type="button" data-do="coverageCheck">\u8986\u76D6\u68C0\u67E5</button>';
+      glance.innerHTML = "<span>" + esc21("\u603B " + scan.total + " \u2192 \u7EB3\u5165 " + scan.accepted + "\uFF08" + pct + "%\uFF09\u2192 \u7EC8\u5BA1 " + reviewedCount + " \u2192 \u786E\u8BA4 " + ok) + '</span> <button type="button" data-do="coverageCheck">\u8986\u76D6\u68C0\u67E5</button>';
     } else {
       glance.textContent = "\u8BF7\u5148\u626B\u63CF\u6240\u9009\u4E16\u754C\u4E66";
     }
@@ -91037,7 +93116,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     btn7("yes").hidden = true;
     const wrap = document.createElement("div");
     wrap.className = "at-coverage-panel";
-    wrap.innerHTML = '<div class="ws-audit" style="display:flex;flex-wrap:wrap;gap:8px"><span>\u603B\u542F\u7528 <b>' + sum.totalEntries + "</b></span><span>\u5267\u60C5\u6761\u76EE <b>" + sum.storyEntries + "</b></span><span>\u5DF2\u5165\u987A\u4F4D <b>" + sum.ordered + "</b></span><span>\u5DF2\u5165\u652F\u7EBF <b>" + sum.side + "</b></span>" + (sum.pending > 0 ? "<span>\u5F85\u89E3\u6790 <b>" + sum.pending + "</b></span><span>\u6761\u4EF6\u6682\u5B58 <b>" + (sum.held - sum.pending) + "</b></span>" : "<span>\u6682\u5B58 <b>" + sum.held + "</b></span>") + "<span>\u8DF3\u8FC7 <b>" + sum.dropped + "</b></span><span>\u544A\u8B66 <b>" + sum.warningCount + '</b></span></div><label class="at-tick" style="margin:8px 0"><input type="checkbox" id="at-cov-story-only" checked>\u4EC5\u770B\u5267\u60C5\u7AE0\u8282\u544A\u8B66\uFF08\u9690\u85CF\u7EAF\u5730\u70B9/\u77ED\u6761\u76EE\uFF09</label><div id="at-cov-warnings"></div><hr style="margin:10px 0"><div class="ws-row"><strong>\u8DF3\u8FC7/\u6682\u5B58\u6E05\u5355\uFF08' + sum.totalDrops + ' \u6761\uFF09</strong><select id="at-cov-drop-filter" aria-label="\u6309\u8DF3\u8FC7\u539F\u56E0\u7B5B\u9009">' + dropCodes.map((c) => '<option value="' + esc20(c) + '">' + esc20(dropLabels[c] || c) + "</option>").join("") + '</select></div><small>\u4EC5\u663E\u793A\u6761\u76EE\u6807\u9898\u4E0E\u539F\u56E0\uFF0C\u4E0D\u5C55\u793A\u6B63\u6587\u3002</small><div id="at-cov-drops"></div><div class="ws-row" id="at-cov-pages"><button type="button" data-cnav="-1">\u4E0A\u4E00\u9875</button><small id="at-cov-page"></small><button type="button" data-cnav="1">\u4E0B\u4E00\u9875</button></div>';
+    wrap.innerHTML = '<div class="ws-audit" style="display:flex;flex-wrap:wrap;gap:8px"><span>\u603B\u542F\u7528 <b>' + sum.totalEntries + "</b></span><span>\u5267\u60C5\u6761\u76EE <b>" + sum.storyEntries + "</b></span><span>\u5DF2\u5165\u987A\u4F4D <b>" + sum.ordered + "</b></span><span>\u5DF2\u5165\u652F\u7EBF <b>" + sum.side + "</b></span>" + (sum.pending > 0 ? "<span>\u5F85\u89E3\u6790 <b>" + sum.pending + "</b></span><span>\u6761\u4EF6\u6682\u5B58 <b>" + (sum.held - sum.pending) + "</b></span>" : "<span>\u6682\u5B58 <b>" + sum.held + "</b></span>") + "<span>\u8DF3\u8FC7 <b>" + sum.dropped + "</b></span><span>\u544A\u8B66 <b>" + sum.warningCount + '</b></span></div><label class="at-tick" style="margin:8px 0"><input type="checkbox" id="at-cov-story-only" checked>\u4EC5\u770B\u5267\u60C5\u7AE0\u8282\u544A\u8B66\uFF08\u9690\u85CF\u7EAF\u5730\u70B9/\u77ED\u6761\u76EE\uFF09</label><div id="at-cov-warnings"></div><hr style="margin:10px 0"><div class="ws-row"><strong>\u8DF3\u8FC7/\u6682\u5B58\u6E05\u5355\uFF08' + sum.totalDrops + ' \u6761\uFF09</strong><select id="at-cov-drop-filter" aria-label="\u6309\u8DF3\u8FC7\u539F\u56E0\u7B5B\u9009">' + dropCodes.map((c) => '<option value="' + esc21(c) + '">' + esc21(dropLabels[c] || c) + "</option>").join("") + '</select></div><small>\u4EC5\u663E\u793A\u6761\u76EE\u6807\u9898\u4E0E\u539F\u56E0\uFF0C\u4E0D\u5C55\u793A\u6B63\u6587\u3002</small><div id="at-cov-drops"></div><div class="ws-row" id="at-cov-pages"><button type="button" data-cnav="-1">\u4E0A\u4E00\u9875</button><small id="at-cov-page"></small><button type="button" data-cnav="1">\u4E0B\u4E00\u9875</button></div>';
     find(".ws-message").replaceChildren(wrap);
     const storyOnly2 = wrap.querySelector("#at-cov-story-only");
     const dropFilter = wrap.querySelector("#at-cov-drop-filter");
@@ -91051,7 +93130,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
         const e = entryByKey.get(JSON.stringify([w.book, w.uid]));
         return !!e && e.storyLike && e.chars >= 1500;
       }) : sum.warnings;
-      warnBox.innerHTML = shown.length ? shown.slice(0, 200).map((w) => '<div class="ws-audit" style="margin:4px 0"><b>' + esc20(w.title || "#" + w.uid) + "</b><small>" + esc20(w.detail) + "</small></div>").join("") : "<small>\u5F53\u524D\u7B5B\u9009\u4E0B\u65E0 0 \u5165\u987A\u4F4D\u544A\u8B66\u3002</small>";
+      warnBox.innerHTML = shown.length ? shown.slice(0, 200).map((w) => '<div class="ws-audit" style="margin:4px 0"><b>' + esc21(w.title || "#" + w.uid) + "</b><small>" + esc21(w.detail) + "</small></div>").join("") : "<small>\u5F53\u524D\u7B5B\u9009\u4E0B\u65E0 0 \u5165\u987A\u4F4D\u544A\u8B66\u3002</small>";
     };
     const renderDrops = (reset2 = false) => {
       if (reset2) dPage = 0;
@@ -91060,7 +93139,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
       const pages = Math.max(1, Math.ceil(records.length / 40));
       dPage = Math.max(0, Math.min(dPage, pages - 1));
       const slice = records.slice(dPage * 40, dPage * 40 + 40);
-      dropBox.innerHTML = slice.length ? slice.map((d) => '<div style="padding:3px 0;border-bottom:1px solid rgba(255,255,255,.08)"><b>' + esc20(d.title || (d.uid ? "#" + d.uid : "\u672A\u547D\u540D\u6761\u76EE")) + "</b> <small>[" + esc20(dropLabels[d.code] || d.code) + "] " + esc20(d.detail) + "</small></div>").join("") : "<small>\u5F53\u524D\u7B5B\u9009\u4E0B\u65E0\u8DF3\u8FC7/\u6682\u5B58\u8BB0\u5F55\u3002</small>";
+      dropBox.innerHTML = slice.length ? slice.map((d) => '<div style="padding:3px 0;border-bottom:1px solid rgba(255,255,255,.08)"><b>' + esc21(d.title || (d.uid ? "#" + d.uid : "\u672A\u547D\u540D\u6761\u76EE")) + "</b> <small>[" + esc21(dropLabels[d.code] || d.code) + "] " + esc21(d.detail) + "</small></div>").join("") : "<small>\u5F53\u524D\u7B5B\u9009\u4E0B\u65E0\u8DF3\u8FC7/\u6682\u5B58\u8BB0\u5F55\u3002</small>";
       pageLabel.textContent = dPage + 1 + " / " + pages + " \u9875 \xB7 " + records.length + " \u6761";
       prevBtn.disabled = dPage <= 0;
       nextBtn.disabled = dPage + 1 >= pages;
@@ -91130,11 +93209,11 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
         <div class="at-alias-confirm" role="region" aria-label="\u786E\u8BA4 AI \u91CD\u540D\u6574\u7406">
           <strong>\u786E\u8BA4\u53D1\u9001\u4EBA\u7269\u6E05\u5355\u7ED9 AI \u81EA\u52A8\u6574\u7406\u91CD\u540D</strong>
           <ul class="at-alias-confirm-meta">
-            <li><span>\u5B9E\u9645\u8C03\u7528\u6A21\u578B\uFF1A</span><b>${esc20(aiPending.modelLabel)}</b>\uFF08${esc20(aiPending.modelSource)}\uFF09</li>
+            <li><span>\u5B9E\u9645\u8C03\u7528\u6A21\u578B\uFF1A</span><b>${esc21(aiPending.modelLabel)}</b>\uFF08${esc21(aiPending.modelSource)}\uFF09</li>
             <li><span>\u5F85\u5BA1\u4EBA\u7269\u603B\u6570\uFF1A</span><b>${aiPending.plan.personCount} \u4F4D</b>\uFF08\u4EC5\u53D1\u9001\u4EBA\u540D\u3001\u7CBE\u7B80\u7B80\u4ECB \u226480 \u5B57\u4E0E\u524D 5 \u4F4D\u5173\u7CFB\u5BF9\u8C61\uFF09</li>
             <li><span>\u9884\u8BA1\u8BF7\u6C42\u6B21\u6570\uFF1A</span><b>${aiPending.plan.batchCount} \u6B21</b>\uFF08\u5171\u7EA6 ${aiPending.plan.totalChars.toLocaleString("en-US")} \u5B57\uFF09</li>
           </ul>
-          <small class="at-alias-confirm-cost">${esc20(estimateRunCost(aiPending.modelLabel, aiPending.plan.totalChars, aiPending.plan.batchCount).note)}</small>
+          <small class="at-alias-confirm-cost">${esc21(estimateRunCost(aiPending.modelLabel, aiPending.plan.totalChars, aiPending.plan.batchCount).note)}</small>
           <small class="at-alias-confirm-note">\u5B89\u5168\u62A4\u680F\uFF1A\u4EC5\u81EA\u52A8\u5408\u5E76\u9AD8\u7F6E\u4FE1\u516C\u5F00\u91CD\u540D/\u4EE3\u53F7\uFF1B\u539F\u6587\u6807\u660E\u7684\u4FDD\u5BC6\u8868\u91CC\u8EAB\u4EFD\u3001\u4EB2\u5C5E\u4E0E\u76F4\u63A5\u5173\u7CFB\u4F1A\u81EA\u52A8\u8DF3\u8FC7\u6216\u62E6\u622A\uFF0C\u7EDD\u4E0D\u8986\u76D6\u4F60\u7684\u624B\u52A8\u89C4\u5219\uFF0C\u5B8C\u6210\u540E\u53EF\u4E00\u952E\u64A4\u9500\u3002</small>
           <div class="at-alias-actions">
             <button type="button" class="ws-primary" data-alias-act="aiConfirm">\u786E\u8BA4\u5F00\u59CB AI \u6574\u7406</button>
@@ -91144,7 +93223,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
       const progressHtml = aiRunning && aiProgress ? `
         <div class="at-alias-progress" role="status">
           <div class="at-alias-progress-top">
-            <span>${esc20(aiProgress.text)}</span>
+            <span>${esc21(aiProgress.text)}</span>
             <button type="button" class="ws-danger" data-alias-act="aiAbort">\u53D6\u6D88\u5206\u6790</button>
           </div>
           <progress max="${Math.max(1, aiProgress.total)}" value="${Math.min(aiProgress.step, aiProgress.total)}"></progress>
@@ -91159,37 +93238,37 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
         const isHigh = isHighConfidenceAliasCandidate(c);
         return `<div class="at-alias-card${c.directRelationWarning ? " has-warn" : ""}" data-cand-idx="${idx}">
             <div class="at-alias-card-head">
-              <div class="at-alias-pair">${isHigh ? '<small class="at-alias-high-tag">\u9AD8\u7F6E\u4FE1</small> ' : ""}\u5C06 <b>${esc20(fromName)}</b> \u5408\u5E76\u4E3A <b>${esc20(toName)}</b> \u7684\u522B\u540D</div>
-              <button type="button" class="at-alias-swap" data-alias-act="swap" data-pair-id="${esc20(pairId)}"${dis}>\u5BF9\u8C03\u4E3B\u526F</button>
+              <div class="at-alias-pair">${isHigh ? '<small class="at-alias-high-tag">\u9AD8\u7F6E\u4FE1</small> ' : ""}\u5C06 <b>${esc21(fromName)}</b> \u5408\u5E76\u4E3A <b>${esc21(toName)}</b> \u7684\u522B\u540D</div>
+              <button type="button" class="at-alias-swap" data-alias-act="swap" data-pair-id="${esc21(pairId)}"${dis}>\u5BF9\u8C03\u4E3B\u526F</button>
             </div>
-            ${c.directRelationWarning ? `<div class="at-alias-warn" role="alert">\u26A0 ${esc20(c.directRelationWarning)}</div>` : ""}
-            <div class="at-alias-reasons">${c.reasons.map((r) => `<span>${esc20(r)}</span>`).join("")}</div>
-            ${c.evidenceQuote ? `<div class="at-alias-quote">\u539F\u6587\u4F9D\u636E\uFF1A${esc20(c.evidenceQuote)}</div>` : ""}
+            ${c.directRelationWarning ? `<div class="at-alias-warn" role="alert">\u26A0 ${esc21(c.directRelationWarning)}</div>` : ""}
+            <div class="at-alias-reasons">${c.reasons.map((r) => `<span>${esc21(r)}</span>`).join("")}</div>
+            ${c.evidenceQuote ? `<div class="at-alias-quote">\u539F\u6587\u4F9D\u636E\uFF1A${esc21(c.evidenceQuote)}</div>` : ""}
             <div class="at-alias-descs">
-              <div><small>\u4FDD\u7559\u4E3B\u540D \xB7 ${esc20(toName)}</small><p>${esc20(toDesc || "\uFF08\u6682\u65E0\u72EC\u7ACB\u7B80\u4ECB\uFF0C\u6765\u81EA\u4E8B\u4EF6\u6216\u5173\u7CFB\u5F15\u7528\uFF09")}</p></div>
-              <div><small>\u5E76\u5165\u522B\u540D \xB7 ${esc20(fromName)}</small><p>${esc20(fromDesc || "\uFF08\u6682\u65E0\u72EC\u7ACB\u7B80\u4ECB\uFF0C\u6765\u81EA\u4E8B\u4EF6\u6216\u5173\u7CFB\u5F15\u7528\uFF09")}</p></div>
+              <div><small>\u4FDD\u7559\u4E3B\u540D \xB7 ${esc21(toName)}</small><p>${esc21(toDesc || "\uFF08\u6682\u65E0\u72EC\u7ACB\u7B80\u4ECB\uFF0C\u6765\u81EA\u4E8B\u4EF6\u6216\u5173\u7CFB\u5F15\u7528\uFF09")}</p></div>
+              <div><small>\u5E76\u5165\u522B\u540D \xB7 ${esc21(fromName)}</small><p>${esc21(fromDesc || "\uFF08\u6682\u65E0\u72EC\u7ACB\u7B80\u4ECB\uFF0C\u6765\u81EA\u4E8B\u4EF6\u6216\u5173\u7CFB\u5F15\u7528\uFF09")}</p></div>
             </div>
             <div class="at-alias-actions">
-              <button type="button" class="ws-primary" data-alias-act="mergeCand" data-from="${esc20(fromName)}" data-to="${esc20(toName)}"${dis}>\u786E\u8BA4\u5408\u5E76</button>
-              <button type="button" data-alias-act="dismissCand" data-a="${esc20(c.from)}" data-b="${esc20(c.to)}"${dis}>\u4E0D\u662F\u540C\u4E00\u4EBA</button>
+              <button type="button" class="ws-primary" data-alias-act="mergeCand" data-from="${esc21(fromName)}" data-to="${esc21(toName)}"${dis}>\u786E\u8BA4\u5408\u5E76</button>
+              <button type="button" data-alias-act="dismissCand" data-a="${esc21(c.from)}" data-b="${esc21(c.to)}"${dis}>\u4E0D\u662F\u540C\u4E00\u4EBA</button>
             </div>
           </div>`;
       }).join("") : '<div class="at-alias-empty">\u5F53\u524D\u672A\u53D1\u73B0\u672C\u5730\u9AD8\u7591\u4F3C\u91CD\u590D\u4EBA\u7269\u3002\u5982\u9700\u6392\u67E5\u5B57\u9762\u5B8C\u5168\u4E0D\u540C\u7684\u4EE3\u53F7\u4E0E\u771F\u540D\uFF0C\u53EF\u4F7F\u7528\u4E0A\u65B9\u300CAI \u4E00\u952E\u81EA\u52A8\u6574\u7406\u91CD\u540D\u300D\u6216\u4E0B\u65B9\u300C\u624B\u52A8\u5408\u5E76\u300D\u3002</div>';
-      const personOptions = scanRes.persons.map((p) => `<option value="${esc20(p.name)}">${esc20(p.name)}${p.relations ? " \xB7 \u5173\u7CFB " + p.relations : ""}</option>`).join("");
+      const personOptions = scanRes.persons.map((p) => `<option value="${esc21(p.name)}">${esc21(p.name)}${p.relations ? " \xB7 \u5173\u7CFB " + p.relations : ""}</option>`).join("");
       const sourceAutoMerges = lastSourceAuto.autoMerges;
       const savedRulesRows = aliases.merges.map((m) => `<div class="at-alias-rule-row">
             <div class="at-alias-rule-main">
-              <span><small class="at-alias-kind">${esc20(kindLabels[m.kind] || m.kind)}</small>${m.auto ? '<small class="at-alias-auto-badge">AI \u81EA\u52A8</small>' : ""} <b>${esc20(m.from)}</b> \u2192 <b>${esc20(m.to)}</b></span>
-              ${m.reason ? `<small class="at-alias-reason">${esc20(m.reason)}</small>` : ""}
+              <span><small class="at-alias-kind">${esc21(kindLabels[m.kind] || m.kind)}</small>${m.auto ? '<small class="at-alias-auto-badge">AI \u81EA\u52A8</small>' : ""} <b>${esc21(m.from)}</b> \u2192 <b>${esc21(m.to)}</b></span>
+              ${m.reason ? `<small class="at-alias-reason">${esc21(m.reason)}</small>` : ""}
             </div>
-            <button type="button" data-alias-act="undoMerge" data-kind="${esc20(m.kind)}" data-from="${esc20(m.from)}"${dis}>\u64A4\u9500\u62C6\u5206</button>
+            <button type="button" data-alias-act="undoMerge" data-kind="${esc21(m.kind)}" data-from="${esc21(m.from)}"${dis}>\u64A4\u9500\u62C6\u5206</button>
           </div>`);
       const sourceAutoRows = sourceAutoMerges.map((m) => `<div class="at-alias-rule-row">
             <div class="at-alias-rule-main">
-              <span><small class="at-alias-kind">${esc20(kindLabels[m.kind] || m.kind)}</small><small class="at-alias-source-badge">\u6E90\u5934\u81EA\u52A8</small> <b>${esc20(m.from)}</b> \u2192 <b>${esc20(m.to)}</b></span>
-              <small class="at-alias-reason">\u6E90\u5934\u63D0\u53D6\u516C\u5F00\u522B\u540D\uFF08\u552F\u4E00\u5F52\u5C5E\u3001\u65E0\u76F4\u63A5\u5173\u7CFB\u51B2\u7A81\uFF09${m.sourceQuote ? " \xB7 \u5F15\u6587\uFF1A" + esc20(m.sourceQuote.slice(0, 48)) : ""}</small>
+              <span><small class="at-alias-kind">${esc21(kindLabels[m.kind] || m.kind)}</small><small class="at-alias-source-badge">\u6E90\u5934\u81EA\u52A8</small> <b>${esc21(m.from)}</b> \u2192 <b>${esc21(m.to)}</b></span>
+              <small class="at-alias-reason">\u6E90\u5934\u63D0\u53D6\u516C\u5F00\u522B\u540D\uFF08\u552F\u4E00\u5F52\u5C5E\u3001\u65E0\u76F4\u63A5\u5173\u7CFB\u51B2\u7A81\uFF09${m.sourceQuote ? " \xB7 \u5F15\u6587\uFF1A" + esc21(m.sourceQuote.slice(0, 48)) : ""}</small>
             </div>
-            <button type="button" data-alias-act="dismissSourceAuto" data-kind="${esc20(m.kind)}" data-from="${esc20(m.from)}" data-to="${esc20(m.to)}"${dis}>\u62C6\u56DE\u5E76\u5FFD\u7565</button>
+            <button type="button" data-alias-act="dismissSourceAuto" data-kind="${esc21(m.kind)}" data-from="${esc21(m.from)}" data-to="${esc21(m.to)}"${dis}>\u62C6\u56DE\u5E76\u5FFD\u7565</button>
           </div>`);
       const totalEffectiveMerges = aliases.merges.length + sourceAutoMerges.length;
       const rulesHtml = totalEffectiveMerges ? [...savedRulesRows, ...sourceAutoRows].join("") : '<div class="at-alias-empty">\u5C1A\u672A\u6DFB\u52A0\u4EFB\u4F55\u5408\u5E76\u89C4\u5219\u3002</div>';
@@ -91199,13 +93278,13 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
       ];
       const idLinkRowsHtml = allIdLinks.length ? allIdLinks.map((l) => {
         const pk = idPairKey(l.a, l.b);
-        const modeTag = `<small class="at-idlink-badge at-idlink-mode-${l.mode}">${esc20(modeLabels[l.mode])}</small>`;
-        const secTag = `<small class="at-idlink-badge at-idlink-sec-${l.secrecy}">${esc20(secrecyLabels[l.secrecy])}</small>`;
+        const modeTag = `<small class="at-idlink-badge at-idlink-mode-${l.mode}">${esc21(modeLabels[l.mode])}</small>`;
+        const secTag = `<small class="at-idlink-badge at-idlink-sec-${l.secrecy}">${esc21(secrecyLabels[l.secrecy])}</small>`;
         const originTag = l.origin === "auto" ? '<small class="at-alias-auto-badge">AI \u81EA\u52A8</small>' : l.origin === "source" ? '<small class="at-alias-source-badge">\u6E90\u5934\u63D0\u53D6</small>' : '<small class="at-idlink-badge at-idlink-manual-badge">\u624B\u52A8</small>';
         if (editingLinkKey === pk) {
           const isPub = l.secrecy === "public";
-          return `<div class="at-idlink-row is-editing" data-pair-key="${esc20(pk)}">
-              <div class="at-idlink-edit-head"><span>${originTag}<b>${esc20(l.a)}</b> \u21C4 <b>${esc20(l.b)}</b></span></div>
+          return `<div class="at-idlink-row is-editing" data-pair-key="${esc21(pk)}">
+              <div class="at-idlink-edit-head"><span>${originTag}<b>${esc21(l.a)}</b> \u21C4 <b>${esc21(l.b)}</b></span></div>
               <div class="at-idlink-edit-grid">
                 <label><span>\u6A21\u5F0F</span><select class="at-idlink-edit-mode"${dis}>
                   <option value="same_body"${l.mode === "same_body" ? " selected" : ""}>\u8868\u91CC\u540C\u8EAB\uFF08\u540C\u8089\u8EAB\u5207\u6362\uFF09</option>
@@ -91216,25 +93295,25 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
                   <option value="restricted"${l.secrecy === "restricted" ? " selected" : ""}>\u9650\u77E5\uFF08\u6307\u5B9A\u77E5\u60C5\u4EBA\uFF09</option>
                   <option value="public"${l.secrecy === "public" ? " selected" : ""}>\u516C\u5F00\uFF08\u5468\u77E5\uFF09</option>
                 </select></label>
-                <label><span>\u77E5\u60C5\u4EBA\uFF08\u987F\u53F7\u5206\u9694\uFF09</span><input type="text" class="at-idlink-edit-knowers" list="at-alias-persons" value="${esc20((l.knowers || []).join("\u3001"))}" placeholder="${isPub ? "\u516C\u5F00\u65F6\u65E0\u9700\u586B\u5199\u77E5\u60C5\u4EBA" : "\u4F8B\u5982\uFF1A\u7532\u3001\u4E59\uFF08\u4EC5\u9650\u77E5/\u9690\u79D8\u53EF\u586B\uFF09"}"${isPub || aiRunning ? " disabled" : ""}></label>
-                <label><span>\u7B80\u77ED\u5907\u6CE8\uFF08\u2264100 \u5B57\uFF09</span><input type="text" class="at-idlink-edit-note" maxlength="100" value="${esc20(l.note || "")}" placeholder="\u53EF\u9009\u8BF4\u660E"${dis}></label>
+                <label><span>\u77E5\u60C5\u4EBA\uFF08\u987F\u53F7\u5206\u9694\uFF09</span><input type="text" class="at-idlink-edit-knowers" list="at-alias-persons" value="${esc21((l.knowers || []).join("\u3001"))}" placeholder="${isPub ? "\u516C\u5F00\u65F6\u65E0\u9700\u586B\u5199\u77E5\u60C5\u4EBA" : "\u4F8B\u5982\uFF1A\u7532\u3001\u4E59\uFF08\u4EC5\u9650\u77E5/\u9690\u79D8\u53EF\u586B\uFF09"}"${isPub || aiRunning ? " disabled" : ""}></label>
+                <label><span>\u7B80\u77ED\u5907\u6CE8\uFF08\u2264100 \u5B57\uFF09</span><input type="text" class="at-idlink-edit-note" maxlength="100" value="${esc21(l.note || "")}" placeholder="\u53EF\u9009\u8BF4\u660E"${dis}></label>
               </div>
               <div class="at-idlink-edit-actions">
-                <button type="button" class="ws-primary" data-alias-act="saveEditIdLink" data-a="${esc20(l.a)}" data-b="${esc20(l.b)}"${dis}>\u4FDD\u5B58\u4FEE\u6539</button>
+                <button type="button" class="ws-primary" data-alias-act="saveEditIdLink" data-a="${esc21(l.a)}" data-b="${esc21(l.b)}"${dis}>\u4FDD\u5B58\u4FEE\u6539</button>
                 <button type="button" data-alias-act="cancelEditIdLink"${dis}>\u53D6\u6D88</button>
               </div>
             </div>`;
         }
         const knowerSummary = l.secrecy === "public" ? "\u516C\u5F00\u5468\u77E5" : l.knowers?.length ? "\u77E5\u60C5\u4EBA\uFF1A" + l.knowers.join("\u3001") : "\u4EC5\u5F53\u4E8B\u4EBA\u77E5\u6653";
         const metaParts = [knowerSummary, l.note ? "\u5907\u6CE8\uFF1A" + l.note : ""].filter(Boolean).join(" \xB7 ");
-        const rmBtn = l.origin === "manual" ? `<button type="button" data-alias-act="deleteIdLink" data-a="${esc20(l.a)}" data-b="${esc20(l.b)}"${dis}>\u5220\u9664</button>` : `<button type="button" data-alias-act="rejectIdLink" data-origin="${esc20(l.origin)}" data-a="${esc20(l.a)}" data-b="${esc20(l.b)}"${dis}>\u62C6\u56DE\u5E76\u5FFD\u7565</button>`;
-        return `<div class="at-idlink-row" data-pair-key="${esc20(pk)}">
+        const rmBtn = l.origin === "manual" ? `<button type="button" data-alias-act="deleteIdLink" data-a="${esc21(l.a)}" data-b="${esc21(l.b)}"${dis}>\u5220\u9664</button>` : `<button type="button" data-alias-act="rejectIdLink" data-origin="${esc21(l.origin)}" data-a="${esc21(l.a)}" data-b="${esc21(l.b)}"${dis}>\u62C6\u56DE\u5E76\u5FFD\u7565</button>`;
+        return `<div class="at-idlink-row" data-pair-key="${esc21(pk)}">
             <div class="at-alias-rule-main">
-              <span class="at-idlink-pair">${modeTag}${secTag}${originTag}<b>${esc20(l.a)}</b> \u21C4 <b>${esc20(l.b)}</b></span>
-              <small class="at-alias-reason">${esc20(metaParts)}</small>
+              <span class="at-idlink-pair">${modeTag}${secTag}${originTag}<b>${esc21(l.a)}</b> \u21C4 <b>${esc21(l.b)}</b></span>
+              <small class="at-alias-reason">${esc21(metaParts)}</small>
             </div>
             <div class="at-idlink-row-btns">
-              <button type="button" data-alias-act="editIdLink" data-pair-key="${esc20(pk)}"${dis}>\u7F16\u8F91</button>
+              <button type="button" data-alias-act="editIdLink" data-pair-key="${esc21(pk)}"${dis}>\u7F16\u8F91</button>
               ${rmBtn}
             </div>
           </div>`;
@@ -91243,10 +93322,10 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
             <small class="at-alias-reason">\u5DF2\u5FFD\u7565\u7684\u8EAB\u4EFD\u8FDE\u7EBF\uFF08${rejectedIdLinks.length} \u7EC4 \xB7 AI \u4E0E\u6E90\u5934\u63D0\u53D6\u5C06\u81EA\u52A8\u8DF3\u8FC7\uFF09\uFF1A</small>
             ${rejectedIdLinks.map((r) => `<div class="at-alias-rule-row">
               <div class="at-alias-rule-main">
-                <span>${esc20(r.a)} \u21CE ${esc20(r.b)}</span>
-                ${r.reason ? `<small class="at-alias-reason">${esc20(r.reason)}</small>` : ""}
+                <span>${esc21(r.a)} \u21CE ${esc21(r.b)}</span>
+                ${r.reason ? `<small class="at-alias-reason">${esc21(r.reason)}</small>` : ""}
               </div>
-              <button type="button" data-alias-act="unrejectIdLink" data-a="${esc20(r.a)}" data-b="${esc20(r.b)}"${dis}>\u6062\u590D\u68C0\u6D4B</button>
+              <button type="button" data-alias-act="unrejectIdLink" data-a="${esc21(r.a)}" data-b="${esc21(r.b)}"${dis}>\u6062\u590D\u68C0\u6D4B</button>
             </div>`).join("")}
           </div>` : "";
       const idLinksPanelHtml = `
@@ -91283,10 +93362,10 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
       const dismissedHtml = aliases.dismissed.length ? `<details class="at-alias-dismissed"><summary>\u5DF2\u5FFD\u7565\u7684\u975E\u540C\u4EBA/\u4FDD\u5BC6\u8EAB\u4EFD\u914D\u5BF9\uFF08${aliases.dismissed.length} \u7EC4${autoDismissCount ? " \xB7 \u542B AI \u81EA\u52A8 " + autoDismissCount + " \u7EC4" : ""}\uFF09</summary>
             ${aliases.dismissed.map((d) => `<div class="at-alias-rule-row">
               <div class="at-alias-rule-main">
-                <span>${d.auto ? '<small class="at-alias-auto-badge">AI \u81EA\u52A8</small> ' : ""}${esc20(d.a)} \u2260 ${esc20(d.b)}</span>
-                ${d.reason ? `<small class="at-alias-reason">${esc20(d.reason)}</small>` : ""}
+                <span>${d.auto ? '<small class="at-alias-auto-badge">AI \u81EA\u52A8</small> ' : ""}${esc21(d.a)} \u2260 ${esc21(d.b)}</span>
+                ${d.reason ? `<small class="at-alias-reason">${esc21(d.reason)}</small>` : ""}
               </div>
-              <button type="button" data-alias-act="undismiss" data-kind="${esc20(d.kind)}" data-a="${esc20(d.a)}" data-b="${esc20(d.b)}"${dis}>\u6062\u590D\u68C0\u6D4B</button>
+              <button type="button" data-alias-act="undismiss" data-kind="${esc21(d.kind)}" data-a="${esc21(d.a)}" data-b="${esc21(d.b)}"${dis}>\u6062\u590D\u68C0\u6D4B</button>
             </div>`).join("")}
           </details>` : "";
       const canSaveNow = !supplement && (totalEffectiveMerges > 0 || totalEffectiveIdentityLinks > 0) && approvedUnits().length > 0;
@@ -91301,14 +93380,14 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
         <div class="at-alias-hero">
           <div class="at-alias-hero-text">
             <strong>AI \u4E00\u952E\u81EA\u52A8\u6574\u7406\u5168\u5361\u91CD\u540D\u4E0E\u4EE3\u53F7</strong>
-            <small>${esc20(heroModelText)}</small>
+            <small>${esc21(heroModelText)}</small>
           </div>
           <button type="button" class="ws-primary at-alias-ai-btn" data-alias-act="aiAuto"${dis}>${aiRunning ? "AI \u6574\u7406\u8FDB\u884C\u4E2D\u2026" : "AI \u4E00\u952E\u81EA\u52A8\u6574\u7406\u91CD\u540D"}</button>
         </div>
         ${confirmHtml}
         ${progressHtml}
         <div id="at-alias-feedback" class="at-alias-feedback${feedbackErr ? " ws-error" : ""}" role="status"${feedbackText ? "" : " hidden"}>
-          <span>${esc20(feedbackText)}</span>
+          <span>${esc21(feedbackText)}</span>
           ${aiJustFinished && canSaveNow && !feedbackErr ? '<button type="button" class="ws-primary at-alias-inline-cta" data-alias-act="gotoSave">\u89C4\u5219\u5DF2\u5C31\u7EEA \xB7 \u5173\u95ED\u5E76\u53BB\u4FDD\u5B58\u5165\u5E93</button>' : ""}
         </div>
         <div class="ws-audit at-alias-intro">
@@ -91333,7 +93412,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
         <section class="at-alias-section">
           <div class="at-alias-sec-head">
             <h4>\u5DF2\u751F\u6548\u7684\u5408\u5E76\u89C4\u5219\uFF08${totalEffectiveMerges} \u6761${autoMergeCount ? " \xB7 AI \u81EA\u52A8 " + autoMergeCount + " \u6761" : ""}${sourceAutoMerges.length ? " \xB7 \u6E90\u5934\u81EA\u52A8 " + sourceAutoMerges.length + " \u6761" : ""}\uFF09</h4>
-            ${hasAutoRules ? `<button type="button" class="at-alias-undo-auto" data-alias-act="undoAllAuto" title="\u4EC5\u64A4\u9500\u5E26\u300CAI \u81EA\u52A8\u300D\u6807\u8BB0\u7684\u5408\u5E76\u3001\u8EAB\u4EFD\u8FDE\u7EBF\u4E0E\u81EA\u52A8\u8DF3\u8FC7\uFF0C\u5B8C\u6574\u4FDD\u7559\u4F60\u624B\u52A8\u6DFB\u52A0\u7684\u89C4\u5219\u4E0E\u5FFD\u7565\u9879\u3002"${dis}>${esc20(undoAutoLabel)}</button>` : ""}
+            ${hasAutoRules ? `<button type="button" class="at-alias-undo-auto" data-alias-act="undoAllAuto" title="\u4EC5\u64A4\u9500\u5E26\u300CAI \u81EA\u52A8\u300D\u6807\u8BB0\u7684\u5408\u5E76\u3001\u8EAB\u4EFD\u8FDE\u7EBF\u4E0E\u81EA\u52A8\u8DF3\u8FC7\uFF0C\u5B8C\u6574\u4FDD\u7559\u4F60\u624B\u52A8\u6DFB\u52A0\u7684\u89C4\u5219\u4E0E\u5FFD\u7565\u9879\u3002"${dis}>${esc21(undoAutoLabel)}</button>` : ""}
           </div>
           <div class="at-alias-rules">${rulesHtml}</div>
           ${idLinksPanelHtml}
@@ -91719,7 +93798,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
         const slice = matchedIdx.slice(origPage * 50, origPage * 50 + 50);
         items3.innerHTML = slice.map((i) => {
           const { row: row2, quote: quote2, when: when2, issues: issues2 } = list3[i], id2 = row2.id;
-          return '<label><input type="checkbox" data-oid="' + esc20(id2) + '"' + (selectedIds.has(id2) ? " checked" : "") + (lockedIds.has(id2) ? " disabled" : "") + "><span><b>" + (row2.story ? storyLabels[row2.story.kind] + " \xB7 " : "") + esc20(when2) + " \xB7 " + esc20(row2.title) + "</b><small>" + esc20(row2.timeNote) + " \xB7 " + esc20(row2.source) + "</small>" + esc20(row2.summary) + "<small>\u539F\u6587 \xB7 " + esc20(quote2) + "</small>" + (issues2 ? "<strong>\u5F85\u6838\u5BF9 \xB7 " + esc20(issues2) + "</strong>" : "") + "</span></label>";
+          return '<label><input type="checkbox" data-oid="' + esc21(id2) + '"' + (selectedIds.has(id2) ? " checked" : "") + (lockedIds.has(id2) ? " disabled" : "") + "><span><b>" + (row2.story ? storyLabels[row2.story.kind] + " \xB7 " : "") + esc21(when2) + " \xB7 " + esc21(row2.title) + "</b><small>" + esc21(row2.timeNote) + " \xB7 " + esc21(row2.source) + "</small>" + esc21(row2.summary) + "<small>\u539F\u6587 \xB7 " + esc21(quote2) + "</small>" + (issues2 ? "<strong>\u5F85\u6838\u5BF9 \xB7 " + esc21(issues2) + "</strong>" : "") + "</span></label>";
         }).join("") || "<small>\u5F53\u524D\u7B5B\u9009\u4E0B\u6CA1\u6709\u5339\u914D\u7684\u539F\u4F5C\u4E8B\u4EF6\u3002</small>";
         syncCounter();
         pageInfo.textContent = origPage + 1 + " / " + pages + " \u9875 \xB7 " + matchedIdx.length + " \u6761";
@@ -92459,8 +94538,8 @@ async function runBatch(d, items3, signal, ask, progress) {
 }
 
 // src/hosts/sillytavern/world-studio.ts
-var esc21 = (v) => String(v ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
-var option5 = (id2, name4) => `<option value="${esc21(id2)}">${esc21(name4)}</option>`;
+var esc22 = (v) => String(v ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+var option5 = (id2, name4) => `<option value="${esc22(id2)}">${esc22(name4)}</option>`;
 var labels4 = { precedes: "\u5148\u4E8E", motivates: "\u4FC3\u6210", enables: "\u4F7F\u4E4B\u6210\u4E3A\u53EF\u80FD", related: "\u5173\u8054" };
 var state2 = { ready: "\u5F85\u5904\u7406", failed: "\u5931\u8D25", done: "\u5B8C\u6210" };
 var referenceLabels = [storyLabels.side, storyLabels.past, storyLabels.fiction, storyLabels.rule, storyLabels.unknown];
@@ -92576,7 +94655,7 @@ function openWorldStudio(host2, engine2, actions, initial) {
     find(".ws-layer h3").textContent = title3;
     find(".ws-message").textContent = message;
     choices3 = options2;
-    find(".ws-options").innerHTML = '<button data-action="back">\u8FD4\u56DE</button>' + options2.map(([name4], i) => `<button data-action="${i}" class="${i === options2.length - 1 ? "ws-primary" : ""}">${esc21(name4)}</button>`).join("");
+    find(".ws-options").innerHTML = '<button data-action="back">\u8FD4\u56DE</button>' + options2.map(([name4], i) => `<button data-action="${i}" class="${i === options2.length - 1 ? "ws-primary" : ""}">${esc22(name4)}</button>`).join("");
     layer.hidden = false;
     lock2();
     find("article").scrollTop = 0;
@@ -92689,8 +94768,8 @@ function openWorldStudio(host2, engine2, actions, initial) {
       page = Math.min(pages - 1, Math.max(0, page));
       command("review").hidden = true;
       find("#ws-stats").textContent = reading ? lines2.length + " \u6761\u53EA\u8BFB\u8D44\u6599 \xB7 \u5C55\u5F00\u67E5\u770B\uFF0C\u4E0D\u8BA1\u5165\u4E8B\u4EF6" : lines2.length + " \u6761\u539F\u6587\u7EBF\u7D22 \xB7 \u672A\u4F5C\u4E3A\u5DF2\u53D1\u751F\u4E8B\u4EF6 \xB7 \u70B9\u51FB\u8865\u5168";
-      list2.innerHTML = lines2.slice(page * 80, page * 80 + 80).map((s) => reading ? `<details class="ws-proof" style="overflow-wrap:anywhere;margin-bottom:10px"><summary>${esc21(s.title)}</summary><small>${esc21(s.locator)}</small><p>${esc21(s.notes)}</p></details>` : `<button class="ws-node" data-expand="${briefId(s)}">
-        <small>${esc21(s.locator)} <em>\u8865\u5168</em></small><strong>${esc21(s.title)}</strong><span>${esc21(s.notes)}</span></button>`).join("") + (pages > 1 ? `<div class="ws-row"><button data-do="prev" ${page ? "" : "disabled"}>\u4E0A\u4E00\u9875</button>${page + 1} / ${pages}<button data-do="next" ${page + 1 < pages ? "" : "disabled"}>\u4E0B\u4E00\u9875</button></div>` : "");
+      list2.innerHTML = lines2.slice(page * 80, page * 80 + 80).map((s) => reading ? `<details class="ws-proof" style="overflow-wrap:anywhere;margin-bottom:10px"><summary>${esc22(s.title)}</summary><small>${esc22(s.locator)}</small><p>${esc22(s.notes)}</p></details>` : `<button class="ws-node" data-expand="${briefId(s)}">
+        <small>${esc22(s.locator)} <em>\u8865\u5168</em></small><strong>${esc22(s.title)}</strong><span>${esc22(s.notes)}</span></button>`).join("") + (pages > 1 ? `<div class="ws-row"><button data-do="prev" ${page ? "" : "disabled"}>\u4E0A\u4E00\u9875</button>${page + 1} / ${pages}<button data-do="next" ${page + 1 < pages ? "" : "disabled"}>\u4E0B\u4E00\u9875</button></div>` : "");
       return;
     }
     const all = d.world.events, items3 = visible(), per = 80;
@@ -92701,8 +94780,8 @@ function openWorldStudio(host2, engine2, actions, initial) {
     list2.innerHTML = items3.length ? items3.slice(page * per, (page + 1) * per).map((e) => {
       const details = entities([...e.entity_ids, ...e.location_ids]);
       const label4 = !e.when.earliest && e.when.label !== "\u65F6\u95F4\u5F85\u5B9A" ? " \xB7 " + e.when.label : "";
-      return `<button class="ws-node" data-id="${esc21(e.id)}" aria-pressed="${!adding && e.id === selected}"><small>${esc21(sceneTime(e) + label4)} ${d.pending.includes(e.id) ? "<em>\u5F85\u6838\u5BF9</em>" : ""}</small>
-        <strong>${esc21(e.title)}</strong>${d.checks?.[e.id] ? '<span class="ws-clock" data-estimate="' + hasEstimate(d.checks[e.id]) + '">' + esc21(checkLabel(d.checks[e.id])) + "</span>" : ""}<span>${esc21(details || e.when.label)}</span></button>`;
+      return `<button class="ws-node" data-id="${esc22(e.id)}" aria-pressed="${!adding && e.id === selected}"><small>${esc22(sceneTime(e) + label4)} ${d.pending.includes(e.id) ? "<em>\u5F85\u6838\u5BF9</em>" : ""}</small>
+        <strong>${esc22(e.title)}</strong>${d.checks?.[e.id] ? '<span class="ws-clock" data-estimate="' + hasEstimate(d.checks[e.id]) + '">' + esc22(checkLabel(d.checks[e.id])) + "</span>" : ""}<span>${esc22(details || e.when.label)}</span></button>`;
     }).join("") + (items3.length > per ? `<div class="ws-row"><button data-do="prev" ${page ? "" : "disabled"}>\u4E0A\u4E00\u9875</button>${page + 1} / ${Math.ceil(items3.length / per)}<button data-do="next" ${(page + 1) * per < items3.length ? "" : "disabled"}>\u4E0B\u4E00\u9875</button></div>` : "") : `<div class="ws-empty">${symbol("graph")}<strong>${all.length ? "\u6CA1\u6709\u7B26\u5408\u6761\u4EF6\u7684\u4E8B\u4EF6" : "\u4ECE\u7B2C\u4E00\u4E2A\u4E8B\u4EF6\u5F00\u59CB"}</strong>
     <p>${all.length ? "\u6362\u4E2A\u641C\u7D22\u8BCD\u6216\u7B5B\u9009\u6761\u4EF6\u3002" : "\u5BFC\u5165\u4E66\u7A3F\u4EA4\u7ED9 AI \u6574\u7406\uFF0C\u6216\u4EB2\u624B\u5199\u4E0B\u4E00\u4E2A\u6545\u4E8B\u8282\u70B9\u3002"}</p>${!all.length ? '<button data-do="add" class="ws-primary">\u624B\u52A8\u521B\u5EFA\u4E8B\u4EF6</button>' : ""}</div>`;
   }
@@ -92721,7 +94800,7 @@ function openWorldStudio(host2, engine2, actions, initial) {
       <label>\u672C\u6B21\u8BF7\u6C42\u4E0A\u9650<select id="ws-count">${limits2.map((x) => option5(String(x), x + " \u6BB5" + (x > 8 ? " \xB7 \u8FDE\u7EED\u6574\u7406" : ""))).join("")}</select></label>
       <button class="ws-primary" data-do="extract" ${n ? "" : "disabled"}>${n ? "AI \u6574\u7406\u63A5\u4E0B\u6765\u7684 " + n + " \u6BB5" : "\u6CA1\u6709\u5F85\u5904\u7406\u6BB5\u843D"}</button>
       ${errors2.length ? `<button data-do="retry">\u91CD\u8BD5\u5931\u8D25\u6BB5 \xB7 ${Math.min(errors2.length, count2)}</button>` : ""}
-      <details><summary>\u67E5\u770B\u5404\u6BB5\u4E0E\u539F\u6587</summary><div class="ws-parts">${ps.map((p, i) => `<button data-part="${i}">${i + 1} \xB7 ${esc21(p.chapter)} \xB7 ${state2[p.status]} ${p.count != null ? p.count + " \u9879" : ""}</button>`).join("")}</div></details>`;
+      <details><summary>\u67E5\u770B\u5404\u6BB5\u4E0E\u539F\u6587</summary><div class="ws-parts">${ps.map((p, i) => `<button data-part="${i}">${i + 1} \xB7 ${esc22(p.chapter)} \xB7 ${state2[p.status]} ${p.count != null ? p.count + " \u9879" : ""}</button>`).join("")}</div></details>`;
     selectModelId(find("#ws-model"), model);
     field3("count").value = String(count2);
   }
@@ -92735,20 +94814,20 @@ function openWorldStudio(host2, engine2, actions, initial) {
     const s = e.summary, a = e.when.earliest, b = e.when.latest, exact = e.when.precision === "minute", whole = e.when.precision === "day";
     const proof = d.proof[e.id], src = d.world.sources.filter((x) => e.source_refs.includes(x.id));
     const marks2 = d.checks?.[e.id];
-    const input2 = (id2, title4, text2, kind = "text", placeholder2 = "") => `<label>${title4}<input id="ws-${id2}" type="${kind}" value="${esc21(text2)}" placeholder="${esc21(placeholder2)}"></label>`;
-    const area = (id2, title4, text2, rows = 2) => `<label>${title4}<textarea id="ws-${id2}" rows="${rows}">${esc21(text2)}</textarea></label>`;
+    const input2 = (id2, title4, text2, kind = "text", placeholder2 = "") => `<label>${title4}<input id="ws-${id2}" type="${kind}" value="${esc22(text2)}" placeholder="${esc22(placeholder2)}"></label>`;
+    const area = (id2, title4, text2, rows = 2) => `<label>${title4}<textarea id="ws-${id2}" rows="${rows}">${esc22(text2)}</textarea></label>`;
     const people = e.entity_ids.filter((id2) => d.world.entities.find((x) => x.id === id2)?.kind === "person");
     const other = d.world.events.filter((x) => x !== e);
     const links = d.world.edges.filter((x) => x.to === e.id || x.from === e.id);
     const title3 = (id2) => d.world.events.find((x) => x.id === id2)?.title || id2;
     editor.innerHTML = `<div class="ws-row"><h3>${adding ? "\u65B0\u4E8B\u4EF6" : "\u7F16\u8F91\u4E8B\u4EF6"}</h3>${adding ? "" : '<button class="ws-remove" data-do="delete">\u5220\u9664</button>'}</div>
       ${!adding ? `<details class="ws-proof" ${d.pending.includes(e.id) ? "open" : ""}><summary>${proof?.creative ? "\u521B\u4F5C\u63D0\u6848" : proof && proof.offset < 0 ? "\u5F15\u6587\u672A\u5339\u914D \xB7 \u9700\u6838\u5BF9" : "\u6765\u6E90\u4E0E\u4F9D\u636E"}</summary>
-        <small>${esc21(src.map((x) => x.title + " \xB7 " + x.locator).join(" / "))}</small>${proof?.editorial ? `<small>${esc21(proof.editorial)}</small>` : ""}${proof?.quote ? `<blockquote>${esc21(proof.quote)}</blockquote>` : ""}
+        <small>${esc22(src.map((x) => x.title + " \xB7 " + x.locator).join(" / "))}</small>${proof?.editorial ? `<small>${esc22(proof.editorial)}</small>` : ""}${proof?.quote ? `<blockquote>${esc22(proof.quote)}</blockquote>` : ""}
         ${proof ? '<button data-do="source">\u67E5\u770B\u7D20\u6750\u4E0A\u4E0B\u6587</button>' : ""}</details>` : ""}
       ${input2("event", "\u4E8B\u4EF6\u6807\u9898 *", e.title)}
       ${marks2 ? `<div class="ws-clock ws-audit" data-estimate="${hasEstimate(marks2)}">
-        <strong>${esc21(checkLabel(marks2))}</strong>
-        ${marks2.wording ? "<small>\u539F\u6587\u6458\u5F55\u3000" + esc21(marks2.wording) + "</small>" : ""}
+        <strong>${esc22(checkLabel(marks2))}</strong>
+        ${marks2.wording ? "<small>\u539F\u6587\u6458\u5F55\u3000" + esc22(marks2.wording) + "</small>" : ""}
         <small>\u6765\u6E90\u6807\u8BB0\u4EC5\u4F9B\u4F60\u548C\u65F6\u95F4\u68C0\u4FEE AI \u67E5\u770B\u3002\u5267\u60C5\u4F7F\u7528\u4E0B\u65B9\u7684\u5B9E\u9645\u65F6\u95F4\u3002</small>
         ${hasEstimate(marks2) ? '<button data-do="audit">AI \u68C0\u4FEE\u65F6\u95F4</button>' : ""}
       </div>` : ""}
@@ -92765,7 +94844,7 @@ function openWorldStudio(host2, engine2, actions, initial) {
       <label>\u77E5\u60C5\u8303\u56F4<select id="ws-visibility"><option value="secret">\u4FDD\u5BC6</option><option value="restricted">\u6307\u5B9A\u4EBA\u7269</option><option value="public">\u516C\u5F00</option></select></label></div>
       ${input2("know", "\u77E5\u60C5\u4EBA\u7269", entities(e.visibility.knower_ids))}
       <div class="ws-row ws-apply"><button data-do="cancel">\u53D6\u6D88</button><button class="ws-primary" data-do="apply">${adding ? "\u6DFB\u52A0\u5230\u65F6\u95F4\u7EBF" : d.pending.includes(e.id) ? "\u786E\u8BA4\u5E76\u5E94\u7528" : "\u5E94\u7528\u4FEE\u6539"}</button></div>
-      ${!adding && other.length ? `<h3>\u4E8B\u4EF6\u8054\u7CFB</h3>${links.map((l) => `<button class="ws-link" data-unlink="${esc21(l.id)}">${esc21(title3(l.from))} \u2192 ${labels4[l.relation]} \u2192 ${esc21(title3(l.to))}\u3000\xD7</button>`).join("")}
+      ${!adding && other.length ? `<h3>\u4E8B\u4EF6\u8054\u7CFB</h3>${links.map((l) => `<button class="ws-link" data-unlink="${esc22(l.id)}">${esc22(title3(l.from))} \u2192 ${labels4[l.relation]} \u2192 ${esc22(title3(l.to))}\u3000\xD7</button>`).join("")}
       <label>\u4ECE\u8FD9\u4E2A\u4E8B\u4EF6\u51FA\u53D1<select id="ws-from">${other.map((x) => option5(x.id, x.title)).join("")}</select></label>
       <label>\u4E0E\u5F53\u524D\u4E8B\u4EF6\u7684\u5173\u7CFB<select id="ws-rel">${Object.entries(labels4).map(([k, v]) => option5(k, v)).join("")}</select></label>
       ${input2("why", "\u8054\u7CFB\u8BF4\u660E", "")}<button data-do="link">\u6DFB\u52A0\u8054\u7CFB</button>` : ""}`;
@@ -93316,7 +95395,71 @@ var inspector = null;
 var graphPanel = null;
 var resumeStudio;
 var packPreview = null;
-var esc22 = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+var esc23 = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+var PACING_META = {
+  slow: {
+    zh: "\u7EC6\u817B\u6162\u955C",
+    en: "Slow beat",
+    descZh: "\u9010\u62CD\u7EC6\u5199\u52A8\u4F5C\u4E0E\u5BF9\u767D\uFF0C\u4FDD\u7559\u65E5\u5E38\u7EC6\u8282\u4E0E\u8282\u594F\u505C\u987F",
+    descEn: "Detailed beat-by-beat pacing with minimal skipping"
+  },
+  episodic: {
+    zh: "\u5267\u96C6\u8282\u594F",
+    en: "Episodic",
+    descZh: "\u81EA\u7136\u8D70\u5B8C\u65E0\u540E\u679C\u65E5\u5E38\uFF0C\u805A\u7126\u5173\u952E\u4E92\u52A8\u4E0E\u5267\u60C5\u8F6C\u6298\uFF08\u63A8\u8350\uFF09",
+    descEn: "Smooth routine inertia to the next hook or decision (recommended)"
+  },
+  chapter: {
+    zh: "\u7AE0\u8282\u63A8\u8FDB",
+    en: "Chapter",
+    descZh: "\u7D27\u51D1\u8854\u63A5\u591A\u5E55\u4E0E\u77ED\u8499\u592A\u5947\uFF0C\u66F4\u5FEB\u63A8\u8FDB\u9636\u6BB5\u76EE\u6807",
+    descEn: "Compact montage across uneventful spans toward key beats"
+  }
+};
+function formatDockDelta(deltaMin) {
+  const m = Math.max(1, Math.round(deltaMin));
+  const days = Math.floor(m / 1440);
+  const rem = m % 1440;
+  const hours = Math.floor(rem / 60);
+  const mins = rem % 60;
+  if (days >= 1) return hours > 0 ? `+${days}d ${hours}h` : `+${days}d`;
+  if (hours >= 1) return mins > 0 ? `+${hours}h ${mins}m` : `+${hours}h`;
+  return `+${mins}m`;
+}
+function currentPacing() {
+  return normalizePacing(E?.pacing?.() ?? getSettings?.()?.narrativePacing ?? DEFAULT_NARRATIVE_PACING);
+}
+function topicBlockCount() {
+  try {
+    return E?.integrationView?.(false)?.topicBlocks?.length ?? 0;
+  } catch {
+    return 0;
+  }
+}
+function openInspectorTab(tabId) {
+  if (inspector) {
+    inspector.toggle(true, tabId);
+  } else {
+    toggleInspector(true);
+  }
+  const tabBtn = document.querySelector(`#canon-inspector [data-tab="${tabId}"]`);
+  if (tabBtn) {
+    if (!tabBtn.classList.contains("ci-on")) tabBtn.click();
+    return;
+  }
+  const chooser = document.querySelector("#canon-inspector .ci-chooser");
+  if (chooser && chooser.value !== tabId) {
+    chooser.value = tabId;
+    chooser.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+}
+function pacingOptionsHtml(selected, isEn) {
+  return NARRATIVE_PACINGS.map((tier) => {
+    const meta = PACING_META[tier];
+    const label4 = isEn ? `${meta.en}${tier === "episodic" ? " (recommended)" : ""}` : `${meta.zh}${tier === "episodic" ? "\uFF08\u63A8\u8350\uFF09" : ""}`;
+    return `<option value="${tier}" ${selected === tier ? "selected" : ""}>${esc23(label4)}</option>`;
+  }).join("");
+}
 var confirmSeq = 0;
 function confirmDialog(message, title3 = "\u8BF7\u786E\u8BA4") {
   const fallback2 = () => Promise.resolve(typeof globalThis.confirm === "function" ? globalThis.confirm(message) : false);
@@ -93433,7 +95576,16 @@ function mountUi(engine2, host2, settings, lock2) {
       const saved = E.campaign();
       return saved ? readAssetReference(ctx(), saved) : void 0;
     },
-    { graph: (opts) => graphPanel?.openAt(opts), order: () => openOriginalOrder(E, (q) => graphPanel?.openAt({ mode: "pack", panel: "overview", query: q })) }
+    {
+      graph: (opts) => graphPanel?.openAt(opts),
+      order: () => openOriginalOrder(E, (q) => graphPanel?.openAt({ mode: "pack", panel: "overview", query: q })),
+      leap: () => openLeapDialog(),
+      onPacingChange: () => {
+        refreshUi();
+        const hub = document.querySelector("#ce-hub");
+        if (hub?.open) renderHubContent(hub);
+      }
+    }
   ) : void 0;
   inspector = createInspector({
     engine: () => E,
@@ -93616,14 +95768,7 @@ function workshopOpts() {
     }
   };
 }
-function showHub() {
-  const folded = document.getElementById("ce-atlas-resume");
-  if (folded) {
-    folded.click();
-    return;
-  }
-  const dialog = document.querySelector("#ce-hub");
-  if (dialog.open) return;
+function renderHubContent(dialog) {
   const camp = E.campaign(), monitor = camp && monitorCenter(H2);
   if (monitor) monitor.onOpenPrompts = () => openPrompts(H2, E, getSettings);
   const pi = camp?.enabled ? E.playerIdentityView?.() : null;
@@ -93633,9 +95778,22 @@ function showHub() {
   const orderDesc = camp?.originalOrder ? nextRank ? "\u4E0B\u4E00\u5E55 \u7B2C " + nextRank + " \u5E55 \xB7 \u542B\u5267\u900F" : "\u987A\u4F4D\u5DF2\u8D70\u5B8C \xB7 \u542B\u5267\u900F" : "\u6309\u65E5\u5386\u53C2\u8003 \xB7 \u542B\u5267\u900F";
   const monWarn = !!monitor?.needsAttention;
   const monRun = !!(monitor?.latest && !monitor.latest.ended);
-  const act = (key2, label4, action3 = key2, desc2 = "", extra = "") => `<button type="button" data-act="${action3}" ${extra}>${symbol(key2)}<span>${esc22(label4)}${desc2 ? "<small>" + esc22(desc2) + "</small>" : ""}</span></button>`;
+  const act = (key2, label4, action3 = key2, desc2 = "", extra = "") => `<button type="button" data-act="${action3}" ${extra}>${symbol(key2)}<span>${esc23(label4)}${desc2 ? "<small>" + esc23(desc2) + "</small>" : ""}</span></button>`;
   const mutedCount = (camp?.worldSettings?.overrides || []).filter((o) => o.kind === "lore" && o.action === "disable").length;
   const isEn = getLang() === "en";
+  const activePacing = currentPacing();
+  const blockedTopics = camp?.enabled ? topicBlockCount() : 0;
+  const pacingBar = camp?.enabled ? `<section class="ch-pacing" aria-label="${isEn ? "Narrative pacing" : "\u53D9\u4E8B\u8282\u594F"}">
+        <span class="ch-pacing-lbl">${isEn ? "Pacing" : "\u53D9\u4E8B\u8282\u594F"}</span>
+        <div class="ch-pacing-seg" role="group" aria-label="${isEn ? "Narrative pacing" : "\u53D9\u4E8B\u8282\u594F"}">
+          ${NARRATIVE_PACINGS.map((tier) => {
+    const meta = PACING_META[tier];
+    const on = activePacing === tier;
+    return `<button type="button" class="ch-pacing-btn${on ? " is-on" : ""}" data-pacing="${tier}" aria-pressed="${on}" title="${esc23(isEn ? meta.descEn : meta.descZh)}">${esc23(isEn ? meta.en : meta.zh)}</button>`;
+  }).join("")}
+        </div>
+      </section>` : "";
+  const topicHint = blockedTopics > 0 ? `<button type="button" class="ch-topic-hint" data-act="inspect-decisions"><span>${isEn ? `<b>${blockedTopics}</b> blocked topic${blockedTopics > 1 ? "s" : ""}` : `\u5DF2\u5C4F\u853D <b>${blockedTopics}</b> \u4E2A\u8BDD\u9898`}</span><span>${isEn ? "Manage \u203A" : "\u7BA1\u7406 \u203A"}</span></button>` : "";
   const setupButtons = `${act("graph", "\u89E3\u6790\u4E16\u754C\u4E66", "atlas", "\u914D\u7F6E \u2192 \u89E3\u6790 \u2192 \u5BA1\u6838 \u2192 \u5E94\u7528\u5165\u5E93")}
       ${!camp?.enabled ? act("recall", "\u7BA1\u7406\u4E16\u754C\u4E66\u6761\u76EE", "lore-manager", "\u5206\u7C7B\u67E5\u770B\u4E0E\u9759\u9ED8\u5C4F\u853D\uFF08\u4E0D\u6539\u539F\u4E66\uFF09") : ""}
       ${act("graph", "\u7F16\u8F91\u4E16\u754C\u7EBF\u8349\u7A3F", "studio", "\u5BFC\u5165\u3001\u6838\u5BF9\u6216\u5BFC\u51FA\u4E16\u754C\u7EBF\u8D44\u6599\u5305")}
@@ -93643,18 +95801,29 @@ function showHub() {
   const playButtons = camp ? `${act("graph", isEn ? t("wlTitle") : "\u67E5\u770B\u4E16\u754C\u7EBF\u4E0E\u56E0\u679C\u56FE", "graph", "\u65F6\u95F4\u8F74\u3001\u56E0\u679C\u56FE\u3001\u4EBA\u7269\u6863\u6848\u4E0E\u5173\u7CFB\u7F51")}
     ${camp.enabled ? act("inspect", "\u6267\u884C\u672C\u5C40\u4F53\u68C0", "checkup", "\u67E5\u6807\u7B7E\u3001SQL \u540C\u6B65\u4E0E\u4E66\u6E90\u51B2\u7A81") + act("recall", "\u7BA1\u7406\u4E16\u754C\u4E66\u5C4F\u853D", "lore-manager", mutedCount ? `\u5DF2\u672C\u5C40\u9759\u9ED8\u5C4F\u853D ${mutedCount} \u6761\uFF08\u4E0D\u6539\u539F\u4E66\uFF09` : "\u672C\u5C40\u9759\u9ED8\u5C4F\u853D\u5197\u4F59\u5267\u60C5\u4E0E\u51B2\u7A81") + act("clock", "\u8C03\u6574\u539F\u4F5C\u987A\u4F4D", "original-order", orderDesc) + act("inspect", "\u6838\u5BF9\u73A9\u5BB6\u8EAB\u4EFD", "player-identity", piMatches ? "\u6709 " + piMatches + " \u4F4D\u540C\u540D\u4EBA\u7269\u5F85\u6838\u5BF9" : camp.playerIdentity ? "\u5DF2\u5173\u8054 \xB7 \u67E5\u770B\u6216\u89E3\u9664\u7ED1\u5B9A" : "\u6838\u5BF9\u672C\u5C40\u4E0E\u5386\u53F2\u540C\u540D\u4EBA\u7269", piMatches ? 'data-attention="yes"' : "") : ""}
     ${monitor ? act("monitor", monWarn ? "\u6392\u67E5\u8FD0\u884C\u5F02\u5E38" : monRun ? "\u67E5\u770B\u8FD0\u884C\u76D1\u63A7 \xB7 \u8FD0\u884C\u4E2D" : "\u67E5\u770B\u8FD0\u884C\u76D1\u63A7", "monitor", monWarn ? "\u67E5\u770B\u62E6\u622A\u539F\u56E0\u4E0E\u4FEE\u590D\u5EFA\u8BAE" : "\u8BF7\u6C42\u8017\u65F6\u3001\u9636\u6BB5\u65E5\u5FD7\u4E0E\u8BCA\u65AD", monWarn ? 'data-attention="yes"' : "") + act("assets", "\u7BA1\u7406\u89D2\u8272\u8D44\u4EA7", "assets", "\u4F59\u989D\u3001\u968F\u8EAB\u7269\u54C1\u4E0E\u6536\u652F\u6D41\u6C34") + act("workshop", "\u6253\u5F00 AI \u5DE5\u4F5C\u53F0", "workshop", "\u8BA9 AI \u67E5\u5267\u60C5\u5E76\u63D0\u6848\u4FEE\u6539\u72B6\u6001") + act("recall", isEn ? recallLabel() : "\u914D\u7F6E\u8BB0\u5FC6\u53EC\u56DE", "recall", `${recallLabel()} \xB7 \u6D4B\u8BD5\u67E5\u5E93\u4E0E\u4E13\u9879\u53EC\u56DE`) : ""}
-    ${act("inspect", isEn ? t("inspect") : "\u68C0\u67E5\u672C\u5C40\u72B6\u6001", "inspect", "\u73A9\u5BB6\u6863\u6848\u3001\u4E8B\u5B9E\u3001\u654C\u5BF9\u4E0E\u8C03\u8BD5")}
-    ${!E.isBusy() && camp.enabled && (getLock()?.isOwner() ?? true) ? (E.pendingLeap() ? act("leap", isEn ? t("leapNext") : "\u7EE7\u7EED\u65F6\u95F4\u8DF3\u8DC3", "leap-next", "\u7EE7\u7EED\u4E0B\u4E00\u6BB5\u6545\u4E8B\u8DF3\u8DC3") : "") + act("leap", isEn ? t("leap") : "\u53D1\u8D77\u65F6\u95F4\u8DF3\u8DC3", "leap", "\u5FEB\u8FDB\u6545\u4E8B\u65F6\u95F4\u5E76\u603B\u7ED3\u7ECF\u8FC7") : ""}` : "";
+    ${act("inspect", isEn ? t("inspect") : "\u68C0\u67E5\u672C\u5C40\u72B6\u6001", "inspect", blockedTopics > 0 ? `\u73A9\u5BB6\u6863\u6848\u3001\u4E8B\u5B9E\u3001\u654C\u5BF9 \xB7 \u5DF2\u5C4F\u853D ${blockedTopics} \u4E2A\u8BDD\u9898` : "\u73A9\u5BB6\u6863\u6848\u3001\u4E8B\u5B9E\u3001\u654C\u5BF9\u4E0E\u8C03\u8BD5")}
+    ${!E.isBusy() && camp.enabled && (getLock()?.isOwner() ?? true) ? (E.pendingLeap() ? act("leap", isEn ? t("leapNext") : "\u7EE7\u7EED\u65F6\u95F4\u8DF3\u8DC3", "leap-next", "\u7EE7\u7EED\u4E0B\u4E00\u6BB5\u6545\u4E8B\u8DF3\u8DC3") : "") + act("leap", isEn ? t("leap") : "\u53D1\u8D77\u65F6\u95F4\u8DF3\u8DC3", "leap", isEn ? "Auto-dock next beat or pick time" : "\u4E00\u952E\u505C\u9760\u4E0B\u4E00\u4E8B\u4EF6\uFF0C\u6216\u624B\u52A8\u9009\u65F6\u523B") : ""}` : "";
   const prefsButtons = `${act("prompts", "\u7BA1\u7406\u63D0\u793A\u8BCD\u4E0E\u6807\u7B7E", "prompts", "\u53D9\u4E8B\u65B9\u6848\u4E0E\u9884\u8BBE\u6B63\u6587/\u72B6\u6001\u6807\u7B7E")}
     ${act("graph", "\u914D\u7F6E\u53D8\u91CF\u6865\u63A5", "bridge", "\u8BFB\u53D6\u539F\u5361\u72B6\u6001\u680F\u4E0E MVU \u53D8\u91CF")}
     ${monitor ? act("overview", "\u5C55\u5F00\u672C\u5C40\u901F\u89C8", "overview", "\u67E5\u770B\u65F6\u95F4\u3001\u5728\u573A\u4EBA\u7269\u4E0E\u968F\u8EAB\u80CC\u5305") + act("power", overview?.enabled ? "\u5173\u95ED\u60AC\u6D6E\u901F\u89C8\u7A97" : "\u5F00\u542F\u60AC\u6D6E\u901F\u89C8\u7A97", "overview-switch", overview?.enabled ? "\u5F53\u524D\u5DF2\u5E38\u9A7B\u663E\u793A\u5728\u5C4F\u5E55\u4FA7\u8FB9" : "\u6253\u5F00\u5E38\u9A7B\u4FA7\u8FB9\u60AC\u6D6E\u901F\u89C8") : ""}`;
   dialog.innerHTML = `<header><b>\u4E16\u754C\u7EC7\u673A</b><span>${camp?.enabled ? "\u5DF2\u542F\u7528 \xB7 \u672C\u5C40" : "\u672A\u542F\u7528"}</span><button type="button" data-act="close" aria-label="\u5173\u95ED">${symbol("close")}</button></header>
+    ${pacingBar}${topicHint}
     ${camp?.enabled ? `<div class="ch-main">${playButtons}</div><h4>\u4E16\u754C\u4E66\u4E0E\u8D44\u6599\u51C6\u5907</h4><div>${setupButtons}</div><h4>\u504F\u597D\u4E0E\u60AC\u6D6E\u5DE5\u5177</h4><div>${prefsButtons}</div>` : `<div class="ch-main">${setupButtons}</div>${camp ? `<h4>\u5F53\u524D\u672C\u5C40</h4><div>${playButtons}</div>` : ""}<h4>\u504F\u597D\u4E0E\u60AC\u6D6E\u5DE5\u5177</h4><div>${prefsButtons}</div>`}`;
   const toggle = dialog.querySelector("[data-act=overview-switch]");
   if (toggle) {
     toggle.setAttribute("role", "switch");
     toggle.setAttribute("aria-checked", String(!!overview?.enabled));
   }
+}
+function showHub() {
+  const folded = document.getElementById("ce-atlas-resume");
+  if (folded) {
+    folded.click();
+    return;
+  }
+  const dialog = document.querySelector("#ce-hub");
+  if (dialog.open) return;
+  renderHubContent(dialog);
   dialog.showModal();
 }
 function mountStatus() {
@@ -93673,6 +95842,20 @@ function mountStatus() {
   el.addEventListener("click", handle);
   hub.addEventListener("click", handle);
   function handle(ev) {
+    const pacingBtn = ev.target.closest("[data-pacing]");
+    if (pacingBtn && hub.contains(pacingBtn)) {
+      const tier = normalizePacing(pacingBtn.dataset.pacing);
+      if (E.campaign() && typeof E.setPacing === "function") {
+        pacingBtn.disabled = true;
+        void E.setPacing(tier).then(() => {
+          if (hub.open) renderHubContent(hub);
+          refreshUi();
+        }).catch((err) => reportError("pacing", err)).finally(() => {
+          pacingBtn.disabled = false;
+        });
+      }
+      return;
+    }
     const b = ev.target.closest("[data-act]");
     if (!b) return;
     const act = b.dataset.act;
@@ -93681,6 +95864,10 @@ function mountStatus() {
       return;
     }
     if (hub.open) hub.close();
+    if (act === "inspect-decisions") {
+      openInspectorTab("decisions");
+      return;
+    }
     if (act === "atlas") void openAtlas(H2, E, studio, void 0, void 0, (text2) => void updateOrRelink(text2)).catch((e) => reportError("atlas", e));
     if (act === "prompts") openPrompts(H2, E, getSettings);
     if (act === "studio") studio();
@@ -93745,14 +95932,44 @@ function openLeapDialog(prefill) {
   if (!camp || !st) return;
   const origin = camp.binding.originDate || null;
   const now = E.storyNow() ?? st.clock.lo;
+  const spoilers = !!camp.uiPreferences?.spoilers;
   const label4 = (tick2) => formatTick(tick2, origin).replace(/ \(D-?\d+\)$/, "");
+  const shortTick = (tick2) => {
+    const full = label4(tick2);
+    return Math.floor(tick2 / 1440) === Math.floor(now / 1440) ? full.split(" ").pop() || full : full;
+  };
+  const shortDockLabel = (s) => s.replace(/^下一个自然时段（(.+)）$/, "$1");
+  let dock = null;
+  try {
+    dock = E.nextDock?.(spoilers) ?? null;
+  } catch {
+    dock = null;
+  }
+  const dockHtml = dock ? `<div class="canon-dock-card">
+      <div class="canon-dock-head">
+        <strong class="canon-dock-title">\u23E9 \u63A8\u8FDB\u5230\u4E0B\u4E00\u4EF6\u6709\u4E8B\u53D1\u751F</strong>
+        <span class="canon-dock-badge">${esc23(dock.primary.label)}</span>
+        <span class="canon-dock-time">${esc23(formatTick(dock.primary.tick, origin))}</span>
+        <span class="canon-dock-delta">${esc23(formatDockDelta(dock.primary.deltaMin))}</span>
+      </div>
+      <div class="canon-dock-meta">${esc23(dock.primary.reason)}</div>
+      ${dock.currentActiveHint ? `<div class="canon-dock-hint">${esc23(dock.currentActiveHint)}</div>` : ""}
+      <div class="canon-dock-actions">
+        <button type="button" class="menu_button" data-dock-pick="${dock.primary.tick}">\u9009\u7528\u6B64\u65F6\u523B</button>
+        <button type="button" class="menu_button canon-dock-fill" data-dock-fill="${dock.primary.tick}">\u23E9 \u4E00\u952E\u586B\u5165\u56DE\u590D\u6846</button>
+      </div>
+      ${dock.alternatives.length ? `<div class="canon-dock-chips">${dock.alternatives.map(
+    (alt) => `<button type="button" class="canon-dock-chip" data-dock-tick="${alt.tick}" aria-pressed="false" title="${esc23(alt.reason)}">${esc23(shortDockLabel(alt.label))} \xB7 ${esc23(shortTick(alt.tick))} (${esc23(formatDockDelta(alt.deltaMin))})</button>`
+  ).join("")}</div>` : ""}
+    </div>` : "";
   const el = modal(`<h3>${t(prefill ? "leapNextTitle" : "leapTitle")}</h3>
-    <div>${t("leapNow")}: <b>${esc22(label4(now))}</b></div>
-    <label>${t("leapTo")} <input class="text_pole canon-leap-to" value="${esc22(label4(prefill?.final ?? now))}" placeholder="${esc22(t("leapToPh"))}"></label>
+    <div>${t("leapNow")}: <b>${esc23(label4(now))}</b></div>
+    ${dockHtml}
+    <label>${t("leapTo")} <input class="text_pole canon-leap-to" value="${esc23(label4(prefill?.final ?? now))}" placeholder="${esc23(t("leapToPh"))}"></label>
     <div class="canon-leap-check canon-hint"></div>
     <div class="canon-leap-chapters"></div>
-    <label>${t("leapDesc")} <textarea class="text_pole canon-leap-desc" rows="5" placeholder="${esc22(t("leapDescPh"))}">${esc22(prefill?.description || "")}</textarea></label>
-    <div class="canon-hint">${esc22(t("leapHint"))}</div>
+    <label>${t("leapDesc")} <textarea class="text_pole canon-leap-desc" rows="5" placeholder="${esc23(t("leapDescPh"))}">${esc23(prefill?.description || "")}</textarea></label>
+    <div class="canon-hint">${esc23(t("leapHint"))}</div>
     <div class="canon-row"><button class="menu_button canon-leap-ok" disabled>${t("leapInsert")}</button><button class="menu_button" data-close>${t("close")}</button></div>`);
   const to = el.querySelector(".canon-leap-to");
   const check3 = el.querySelector(".canon-leap-check");
@@ -93764,24 +95981,39 @@ function openLeapDialog(prefill) {
   const chEl = el.querySelector(".canon-leap-chapters");
   let chapters = [];
   const split = () => !!el.querySelector(".canon-leap-split")?.checked;
+  const syncDockChips = (tick2) => {
+    for (const chip5 of Array.from(el.querySelectorAll(".canon-dock-chip"))) {
+      const on = tick2 !== null && Number(chip5.dataset.dockTick) === tick2;
+      chip5.classList.toggle("is-selected", on);
+      chip5.setAttribute("aria-pressed", String(on));
+    }
+  };
   const update = () => {
     const tick2 = parseLeapTime(to.value, origin);
     const bad = tick2 === null ? t("leapBad") : tick2 <= now ? t("leapBack").replace("{now}", label4(now)) : "";
     check3.textContent = bad || `\u2192 ${formatTick(tick2, origin)} \xB7 ${t("leapSpan").replace("{span}", span(tick2 - now))}`;
     check3.classList.toggle("err", !!bad);
     ok.disabled = !!bad;
+    syncDockChips(bad ? null : tick2);
     const was = chapters.length > 1 ? split() : true;
     chapters = bad ? [] : E.leapPlan(tick2)?.chapters || [];
-    chEl.innerHTML = chapters.length > 1 ? `<label class="checkbox_label"><input type="checkbox" class="canon-leap-split" ${was ? "checked" : ""}> ${esc22(t("leapSplit").replace("{n}", String(chapters.length)))}</label>
-        <ol class="canon-list">${chapters.map((c) => `<li>\u2192 ${esc22(label4(c.to))}${c.after ? ` <small>\uFF08${esc22(t("leapAfter").replace("{x}", c.after))}\uFF09</small>` : ""}</li>`).join("")}</ol>` : "";
+    chEl.innerHTML = chapters.length > 1 ? `<label class="checkbox_label"><input type="checkbox" class="canon-leap-split" ${was ? "checked" : ""}> ${esc23(t("leapSplit").replace("{n}", String(chapters.length)))}</label>
+        <ol class="canon-list">${chapters.map((c) => `<li>\u2192 ${esc23(label4(c.to))}${c.after ? ` <small>\uFF08${esc23(t("leapAfter").replace("{x}", c.after))}\uFF09</small>` : ""}</li>`).join("")}</ol>` : "";
   };
-  to.addEventListener("input", update);
-  update();
-  ok.addEventListener("click", () => {
+  const applyDockTick = (tick2) => {
+    to.value = label4(tick2);
+    update();
+    try {
+      to.dispatchEvent(new Event("change", { bubbles: true }));
+    } catch {
+    }
+  };
+  const insertDirectiveAndClose = () => {
     const desc2 = el.querySelector(".canon-leap-desc").value.trim();
     const box = document.getElementById("send_textarea");
     const final = parseLeapTime(to.value, origin);
-    const head = chapters.length > 1 && split() && final !== null ? `{{time_leap:${label4(chapters[0].to)} \u2192 ${label4(final)}}}` : `{{time_leap:${to.value.trim()}}}`;
+    if (final === null || final <= now) return;
+    const head = chapters.length > 1 && split() ? `{{time_leap:${label4(chapters[0].to)} \u2192 ${label4(final)}}}` : `{{time_leap:${to.value.trim()}}}`;
     const text2 = `${head}${desc2 ? "\n" + desc2 : ""}`;
     if (box) {
       const old = box.value.replace(/\{\{\s*time_leap\s*[:：][^}]*\}\}\s*/i, "").trim();
@@ -93791,7 +96023,26 @@ ${old}` : text2;
       box.focus();
     }
     el.remove();
+  };
+  to.addEventListener("input", update);
+  update();
+  el.querySelector("[data-dock-pick]")?.addEventListener("click", (ev) => {
+    const tick2 = Number(ev.currentTarget.dataset.dockPick);
+    if (Number.isFinite(tick2)) applyDockTick(tick2);
   });
+  el.querySelector("[data-dock-fill]")?.addEventListener("click", (ev) => {
+    const tick2 = Number(ev.currentTarget.dataset.dockFill);
+    if (!Number.isFinite(tick2)) return;
+    applyDockTick(tick2);
+    insertDirectiveAndClose();
+  });
+  for (const chip5 of Array.from(el.querySelectorAll(".canon-dock-chip"))) {
+    chip5.addEventListener("click", () => {
+      const tick2 = Number(chip5.dataset.dockTick);
+      if (Number.isFinite(tick2)) applyDockTick(tick2);
+    });
+  }
+  ok.addEventListener("click", insertDirectiveAndClose);
 }
 function costPart(tk) {
   if (!tk.costUsd && !tk.diem) return "";
@@ -93839,46 +96090,46 @@ function renderStatus() {
     rp.outputTokens ? `${t("outTokens")} ${rp.outputTokens}${rp.reasoningTokens ? ` (${t("thinking")} ${rp.reasoningTokens})` : ""}${rp.maxTokens ? ` / ${t("limit")} ${rp.maxTokens}` : ""}` : "",
     rp.finish ? `finish_reason: ${rp.finish}` : ""
   ].filter(Boolean).join("\n") : "";
-  const replyPart = rp ? ` \xB7 <span class="canon-reply${rp.finish === "length" ? " cut" : ""}" title="${esc22(replyBits)}">${t("replyLen")} ${rp.chars}${t("charsUnit")}${rp.finish === "length" ? ` ${t("cutOff")}` : ""}</span>` : "";
+  const replyPart = rp ? ` \xB7 <span class="canon-reply${rp.finish === "length" ? " cut" : ""}" title="${esc23(replyBits)}">${t("replyLen")} ${rp.chars}${t("charsUnit")}${rp.finish === "length" ? ` ${t("cutOff")}` : ""}</span>` : "";
   const tk = tm?.tokens;
-  const tokenPart = tk && tk.calls && tk.input + tk.output > 0 ? ` \xB7 <span class="canon-tokens" title="${esc22([`${t("tokIn")} ${tk.input.toLocaleString()} \xB7 ${t("tokOut")} ${tk.output.toLocaleString()} \xB7 ${tk.calls} ${t("tokCalls")}`, ...tk.storyInput !== void 0 ? [`${t("tokStory")} ${((tk.storyInput || 0) + (tk.storyOutput || 0)).toLocaleString()} \xB7 ${t("tokAnalysis")} ${(tk.input + tk.output - (tk.storyInput || 0) - (tk.storyOutput || 0)).toLocaleString()}`] : [], ...tk.unreported ? [t("tokUnreported").replace("{n}", String(tk.unreported))] : [], ...costLines(tk), ...tk.backup?.length ? [t("backupUsed").replace("{n}", String(tk.backup.length)), ...tk.backup] : [], t("tokNote")].join("\n"))}">${t("tokUsed")} ${(tk.input + tk.output).toLocaleString()} Token${tk.unreported ? "+" : ""}${costPart(tk)}${tk.backup?.length ? ` \xB7 ${t("backupShort").replace("{n}", String(tk.backup.length))}` : ""}</span>` : "";
-  const memoPart = (tm?.memo ? ` \xB7 <span class="canon-memo" title="${esc22(t("memoNote"))}">${t("memoUsed").replace("{n}", String(tm.memo))}</span>` : "") + (tm?.memoStale?.length ? ` \xB7 <span class="canon-memo" title="${esc22(t("memoStaleNote"))}">${t("memoStale").replace("{steps}", tm.memoStale.map((s) => t("step_" + s)).join("\u3001"))}</span>` : "");
+  const tokenPart = tk && tk.calls && tk.input + tk.output > 0 ? ` \xB7 <span class="canon-tokens" title="${esc23([`${t("tokIn")} ${tk.input.toLocaleString()} \xB7 ${t("tokOut")} ${tk.output.toLocaleString()} \xB7 ${tk.calls} ${t("tokCalls")}`, ...tk.storyInput !== void 0 ? [`${t("tokStory")} ${((tk.storyInput || 0) + (tk.storyOutput || 0)).toLocaleString()} \xB7 ${t("tokAnalysis")} ${(tk.input + tk.output - (tk.storyInput || 0) - (tk.storyOutput || 0)).toLocaleString()}`] : [], ...tk.unreported ? [t("tokUnreported").replace("{n}", String(tk.unreported))] : [], ...costLines(tk), ...tk.backup?.length ? [t("backupUsed").replace("{n}", String(tk.backup.length)), ...tk.backup] : [], t("tokNote")].join("\n"))}">${t("tokUsed")} ${(tk.input + tk.output).toLocaleString()} Token${tk.unreported ? "+" : ""}${costPart(tk)}${tk.backup?.length ? ` \xB7 ${t("backupShort").replace("{n}", String(tk.backup.length))}` : ""}</span>` : "";
+  const memoPart = (tm?.memo ? ` \xB7 <span class="canon-memo" title="${esc23(t("memoNote"))}">${t("memoUsed").replace("{n}", String(tm.memo))}</span>` : "") + (tm?.memoStale?.length ? ` \xB7 <span class="canon-memo" title="${esc23(t("memoStaleNote"))}">${t("memoStale").replace("{steps}", tm.memoStale.map((s) => t("step_" + s)).join("\u3001"))}</span>` : "");
   const monitor = monitorCenter(H2);
   if (monitor) monitor.onOpenPrompts = () => openPrompts(H2, E, getSettings);
-  const timing2 = !busy && !conflict && tm && tm.steps.length ? `<span class="canon-timing" title="${esc22([...tm.steps.map((s) => `${t("step_" + s.step)}: ${dur(s.ms)}${s.count > 1 ? ` \xD7${s.count}` : ""}${s.retries ? ` (${t("resent")} ${s.retries})` : ""}`), ...E.settings.debug && tm.repairs?.length ? tm.repairs.flatMap((v, i) => ["", `${t("repairWhy").replace("{n}", String(i + 1))}:`, ...v.map((x) => `- ${x}`)]) : [], ...tm.rejects?.length ? ["", `${t("resentWhy")}:`, ...tm.rejects] : [], ...tm.fixes?.length ? ["", `${t("fixedWhy")}:`, ...tm.fixes] : []].join("\n"))}"><span class="canon-timing-title">${getLang() === "en" ? "By first start \xB7 repeated steps combined" : "\u6309\u9996\u6B21\u5F00\u59CB\u6392\u5E8F \xB7 \u540C\u4E00\u6B65\u9AA4\u5408\u5E76\u663E\u793A"}</span>${tm.steps.map((s, i) => `<span class="canon-time-row"><small>${String(i + 1).padStart(2, "0")}</small><span>${esc22(t("step_" + s.step))}${s.count > 1 ? " \xD7" + s.count : ""}${s.retries ? " \xB7 " + esc22(t("resent")) + " " + s.retries : ""}</span><b>${dur(s.ms)}</b></span>`).join("")}${replyPart}${tokenPart}${memoPart}${monitor ? `<div class="canon-timing-foot"><button type="button" class="canon-btn" data-act="monitor">${symbol("monitor")}<span>${monitor.needsAttention ? "\u67E5\u770B\u8FD0\u884C\u76D1\u63A7\uFF08\u6709\u5F02\u5E38\uFF09" : "\u67E5\u770B\u8FD0\u884C\u76D1\u63A7\u8BE6\u60C5"}</span></button></div>` : ""}</span>` : "";
+  const timing2 = !busy && !conflict && tm && tm.steps.length ? `<span class="canon-timing" title="${esc23([...tm.steps.map((s) => `${t("step_" + s.step)}: ${dur(s.ms)}${s.count > 1 ? ` \xD7${s.count}` : ""}${s.retries ? ` (${t("resent")} ${s.retries})` : ""}`), ...E.settings.debug && tm.repairs?.length ? tm.repairs.flatMap((v, i) => ["", `${t("repairWhy").replace("{n}", String(i + 1))}:`, ...v.map((x) => `- ${x}`)]) : [], ...tm.rejects?.length ? ["", `${t("resentWhy")}:`, ...tm.rejects] : [], ...tm.fixes?.length ? ["", `${t("fixedWhy")}:`, ...tm.fixes] : []].join("\n"))}"><span class="canon-timing-title">${getLang() === "en" ? "By first start \xB7 repeated steps combined" : "\u6309\u9996\u6B21\u5F00\u59CB\u6392\u5E8F \xB7 \u540C\u4E00\u6B65\u9AA4\u5408\u5E76\u663E\u793A"}</span>${tm.steps.map((s, i) => `<span class="canon-time-row"><small>${String(i + 1).padStart(2, "0")}</small><span>${esc23(t("step_" + s.step))}${s.count > 1 ? " \xD7" + s.count : ""}${s.retries ? " \xB7 " + esc23(t("resent")) + " " + s.retries : ""}</span><b>${dur(s.ms)}</b></span>`).join("")}${replyPart}${tokenPart}${memoPart}${monitor ? `<div class="canon-timing-foot"><button type="button" class="canon-btn" data-act="monitor">${symbol("monitor")}<span>${monitor.needsAttention ? "\u67E5\u770B\u8FD0\u884C\u76D1\u63A7\uFF08\u6709\u5F02\u5E38\uFF09" : "\u67E5\u770B\u8FD0\u884C\u76D1\u63A7\u8BE6\u60C5"}</span></button></div>` : ""}</span>` : "";
   el.dataset.phase = conflict ? "conflict" : phase;
   overview?.update(monitor);
-  const act = (key2, label4, extra = "", action3 = key2) => `<button type="button" class="canon-btn" data-act="${action3}" ${extra}>${symbol(key2)}<span>${esc22(label4)}</span></button>`;
+  const act = (key2, label4, extra = "", action3 = key2) => `<button type="button" class="canon-btn" data-act="${action3}" ${extra}>${symbol(key2)}<span>${esc23(label4)}</span></button>`;
   let quickPills = "";
   if (camp.enabled && !busy && !conflict && !err && E.current) {
     const now = E.storyNow() ?? E.current.replay.state.clock.lo;
     const clockText = formatTick(now, camp.binding.originDate).split(" ").slice(0, 2).join(" ");
-    quickPills += `<button type="button" class="canon-btn canon-quick-pill" data-act="graph" title="\u6253\u5F00\u4E16\u754C\u7EBF">${symbol("clock")}<span>${esc22(clockText)}</span></button>`;
+    quickPills += `<button type="button" class="canon-btn canon-quick-pill" data-act="graph" title="\u6253\u5F00\u4E16\u754C\u7EBF">${symbol("clock")}<span>${esc23(clockText)}</span></button>`;
     if (camp.originalOrder) {
       const prog = E.originalProgress();
       const nextIdx = prog && prog.at < camp.originalOrder.ids.length ? prog.at : -1;
       const nextRow = nextIdx >= 0 ? camp.originalLine?.find((r) => r.id === camp.originalOrder.ids[nextIdx]) : void 0;
       if (nextRow) {
         const shortTitle = [...nextRow.title].length > 11 ? [...nextRow.title].slice(0, 10).join("") + "\u2026" : nextRow.title;
-        quickPills += `<button type="button" class="canon-btn canon-quick-pill canon-next-pill" data-act="original-order" title="${esc22("\u4E0B\u4E00\u5E55\uFF1A\u7B2C " + (nextIdx + 1) + " \u5E55 " + nextRow.title)}"><span>${esc22("\u7B2C " + (nextIdx + 1) + " \u5E55 \xB7 " + shortTitle)}</span></button>`;
+        quickPills += `<button type="button" class="canon-btn canon-quick-pill canon-next-pill" data-act="original-order" title="${esc23("\u4E0B\u4E00\u5E55\uFF1A\u7B2C " + (nextIdx + 1) + " \u5E55 " + nextRow.title)}"><span>${esc23("\u7B2C " + (nextIdx + 1) + " \u5E55 \xB7 " + shortTitle)}</span></button>`;
       }
     }
   }
   const actions = `${busy && st.canCancel !== false ? act("close", t("cancel"), "", "cancel") : ""}
     ${!busy && (err || conflict) ? `<button class="canon-btn" data-act="retry">${t("retry")}</button>
-      <button class="canon-btn" data-act="diagnostic" title="${esc22(t("diagnostic"))}">${t("reportOpen")}</button>` : ""}
+      <button class="canon-btn" data-act="diagnostic" title="${esc23(t("diagnostic"))}">${t("reportOpen")}</button>` : ""}
     ${monitor ? `<button class="canon-btn" data-act="monitor-copy" style="display:${monitor.needsAttention ? "inline-flex" : "none"}">\u590D\u5236\u8BCA\u65AD</button>` : ""}`;
   const focus2 = el.contains(document.activeElement) ? document.activeElement.dataset.act : void 0;
   el.innerHTML = `${launch}<div class="canon-line">
-    <span class="canon-flag"><span class="canon-dot"></span><span class="canon-phase">${esc22(t("phase_" + (conflict ? "conflict" : phase)))}</span></span>
+    <span class="canon-flag"><span class="canon-dot"></span><span class="canon-phase">${esc23(t("phase_" + (conflict ? "conflict" : phase)))}</span></span>
     ${quickPills}
-    <span class="canon-msg" role="status" title="${esc22(msg)}"><span data-stage>${esc22(monitor?.liveLabel() || "")}</span><span>${esc22(msg)}</span></span>
+    <span class="canon-msg" role="status" title="${esc23(msg)}"><span data-stage>${esc23(monitor?.liveLabel() || "")}</span><span>${esc23(msg)}</span></span>
     ${!camp.enabled ? '<small class="ce-welcome"></small>' : ""}
     ${timing2 && tm ? `<details class="canon-stats" ${el.querySelector(".canon-stats[open]") ? "open" : ""}><summary title="${t("wlDuration")}">${t("lastTurn")} ${dur(tm.totalMs)}${rp?.finish === "length" ? " \xB7 " + t("cutOff") : ""}</summary>${timing2}</details>` : ""}
     ${actions}
       ${!busy && (err && camp.recoveryState.details || conflict && camp.recoveryState.reason || E.settings.debug && E.lastReport) ? `<button class="menu_button canon-btn" data-act="details">${t("details")}</button>` : ""}
       ${conflict ? `<button class="menu_button canon-btn" data-act="goto">${t("editIt")}</button><button class="menu_button canon-btn" data-act="branch">${t("branchRegen")}</button>` : ""}
-      ${E.copilot.phase !== "idle" || !busy && E.stuck() ? `<button class="menu_button canon-btn${E.copilot.phase === "pending" ? " canon-cp-wait" : ""}" data-act="copilot" title="${esc22(t("cpTip"))}">${t(E.copilot.phase === "pending" ? "cpPendingBtn" : "cpBtn")}</button>` : ""}
+      ${E.copilot.phase !== "idle" || !busy && E.stuck() ? `<button class="menu_button canon-btn${E.copilot.phase === "pending" ? " canon-cp-wait" : ""}" data-act="copilot" title="${esc23(t("cpTip"))}">${t(E.copilot.phase === "pending" ? "cpPendingBtn" : "cpBtn")}</button>` : ""}
     </div>
     ${monitor ? '<div class="canon-track" aria-label="\u672C\u8F6E\u751F\u6210\u9636\u6BB5">' + monitor.stages() + "</div>" : ""}
     `;
@@ -93918,11 +96169,11 @@ function renderSettings() {
   const out = [];
   if (H2.isGroup()) out.push(`<div class="canon-note warn">${t("groupUnsupported")}</div>`);
   const comp = detectCompetingLore();
-  if (comp.books.length) out.push(`<div class="canon-note warn">${t("competing")} ${comp.books.map(esc22).join(", ")} ${tip("competingHint")}</div>`);
+  if (comp.books.length) out.push(`<div class="canon-note warn">${t("competing")} ${comp.books.map(esc23).join(", ")} ${tip("competingHint")}</div>`);
   if (comp.gmRule) out.push(`<div class="canon-note warn">${t("gmConflictShort")} ${tip("gmConflict")}</div>`);
-  if (hd.version && !hd.ok) out.push(`<div class="canon-note warn">${t("unsupportedHorae")}: ${esc22(hd.missing.join(", "))}</div>`);
+  if (hd.version && !hd.ok) out.push(`<div class="canon-note warn">${t("unsupportedHorae")}: ${esc23(hd.missing.join(", "))}</div>`);
   const lib = listLibrary();
-  const libRows = (mode) => lib.map((e, i) => `<div class="canon-lib-row"><span class="canon-lib-name" title="${esc22(e.file)}"><b>${esc22(e.title)}</b> v${esc22(e.version)} \xB7 ${Math.round(e.size / 1024)} KB</span>
+  const libRows = (mode) => lib.map((e, i) => `<div class="canon-lib-row"><span class="canon-lib-name" title="${esc23(e.file)}"><b>${esc23(e.title)}</b> v${esc23(e.version)} \xB7 ${Math.round(e.size / 1024)} KB</span>
       <button class="menu_button canon-btn" data-act="lib-view" data-i="${i}" title="${t("libViewTip")}">${t("libView")}</button>
       ${mode === "update" ? `<button class="menu_button canon-btn" data-act="lib-update" data-i="${i}">${t("libUpdate")}</button>` : ""}
       ${mode === "enable" ? `<button class="menu_button canon-btn" data-act="lib-enable" data-i="${i}" ${profileOk ? "" : "disabled"}>${t("libEnable")}</button>` : ""}
@@ -93940,11 +96191,19 @@ function renderSettings() {
     chat.push(`<div class="canon-lib"><div class="canon-lib-head">${t("library")} ${tip("libraryTip")}</div>${lib.length ? libRows("enable") : `<div class="canon-hint">${t("libEmpty")}</div>`}</div>`);
     chat.push(`<div class="canon-btns"><button class="menu_button" data-act="enable" ${profileOk ? "" : "disabled"}>${t("enable")}</button></div>`);
   } else {
-    chat.push(`<div class="canon-pack"><b>${esc22(E.packInfo()?.title || "")}</b> <span>v${esc22(camp.packVersion)}</span>${camp.enabled ? "" : ` <span class="canon-tag">${t("phase_disabled")}</span>`}</div>`);
+    chat.push(`<div class="canon-pack"><b>${esc23(E.packInfo()?.title || "")}</b> <span>v${esc23(camp.packVersion)}</span>${camp.enabled ? "" : ` <span class="canon-tag">${t("phase_disabled")}</span>`}</div>`);
     if (!profileOk) chat.push(`<div class="canon-note warn">${t("needProfileTurns")}</div>`);
     if (E.packMissing()) chat.push(`<div class="canon-note err">${t("packMissing")}</div><div class="canon-btns"><button class="menu_button" data-act="update">${t("packRelink")}</button></div>`);
     else if (E.packOutdated()) chat.push(`<div class="canon-note err">${t("packOutdated")}</div><div class="canon-btns"><button class="menu_button" data-act="update">${t("updatePack")}</button></div>`);
-    const btn7 = (act, label4, tipKey, cls = "") => `<button class="menu_button ${cls}" data-act="${act}" title="${esc22(t(tipKey))}">${label4}</button>`;
+    const curPacing = currentPacing();
+    const isEn = getLang() === "en";
+    chat.push(field2(
+      isEn ? "Current chat narrative pacing" : "\u5F53\u524D\u5C40\u53D9\u4E8B\u8282\u594F",
+      "",
+      `<select class="text_pole" data-campaign-pacing aria-label="${isEn ? "Current chat narrative pacing" : "\u5F53\u524D\u5C40\u53D9\u4E8B\u8282\u594F"}">${pacingOptionsHtml(curPacing, isEn)}</select>`,
+      esc23(isEn ? PACING_META[curPacing].descEn : PACING_META[curPacing].descZh)
+    ));
+    const btn7 = (act, label4, tipKey, cls = "") => `<button class="menu_button ${cls}" data-act="${act}" title="${esc23(t(tipKey))}">${label4}</button>`;
     chat.push(`<div class="canon-btns">
       ${btn7("graph", t("wlTitle"), "graphCurrentNote")}${btn7("inspect", t("inspect"), "inspectTip")}</div>
       <div class="canon-btns">${btn7("retry", t("retry"), "retryTip")}${btn7("rebuild", t("rebuild"), "rebuildTip")}</div>
@@ -93955,12 +96214,19 @@ function renderSettings() {
   out.push(card2(t("secChat"), "secChatTip", chat.join("")));
   const category = (zh, en) => out.push('<div class="canon-category">' + (getLang() === "en" ? en : zh) + "</div>");
   category("\u8FDE\u63A5\u4E0E\u751F\u6210", "Connection & generation");
-  out.push(sectionCard("secModel", "", '<div class="canon-btns"><button class="menu_button canon-btn" type="button" data-act="prompts">\u63D0\u793A\u8BCD\u7BA1\u7406\u4E2D\u5FC3</button></div>' + profileField(s.taskProfileId || "") + check2("mindPlans", s.mindPlans !== false, t("mindPlans"), "mindPlansTip") + (s.mindPlans !== false ? mindField() : "") + field2(t("replyLength"), "replyLengthTip", `<input type="text" class="text_pole" data-set="replyLength" value="${esc22(String(s.replyLength || ""))}" placeholder="${esc22(t("replyLengthPlaceholder"))}">`, t("replyLengthShort")) + field2(t("oocKeyword"), "oocKeywordTip", `<input type="text" class="text_pole" data-set="oocKeyword" value="${esc22(String(s.oocKeyword ?? "OOC"))}" placeholder="OOC">`, t("oocKeywordShort")) + check2("recordPanelTies", s.recordPanelTies !== false, t("recordPanelTies"), "recordPanelTiesTip") + field2(t("affinityTags"), "affinityTagsTip", `<input type="text" class="text_pole" data-set="affinityTags" maxlength="320" value="${esc22(String(s.affinityTags ?? ""))}" placeholder="affinity">`, t("affinityTagsShort")) + check2("notifyDone", s.notifyDone !== false, t("notifyDone"), "notifyDoneTip") + (s.notifyDone !== false ? check2("notifySound", s.notifySound !== false, t("notifySound"), "notifySoundTip") + notifyNote() : "")));
+  const defPacing = normalizePacing(s.narrativePacing);
+  const settingsEn = getLang() === "en";
+  out.push(sectionCard("secModel", "", '<div class="canon-btns"><button class="menu_button canon-btn" type="button" data-act="prompts">\u63D0\u793A\u8BCD\u7BA1\u7406\u4E2D\u5FC3</button></div>' + profileField(s.taskProfileId || "") + field2(
+    settingsEn ? "Default narrative pacing (new chats)" : "\u65B0\u5C40\u9ED8\u8BA4\u53D9\u4E8B\u8282\u594F",
+    "",
+    `<select class="text_pole" data-set="narrativePacing" aria-label="${settingsEn ? "Default narrative pacing" : "\u65B0\u5C40\u9ED8\u8BA4\u53D9\u4E8B\u8282\u594F"}">${pacingOptionsHtml(defPacing, settingsEn)}</select>`,
+    esc23(settingsEn ? PACING_META[defPacing].descEn : PACING_META[defPacing].descZh)
+  ) + check2("mindPlans", s.mindPlans !== false, t("mindPlans"), "mindPlansTip") + (s.mindPlans !== false ? mindField() : "") + field2(t("replyLength"), "replyLengthTip", `<input type="text" class="text_pole" data-set="replyLength" value="${esc23(String(s.replyLength || ""))}" placeholder="${esc23(t("replyLengthPlaceholder"))}">`, t("replyLengthShort")) + field2(t("oocKeyword"), "oocKeywordTip", `<input type="text" class="text_pole" data-set="oocKeyword" value="${esc23(String(s.oocKeyword ?? "OOC"))}" placeholder="OOC">`, t("oocKeywordShort")) + check2("recordPanelTies", s.recordPanelTies !== false, t("recordPanelTies"), "recordPanelTiesTip") + field2(t("affinityTags"), "affinityTagsTip", `<input type="text" class="text_pole" data-set="affinityTags" maxlength="320" value="${esc23(String(s.affinityTags ?? ""))}" placeholder="affinity">`, t("affinityTagsShort")) + check2("notifyDone", s.notifyDone !== false, t("notifyDone"), "notifyDoneTip") + (s.notifyDone !== false ? check2("notifySound", s.notifySound !== false, t("notifySound"), "notifySoundTip") + notifyNote() : "")));
   out.push(sectionCard("cpTitle", "cpCardTip", copilotFields()));
   category("\u4EBA\u7269\u4E0E\u5267\u60C5", "Characters & story");
   out.push(sectionCard("secPersona", "", check2("ignorePersonaSections", !!s.ignorePersonaSections, t("ignorePersonaSections"), "ignorePersonaSectionsTip") + check2("quietDayJobs", s.quietDayJobs !== false, t("quietDayJobs"), "quietDayJobsTip") + check2("dangers", s.dangers !== false, t("hoDangers"), "hoDangersTip")));
   const pv = playerVoice(s.playerVoice);
-  out.push(`<details class="canon-card canon-voice"${s.voiceOpen ? " open" : ""}><summary class="canon-card-title">${t("secVoice")} ${tip("secVoiceTip")} <span class="canon-sub">${esc22(VOICE_KINDS.filter((k) => pv[k]).map((k) => t("voice_" + k)).join("\u3001") || t("voiceNone"))}</span></summary>` + VOICE_KINDS.map((k) => check2("voice:" + k, pv[k], t("voice_" + k), "voice_" + k + "Tip")).join("") + `<div class="canon-hint">${t("voiceHint")}</div>` + check2("secretsReadable", s.secretsReadable !== false, t("secretsReadable"), "secretsReadableTip") + `</details>`);
+  out.push(`<details class="canon-card canon-voice"${s.voiceOpen ? " open" : ""}><summary class="canon-card-title">${t("secVoice")} ${tip("secVoiceTip")} <span class="canon-sub">${esc23(VOICE_KINDS.filter((k) => pv[k]).map((k) => t("voice_" + k)).join("\u3001") || t("voiceNone"))}</span></summary>` + VOICE_KINDS.map((k) => check2("voice:" + k, pv[k], t("voice_" + k), "voice_" + k + "Tip")).join("") + `<div class="canon-hint">${t("voiceHint")}</div>` + check2("secretsReadable", s.secretsReadable !== false, t("secretsReadable"), "secretsReadableTip") + `</details>`);
   out.push(sectionCard("secEvents", "", check2("ignoreFirstMessage", !!s.ignoreFirstMessage, t("ignoreFirstMessage"), "ignoreFirstMessageTip") + check2("sceneGrouping", !!s.sceneGrouping, t("sceneGrouping"), "sceneGroupingTip") + check2("followTrackerTime", s.followTrackerTime !== false, t("followHoraeTime"), "followHoraeTimeTip")));
   const adv = [
     num2("maxRepairs", s.maxRepairs),
@@ -93995,7 +96261,7 @@ function renderSettings() {
   if (libOpen) body2.querySelector("details.canon-lib")?.setAttribute("open", "");
 }
 function tip(key2) {
-  return key2 ? `<span class="canon-info" tabindex="0" role="button" aria-label="${esc22(t(key2))}" data-tip="${esc22(t(key2))}"><i class="fa-solid fa-circle-info"></i></span>` : "";
+  return key2 ? `<span class="canon-info" tabindex="0" role="button" aria-label="${esc23(t(key2))}" data-tip="${esc23(t(key2))}"><i class="fa-solid fa-circle-info"></i></span>` : "";
 }
 function sectionCard(key2, tipKey, inner) {
   return `<details class="canon-card" data-section="${key2}"><summary class="canon-card-title">${t(key2)} ${tip(tipKey)}</summary>${inner}</details>`;
@@ -94009,10 +96275,10 @@ function field2(label4, tipKey, control, hint = "") {
 var CHROME_FLAG = "chrome://flags/#unsafely-treat-insecure-origin-as-secure";
 function notifyNote() {
   if (!systemNotificationsAvailable()) {
-    const row2 = (label4, value) => `<div class="canon-copyrow"><span>${esc22(label4)}</span><code>${esc22(value)}</code><button class="menu_button canon-btn" data-act="copyValue" data-value="${esc22(value)}">${t("copy")}</button></div>`;
-    return `<div class="canon-note">${esc22(t("notifyInsecure"))}${row2(t("notifyFlagPage"), CHROME_FLAG)}${row2(t("notifyFlagValue"), location.origin)}</div>`;
+    const row2 = (label4, value) => `<div class="canon-copyrow"><span>${esc23(label4)}</span><code>${esc23(value)}</code><button class="menu_button canon-btn" data-act="copyValue" data-value="${esc23(value)}">${t("copy")}</button></div>`;
+    return `<div class="canon-note">${esc23(t("notifyInsecure"))}${row2(t("notifyFlagPage"), CHROME_FLAG)}${row2(t("notifyFlagValue"), location.origin)}</div>`;
   }
-  if (Notification.permission === "denied") return `<div class="canon-note warn">${esc22(t("notifyBlocked"))}</div>`;
+  if (Notification.permission === "denied") return `<div class="canon-note warn">${esc23(t("notifyBlocked"))}</div>`;
   return "";
 }
 function check2(key2, on, label4, tipKey) {
@@ -94029,7 +96295,7 @@ function profileOptions(current) {
     profiles = [];
   }
   const missing = current && current !== CHAT_PROFILE && !profiles.some((p) => p.id === current);
-  const opts = [`<option value="" ${current ? "" : "selected"} disabled>${t("taskProfilePick")}</option>`].concat(profiles.map((p) => `<option value="${esc22(p.id)}" ${p.id === current ? "selected" : ""}>${esc22(p.name)}${p.model ? ` \xB7 ${esc22(p.model)}` : ""}</option>`)).concat(missing ? [`<option value="${esc22(current)}" selected>\u26A0 ${esc22(current)}</option>`] : []).concat([`<option value="${CHAT_PROFILE}" ${current === CHAT_PROFILE ? "selected" : ""}>${t("taskProfileSame")}</option>`]);
+  const opts = [`<option value="" ${current ? "" : "selected"} disabled>${t("taskProfilePick")}</option>`].concat(profiles.map((p) => `<option value="${esc23(p.id)}" ${p.id === current ? "selected" : ""}>${esc23(p.name)}${p.model ? ` \xB7 ${esc23(p.model)}` : ""}</option>`)).concat(missing ? [`<option value="${esc23(current)}" selected>\u26A0 ${esc23(current)}</option>`] : []).concat([`<option value="${CHAT_PROFILE}" ${current === CHAT_PROFILE ? "selected" : ""}>${t("taskProfileSame")}</option>`]);
   return { profiles, opts: opts.join("") };
 }
 function profileField(current) {
@@ -94039,7 +96305,7 @@ function profileField(current) {
   const profileUsed = current && current !== CHAT_PROFILE;
   return `<div class="canon-field canon-profile${current ? "" : " canon-required"}"><div class="canon-lbl">${t("taskProfile")} ${tip("taskProfileTip")}</div>
     <select class="text_pole" data-set="taskProfileId">${opts}</select>${hint}</div>
-    ${profileUsed ? field2(t("taskExtraBody"), "taskExtraBodyTip", `<textarea class="text_pole canon-extra" rows="1" data-set="taskExtraBody" placeholder="venice_parameters: {disable_thinking: true}">${esc22(extra)}</textarea>`, t("taskExtraBodyShort")) : ""}
+    ${profileUsed ? field2(t("taskExtraBody"), "taskExtraBodyTip", `<textarea class="text_pole canon-extra" rows="1" data-set="taskExtraBody" placeholder="venice_parameters: {disable_thinking: true}">${esc23(extra)}</textarea>`, t("taskExtraBodyShort")) : ""}
     ${current ? backupField(profiles, current) : ""}`;
 }
 function mindField() {
@@ -94051,15 +96317,15 @@ function mindField() {
     profiles = [];
   }
   const missing = cur && !profiles.some((p) => p.id === cur);
-  const opts = [`<option value="" ${cur ? "" : "selected"}>${t("mindProfileSame")}</option>`].concat(profiles.map((p) => `<option value="${esc22(p.id)}" ${p.id === cur ? "selected" : ""}>${esc22(p.name)}${p.model ? ` \xB7 ${esc22(p.model)}` : ""}</option>`)).concat(missing ? [`<option value="${esc22(cur)}" selected>\u26A0 ${esc22(cur)}</option>`] : []);
+  const opts = [`<option value="" ${cur ? "" : "selected"}>${t("mindProfileSame")}</option>`].concat(profiles.map((p) => `<option value="${esc23(p.id)}" ${p.id === cur ? "selected" : ""}>${esc23(p.name)}${p.model ? ` \xB7 ${esc23(p.model)}` : ""}</option>`)).concat(missing ? [`<option value="${esc23(cur)}" selected>\u26A0 ${esc23(cur)}</option>`] : []);
   return field2(t("mindProfile"), "mindProfileTip", `<select class="text_pole" data-set="mindProfileId">${opts.join("")}</select>`, t("mindProfileShort"));
 }
 function backupField(profiles, main) {
   const s = getSettings();
   const cur = String(s.taskBackupProfileId || "");
   const missing = cur && !profiles.some((p) => p.id === cur);
-  const opts = [`<option value="" ${cur ? "" : "selected"}>${t("taskBackupNone")}</option>`].concat(profiles.filter((p) => p.id !== main).map((p) => `<option value="${esc22(p.id)}" ${p.id === cur ? "selected" : ""}>${esc22(p.name)}${p.model ? ` \xB7 ${esc22(p.model)}` : ""}</option>`)).concat(missing ? [`<option value="${esc22(cur)}" selected>\u26A0 ${esc22(cur)}</option>`] : []);
-  return field2(t("taskBackup"), "taskBackupTip", `<select class="text_pole" data-set="taskBackupProfileId">${opts.join("")}</select>`, t("taskBackupShort")) + (cur ? field2(t("taskBackupExtraBody"), "taskExtraBodyTip", `<textarea class="text_pole canon-extra" rows="1" data-set="taskBackupExtraBody" placeholder="venice_parameters: {disable_thinking: true}">${esc22(String(s.taskBackupExtraBody || ""))}</textarea>`, t("taskExtraBodyShort")) : "");
+  const opts = [`<option value="" ${cur ? "" : "selected"}>${t("taskBackupNone")}</option>`].concat(profiles.filter((p) => p.id !== main).map((p) => `<option value="${esc23(p.id)}" ${p.id === cur ? "selected" : ""}>${esc23(p.name)}${p.model ? ` \xB7 ${esc23(p.model)}` : ""}</option>`)).concat(missing ? [`<option value="${esc23(cur)}" selected>\u26A0 ${esc23(cur)}</option>`] : []);
+  return field2(t("taskBackup"), "taskBackupTip", `<select class="text_pole" data-set="taskBackupProfileId">${opts.join("")}</select>`, t("taskBackupShort")) + (cur ? field2(t("taskBackupExtraBody"), "taskExtraBodyTip", `<textarea class="text_pole canon-extra" rows="1" data-set="taskBackupExtraBody" placeholder="venice_parameters: {disable_thinking: true}">${esc23(String(s.taskBackupExtraBody || ""))}</textarea>`, t("taskExtraBodyShort")) : "");
 }
 var tipEl = null;
 var tipFor = null;
@@ -94208,6 +96474,22 @@ async function onSettingsClick(ev) {
 }
 async function onSettingsChange(ev) {
   const tgt = ev.target;
+  if (tgt.dataset.campaignPacing !== void 0) {
+    if (!E.campaign() || typeof E.setPacing !== "function") return;
+    const next = normalizePacing(tgt.value);
+    tgt.disabled = true;
+    try {
+      await E.setPacing(next);
+    } catch (err) {
+      reportError("pacing", err);
+    } finally {
+      tgt.disabled = false;
+    }
+    const hub = document.querySelector("#ce-hub");
+    if (hub?.open) renderHubContent(hub);
+    refreshUi();
+    return;
+  }
   const key2 = tgt.dataset.set;
   if (!key2) return;
   const s = getSettings();
@@ -94219,7 +96501,7 @@ async function onSettingsChange(ev) {
     refreshUi();
     return;
   }
-  s[key2] = tgt.type === "checkbox" ? tgt.checked : tgt.tagName === "SELECT" || tgt.tagName === "TEXTAREA" || tgt.type === "text" ? tgt.value : Number(tgt.value);
+  s[key2] = key2 === "narrativePacing" ? normalizePacing(tgt.value) : tgt.type === "checkbox" ? tgt.checked : tgt.tagName === "SELECT" || tgt.tagName === "TEXTAREA" || tgt.type === "text" ? tgt.value : Number(tgt.value);
   if (key2 === "uiLang") setLang(tgt.value === "en" ? "en" : "zh");
   if (key2 === "notifyDone" && tgt.checked) primeNotifications();
   applyLocal(E, H2, s);
@@ -94276,7 +96558,7 @@ function openBindWizard(text2) {
   const existing = chatLen > 1;
   const horae = H2.sceneTracker?.status().scene;
   if (!p.ok || !p.summary) {
-    modal(`<h3>${t("wizardTitle")}</h3><div class="canon-note err">${t("validation")}: ${t("failed")}</div><ul class="canon-list">${p.errors.slice(0, 40).map((e) => `<li><code>${esc22(e.path)}</code> ${esc22(e.message)}</li>`).join("")}</ul><button class="menu_button" data-close>${t("close")}</button>`);
+    modal(`<h3>${t("wizardTitle")}</h3><div class="canon-note err">${t("validation")}: ${t("failed")}</div><ul class="canon-list">${p.errors.slice(0, 40).map((e) => `<li><code>${esc23(e.path)}</code> ${esc23(e.message)}</li>`).join("")}</ul><button class="menu_button" data-close>${t("close")}</button>`);
     return;
   }
   const S = p.summary;
@@ -94285,18 +96567,18 @@ function openBindWizard(text2) {
   const defTick = covStart <= 480 ? 480 : covStart;
   const startDefault = formatTick(defTick, origin0).replace(/ \(D-?\d+\)$/, "");
   const originDefault = origin0 ? `${origin0.y}-${String(origin0.m).padStart(2, "0")}-${String(origin0.d).padStart(2, "0")}` : "";
-  const evOptions = E.previewEvents(text2).map((e) => `<option value="${e.lo - 1}">${esc22(e.title)} (${esc22(formatTick(e.lo, origin0))})</option>`).join("");
+  const evOptions = E.previewEvents(text2).map((e) => `<option value="${e.lo - 1}">${esc23(e.title)} (${esc23(formatTick(e.lo, origin0))})</option>`).join("");
   const el = modal(`<h3>${t("wizardTitle")}</h3>
-    <div><b>${esc22(S.title)}</b> v${esc22(S.version)} <small>(${esc22(S.packId)}, ${esc22(S.hash.slice(0, 12))})</small></div>
-    <div>${t("validation")}: <b>${t("ok")}</b> \xB7 ${t("coverage")}: ${esc22(S.coverage)} \xB7 ${t("hardCount")}: ${S.hardCount}</div>
-    ${p.warnings.length ? `<details><summary>${t("warnings")} (${p.warnings.length})</summary><ul class="canon-list">${p.warnings.map((w) => `<li>${esc22(w.path)} ${esc22(w.message)}</li>`).join("")}</ul></details>` : ""}
-    ${horae && (horae.date || horae.time) ? `<div class="canon-note">${t("horaeDetected")}: ${esc22(horae.date || "")} ${esc22(horae.time || "")} ${esc22(horae.location || "")}</div>` : ""}
+    <div><b>${esc23(S.title)}</b> v${esc23(S.version)} <small>(${esc23(S.packId)}, ${esc23(S.hash.slice(0, 12))})</small></div>
+    <div>${t("validation")}: <b>${t("ok")}</b> \xB7 ${t("coverage")}: ${esc23(S.coverage)} \xB7 ${t("hardCount")}: ${S.hardCount}</div>
+    ${p.warnings.length ? `<details><summary>${t("warnings")} (${p.warnings.length})</summary><ul class="canon-list">${p.warnings.map((w) => `<li>${esc23(w.path)} ${esc23(w.message)}</li>`).join("")}</ul></details>` : ""}
+    ${horae && (horae.date || horae.time) ? `<div class="canon-note">${t("horaeDetected")}: ${esc23(horae.date || "")} ${esc23(horae.time || "")} ${esc23(horae.location || "")}</div>` : ""}
     ${existing ? `<div class="canon-note">${t("existingChat")}</div>` : ""}
-    <div class="canon-note warn">${esc22(intendedChat)} \xB7 ${chatLen} \u6761\u6D88\u606F\u3002\u786E\u8BA4\u540E\u4F1A\u5199\u5165\u672C\u5C40\u3002${existing ? "\u5982\u6709\u73A9\u5BB6\u4EBA\u8BBE\uFF0C\u5C06\u5148\u8BA9\u6A21\u578B\u8BFB\u53D6\u4EBA\u8BBE\uFF0C\u518D\u5206\u6790\u65E7\u6D88\u606F\uFF0C\u53EF\u80FD\u4EA7\u751F\u591A\u6B21\u6A21\u578B\u8D39\u7528\u3002" : ""}\u5F00\u5C40\u65F6\u95F4\u6309\u7B2C\u4E00\u6BB5\u5267\u60C5\u586B\u5199\u3002</div>
-    <label>${t("startTime")} <input class="text_pole canon-start" value="${esc22(startDefault)}" placeholder="${esc22(t("startPlaceholder"))}"></label>
+    <div class="canon-note warn">${esc23(intendedChat)} \xB7 ${chatLen} \u6761\u6D88\u606F\u3002\u786E\u8BA4\u540E\u4F1A\u5199\u5165\u672C\u5C40\u3002${existing ? "\u5982\u6709\u73A9\u5BB6\u4EBA\u8BBE\uFF0C\u5C06\u5148\u8BA9\u6A21\u578B\u8BFB\u53D6\u4EBA\u8BBE\uFF0C\u518D\u5206\u6790\u65E7\u6D88\u606F\uFF0C\u53EF\u80FD\u4EA7\u751F\u591A\u6B21\u6A21\u578B\u8D39\u7528\u3002" : ""}\u5F00\u5C40\u65F6\u95F4\u6309\u7B2C\u4E00\u6BB5\u5267\u60C5\u586B\u5199\u3002</div>
+    <label>${t("startTime")} <input class="text_pole canon-start" value="${esc23(startDefault)}" placeholder="${esc23(t("startPlaceholder"))}"></label>
     <label>${t("startBefore")} <select class="canon-start-ev"><option value="">\u2014</option>${evOptions}</select></label>
-    <label>${t("originDate")} <input class="text_pole canon-origin" placeholder="YYYY-MM-DD" value="${esc22(originDefault)}"></label>
-    ${S.originLabel ? `<div class="canon-note">${t("packOrigin")}: ${esc22(S.originLabel)}</div>` : ""}
+    <label>${t("originDate")} <input class="text_pole canon-origin" placeholder="YYYY-MM-DD" value="${esc23(originDefault)}"></label>
+    ${S.originLabel ? `<div class="canon-note">${t("packOrigin")}: ${esc23(S.originLabel)}</div>` : ""}
     <div class="canon-row"><button class="menu_button canon-confirm">${t("confirmBind")}</button><button class="menu_button" data-close>${t("close")}</button></div>
     <div class="canon-wizard-status"></div>`);
   el.id = "ce-binding";
@@ -94333,10 +96615,10 @@ function openBindWizard(text2) {
       const insp = E.inspector(false);
       const camp = E.campaign();
       el.querySelector(".canon-modal").innerHTML = `<h3>${t("bindingSummary")}</h3>
-        <div>${t("startTime")}: ${esc22(camp.binding.startLabel)} \xB7 ${esc22(E.packInfo()?.packId || "")}@${esc22(camp.packVersion)}</div>
+        <div>${t("startTime")}: ${esc23(camp.binding.startLabel)} \xB7 ${esc23(E.packInfo()?.packId || "")}@${esc23(camp.packVersion)}</div>
         <div>${t("examined")}: ${camp.manifest.length} / ${res.examined}</div>
-        <div>${t("deviations")}: ${insp?.deviations.length ? insp.deviations.map((d) => esc22(`${d.title}: ${d.disposition}`)).join("; ") : "\u2014"}</div>
-        <div>${t("unresolved")}: ${[...res.unresolved, camp.recoveryState.status !== "ok" ? camp.recoveryState.reason : ""].filter(Boolean).map(esc22).join("; ") || "\u2014"}</div>
+        <div>${t("deviations")}: ${insp?.deviations.length ? insp.deviations.map((d) => esc23(`${d.title}: ${d.disposition}`)).join("; ") : "\u2014"}</div>
+        <div>${t("unresolved")}: ${[...res.unresolved, camp.recoveryState.status !== "ok" ? camp.recoveryState.reason : ""].filter(Boolean).map(esc23).join("; ") || "\u2014"}</div>
         <div class="canon-row">${E.playerIdentityView()?.candidates.some((p2) => p2.matched) ? '<button class="menu_button canon-identify">\u6838\u5BF9\u4E0E\u73A9\u5BB6\u540C\u540D\u7684\u4EBA\u7269</button>' : ""}<button class="menu_button" data-close>${t("keep")}</button><button class="menu_button canon-follow">\u4FDD\u7559\u5E76\u7EE7\u7EED\u6559\u7A0B</button><button class="menu_button canon-undo">${t("undoBind")}</button></div>`;
       el.querySelector(".canon-identify")?.addEventListener("click", () => {
         if (E.campaign() === camp) openPlayerIdentity(E);
@@ -94354,7 +96636,7 @@ function openBindWizard(text2) {
     } catch (e) {
       const confirm = el.querySelector(".canon-confirm");
       if (confirm && !H2.getCampaign()) confirm.disabled = false;
-      status2.innerHTML = `<div class="canon-note err">${esc22(e.message)}</div>`;
+      status2.innerHTML = `<div class="canon-note err">${esc23(e.message)}</div>`;
     }
     refreshUi();
   });
@@ -94382,12 +96664,12 @@ async function updateOrRelink(text2) {
 function openUpdateWizard(text2) {
   const d = E.diffPack(text2);
   if (!d.ok) {
-    modal(`<div class="canon-note err">${d.errors.map((e) => esc22(e.message)).join("<br>")}</div><button class="menu_button" data-close>${t("close")}</button>`);
+    modal(`<div class="canon-note err">${d.errors.map((e) => esc23(e.message)).join("<br>")}</div><button class="menu_button" data-close>${t("close")}</button>`);
     return;
   }
   const el = modal(`<h3>${t("updatePack")}</h3><div class="canon-note">${t("updatePreview")}</div>
-    <div>changed: ${esc22(d.changed.join(", ") || "\u2014")}</div><div>deleted: ${esc22(d.deleted.join(", ") || "\u2014")}</div><div>added: ${esc22(d.added.join(", ") || "\u2014")}</div>
-    <div><b>HARD contract changes:</b> ${esc22(d.hardChanged.join(", ") || "\u2014")}</div>
+    <div>changed: ${esc23(d.changed.join(", ") || "\u2014")}</div><div>deleted: ${esc23(d.deleted.join(", ") || "\u2014")}</div><div>added: ${esc23(d.added.join(", ") || "\u2014")}</div>
+    <div><b>HARD contract changes:</b> ${esc23(d.hardChanged.join(", ") || "\u2014")}</div>
     <div class="canon-row"><button class="menu_button canon-exp">${t("exportBackup")}</button><button class="menu_button canon-apply" disabled>${t("applyUpdate")}</button><button class="menu_button" data-close>${t("close")}</button></div>`);
   el.querySelector(".canon-exp").addEventListener("click", () => {
     download2(`canon-backup-before-update-${Date.now()}.json`, E.exportBackup());
@@ -94575,28 +96857,28 @@ function renderCopilot() {
   if (sig === copilotSig) return;
   const wish = box.querySelector(".canon-wish")?.value ?? "";
   copilotSig = sig;
-  const li = (xs) => `<ul class="canon-cp-list">${xs.map((x) => `<li>${esc22(x)}</li>`).join("")}</ul>`;
+  const li = (xs) => `<ul class="canon-cp-list">${xs.map((x) => `<li>${esc23(x)}</li>`).join("")}</ul>`;
   const parts2 = [];
   if (st) parts2.push(`<div class="canon-cp-sec"><b>${t("cpProblem")}</b>${st.kind === "conflict" ? ` <span class="canon-hint">${t("conflictAt")} #${st.index}</span>` : ""}${li(st.reasons.slice(0, 4).map((x) => x.slice(0, 500)))}</div>`);
   if (v.phase === "working") {
-    parts2.push(`<div class="canon-cp-sec"><i class="fa-solid fa-spinner fa-spin"></i> ${esc22(v.message || "")}</div><div class="canon-cp-actions"><button class="menu_button canon-btn" data-c="stop">${t("cancel")}</button></div>`);
+    parts2.push(`<div class="canon-cp-sec"><i class="fa-solid fa-spinner fa-spin"></i> ${esc23(v.message || "")}</div><div class="canon-cp-actions"><button class="menu_button canon-btn" data-c="stop">${t("cancel")}</button></div>`);
   } else if (v.phase === "pending" && v.proposal) {
     const p = v.proposal;
     parts2.push(`<div class="canon-cp-sec canon-cp-ok"><b>${t("cpVerified")}</b> <span class="canon-hint">${t(p.kind === "turn" ? "cpVerifiedTurn" : "cpVerifiedCopy")}</span></div>`);
-    if (p.diagnosis) parts2.push(`<div class="canon-cp-sec"><b>${t("cpDiagnosis")}</b><div>${esc22(p.diagnosis)}</div></div>`);
-    if (p.lines.length) parts2.push(`<div class="canon-cp-sec"><b>${t("cpChanges")}</b>${li(p.lines.map((l) => `${l.name} \xB7 ${l.predicate}\uFF1A ${l.from} \u2192 ${l.to}${l.why ? `\uFF08${l.why}\uFF09` : ""}`))}${p.statement ? `<div class="canon-hint">${t("cpStatement")} ${esc22(p.statement)}</div>` : ""}</div>`);
+    if (p.diagnosis) parts2.push(`<div class="canon-cp-sec"><b>${t("cpDiagnosis")}</b><div>${esc23(p.diagnosis)}</div></div>`);
+    if (p.lines.length) parts2.push(`<div class="canon-cp-sec"><b>${t("cpChanges")}</b>${li(p.lines.map((l) => `${l.name} \xB7 ${l.predicate}\uFF1A ${l.from} \u2192 ${l.to}${l.why ? `\uFF08${l.why}\uFF09` : ""}`))}${p.statement ? `<div class="canon-hint">${t("cpStatement")} ${esc23(p.statement)}</div>` : ""}</div>`);
     if (p.accept) parts2.push(`<div class="canon-cp-sec"><b>${t(p.kind === "turn" ? "cpAcceptTurn" : "cpAcceptMsg").replace("{n}", String(p.messageIndex ?? ""))}</b>${p.waived.length ? `<div class="canon-hint">${t("cpWaived")}</div>${li(p.waived.map((x) => x.slice(0, 400)))}` : ""}</div>`);
     if (p.reply) parts2.push(`<div class="canon-cp-sec"><b>${t("cpReply")}</b><pre class="canon-report-text canon-cp-reply"></pre></div>`);
     parts2.push(`<div class="canon-hint">${t("cpWhole")}</div><div class="canon-cp-actions"><button class="menu_button canon-btn" data-c="approve">${t("cpApprove")}</button><button class="menu_button canon-btn" data-c="refuse">${t("cpRefuse")}</button></div>`);
   } else {
-    if (v.message) parts2.push(`<div class="canon-cp-sec${v.phase === "failed" ? " canon-cp-bad" : ""}">${esc22(v.message)}${v.refusals?.length ? `<div class="canon-hint">${t("cpRefusals")}</div>${li(v.refusals)}` : ""}</div>`);
+    if (v.message) parts2.push(`<div class="canon-cp-sec${v.phase === "failed" ? " canon-cp-bad" : ""}">${esc23(v.message)}${v.refusals?.length ? `<div class="canon-hint">${t("cpRefusals")}</div>${li(v.refusals)}` : ""}</div>`);
     if (st && !E.isBusy()) {
-      parts2.push(`<div class="canon-cp-sec"><b>${t("cpWish")}</b><textarea class="text_pole canon-wish" rows="3" placeholder="${esc22(t("cpWishPlaceholder"))}"></textarea>
+      parts2.push(`<div class="canon-cp-sec"><b>${t("cpWish")}</b><textarea class="text_pole canon-wish" rows="3" placeholder="${esc23(t("cpWishPlaceholder"))}"></textarea>
         <div class="canon-hint">${t("cpHow")}</div></div>
-        <div class="canon-cp-actions"><button class="menu_button canon-btn" data-c="wish">${t("cpAsk")}</button><button class="menu_button canon-btn" data-c="accept" title="${esc22(t("cpAcceptTip"))}">${t("cpAcceptOnly")}</button></div>`);
+        <div class="canon-cp-actions"><button class="menu_button canon-btn" data-c="wish">${t("cpAsk")}</button><button class="menu_button canon-btn" data-c="accept" title="${esc23(t("cpAcceptTip"))}">${t("cpAcceptOnly")}</button></div>`);
     } else if (!st) parts2.push(`<div class="canon-cp-sec canon-hint">${t("cpNotStuck")}</div>`);
   }
-  if (fixes.length) parts2.push(`<div class="canon-cp-sec"><b>${t("cpDone")}</b>${fixes.map((f) => `<div class="canon-cp-fix"><span>${esc22(f.statement || f.changes.join("; "))}<span class="canon-hint"> ${esc22(f.changes.join("; "))}</span></span><button class="menu_button canon-btn" data-c="undo" data-id="${esc22(f.id)}" ${v.phase === "working" || v.phase === "pending" || E.isBusy() ? "disabled" : ""}>${t("cpUndo")}</button></div>`).join("")}</div>`);
+  if (fixes.length) parts2.push(`<div class="canon-cp-sec"><b>${t("cpDone")}</b>${fixes.map((f) => `<div class="canon-cp-fix"><span>${esc23(f.statement || f.changes.join("; "))}<span class="canon-hint"> ${esc23(f.changes.join("; "))}</span></span><button class="menu_button canon-btn" data-c="undo" data-id="${esc23(f.id)}" ${v.phase === "working" || v.phase === "pending" || E.isBusy() ? "disabled" : ""}>${t("cpUndo")}</button></div>`).join("")}</div>`);
   box.innerHTML = `<div class="canon-report-card canon-cp"><div class="canon-report-head"><b>${t("cpTitle")}</b><span><button class="menu_button canon-btn" data-c="close">${t("close")}</button></span></div><div class="canon-cp-body">${parts2.join("")}</div></div>`;
   const ta = box.querySelector(".canon-wish");
   if (ta) ta.value = wish;
@@ -94634,8 +96916,8 @@ function copilotFields() {
     profiles = [];
   }
   const missing = cur && !profiles.some((p) => p.id === cur);
-  const opts = [`<option value="" ${cur ? "" : "selected"}>${t("mindProfileSame")}</option>`].concat(profiles.map((p) => `<option value="${esc22(p.id)}" ${p.id === cur ? "selected" : ""}>${esc22(p.name)}${p.model ? ` \xB7 ${esc22(p.model)}` : ""}</option>`)).concat(missing ? [`<option value="${esc22(cur)}" selected>\u26A0 ${esc22(cur)}</option>`] : []);
-  return field2(t("cpProfile"), "cpProfileTip", `<select class="text_pole" data-set="copilotProfileId">${opts.join("")}</select>`, t("mindProfileShort")) + field2(t("cpPrompt"), "cpPromptTip", `<textarea class="text_pole canon-cp-prompt" rows="5" data-set="copilotPrompt" placeholder="${esc22(getLang() === "en" ? COPILOT_GUIDE_EN : COPILOT_GUIDE_ZH)}">${esc22(String(s.copilotPrompt || ""))}</textarea>`, t("cpPromptShort")) + `<div class="canon-frow"><button class="menu_button canon-btn" data-act="copilot-open">${t("cpOpen")}</button></div>`;
+  const opts = [`<option value="" ${cur ? "" : "selected"}>${t("mindProfileSame")}</option>`].concat(profiles.map((p) => `<option value="${esc23(p.id)}" ${p.id === cur ? "selected" : ""}>${esc23(p.name)}${p.model ? ` \xB7 ${esc23(p.model)}` : ""}</option>`)).concat(missing ? [`<option value="${esc23(cur)}" selected>\u26A0 ${esc23(cur)}</option>`] : []);
+  return field2(t("cpProfile"), "cpProfileTip", `<select class="text_pole" data-set="copilotProfileId">${opts.join("")}</select>`, t("mindProfileShort")) + field2(t("cpPrompt"), "cpPromptTip", `<textarea class="text_pole canon-cp-prompt" rows="5" data-set="copilotPrompt" placeholder="${esc23(getLang() === "en" ? COPILOT_GUIDE_EN : COPILOT_GUIDE_ZH)}">${esc23(String(s.copilotPrompt || ""))}</textarea>`, t("cpPromptShort")) + `<div class="canon-frow"><button class="menu_button canon-btn" data-act="copilot-open">${t("cpOpen")}</button></div>`;
 }
 function conflictReport(rs) {
   const nl = String.fromCharCode(10);

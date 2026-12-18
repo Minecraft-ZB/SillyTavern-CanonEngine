@@ -50,15 +50,16 @@ describe('characters act like people', () => {
     expect(String(x.model.tasks('draft').at(-1)!.input.engineContext)).toMatch(/refused to answer: [^\n]*no deadline or later appointment/);
   });
 
-  it('PP3 a caricature is sent back once; a rewrite that keeps it stands', async () => {
+  it('PP3 a caricature is a non-blocking style warning (never triggers a rewrite)', async () => {
     const x = await setup();
+    x.engine.settings.debug = true;
     x.host.addUser('I greet her.');
-    x.model.draft('"本女王 is pleased," she says. [C1]', '"本女王 is still pleased." [C2]');
-    x.model.on('evaluate', (i) => /\[C[12]\]/.test(String(i.candidate)), { violations: [{ code: 'character_caricature', quote: '本女王', detail: 'calls herself by the nickname others use', blocking: true }] });
+    x.model.draft('"本女王 is pleased," she says. [C1]');
+    x.model.on('evaluate', (i) => String(i.candidate).includes('[C1]'), { violations: [{ code: 'character_caricature', quote: '本女王', detail: 'calls herself by the nickname others use', blocking: true }] });
     expect(await x.engine.runOperation('normal')).toBe(true);
     const t = x.engine.lastTrace!;
-    expect(t.attempts[0].violations.join(' ')).toMatch(/A character acts as a caricature of themselves/);
-    expect(t.attempts.length).toBe(2);
-    expect(t.attempts[1].violations).toEqual([]);
+    expect(t.attempts).toHaveLength(1);
+    expect(t.attempts[0].violations).toEqual([]);
+    expect((t.attempts[0].warnings || []).join(' ')).toMatch(/A character acts as a caricature of themselves/);
   });
 });

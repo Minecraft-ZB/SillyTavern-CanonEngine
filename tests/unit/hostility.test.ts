@@ -117,12 +117,23 @@ describe('主动敌对: the world comes for the player', () => {
     const h = Math.floor((t % 1440) / 60), d = Math.floor(t / 1440);
     expect(inHours({ hours: { from: '20:00', to: '04:00' } }, t)).toBe(true);
     await turn(x, 'I wait at the harbor until night.', [{ text: 'Night falls. [H6]', evaluate: { scene_end: at(d, h, 0) } }]);
+    // M17: omitting a random ambient danger warns without forcing a rewrite or consuming the once-a-day cooldown
+    (x.engine.settings as any).debug = true;
     await turn(x, 'I walk home along the harbor road.', [
-      { text: 'A quiet walk home. [H7a]', evaluate: { scene_end: at(d, h, 10) } },
+      { text: 'A quiet walk home. [H7a]', evaluate: { scene_end: at(d, h, 5) } },
+    ]);
+    expect(ctx(x)).toContain('DANGER HERE — REQUIRED');
+    expect(ctx(x)).toContain('Harbor muggers');
+    expect(x.host.chat.at(-1)!.text).toContain('[H7a]');
+    expect(x.engine.lastTrace!.attempts).toHaveLength(1);
+    expect(x.engine.lastTrace!.attempts[0].violations).toEqual([]);
+    expect(x.engine.lastTrace!.attempts[0].warnings!.join(' ')).toMatch(/The danger of this place and hour reaches the player character/);
+    expect(st(x).hostility.dangers).toHaveLength(0);
+    // when the reply does show the muggers, the code starts the fight (with the attacker only, not the onlooker) and consumes the daily cooldown
+    await turn(x, 'I keep walking along the harbor road.', [
       { text: 'Two muggers block the road and one reaches for your bag. [H7b]', evaluate: { scene_end: at(d, h, 10), new_entities: [{ ref: 'n1', name: 'Mugger', kind: 'person', description: 'a harbor mugger', quote: 'Two muggers' }, { ref: 'n2', name: 'Fisherman', kind: 'person', description: 'a fisherman watching', quote: 'Two muggers' }], attackers: ['n1'], present: ['n1', 'n2'] } },
     ]);
-    expect(x.model.tasks('draft').at(-2)!.input.engineContext).toContain('DANGER HERE — REQUIRED');
-    expect(x.model.tasks('draft').at(-2)!.input.engineContext).toContain('Harbor muggers');
+    expect(ctx(x)).toContain('DANGER HERE — REQUIRED');
     expect(x.host.chat.at(-1)!.text).toContain('[H7b]');
     expect(st(x).hostility.dangers).toHaveLength(1);
     // the review named the attacker but saw no fight yet: the code starts it, with the attacker only (not the onlooker)

@@ -28,7 +28,7 @@ import { loreOverrideMap, overlayPack, searchTerms, termsFor, textHash, worldBat
 import { effectTarget, effectToDelta } from '../domain/delta';
 import { WorldIndex } from '../domain/world-query';
 import { aspectReader } from '../domain/aspects';
-import { agoLabel, eventTimeText, formatTick, formatStoryTime, fromTick, occurrenceTime, parseDateLabel, toTick } from '../domain/time';
+import { agoLabel, eventTimeText, formatTick, formatStoryTime, fromTick, occurrenceTime, parseDateLabel, parseOriginLabel, toTick } from '../domain/time';
 import { EngineError, hashObject, newId, quoteInText, sceneRoot, sha256, uniq, deepClone } from '../domain/util';
 import type { WorldState } from '../domain/reducer';
 import { evalCondition, factAt, reduce as reduceRecords } from '../domain/reducer';
@@ -37,7 +37,7 @@ import { checkProposal, copilotSystem, correctionRecord, COPILOT_GUIDE_EN, COPIL
 import { callStructured, taskDefaults, taskMessages, type ChatMsg, type TaskName } from './model';
 import { TurnLog, turnLog, redactDiagnostic } from './diagnostics';
 import { askEnds, needsUntil, readUntil, withUntil, type EndAsk } from './ends';
-import { checkLeapPlan, leapBatches, leapChapters, mergeLeapPlans, leapEventInput, leapEvents, leapNotes, leapProblem, leapRecord, leapSection, leapText, parseLeap, LEAP_VOICE, type CheckedLeapPlan, type LeapPlanOut } from './leap';
+import { checkLeapPlan, leapBatches, leapChapters, mergeLeapPlans, leapEventInput, leapEvents, leapNotes, leapProblem, leapRecord, leapSection, leapText, parseLeap, suggestNextDock, LEAP_VOICE, type CheckedLeapPlan, type LeapPlanOut, type NextDockResult } from './leap';
 import { CONTINUE_INSTRUCTION, EVAL_ORDER_NOTE, EVAL_SIDE_NOTE, EVAL_FRAMES_NOTE, EVAL_GROUPS_NOTE, EVAL_CHANCE_NOTE, EVAL_LEAP_NOTE, EXTRACT_GROUPS_NOTE, HARD_LAST_RESORT_INSTRUCTION, PROMPTS, REPAIR_INSTRUCTION, replyLengthNote } from './prompts';
 import { baseKey, earliestChange, fingerprintPrefix, interpretationsFor, replay, sameBasis, scopeOf, stateHash, type ReplayResult } from './replay';
 import { buildPacket, DELIBERATION_TEXT, MIND_FIELDS, MIND_PLAN_MAX, mindsSection, retrieve, sceneFrameOf, type ClaimInput, type MindOut, type RefInput, type Retrieval } from './context';
@@ -52,9 +52,10 @@ import { DEFAULT_COMBAT, combatBeforeReply, combatReview, combatView, fightFromM
 import { assessImpact, diagnoseForced, impactCandidates, planScope, preconditionSignature, refreshPlan, runPlanning } from './planner';
 import type { ManualRecord, PackRef } from './types';
 import type { Banner, Binding, CampaignData, OriginalOrder, CoverageManifest, Fences, IntegrationCache, Interpretation, Opportunity, OpType, PlanRevision, PlayerProfile, ProfileRevision, RecordDraft, SourceEntry } from './types';
-import { answeredBy, contactDecision, playLinks, playedProfile, playerOrgs, nameIn, isIn, companionEvents, companionDue, companionSection, dueRequired, liveSuggestions, requiredSection, withRequired, foreknowKey, groupNames, recognitionGroups, presentGroups, recognitionSection, aboutUnderWay, underWayEvents, quietDay, jobLapsed, opportunityBy, buildProfile, applyPersonaAbilities, personaSettingMenu, type PersonaAbilitiesOut, candidateInput, checkOpportunities, decisionsSection, engagementRecord, engagementView, integrationCandidates, isBinding, scopeKey, integrationKey, personaHash, memberships, playerContext, samePersona, playerContextHash, presenceSection, profileAt, seedRecord, selectOpportunity, unanswered, worldReactionSection, type IntegrateOut, type ProfileOut } from './integration';
+import { answeredBy, contactDecision, playLinks, playedProfile, playerOrgs, nameIn, isIn, companionEvents, companionDue, companionSection, dueRequired, liveSuggestions, requiredSection, withRequired, foreknowKey, groupNames, recognitionGroups, presentGroups, recognitionSection, aboutUnderWay, underWayEvents, quietDay, jobLapsed, opportunityBy, buildProfile, applyPersonaAbilities, personaSettingMenu, type PersonaAbilitiesOut, candidateInput, checkOpportunities, decisionsSection, engagementRecord, engagementView, integrationCandidates, isBinding, resolveTopicKey, scopeKey, integrationKey, personaHash, memberships, playerContext, samePersona, playerContextHash, presenceSection, profileAt, seedRecord, selectOpportunity, unanswered, worldReactionSection, type BindingReason, type IntegrateOut, type ProfileOut, type TopicBlockView, type TopicStatus } from './integration';
 import { sharedDecisionRules } from './integration';
 import { DEFAULT_PLAYER_VOICE, playerVoice, voiceAllows, voiceInput, voiceTurnNote, type PlayerVoice } from './voice';
+import { DEFAULT_NARRATIVE_PACING, normalizePacing, pacingTurnNote, untimedAdvanceMax, voiceAllowsForPacing, type NarrativePacing } from './pacing';
 import { ENGINE_RELEASE, STORAGE_VERSION } from './types';
 import { oocNote, splitOoc } from './ooc';
 import { memoKey, PackMemo } from './memo';
@@ -171,6 +172,8 @@ export interface EngineSettings {
   orderLookahead?: number;
   /** Lookahead window for AI alignment candidates beyond the current frontier (0 = none). */
   alignmentLookahead?: number;
+  /** Default director narrative pacing tier for new chats ('slow' | 'episodic' | 'chapter'). */
+  narrativePacing: NarrativePacing;
 }
 
 /** Output budget for analysis of a text: structured output grows with the analyzed text (~3 tokens per CJK character). */
@@ -243,6 +246,7 @@ export const DEFAULT_SETTINGS: Required<EngineSettings> = {
   combatBudgetChars: 9000,
   orderLookahead: 2,
   alignmentLookahead: 2,
+  narrativePacing: DEFAULT_NARRATIVE_PACING,
 };
 
 /** Standard state predicates overlaid in memory for eventless/original-line packs without altering packHash. */
@@ -333,6 +337,23 @@ function mergeClosingBeats(reply: RecordDraft[], closing: RecordDraft[], committ
   }
 }
 
+/** Pure UTC month-length and next-month boundary anchor for cross-month LLM date accuracy. */
+function calendarAnchor(tick: number, origin: { y: number; m: number; d: number } | null): { month_days: number; next_month_start: string } | null {
+  if (!origin) return null;
+  const baseMs = Date.UTC(origin.y, origin.m - 1, origin.d);
+  if (!Number.isFinite(baseMs)) return null;
+  const day = Math.floor(tick / 1440);
+  const cur = new Date(baseMs + day * 86400000);
+  const y = cur.getUTCFullYear();
+  const m = cur.getUTCMonth();
+  const monthDays = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  const nextStartMs = Date.UTC(y, m + 1, 1);
+  const nextDay = Math.round((nextStartMs - baseMs) / 86400000);
+  const nextDt = new Date(nextStartMs);
+  const nextLabel = `${nextDt.getUTCFullYear()}-${String(nextDt.getUTCMonth() + 1).padStart(2, '0')}-01 (D${nextDay})`;
+  return { month_days: monthDays, next_month_start: nextLabel };
+}
+
 /** How the panel names where the player stands with an organization. */
 const ORG_STANDING_ZH = { member: '成员', joined_in_play: '成员（剧情中加入）', left_in_play: '已离开（剧情中）', not_joined_yet: '尚未加入', former: '前成员' } as const;
 const ORG_STANDING_EN = { member: 'member', joined_in_play: 'member (joined in play)', left_in_play: 'left (in play)', not_joined_yet: 'not joined yet', former: 'former member' } as const;
@@ -368,7 +389,7 @@ export class CanonEngine {
   private async flushMemo(): Promise<void> { await this.memoCache?.flush(); }
   /** Discovery result per (operation, text): re-reviewing the same draft against staged history reuses it. */
   private discCache = new Map<string, DiscoverOut>();
-  private gmRules(leap = false): string { return narrativePrompt(this.host.promptPolicy?.(),leap ? LEAP_VOICE : playerVoice(this.settings.playerVoice),leap); }
+  private gmRules(leap = false): string { return narrativePrompt(this.host.promptPolicy?.(), leap ? LEAP_VOICE : playerVoice(this.settings.playerVoice), leap, this.pacing()); }
   /** The player's message split into what the player character says and does, and its OOC directions. */
   private ooc(text: string | undefined) { return splitOoc(text || '', this.settings.oocKeyword); }
   /** GM context: the rules, the packet, and this turn's OOC directions as a hidden note. */
@@ -376,10 +397,25 @@ export class CanonEngine {
     const note = oocNote(this.ooc(userText).ooc);
     return this.gmRules(leap) + '\n\n' + packetText + (note ? '\n\n' + note : '');
   }
-  /** The note right after the player's message: what the GM writes for the player character, and the reply length. */
+  /** The note right after the player's message: what the GM writes for the player character, director pacing nudge, and reply length. */
   private lengthNote(leap = false): string {
     const len = String(this.settings.replyLength || '').trim();
-    return [leap ? '' : voiceTurnNote(playerVoice(this.settings.playerVoice)), len ? replyLengthNote(len) : ''].filter(Boolean).join('\n');
+    const voice = playerVoice(this.settings.playerVoice);
+    const pacing = this.pacing();
+    return [
+      leap ? '' : voiceTurnNote(voice),
+      leap ? '' : pacingTurnNote(pacing, voice),
+      len ? replyLengthNote(len, pacing) : '',
+    ].filter(Boolean).join('\n');
+  }
+  /** Active topic-level & legacy binding decisions + recently answered questions enforced by the gate. */
+  private bindingDecisionCount(state: WorldState, pack: LoadedPack, tick: number): number {
+    const eng = engagementView(state, pack, { sideLines: this.campaign()?.sideLines });
+    const boundIds = new Set<string>([
+      ...eng.bindingTopics(tick).map((t) => t.current?.recordId || t.topicKey),
+      ...eng.binding(tick).map((e) => e.recordId),
+    ]);
+    return boundIds.size + eng.answers(tick).length;
   }
   /** Entities whose lore the story model needs this turn: the scene, what the player and the last reply
    *  referred to, and the planner's actors. A bounded list, never the whole registry. */
@@ -1137,7 +1173,7 @@ export class CanonEngine {
     const persona = prof ? { name: prof.profile.personaName, description: prof.profile.personaText } : this.persona();
     const oocParts = this.ooc(entry.text).ooc;
     // a time leap that cannot be used sends the message back before any model call
-    const origin = this.campaign()?.binding.originDate || null;
+    const origin = this.campaign()?.binding.originDate || parseOriginLabel(pack.pack.calendar.origin_label) || null;
     const leap = parseLeap(entry.text, origin);
     const leapWhy = leap ? leapProblem(leap, tick, origin) : null;
     if (leapWhy) throw new EngineError('invalid_input', leapWhy);
@@ -1146,11 +1182,12 @@ export class CanonEngine {
     // (live: the reply's 「寸头混混」 was nobody the next message's 「那个寸头」 could be read as)
     const present = this.presentBefore(entry, index);
     const extractPrompt = groups.length ? `${analysisPrompt(this.host.promptPolicy?.(),'extract_user')}\n${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(),'extract_user');
+    const anchor = calendarAnchor(tick, origin);
     const extractInput = {
       message: entry.text,
       ...(oocParts.length ? { ooc_parts: oocParts } : {}),
       persona,
-      current_time: { label: formatTick(tick, origin), ...fromTick(tick) },
+      current_time: { label: formatTick(tick, origin), ...fromTick(tick), ...(anchor ? { calendar_anchor: anchor } : {}) },
       ...this.currentFrameInput(index, tick),
       registry: this.registry(index, entry.text, [...(prof ? [prof.profile.playerId] : []), ...peopleOfNow(index), ...present]),
       occurrences: this.occurrenceCatalogue(index, entry.text),
@@ -1245,7 +1282,7 @@ export class CanonEngine {
         declines.push(s.event_id);
         records.push({ recordId: newId('rec'), kind: 'participation_decline', storyTime: st, sourceRefs: src, factsSetOrUnset: [], eventOccurrenceIds: [], visibility: { mode: 'public', knower_ids: [] }, summary: `Player declined to take part in ${pack.events.get(s.event_id)!.title}`, evidenceKind: 'direct', declinedEventId: s.event_id });
       } else if (s.kind === 'engagement') {
-        const rec = engagementRecord(s, index, tick, src);
+        const rec = engagementRecord(s, index, tick, src, { sideLines: this.campaign()?.sideLines });
         if (rec) records.push(rec);
         else warnings.push(`engagement statement ignored (unknown scope ${s.scope_kind}:${s.scope_ref}): ${s.summary}`);
         intents.push({ quote: s.quote, summary: `[${s.stance || 'engagement'}] ${s.summary}` });
@@ -1324,7 +1361,12 @@ export class CanonEngine {
     // Deterministic agency check after a source edit: narrated player actions must still be
     // authorized by the (edited) user message; otherwise the retained reply is an editorial conflict.
     const sourceChanged = (reevalReasons || []).some((x) => /authorized|content changed|no longer in the selected transcript/.test(x));
-    const unauthorized = sourceChanged && !leapTo ? gate.playerActions.find((a) => !a.authorizedBy && !voiceAllows(playerVoice(this.settings.playerVoice), a.category)) : undefined;
+    const rawPlayerActs = review.evaluation.player_actions || [];
+    const lostAuth = (a: { quote: string }) => rawPlayerActs.some((r) => r.quote === a.quote && !!r.authorized_by_quote);
+    const inCombatRetained = Boolean(review.evaluation.fight?.starts);
+    const unauthorized = sourceChanged && !leapTo
+      ? gate.playerActions.find((a) => !a.authorizedBy && (lostAuth(a) || !voiceAllowsForPacing(playerVoice(this.settings.playerVoice), a.category, this.pacing(), inCombatRetained, a.quote)))
+      : undefined;
     if (unauthorized && !accept) gate.violations.unshift(`Narrated player action "${unauthorized.quote}" is not authorized by the edited user message, and no separate cause is described.`);
     const conflict = !accept && (review.evaluation.decision === 'conflict' || gate.violations.length > 0);
     const interp = this.interpretationFromGate(entry.messageId, entry.variantId, entry.contentHash, gate, review, rIndex, userEntry, r.state.clock.lo, 'retained_reeval', newId('cmt'));
@@ -1606,7 +1648,7 @@ export class CanonEngine {
     if (list.length) {
       const persona = prof ? { name: prof.profile.personaName, description: prof.profile.personaText } : this.persona();
       const parts = this.ooc(userEntry.text);
-      const eng = engagementView(index.state, pack);
+      const eng = engagementView(index.state, pack, { sideLines: this.campaign()?.sideLines });
       const focus = new Set([...index.scanEntities(parts.story).map((m) => m.id), ...(prof ? [prof.profile.playerId, ...playedProfile(index, prof.profile).relationships.filter((r) => !r.ended).map((r) => r.entityId), ...prof.profile.affiliations.map((a) => a.entityId)].filter(Boolean) as Id[] : [])]);
       // the events go to the planner in batches it can read in full (each with its summary), planned side by side;
       // what one batch's decisions do to a later event is worked out by the adjudication below (its preconditions)
@@ -1667,6 +1709,51 @@ export class CanonEngine {
     const ui = user ? interpretationsFor(c.interpretations, baseKey(user)).find((x) => x.role === 'user') : null;
     if (!ui?.leapFinal || ui.leapFinal <= st.clock.lo) return null;
     return { final: ui.leapFinal, description: leapText(user!.text) };
+  }
+
+  /** 0-cost deterministic auto-docking ("推进到下一件有事发生"): suggests the next meaningful time to leap to. */
+  nextDock(spoilers = false): NextDockResult | null {
+    const c = this.campaign();
+    if (!c || !this.current) return null;
+    const index = this.current.index;
+    const st = this.current.replay.state;
+    const now = this.storyNow() ?? st.clock.lo;
+    const prof = this.playerProfile();
+    const playerId = prof?.profile.playerId ?? index.playerId ?? null;
+    const applied = this.current.replay.applied;
+    const lastGm = [...applied].reverse().find((x) => x.interp.role === 'gm' && !x.interp.flashback)?.interp;
+    const present = (lastGm?.present || []).filter((id) => index.entityExists(id));
+    const order = c.originalOrder;
+    const prog = order && c.originalLine?.length
+      ? orderProgress(c.originalLine, order, applied, this.settings.orderLookahead ?? 2)
+      : undefined;
+    const doneOriginalIds = new Set<string>(prog?.done || []);
+    if (order && prog && prog.start > 0) for (let i = 0; i < prog.start; i++) doneOriginalIds.add(order.ids[i]);
+    const skippedOriginalIds = new Set<string>(prog?.skipped || []);
+    const sStates = c.sideLines?.length
+      ? sideLineStates(c.sideLines, applied, {
+        passedOriginalIds: doneOriginalIds,
+        doneOriginalIds,
+        restart: order?.restart,
+        evalCondition: (cond) => evalCondition(cond, st, index.pack, { tick: now }) === true,
+        isUnavailable: (who) => this.entityUnavailable(index, now, who),
+      })
+      : undefined;
+    return suggestNextDock({
+      index,
+      now,
+      spoilers,
+      playerId,
+      profile: prof?.profile ?? null,
+      present,
+      focusEvents: c.focusEvents || [],
+      avoidedScopes: c.avoidedScopes || [],
+      originalLine: c.originalLine,
+      doneOriginalIds,
+      skippedOriginalIds,
+      sideLines: c.sideLines,
+      sideLineStates: sStates,
+    });
   }
 
   /** The recognition groups the reviewer saw at the end of a reply (stored by name for the next turn). */
@@ -1743,7 +1830,7 @@ export class CanonEngine {
     const tick = index.state.clock.lo;
     const cpTick = Math.max(tick, a.expectedEnd ?? tick, a.leapTo ?? tick);
     const prof = this.campaign()?.integration ? this.profileFor(a.userEntry) : null;
-    const eng = engagementView(index.state, pack);
+    const eng = engagementView(index.state, pack, { sideLines: this.campaign()?.sideLines });
     const decisions = eng.lines(tick);
     const discoveryPrompt = analysisPrompt(this.host.promptPolicy?.(),'discover');
     const discKey = `${sha256(discoveryPrompt)}|${a.operationId}|${sha256(a.text + '\n' + (a.userEntry?.text || ''))}`;
@@ -1818,13 +1905,17 @@ export class CanonEngine {
       a.leapTo ? EVAL_LEAP_NOTE : '',
     ].filter(Boolean).join('\n');
     const jumpTo = a.jumpTo ?? this.jumpOf(a.userEntry, tick);
-    const origin = this.campaign()?.binding.originDate || null;
+    const origin = this.campaign()?.binding.originDate || parseOriginLabel(pack.pack.calendar.origin_label) || null;
+    const anchor = calendarAnchor(tick, origin);
+    const cardFloor = a.mode !== 'retained' && this.opActive?.op === 'normal' && !this.inOtherFrame() ? this.advancingDate(tick) : null;
     const evalInput = {
       mode: a.mode,
       candidate: a.text,
       player_action_scope: a.userEntry ? this.ooc(a.userEntry.text).story : '',
       ...(a.userEntry && this.ooc(a.userEntry.text).ooc.length ? { player_ooc_instructions: this.ooc(a.userEntry.text).ooc } : {}),
-      current_time: { label: formatTick(tick, origin), ...fromTick(tick) },
+      current_time: { label: formatTick(tick, origin), ...fromTick(tick), ...(anchor ? { calendar_anchor: anchor } : {}) },
+      ...(cardFloor !== null ? { card_time: formatTick(cardFloor, origin) } : {}),
+      ...(anchor ? { calendar_anchor: anchor } : {}),
       ...(a.mode !== 'retained' ? this.horaeTimeHint() : {}),
       ...(jumpTo !== null ? { player_time_jump: { to: formatTick(jumpTo, origin), ...fromTick(jumpTo) } } : {}),
       retrieved_context: packet.text,
@@ -1856,6 +1947,7 @@ export class CanonEngine {
       canon_events_now: this.canonNow(index, tick, jumpTo),
       ...this.framesInput(index, tick, a.text + ' ' + (a.userEntry?.text || ''), [...retrieval.canonEvents, ...this.canonNow(index, tick).map((c) => c.id)]),
       player_voice: a.leapTo ? { gm_may_write: Object.keys(LEAP_VOICE), player_only: [] } : voiceInput(playerVoice(this.settings.playerVoice)),
+      director_pacing: this.pacing(),
       ...(a.leapTo ? { time_leap: { from: formatTick(tick), to: formatTick(a.leapTo) } } : {}),
       ...(this.settings.sceneGrouping ? { scene_grouping: this.sceneBoxes(index) } : {}),
       ...(groups.length ? { recognition_groups: groups.map((g, i) => ({ id: `g${i + 1}`, who: g.who, level: g.level, knows: g.about })) } : {}),
@@ -1880,10 +1972,12 @@ export class CanonEngine {
     // only spoken of); code checks each against the text and bounds the estimate by the checked ones (scenetime.ts).
     // Horae tracks story time every turn: its time at the end of the previous reply is where this reply starts at the
     // earliest; a time leap starts at its target (the player's, not an estimate).
-    const told = checkTimeEvidence(evaluation.time_evidence, a.text, this.ooc(a.userEntry?.text).story, tick);
+    const told = checkTimeEvidence(evaluation.time_evidence, a.text, this.ooc(a.userEntry?.text).story, tick, origin);
     const settled = settleSceneEnd({
       estimate: toStoryTime(evaluation.scene_end), items: told.items, clockTick: tick, flashback: !!evaluation.flashback, leap: !!a.leapTo,
-      floor: a.leapTo ?? (a.mode !== 'retained' ? this.horaeTick(tick) : null),
+      floor: a.leapTo ?? cardFloor ?? (a.mode !== 'retained' ? this.horaeTick(tick) : null),
+      untimedMax: untimedAdvanceMax(this.pacing()),
+      jumpTo: a.jumpTo ?? null,
     });
     const actual=a.retainedFloor!=null&&!a.leapTo&&!evaluation.flashback&&!this.inOtherFrame()?this.advancingDate(tick,a.retainedFloor):null;
     if(actual!==null){
@@ -1896,7 +1990,7 @@ export class CanonEngine {
       orderStepIds: orderSteps.length ? orderSteps.map((s) => s.step_id) : undefined,
       sideStepIds: sideSteps.length ? sideSteps.map((s) => s.step_id) : undefined,
       pack, index, text: a.text, userText: a.userEntry?.text || '', userSource: a.userEntry ? { messageId: a.userEntry.messageId, contentHash: a.userEntry.contentHash } : null,
-      evaluation, retrieval, claims, plan: a.plan, clockTick: tick, stagedHard: a.stagedHard || new Map(), mode: a.mode, forced: a.forced, voice: playerVoice(this.settings.playerVoice), bindingDecisions: eng.binding(tick).length + eng.answers(tick).length, hasOoc: this.ooc(a.userEntry?.text).ooc.length > 0,
+      evaluation, retrieval, claims, plan: a.plan, clockTick: tick, stagedHard: a.stagedHard || new Map(), mode: a.mode, forced: a.forced, voice: playerVoice(this.settings.playerVoice), pacing: this.pacing(), bindingDecisions: this.bindingDecisionCount(index.state, pack, tick), hasOoc: this.ooc(a.userEntry?.text).ooc.length > 0,
       playerId: prof?.profile.playerId || null, personaName: prof?.profile.personaName, offered: a.offered || null, required: a.required || [], chanceCompanions: a.chance || [], chanceBlocking: (a.attempt ?? 0) === 0, leap: !!a.leapTo,
       combat: combatReview(pack, { leap: !!a.leapTo, draft: a.mode === 'draft', ruling: a.ruling ?? null, failed: !!a.combatFailed }),
       hostility: { due: a.mode === 'draft' ? a.hostile ?? null : null, playerId: prof?.profile.playerId || null }, names, accept: !!a.accept,
@@ -2240,7 +2334,7 @@ export class CanonEngine {
         if (lp) this.checkFences(fences, excludeLast);
         const rIndex = lp ? lp.index : carriedIndex || index;
         const cp = leapTo ?? ctxClock;
-        const eng = engagementView(index.state, pack);
+        const eng = engagementView(index.state, pack, { sideLines: c.sideLines });
         const busy = [...index.state.occurrences.values()].some((o) => o.inProgressOf && !index.state.dispositions.has(o.inProgressOf));
         // after a time jump the scene happens where the jump lands (live: news possible from 08:00 was never offered
         // on the turn that slept until 08:00, measured from 23:15)
@@ -2381,9 +2475,19 @@ export class CanonEngine {
             evalCondition:evalCond,evalGate,isUnavailable,
           });
           const excludeTitles=new Set((pack.pack.sandbox?.hints||[]).map(h=>h.title));
+          const boundTopics = eng.bindingTopics(cp);
+          const blockedIds = new Set<string>(boundTopics.flatMap((t) => [
+            ...t.linkedSideLines,
+            ...(t.topicKey.startsWith('side:') ? [t.topicKey.slice(5)] : []),
+          ]));
+          const blockedTopics = new Set<string>(boundTopics.flatMap((t) => [
+            t.topicKey,
+            ...(t.topicLabel ? [t.topicLabel] : []),
+          ]));
           const sideCue=sideLineCues(c.sideLines,sideStates,{
             player:playerStory,recent,names:sceneNames,places:scenePlaces,evalGate,excludeTitles,
-          },{max:2,restart:order?.restart});
+            blockedIds,blockedTopics,
+          },{max:2,restart:order?.restart,blockedIds,blockedTopics});
           if(sideCue.note){
             recallNote+=sideCue.note;
             sideSteps=sideCue.steps;
@@ -2492,7 +2596,7 @@ export class CanonEngine {
               orderStepIds: orderSteps.length ? orderSteps.map((s) => s.step_id) : undefined,
               sideStepIds: sideSteps.length ? sideSteps.map((s) => s.step_id) : undefined,
               pack, index: stagedIndex, text: review.text, userText: userEntry?.text || '', userSource: userEntry ? { messageId: userEntry.messageId, contentHash: userEntry.contentHash } : null,
-              evaluation: review.evaluation, retrieval: review.retrieval, claims: review.claims, plan, clockTick: clock, stagedHard, mode: 'draft', forced: planInfo.forced, voice: playerVoice(this.settings.playerVoice), bindingDecisions: (() => { const e = engagementView(stagedIndex.state, pack), t = stagedIndex.state.clock.lo; return e.binding(t).length + e.answers(t).length; })(), hasOoc: this.ooc(userEntry?.text).ooc.length > 0, playerId: prof?.profile.playerId || null, personaName: prof?.profile.personaName, offered, required, chanceCompanions: chance, chanceBlocking: attempt === 0, leap: !!leapTo,
+              evaluation: review.evaluation, retrieval: review.retrieval, claims: review.claims, plan, clockTick: clock, stagedHard, mode: 'draft', forced: planInfo.forced, voice: playerVoice(this.settings.playerVoice), pacing: this.pacing(), bindingDecisions: this.bindingDecisionCount(stagedIndex.state, pack, stagedIndex.state.clock.lo), hasOoc: this.ooc(userEntry?.text).ooc.length > 0, playerId: prof?.profile.playerId || null, personaName: prof?.profile.personaName, offered, required, chanceCompanions: chance, chanceBlocking: attempt === 0, leap: !!leapTo,
               combat: combatReview(pack, { leap: !!leapTo, draft: true, ruling, failed: combatFailed }),
               hostility: { due: hostile, playerId: prof?.profile.playerId || null }, names: review.names, accept: !!turn?.accept,
             });
@@ -3497,7 +3601,7 @@ export class CanonEngine {
       .filter((id) => index.entityKind(id) === 'organization');
     return {
       player_entity: { id: profile.playerId, name: profile.personaName },
-      decisions: engagementView(index.state, pack).lines(tick),
+      decisions: engagementView(index.state, pack, { sideLines: this.campaign()?.sideLines }).lines(tick),
       recent_contacts: contacts.map((k) => ({ id: k.recordId, kind: k.contactKind, about: k.scopeLabel, scope: `${k.scopeKind}:${k.scopeRef}`, by: k.actors.map((a) => ({ id: a, name: index.entityName(a) })), quote: k.quote })),
       events: evIds.map((id) => { const e = pack.events.get(id)!; return { id, title: e.title, arc_id: e.arc_id }; }),
       arcs: arcIds.map((id) => { const a = pack.pack.arcs.find((x) => x.id === id); return { id, title: a?.title || id }; }),
@@ -3524,7 +3628,7 @@ export class CanonEngine {
     const quiet = this.settings.quietDayJobs && jumpTo === null && quietDay(index, tick);
     const key = integrationKey(index, profile, candidates, focus, jumpTo, quiet);
     if (!force && c.integrationCache?.key === key) return c.integrationCache;
-    const eng = engagementView(index.state, index.pack);
+    const eng = engagementView(index.state, index.pack, { sideLines: c.sideLines });
     const withIds = uniq(candidates.flatMap((x) => x.event.entity_ids));
     // 重新评估 keeps the contacts about the event under way and about 优先 matters exactly as they are (still possible:
     // not made, not past, its event not settled, not refused since) and asks only for the other matters.
@@ -3613,7 +3717,7 @@ export class CanonEngine {
       situation: opts.situation ?? this.recentSituation(index),
       // With narrative integration, 关注 contacts come from the integrate task (one policy for every way in); the
       // HARD planner only plans world obligations.
-      interests: c.integration ? [] : focusedLive(pack, state, c.focusEvents || [], clock).filter((f) => !engagementView(state, pack).blockedBy({ eventId: f.event.id }, clock)).map((f) => ({ id: f.event.id, title: f.event.title, window: `${formatTick(f.lo)} – ${formatTick(f.hi)}`, original_route: f.event.summary })),
+      interests: c.integration ? [] : focusedLive(pack, state, c.focusEvents || [], clock).filter((f) => !engagementView(state, pack, { sideLines: c.sideLines }).blockedBy({ eventId: f.event.id }, clock)).map((f) => ({ id: f.event.id, title: f.event.title, window: `${formatTick(f.lo)} – ${formatTick(f.hi)}`, original_route: f.event.summary })),
       impactForced: !!(c as CampaignData & { _impactForced?: boolean })._impactForced,
     });
     // While HARD events are ahead, a turn never goes on without a plan for them: no valid plan (or no valid JSON,
@@ -4198,7 +4302,7 @@ export class CanonEngine {
     c.planRevisions.forEach((p) => { if (p.status === 'active') p.status = 'stale'; });
     // ☆ on something the player declined is an explicit "allow contact again" for that event (the panel says so)
     const st = this.current?.replay.state;
-    const blocked = on && st ? engagementView(st, this.pack()).blockedBy({ eventId }, st.clock.lo) : null;
+    const blocked = on && st ? engagementView(st, this.pack(), { sideLines: c.sideLines }).blockedBy({ eventId }, st.clock.lo) : null;
     if (blocked) { await this.reopenScope('event', eventId, this.pack().events.get(eventId)?.title || eventId); return on; }
     await this.host.save();
     return on;
@@ -4303,7 +4407,7 @@ export class CanonEngine {
     if (!c?.focusEvents?.length) return [];
     const origin = c.binding.originDate || null;
     // a later refusal outweighs an older 关注 (the player's latest decision wins)
-    const eng = engagementView(index.state, index.pack);
+    const eng = engagementView(index.state, index.pack, { sideLines: c.sideLines });
     return focusedLive(index.pack, index.state, c.focusEvents, clock).filter((f) => !eng.blockedBy({ eventId: f.event.id }, clock)).map((f) => `- ${f.event.title} (${formatTick(f.lo, origin)} – ${formatTick(f.hi, origin)}${f.lo <= clock ? ', under way now' : ''}): ${f.event.summary.length > 260 ? f.event.summary.slice(0, 257) + '…' : f.event.summary}`);
   }
 
@@ -4348,6 +4452,27 @@ export class CanonEngine {
     c.nsfwMode = on;
     c.configRevisions.push({ at: this.host.now(), summary: `NSFW mode ${on ? 'on' : 'off'}` });
     await this.host.save();
+  }
+
+  /** Director narrative pacing tier for this campaign ('slow' | 'episodic' | 'chapter'). */
+  pacing(): NarrativePacing {
+    return normalizePacing(this.campaign()?.pacing ?? this.settings.narrativePacing);
+  }
+
+  /** Alias of `pacing()` for host/UI callers. */
+  narrativePacing(): NarrativePacing {
+    return this.pacing();
+  }
+
+  /** Switch this campaign's narrative pacing tier (0 LLM calls, persisted with the chat). */
+  async setPacing(mode: NarrativePacing): Promise<void> {
+    const c = this.campaign();
+    if (!c) return;
+    const next = normalizePacing(mode);
+    c.pacing = next;
+    c.configRevisions.push({ at: this.host.now(), summary: `Narrative pacing set to ${next}` });
+    await this.host.save();
+    this.emit();
   }
 
   /** How many are fighting now (0: no fight), for the inspector's 战斗 entry. */
@@ -4540,11 +4665,23 @@ export class CanonEngine {
     const origin = c.binding.originDate;
     const prof = this.playerProfile();
     const played = prof ? playedProfile(idx, prof.profile) : null;
-    const eng = engagementView(s, idx.pack);
+    const eng = engagementView(s, idx.pack, { sideLines: c.sideLines });
     const active = new Set([...eng.scopes.values()].map((x) => x.current?.recordId).filter(Boolean));
     // a pack event/arc title can be a spoiler of canon still to come: masked unless spoilers are on (the quote of
     // the player's own words or of the reply is shown instead)
     const lab = (kind: string, label: string) => (spoilers || !['event', 'arc'].includes(kind) ? label : '•••');
+    const maskTopicLabel = (topicKey: string, topicLabel: string, scopeKind: string) => (
+      spoilers || (!topicKey.startsWith('event:') && !topicKey.startsWith('arc:') && !['event', 'arc'].includes(scopeKind))
+        ? topicLabel
+        : '•••'
+    );
+    const topicByRec = new Map<string, TopicStatus>();
+    for (const t of eng.topics.values()) for (const h of t.history) topicByRec.set(h.recordId, t);
+    const boundTopicMap = new Map(eng.bindingTopics(s.clock.lo).map((t) => [t.topicKey, t]));
+    const entityDisplayNames = (ids: readonly Id[]) => uniq(ids.map((id) => idx.entityName(id)).filter(Boolean));
+    const eventTitles = (ids: readonly Id[]) => uniq(ids.map((id) => idx.pack.events.get(id)?.title).filter((x): x is string => !!x));
+    const NEG_STANCES = new Set(['declined', 'deferred', 'ooc_suppress', 'refused']);
+    const POS_STANCES = new Set(['accepted', 'joined', 'reopened']);
     // an organization's leader and members as they stand now (pack facts), as the GM is shown them
     const members = memberships(idx, s.clock.lo);
     const zh = (this.settings as { uiLang?: string }).uiLang !== 'en';
@@ -4594,14 +4731,100 @@ export class CanonEngine {
       // read by an older release: what later ones read (who recognizes you 1.17.0, 角色常态 1.26.1) is missing until
       // the Persona is read again
       profileOld: !!prof && (prof.profile.recognizedBy === undefined || !prof.profile.readBy || olderRelease(prof.profile.readBy, PROFILE_READ_SINCE)),
-      decisions: eng.all.map((e) => ({ recordId: e.recordId, scope: `${e.scopeKind}:${e.scopeRef}`, scopeKind: e.scopeKind, scopeRef: e.scopeRef, label: lab(e.scopeKind, e.scopeLabel), stance: e.stance, quote: e.quote, time: formatTick(e.tick, origin), source: e.source, active: active.has(e.recordId), strong: !!e.strong, binding: isBinding(e) })),
+      decisions: eng.all.map((e) => {
+        const t = topicByRec.get(e.recordId) || null;
+        const reopenedLater = NEG_STANCES.has(e.stance) && !!t?.current && POS_STANCES.has(t.current.stance) && t.current.seq > e.seq;
+        const isCurrent = active.has(e.recordId) && !reopenedLater;
+        const boundTopic = t ? boundTopicMap.get(t.topicKey) : undefined;
+        const isEntryBinding = !reopenedLater && (
+          (boundTopic ? (boundTopic.current?.recordId === e.recordId || isCurrent) : false)
+          || (!boundTopic && isCurrent && isBinding(e))
+        );
+        const bindingReason: BindingReason | null = isEntryBinding
+          ? (boundTopic?.bindingReason ?? e.bindingReason ?? (e.stance === 'ooc_suppress' ? 'ooc_suppress' : e.strong ? 'ui_strong' : null))
+          : (e.bindingReason ?? null);
+        const tKey = t?.topicKey ?? e.topicKey ?? scopeKey(e.scopeKind, e.scopeRef);
+        const rawTLabel = t?.topicLabel ?? e.topicLabel ?? e.scopeLabel;
+        const linkedEvents = t?.linkedEvents ?? e.linkedEvents ?? [];
+        const linkedEntityIds = t?.linkedEntities ?? e.linkedEntities ?? [];
+        return {
+          recordId: e.recordId,
+          scope: `${e.scopeKind}:${e.scopeRef}`,
+          scopeKind: e.scopeKind,
+          scopeRef: e.scopeRef,
+          label: lab(e.scopeKind, e.scopeLabel),
+          stance: e.stance,
+          quote: e.quote,
+          time: formatTick(e.tick, origin),
+          source: e.source,
+          active: isCurrent,
+          strong: !!e.strong,
+          binding: isEntryBinding,
+          bindingReason,
+          rejectionCount: t?.rejectionCount ?? (NEG_STANCES.has(e.stance) ? 1 : 0),
+          topicKey: tKey,
+          topicLabel: maskTopicLabel(tKey, rawTLabel, e.scopeKind),
+          linkedEntities: entityDisplayNames(linkedEntityIds),
+          linkedEventCount: linkedEvents.length,
+          ...(spoilers ? { linkedEventTitles: eventTitles(linkedEvents) } : {}),
+          until: e.until != null ? formatTick(e.until, origin) : null,
+        };
+      }),
+      topicBlocks: eng.topicBlocks(s.clock.lo).map((b): TopicBlockView & { time: string; untilLabel: string | null; linkedEntityNames: string[]; linkedEventCount: number; linkedEventTitles?: string[] } => ({
+        ...b,
+        topicLabel: maskTopicLabel(b.topicKey, b.topicLabel, b.scopeKind),
+        time: formatTick(b.tick, origin),
+        untilLabel: b.until != null ? formatTick(b.until, origin) : null,
+        linkedEntityNames: entityDisplayNames(b.linkedEntities),
+        linkedEventCount: b.linkedEvents.length,
+        ...(spoilers ? { linkedEventTitles: eventTitles(b.linkedEvents) } : {}),
+      })),
       // contacts filed as a free storyline before 1.8.1 are grouped with the event or matter they name
       // with the player's answer to the matter (a decision, or taken up in play) for the 接受/拒绝/完成 buttons
-      contacts: s.contacts.map((k) => ({ ...k, answer: contactDecision(s, k)?.stance ?? null, inPlay: answeredBy(s, k) === 'play', ...(k.scopeKind === 'storyline' ? (() => { const m = matchScope(idx.pack, s.contacts, k.scopeLabel); return m ? { scopeKind: m.scopeKind, scopeRef: m.scopeRef, scopeLabel: m.label } : {}; })() : {}) })).map((k) => ({ recordId: k.recordId, scope: `${k.scopeKind}:${k.scopeRef}`, label: lab(k.scopeKind, k.scopeLabel), kind: k.contactKind, by: k.actors.map((a) => idx.entityName(a)), quote: k.quote, time: formatTick(k.tick, origin), answer: k.answer, inPlay: k.inPlay, ...(k.sideJob ? { sideJob: true, lapsed: jobLapsed(s, k, s.clock.lo) } : {}) })),
+      contacts: s.contacts.map((k) => ({ ...k, answer: contactDecision(s, k)?.stance ?? null, inPlay: answeredBy(s, k) === 'play', ...(k.scopeKind === 'storyline' ? (() => { const m = matchScope(idx.pack, s.contacts, k.scopeLabel); return m ? { scopeKind: m.scopeKind, scopeRef: m.scopeRef, scopeLabel: m.label } : {}; })() : {}) })).map((k) => {
+        const blk = eng.blockedBy({
+          eventId: k.scopeKind === 'event' ? k.scopeRef : undefined,
+          scopeKind: k.scopeKind,
+          scopeRef: k.scopeRef,
+          scopeLabel: k.scopeLabel,
+          actors: k.actors,
+          sideJob: k.sideJob,
+          job: k.job,
+        }, s.clock.lo, s.contacts);
+        const blkTopic = blk ? topicByRec.get(blk.recordId) : undefined;
+        const blockedByBinding = !!(blkTopic && boundTopicMap.has(blkTopic.topicKey));
+        return {
+          recordId: k.recordId,
+          scope: `${k.scopeKind}:${k.scopeRef}`,
+          label: lab(k.scopeKind, k.scopeLabel),
+          kind: k.contactKind,
+          by: k.actors.map((a) => idx.entityName(a)),
+          quote: k.quote,
+          time: formatTick(k.tick, origin),
+          answer: k.answer,
+          inPlay: k.inPlay,
+          ...(k.sideJob ? { sideJob: true, lapsed: jobLapsed(s, k, s.clock.lo) } : {}),
+          ...(blockedByBinding ? { blockedByBinding: true, blockTopicKey: blkTopic!.topicKey } : {}),
+        };
+      }),
       unanswered: unanswered(s, s.clock.lo).map((k) => k.recordId),
       suggestions: spoilers || this.settings.debug ? liveSuggestions(c.integrationCache || null, idx, s.clock.lo, new Set(c.preferredScopes || [])).map((o) => ({ id: o.id, scope: `${o.scopeKind}:${o.scopeRef}`, current: o.current, preferred: (c.preferredScopes || []).includes(`${o.scopeKind}:${o.scopeRef}`), avoided: (c.avoidedScopes || []).includes(`${o.scopeKind}:${o.scopeRef}`), about: o.scopeLabel, kind: o.kind, by: opportunityBy(idx, o), contact: o.contact, direct: o.directImpact, sideJob: !!o.sideJob })) : null,
       dropped: this.settings.debug ? c.integrationCache?.dropped || [] : null,
     };
+  }
+
+  /** Anchor for UI manual engagement records: latest applied message still in the transcript (or null when none applied). */
+  private manualAnchorMessageId(): string | null {
+    const msgs = this.host.readTranscript().filter((e) => e.role !== 'system');
+    if (this.current) {
+      const ids = new Set(msgs.map((e) => e.messageId));
+      for (let i = this.current.replay.applied.length - 1; i >= 0; i--) {
+        const id = this.current.replay.applied[i].interp.messageId;
+        if (ids.has(id)) return id;
+      }
+      return null;
+    }
+    return msgs.length ? msgs[msgs.length - 1].messageId : null;
   }
 
   /** 强烈拒绝 / 取消强烈: makes the player's current refusal of a scope binding for the reviewer, or a wish again. Kept
@@ -4612,19 +4835,38 @@ export class CanonEngine {
     const c = this.campaign();
     const st = this.current?.replay.state;
     if (!c || !st) return;
-    const cur = engagementView(st, this.pack()).scopes.get(scopeKey(scopeKind, scopeRef))?.current;
-    if (!cur || !['declined', 'deferred'].includes(cur.stance) || !!cur.strong === strong) return;
-    const last = this.host.readTranscript().filter((e) => e.role !== 'system').slice(-1)[0];
+    const pack = this.pack();
+    const eng = engagementView(st, pack, { sideLines: c.sideLines });
+    const cur = eng.scopes.get(scopeKey(scopeKind, scopeRef))?.current;
+    if (!cur || !['declined', 'deferred', 'refused'].includes(cur.stance)) return;
+    const topic = [...eng.topics.values()].find((t) => t.history.some((h) => h.recordId === cur.recordId));
+    const currentlyBinding = !!(topic?.binding || cur.strong);
+    if (currentlyBinding === strong && cur.strong === strong) return;
+    const afterMessageId = this.manualAnchorMessageId();
     const tick = st.clock.lo;
+    const nextStance = cur.stance === 'refused' ? 'declined' : cur.stance;
     const rec: RecordDraft = {
       recordId: newId('rec'), kind: 'engagement', storyTime: { lo: tick, hi: tick, precision: 'minute' }, sourceRefs: [], factsSetOrUnset: [], eventOccurrenceIds: [],
       visibility: { mode: 'public', knower_ids: [] }, summary: `Player ${strong ? 'made binding' : 'made a wish again'}: ${cur.scopeLabel} (Canon Engine panel)`, evidenceKind: 'direct',
-      engagement: { scopeKind, scopeRef, scopeLabel: cur.scopeLabel, stance: cur.stance, quote: cur.quote, until: cur.until ?? null, source: 'ui', strong },
+      engagement: {
+        scopeKind,
+        scopeRef,
+        scopeLabel: cur.scopeLabel,
+        stance: nextStance,
+        quote: cur.quote,
+        until: cur.until ?? null,
+        source: 'ui',
+        strong,
+        ...(strong ? { bindingReason: 'ui_strong' as const } : {}),
+        ...(topic?.topicKey || cur.topicKey ? { topicKey: topic?.topicKey ?? cur.topicKey } : {}),
+        ...(topic?.topicLabel || cur.topicLabel ? { topicLabel: (topic?.topicLabel ?? cur.topicLabel)!.slice(0, 300) } : {}),
+      },
     };
-    c.manualRecords = [...(c.manualRecords || []), { afterMessageId: last ? last.messageId : null, record: rec, at: this.host.now() }];
+    c.manualRecords = [...(c.manualRecords || []), { afterMessageId, record: rec, at: this.host.now() }];
+    delete c.integrationCache;
     c.configRevisions.push({ at: this.host.now(), summary: `${strong ? this.tr('强烈拒绝', 'Made binding') : this.tr('取消强烈', 'No longer binding')}: ${cur.scopeLabel}` });
     await this.host.save();
-    await this.reconcile('engagement_strong');
+    await this.reconcile('engagement_strong', { allowModel: false });
   }
 
   /** 接受 / 拒绝 / 完成 / 重新接受 on a contact (叙事融入 panel): the player's decision on that matter, kept as a UI
@@ -4649,26 +4891,112 @@ export class CanonEngine {
     await this.reconcile('engagement_contact');
   }
 
-  /** 允许再次接触: an explicit UI decision that reopens a scope the player declined (kept as their decision, after
-   *  the current last message; replayed like a decision in a message). */
+  /** 允许再次接触: an explicit UI decision that reopens a scope (and its canonical topic) the player declined. */
   async reopenScope(scopeKind: import('../domain/types').ScopeKind, scopeRef: string, label: string): Promise<void> {
     if (this.opActive) throw new EngineError('incompatible_adapter', '世界织机 is working on a reply; try again when it is done.');
     const c = this.campaign();
     if (!c) return;
+    const pack = this.pack();
     // the panel may show a masked label (spoilers off): the record keeps the real one
-    if (scopeKind === 'event') label = this.pack().events.get(scopeRef)?.title || label;
-    else if (scopeKind === 'arc') label = this.pack().pack.arcs.find((a) => a.id === scopeRef)?.title || label;
-    const last = this.host.readTranscript().filter((e) => e.role !== 'system').slice(-1)[0];
-    const tick = this.current?.replay.state.clock.lo ?? c.binding.startTick;
+    if (scopeKind === 'event') label = pack.events.get(scopeRef)?.title || label;
+    else if (scopeKind === 'arc') label = pack.pack.arcs.find((a) => a.id === scopeRef)?.title || label;
+    const st = this.current?.replay.state;
+    const eng = st ? engagementView(st, pack, { sideLines: c.sideLines }) : null;
+    const resolved = resolveTopicKey(
+      { scopeKind, scopeRef, scopeLabel: label },
+      pack,
+      st?.contacts || [],
+      { sideLines: c.sideLines, existingTopics: eng?.topics, entityName: (id) => this.current?.index.entityName(id) || id },
+    );
+    const afterMessageId = this.manualAnchorMessageId();
+    const tick = st?.clock.lo ?? c.binding.startTick;
     const rec: RecordDraft = {
       recordId: newId('rec'), kind: 'engagement', storyTime: { lo: tick, hi: tick, precision: 'minute' }, sourceRefs: [], factsSetOrUnset: [], eventOccurrenceIds: [],
       visibility: { mode: 'public', knower_ids: [] }, summary: `Player allowed contact again: ${label} (Canon Engine panel)`, evidenceKind: 'direct',
-      engagement: { scopeKind, scopeRef, scopeLabel: label, stance: 'reopened', quote: '', until: null, source: 'ui' },
+      engagement: {
+        scopeKind,
+        scopeRef,
+        scopeLabel: label,
+        stance: 'reopened',
+        quote: '',
+        until: null,
+        source: 'ui',
+        topicKey: resolved.topicKey,
+        topicLabel: resolved.topicLabel.slice(0, 300),
+      },
     };
-    c.manualRecords = [...(c.manualRecords || []), { afterMessageId: last ? last.messageId : null, record: rec, at: this.host.now() }];
+    c.manualRecords = [...(c.manualRecords || []), { afterMessageId, record: rec, at: this.host.now() }];
+    delete c.integrationCache;
     c.configRevisions.push({ at: this.host.now(), summary: `allowed contact again: ${label}` });
     await this.host.save();
-    await this.reconcile('engagement_reopened');
+    await this.reconcile('engagement_reopened', { allowModel: false });
+  }
+
+  /** 解除话题屏蔽 / 允许重提: lifts a canonical topic-level block across all underlying scopes in 1 click. */
+  async reopenTopic(topicKey: string, label?: string): Promise<void> {
+    if (this.opActive) throw new EngineError('incompatible_adapter', '世界织机 is working on a reply; try again when it is done.');
+    const c = this.campaign();
+    if (!c) return;
+    const key = String(topicKey || '').trim();
+    if (!key) return;
+    const pack = this.pack();
+    const st = this.current?.replay.state;
+    const eng = st ? engagementView(st, pack, { sideLines: c.sideLines }) : null;
+    const topic = eng?.topics.get(key);
+    let scopeKind: import('../domain/types').ScopeKind;
+    let scopeRef: string;
+    let scopeLabel: string;
+    if (topic?.current) {
+      scopeKind = topic.current.scopeKind;
+      scopeRef = topic.current.scopeRef;
+      scopeLabel = topic.topicLabel || topic.current.scopeLabel || label || key;
+    } else if (key.startsWith('event:')) {
+      scopeKind = 'event';
+      scopeRef = key.slice(6);
+      scopeLabel = pack.events.get(scopeRef)?.title || label || scopeRef;
+    } else if (key.startsWith('arc:')) {
+      scopeKind = 'arc';
+      scopeRef = key.slice(4);
+      scopeLabel = pack.pack.arcs.find((a) => a.id === scopeRef)?.title || label || scopeRef;
+    } else if (key.startsWith('faction:')) {
+      scopeKind = 'faction';
+      scopeRef = key.slice(8);
+      scopeLabel = this.current?.index.entityName(scopeRef) || label || scopeRef;
+    } else if (key.startsWith('contact:')) {
+      scopeKind = 'contact';
+      scopeRef = key.slice(8);
+      scopeLabel = label || scopeRef;
+    } else if (key.startsWith('side:')) {
+      scopeKind = 'storyline';
+      scopeRef = key.slice(5);
+      scopeLabel = c.sideLines?.find((l) => l.id === scopeRef)?.title || label || scopeRef;
+    } else {
+      scopeKind = 'storyline';
+      scopeRef = key.startsWith('topic:') ? key.slice(6) : key;
+      scopeLabel = label || scopeRef;
+    }
+    const afterMessageId = this.manualAnchorMessageId();
+    const tick = st?.clock.lo ?? c.binding.startTick;
+    const rec: RecordDraft = {
+      recordId: newId('rec'), kind: 'engagement', storyTime: { lo: tick, hi: tick, precision: 'minute' }, sourceRefs: [], factsSetOrUnset: [], eventOccurrenceIds: [],
+      visibility: { mode: 'public', knower_ids: [] }, summary: `Player reopened topic: ${scopeLabel} (Canon Engine panel)`, evidenceKind: 'direct',
+      engagement: {
+        scopeKind,
+        scopeRef,
+        scopeLabel: scopeLabel.slice(0, 300),
+        stance: 'reopened',
+        quote: '',
+        until: null,
+        source: 'ui',
+        topicKey: key,
+        topicLabel: scopeLabel.slice(0, 300),
+      },
+    };
+    c.manualRecords = [...(c.manualRecords || []), { afterMessageId, record: rec, at: this.host.now() }];
+    delete c.integrationCache;
+    c.configRevisions.push({ at: this.host.now(), summary: `reopened topic: ${scopeLabel}` });
+    await this.host.save();
+    await this.reconcile('engagement_reopened', { allowModel: false });
   }
 
   /** The user's own change of a relationship or of what someone knows about the player (叙事融入 panel): kept as a

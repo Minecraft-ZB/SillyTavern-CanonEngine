@@ -118,7 +118,7 @@ describe('the end of a reply is bounded by what its text accounts for', () => {
 
 describe('in a turn', () => {
   async function turn(start: number, draft: string, evaluation: object, horae: { time: string } | null = null) {
-    const x = makeEngine();
+    const x = makeEngine({ narrativePacing: 'slow' });
     const tracker = horae;
     if (tracker) x.host.sceneTracker = {
       name: 'Horae',

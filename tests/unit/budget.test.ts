@@ -64,7 +64,7 @@ describe('repair context budget', () => {
     const ids = [...x.engine.current!.index.pack.entities.keys()];
     // the rejected first draft mentions every entity of the pack
     x.model.on('discover', null, { references: ids.map((id, i) => ({ id: `r${i}`, quote: 'Everyone', phrase: id, ref_kind: 'other', mode: 'direct', assertion: 'narrator', temporal: 'present', candidate_ids: [id] })), claims: [] }, true);
-    x.model.on('evaluate', null, { decision: 'repair', violations: [{ code: 'tone', quote: 'Everyone', detail: 'too crowded' }] }, true);
+    x.model.on('evaluate', null, { decision: 'repair', violations: [{ code: 'contradiction', quote: 'Everyone', detail: 'too crowded' }] }, true);
     const ok = await x.engine.runOperation('normal');
     const ctx = x.model.tasks('draft').map((d: any) => d.input.engineContext.length as number);
     return { x, ok, ctx };

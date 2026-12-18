@@ -34,9 +34,9 @@ interface Page {
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const chip = (s: string, tone = '') => `<span class="ci-chip${tone ? ` ci-${tone}` : ''}">${esc(s)}</span>`;
-const btn = (label: string, attrs: string, tone = '') => `<button class="menu_button ci-btn${tone ? ` ci-btn-${tone}` : ''}" ${attrs}>${esc(label)}</button>`;
-const sec = (id: string, label: string, inner: string, extra = '', tipHtml = '') => `<section class="ci-sec" data-sec="${id}"><h4 class="ci-sec-h"><span>${esc(label)}</span>${tipHtml}<span class="ci-sp"></span>${extra}</h4>${inner}</section>`;
-const item = (key: string, head: string, body = '', foot = '') => `<div class="ci-item" data-key="${esc(key)}"><div class="ci-head">${head}</div>${body ? `<div class="ci-body">${body}</div>` : ''}${foot}</div>`;
+const btn = (label: string, attrs: string, tone = '') => `<button type="button" class="menu_button ci-btn${tone ? ` ci-btn-${tone}` : ''}" ${attrs}>${esc(label)}</button>`;
+const sec = (id: string, label: string, inner: string, extra = '', tipHtml = '', headCls = '') => `<section class="ci-sec" data-sec="${id}"><h4 class="ci-sec-h${headCls ? ` ${headCls}` : ''}"><span>${esc(label)}</span>${tipHtml}<span class="ci-sp"></span>${extra}</h4>${inner}</section>`;
+const item = (key: string, head: string, body = '', foot = '', extraCls = '', extraAttrs = '') => `<div class="ci-item${extraCls ? ` ${extraCls}` : ''}" data-key="${esc(key)}"${extraAttrs ? ` ${extraAttrs}` : ''}><div class="ci-head">${head}</div>${body ? `<div class="ci-body">${body}</div>` : ''}${foot}</div>`;
 const fold = (key: string, label: string, inner: string, cls = '') => `<details class="ci-fold${cls ? ` ${cls}` : ''}" data-key="${esc(key)}"><summary>${esc(label)}</summary><div class="ci-fold-in">${inner}</div></details>`;
 const muted = (s: string) => `<div class="ci-muted">${s}</div>`;
 const empty = () => `<div class="ci-empty">${esc(t('ciNone'))}</div>`;
@@ -72,7 +72,8 @@ export function createInspector(d: InspectorDeps) {
   const E = () => d.engine();
   const camp = () => E().campaign();
 
-  function toggle(open: boolean) {
+  function toggle(open: boolean, initialTab?: string) {
+    if (open && initialTab) tab = initialTab;
     const s = d.settings();
     s.inspectorOpen = open;
     const c = camp();
@@ -98,10 +99,14 @@ export function createInspector(d: InspectorDeps) {
     if (v.recovery.status !== 'ok') todo.push(`<div class="ci-todo ci-bad">${esc(v.recovery.status)} ${esc(v.recovery.reason || '')}</div>`);
     const tile = (label: string, value: string, sub = '') => `<div class="ci-tile"><div class="ci-tile-l">${esc(label)}</div><div class="ci-tile-v">${esc(value)}</div>${sub ? `<div class="ci-tile-s">${esc(sub)}</div>` : ''}</div>`;
     const tiles = `<div class="ci-tiles">${tile(t('ciTime'), v.time)}${tile(t('ciPack'), v.title, `校验 ${v.packHash.slice(0, 8)}`)}${tile(t('ciRevision'), `第 ${v.revision} 版`, `分支 ${v.branchId.slice(0, 8)}`)}${tile(t('ciCounts'), `${v.occurrences.length} · ${v.facts.length}`, t('ciCountsSub'))}</div>`;
+    const blockedCount = ni?.topicBlocks?.length || 0;
+    const blockedBanner = blockedCount > 0
+      ? `<div class="ci-jump-note" data-topic-blocks="${blockedCount}"><span>${esc(t('ciJumpBlocked').replace('{n}', String(blockedCount)))}</span>${btn(t('ciJumpBlockedBtn'), 'data-tab="decisions"')}</div>`
+      : '';
     const notices = v.notices.slice().reverse().map((n, i) => item(`notice-${i}`, `${chip(n.level === 'error' ? t('ciError') : n.level === 'warn' ? t('ciWarn') : t('ciInfo'), n.level === 'error' ? 'bad' : n.level === 'warn' ? 'warn' : '')}`, esc(n.text)));
     void spoilers;
     return {
-      html: tiles + sec('todo', t('ciTodo'), todo.length ? `<div class="ci-todos">${todo.join('')}</div>` : `<div class="ci-empty">${esc(t('ciAllClear'))}</div>`) + sec('notices', t('ciNotices'), notices.join('') || empty()),
+      html: tiles + blockedBanner + sec('todo', t('ciTodo'), todo.length ? `<div class="ci-todos">${todo.join('')}</div>` : `<div class="ci-empty">${esc(t('ciAllClear'))}</div>`) + sec('notices', t('ciNotices'), notices.join('') || empty()),
       secs: [],
     };
   }
@@ -193,7 +198,15 @@ export function createInspector(d: InspectorDeps) {
       const waiting = !a && !k.inPlay && !k.lapsed;
       const status = k.lapsed ? chip(t('niJobLapsed'), 'muted') : a ? chip(t(`niStance_${a}`), a === 'done' ? 'muted' : POS.includes(a) ? 'ok' : 'bad') : k.inPlay ? chip(t('niAnswerInPlay'), 'ok') : ni.unanswered.includes(k.recordId) ? chip(t('niUnanswered'), 'accent') : '';
       const actions = k.lapsed || a === 'done' ? '' : a && POS.includes(a) ? ans(k, 'done', 'niDone', 'primary') : a && NEG.includes(a) ? ans(k, 'accepted', 'niAcceptAgain') : `${ans(k, 'accepted', 'niAccept', 'primary')}${ans(k, 'declined', 'niDecline')}`;
-      const card = item(`c-${k.scope}`, `<span class="ci-title">${esc(k.label)}</span>${k.sideJob ? chip(t('niSideJob')) : ''}${status}<span class="ci-sp"></span><span class="ci-actions">${actions}</span>`,
+      const blockedEntry = [k, ...older].find((x) => x.blockedByBinding);
+      const sep = k.scope.indexOf(':');
+      const cKind = sep > 0 ? k.scope.slice(0, sep) : 'contact';
+      const cRef = sep > 0 ? k.scope.slice(sep + 1) : k.recordId;
+      const blockedChip = blockedEntry ? `<span class="ci-chip ci-bad ci-tag ci-tag-binding">${esc(t('niTopicBlockedBadge'))}</span>` : '';
+      const unblockAct = blockedEntry
+        ? btn(t('niUnblockContact'), `data-act="ni-reopen-topic" data-topic="${esc(blockedEntry.blockTopicKey || '')}" data-kind="${esc(cKind)}" data-ref="${esc(cRef)}" data-label="${esc(k.label)}"`)
+        : '';
+      const card = item(`c-${k.scope}`, `<span class="ci-title">${esc(k.label)}</span>${k.sideJob ? chip(t('niSideJob')) : ''}${status}${blockedChip}<span class="ci-sp"></span><span class="ci-actions">${actions}${unblockAct}</span>`,
         line(k), older.length ? fold(`c-old-${k.scope}`, t('niOlderContacts').replace('{n}', String(older.length)), older.map(line).join('<hr class="ci-hr">')) : '');
       (waiting ? need : rest).push(card);
     }
@@ -226,26 +239,107 @@ export function createInspector(d: InspectorDeps) {
     return { html, secs };
   }
 
-  function decisions(ni: Ni): Page {
-    const negative = new Set(['declined', 'deferred', 'ooc_suppress']);
+  function decisions(ni: Ni, spoilers: boolean): Page {
+    const negative = new Set(['declined', 'deferred', 'ooc_suppress', 'refused']);
+    const topicBlocks = ni.topicBlocks || [];
+    const blockedTopicKeys = new Set(topicBlocks.map((b) => b.topicKey));
+    const reasonKeyOf = (r: string | null | undefined, stance: string) => {
+      if (r === 'strong_dismissal' || r === 'repeat_rejection' || r === 'ooc_suppress' || r === 'ui_strong' || r === 'manual_strong') return r;
+      return stance === 'ooc_suppress' ? 'ooc_suppress' : 'ui_strong';
+    };
+    const safeTopicLabel = (tb: Ni['topicBlocks'][number]) => (
+      spoilers || (!tb.topicKey.startsWith('event:') && !tb.topicKey.startsWith('arc:') && tb.scopeKind !== 'event' && tb.scopeKind !== 'arc')
+        ? tb.topicLabel
+        : '•••'
+    );
+    const dLine = (x: Ni['decisions'][number]) => `<div class="ci-meta">${esc(t(`niStance_${x.stance}`))} · ${esc(x.time)}${x.until ? ` · ${esc(t('niUntil').replace('{t}', x.until))}` : ''}</div>${x.quote ? `<div class="ci-quote">“${esc(x.quote)}”</div>` : ''}`;
+
+    // Section 1: Topic-level BINDING blocks (pinned at top when non-empty)
+    const blockedCards = topicBlocks.map((tb) => {
+      const label = safeTopicLabel(tb);
+      const rKey = reasonKeyOf(tb.bindingReason, tb.stance);
+      const reasonTag = `<span class="ci-chip ci-bad ci-tag ci-tag-binding" data-reason="${esc(rKey)}">${esc(t(`niReason_${rKey}`))}</span>`;
+      const countChip = tb.rejectionCount >= 2 ? chip(t('niRejectCount').replace('{n}', String(tb.rejectionCount)), 'warn') : '';
+      const metaBits: string[] = [`<div class="ci-meta">${esc(t('niTopicCoverage'))}</div>`];
+      if (tb.linkedEntityNames?.length) {
+        metaBits.push(`<div class="ci-chips"><span class="ci-meta">${esc(t('niLinkedEntities'))}</span>${tb.linkedEntityNames.map((n) => chip(n, 'muted')).join('')}</div>`);
+      }
+      if (spoilers && tb.linkedEventTitles?.length) {
+        metaBits.push(`<div class="ci-meta">${esc(t('niLinkedEventsCount').replace('{n}', String(tb.linkedEventCount)))} · ${esc(t('niLinkedEventsTitles'))}${esc(tb.linkedEventTitles.join(t('g_sep')))}</div>`);
+      } else if (tb.linkedEventCount > 0) {
+        metaBits.push(`<div class="ci-meta">${esc(t('niLinkedEventsCount').replace('{n}', String(tb.linkedEventCount)))}</div>`);
+      }
+      const metaHtml = `<div class="ci-binding-meta">${metaBits.join('')}</div>`;
+      const timeLine = `<div class="ci-meta">${esc(t(`niStance_${tb.stance}`))} · ${esc(tb.time)}${tb.untilLabel ? ` · ${esc(t('niUntil').replace('{t}', tb.untilLabel))}` : ''}</div>`;
+      const quoteHtml = tb.quote ? `<div class="ci-quote">“${esc(tb.quote)}”</div>` : '';
+      const canDowngrade = tb.stance !== 'ooc_suppress' && ['declined', 'deferred', 'refused'].includes(tb.stance);
+      const actionsHtml = `<div class="ci-binding-actions">${btn(t('niUnblockTopic'), `data-act="ni-reopen-topic" data-topic="${esc(tb.topicKey)}" data-kind="${esc(tb.scopeKind)}" data-ref="${esc(tb.scopeRef)}" data-label="${esc(label)}"`, 'primary')}${canDowngrade ? btn(t('niDowngradeWish'), `data-act="ni-weak" data-kind="${esc(tb.scopeKind)}" data-ref="${esc(tb.scopeRef)}" title="${esc(t('niWeakTip'))}"`) : ''}</div>`;
+      const topicHistory = ni.decisions.filter((y) => y.topicKey === tb.topicKey && y.recordId !== tb.recordId).slice().reverse();
+      const histFold = topicHistory.length ? fold(`tb-old-${tb.topicKey}`, t('niOlderDecisions').replace('{n}', String(topicHistory.length)), topicHistory.map(dLine).join('<hr class="ci-hr">')) : '';
+      return item(
+        `tb-${tb.topicKey}`,
+        `<span class="ci-title">${esc(label)}</span>${reasonTag}${countChip}`,
+        metaHtml + timeLine + quoteHtml,
+        actionsHtml + histFold,
+        'ci-item-binding',
+        `data-topic-key="${esc(tb.topicKey)}"`,
+      );
+    });
+
+    // Section 2 (deferred commitments) & Section 3 (reopened / soft wishes / past), excluding active blocked topics
     const dg = new Map<string, Ni['decisions']>();
     for (const x of ni.decisions.slice().reverse()) dg.set(x.scope, [...(dg.get(x.scope) || []), x]);
-    const dLine = (x: Ni['decisions'][number]) => `<div class="ci-meta">${esc(t(`niStance_${x.stance}`))} · ${esc(x.time)}</div>${x.quote ? `<div class="ci-quote">“${esc(x.quote)}”</div>` : ''}`;
-    const active: string[] = [], past: string[] = [];
+    const deferred: string[] = [];
+    const activeOther: string[] = [];
+    const pastOther: string[] = [];
     for (const ds of dg.values()) {
       const x = ds.find((y) => y.active) || ds[0];
+      if (blockedTopicKeys.has(x.topicKey)) continue;
       const older = ds.filter((y) => y !== x);
       const neg = negative.has(x.stance);
-      const force = x.active && neg ? chip(t(x.binding ? (x.stance === 'ooc_suppress' ? 'niBindingOoc' : 'niBinding') : 'niWish'), x.binding ? 'bad' : 'warn') : '';
-      const acts = x.active && neg ? `${x.stance === 'ooc_suppress' ? '' : btn(t(x.strong ? 'niWeak' : 'niStrong'), `data-act="${x.strong ? 'ni-weak' : 'ni-strong'}" data-kind="${esc(x.scopeKind)}" data-ref="${esc(x.scopeRef)}" title="${esc(t(x.strong ? 'niWeakTip' : 'niStrongTip'))}"`)}${btn(t('niReopen'), `data-act="ni-reopen" data-kind="${esc(x.scopeKind)}" data-ref="${esc(x.scopeRef)}" data-label="${esc(x.label)}"`)}` : '';
-      const card = item(`d-${x.scope}`, `<span class="ci-title">${esc(x.label)}</span>${chip(t(`niStance_${x.stance}`), neg ? 'bad' : 'ok')}${force}<span class="ci-sp"></span><span class="ci-actions">${acts}</span>`,
-        dLine(x), older.length ? fold(`d-old-${x.scope}`, t('niOlderDecisions').replace('{n}', String(older.length)), older.map(dLine).join('<hr class="ci-hr">')) : '');
-      (x.active ? active : past).push(card);
+      const acts = x.active && neg
+        ? `${x.stance === 'ooc_suppress' ? '' : btn(t(x.strong ? 'niWeak' : 'niStrong'), `data-act="${x.strong ? 'ni-weak' : 'ni-strong'}" data-kind="${esc(x.scopeKind)}" data-ref="${esc(x.scopeRef)}" title="${esc(t(x.strong ? 'niWeakTip' : 'niStrongTip'))}"`)}${btn(t('niReopen'), `data-act="ni-reopen" data-kind="${esc(x.scopeKind)}" data-ref="${esc(x.scopeRef)}" data-label="${esc(x.label)}"`)}`
+        : '';
+      if (x.active && x.stance === 'deferred') {
+        const untilChip = x.until ? chip(t('niUntil').replace('{t}', x.until), 'accent') : '';
+        const card = item(
+          `d-${x.scope}`,
+          `<span class="ci-title">${esc(x.label)}</span>${chip(t('niStance_deferred'), 'warn')}${untilChip}${chip(t('niWish'), 'warn')}<span class="ci-sp"></span><span class="ci-actions">${acts}</span>`,
+          dLine(x),
+          older.length ? fold(`d-old-${x.scope}`, t('niOlderDecisions').replace('{n}', String(older.length)), older.map(dLine).join('<hr class="ci-hr">')) : '',
+        );
+        deferred.push(card);
+        continue;
+      }
+      const force = x.active && neg ? chip(t(x.binding ? (x.stance === 'ooc_suppress' ? 'niBindingOoc' : 'niBinding') : 'niWish'), x.binding ? 'bad' : 'warn') : (!x.active ? chip(t('ciPast'), 'muted') : '');
+      const card = item(
+        `d-${x.scope}`,
+        `<span class="ci-title">${esc(x.label)}</span>${chip(t(`niStance_${x.stance}`), neg ? 'bad' : 'ok')}${force}<span class="ci-sp"></span><span class="ci-actions">${acts}</span>`,
+        dLine(x),
+        older.length ? fold(`d-old-${x.scope}`, t('niOlderDecisions').replace('{n}', String(older.length)), older.map(dLine).join('<hr class="ci-hr">')) : '',
+      );
+      (x.active ? activeOther : pastOther).push(card);
     }
-    return {
-      html: sec('active', t('niActive'), active.join('') || empty(), '', d.tip('niDecisionsTip')) + (past.length ? sec('past', t('ciPast'), past.join('')) : ''),
-      secs: past.length ? [{ id: 'active', label: t('niActive') }, { id: 'past', label: t('ciPast') }] : [],
-    };
+
+    const other = [...activeOther, ...pastOther];
+    const tipHtml = d.tip('niDecisionsTip');
+    let tipUsed = false;
+    const takeTip = () => { if (tipUsed) return ''; tipUsed = true; return tipHtml; };
+    let html = '';
+    const secs: Page['secs'] = [];
+    if (blockedCards.length) {
+      html += sec('blocked', t('niSecBlocked'), blockedCards.join(''), chip(String(blockedCards.length), 'bad'), takeTip(), 'ci-sec-head');
+      secs.push({ id: 'blocked', label: t('niSecBlocked') });
+    }
+    if (deferred.length) {
+      html += sec('deferred', t('niSecDeferred'), deferred.join(''), chip(String(deferred.length), 'warn'), takeTip(), 'ci-sec-head');
+      secs.push({ id: 'deferred', label: t('niSecDeferred') });
+    }
+    if (other.length || (!blockedCards.length && !deferred.length)) {
+      html += sec('other', t('niSecOther'), other.join('') || empty(), other.length ? chip(String(other.length), 'muted') : '', takeTip(), 'ci-sec-head');
+      secs.push({ id: 'other', label: t('niSecOther') });
+    }
+    return { html, secs: secs.length > 1 ? secs : [] };
   }
 
   function world(): Page {
@@ -355,7 +449,7 @@ export function createInspector(d: InspectorDeps) {
         ['identity', t('ciTabIdentity'), ni.personaChanged ? badge(1, 'warn') : ''],
         ['ties', t('ciTabTies'), ''],
         ['contacts', t('ciTabContacts'), badge(ni.unanswered.length, 'accent')],
-        ['decisions', t('ciTabDecisions'), ''],
+        ['decisions', t('ciTabDecisions'), badge(ni.topicBlocks?.length || 0, 'warn')],
       ] as [string, string, string][] }] : []),
       { label: t('ciNavStory'), items: [
         ['facts', t('tabFacts'), badge(v?.facts.length || 0, 'muted')],
@@ -387,7 +481,7 @@ export function createInspector(d: InspectorDeps) {
       case 'identity': return identity(ni!);
       case 'ties': return ties(ni!);
       case 'contacts': return contacts(ni!);
-      case 'decisions': return decisions(ni!);
+      case 'decisions': return decisions(ni!, spoilers);
       case 'world': return world();
       case 'combat': {
         const q = filters.get('combat') || '';
@@ -640,8 +734,24 @@ export function createInspector(d: InspectorDeps) {
       } else if (act === 'ni-answer') run(E0.answerContact(b.dataset.rec || '', b.dataset.stance as 'accepted' | 'declined' | 'done'));
       else if (act === 'ni-update') { b.textContent = t('niBusy'); run(E0.updateIdentity()); }
       else if (act === 'ni-keep') run(E0.keepIdentity());
-      else if (act === 'ni-strong' || act === 'ni-weak') run(E0.setDecisionStrong(b.dataset.kind as any, b.dataset.ref || '', act === 'ni-strong'));
-      else if (act === 'ni-reopen') run(E0.reopenScope(b.dataset.kind as any, b.dataset.ref || '', b.dataset.label || ''));
+      else if (act === 'ni-strong' || act === 'ni-weak') {
+        run(E0.setDecisionStrong(b.dataset.kind as any, b.dataset.ref || '', act === 'ni-strong').then(() => {
+          if (act === 'ni-weak') d.toast('info', t('niTopicDowngradedToast'));
+          d.refreshUi();
+        }));
+      } else if (act === 'ni-reopen-topic') {
+        const topicKey = b.dataset.topic || '';
+        const label = b.dataset.label || '';
+        const p = topicKey && typeof E0.reopenTopic === 'function'
+          ? E0.reopenTopic(topicKey, label)
+          : E0.reopenScope((b.dataset.kind || 'storyline') as any, b.dataset.ref || '', label);
+        run(p.then(() => { d.toast('info', t('niTopicUnblockedToast')); d.refreshUi(); }));
+      } else if (act === 'ni-reopen') {
+        run(E0.reopenScope(b.dataset.kind as any, b.dataset.ref || '', b.dataset.label || '').then(() => {
+          d.toast('info', t('niTopicUnblockedToast'));
+          d.refreshUi();
+        }));
+      }
     });
     el.addEventListener('change', (ev) => {
       const tg = ev.target as HTMLInputElement;
@@ -672,5 +782,5 @@ export function createInspector(d: InspectorDeps) {
     });
   }
 
-  return { render, toggle };
+  return { render, toggle, openTab: (nextTab: string) => toggle(true, nextTab) };
 }

@@ -5,14 +5,18 @@
 import type { Id, Occurrence, StoryTime } from '../domain/types';
 import type { LoadedPack } from '../domain/pack';
 import { withOutcomes } from '../domain/delta';
-import type { WorldState } from '../domain/reducer';
+import { evalCondition, triLabel, type WorldState } from '../domain/reducer';
 import { adjudicateDefault, causeOf, effectsToDeltas, occurrenceWindow } from '../domain/schedule';
 import { DAY, formatTick, parseDateLabel, parseTickLabel } from '../domain/time';
 import { newId, uniq } from '../domain/util';
 import { WorldIndex } from '../domain/world-query';
-import type { RecordDraft } from './types';
+import { grudgesNow } from '../hostility';
+import type { OriginalEvent, PlayerProfile, RecordDraft, SideLine } from './types';
 import { VOICE_KINDS, VOICE_TEXT, type PlayerVoice } from './voice';
-import { orgsOf } from './integration';
+import { contactDecision, engagementView, isBinding, jobLapsed, orgsOf, scopeKey, unanswered, underWayEvents } from './integration';
+import { fixedDate } from './original-order';
+import type { SideLineState } from './side-lines';
+import { playerVisible } from './views';
 
 /** {{time_leap:2004-10-10 08:00}} / {{time_leap:D1500 08:00}} (also with a full-width colon); one chapter of a longer
  *  leap: {{time_leap:2020-10-01 08:00 → 2024-10-10 08:00}} (this reply goes to the first time, the leap to the second). */
@@ -310,4 +314,308 @@ export function leapNotes(index: WorldIndex, plan: CheckedLeapPlan, list: LeapEv
     .map((r) => `${formatTick(r.storyTime.lo, origin)} ${pack.events.get(r.packEventId!)!.title}: ${r.disposition}${r.disposition !== 'occurred' ? ` — ${(r.dispositionReason || '').slice(0, 160)}` : ''}`);
   const rest = other.length - shown.length;
   return [...decided, ...shown.slice(0, 40), ...(rest > 0 ? [`${rest} other canon events of the leap occurred offscreen along their original routes`] : [])];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Deterministic 0-cost auto-docking ("⏩ 推进到下一件有事发生")
+
+/** Never dock <= 60 minutes ahead of `now`. */
+export const MIN_DOCK_GAP_MIN = 60;
+/** Natural day-segment anchors: 08:00 (清晨), 12:00 (正午), 18:00 (傍晚). */
+export const SEGMENT_MINUTES = [8 * 60, 12 * 60, 18 * 60] as const;
+/** Lookahead horizon for event/commitment/grudge docking (days). */
+export const DOCK_HORIZON_DAYS = 30;
+
+export type DockOptionKind = 'commitment' | 'sideline' | 'world_beat' | 'segment';
+
+export interface DockOption {
+  tick: number;
+  kind: DockOptionKind;
+  label: string;
+  reason: string;
+  deltaMin: number;
+}
+
+export interface NextDockResult {
+  now: number;
+  primary: DockOption;
+  alternatives: DockOption[];
+  currentActiveHint?: string;
+}
+
+export interface SuggestNextDockInput {
+  index: WorldIndex;
+  now: number;
+  spoilers: boolean;
+  playerId?: Id | null;
+  profile?: PlayerProfile | null;
+  activePlayerGuise?: Id | null;
+  present?: readonly Id[];
+  focusEvents?: readonly Id[];
+  avoidedScopes?: readonly string[];
+  originalLine?: readonly OriginalEvent[];
+  doneOriginalIds?: ReadonlySet<string>;
+  skippedOriginalIds?: ReadonlySet<string>;
+  sideLines?: readonly SideLine[];
+  sideLineStates?: ReadonlyMap<string, SideLineState>;
+}
+
+const BLIND_BEAT_LABEL = '下一处剧情活跃时段';
+const BLIND_BEAT_REASON = '推进至下一件有事发生的时段（具体内容保持悬念）';
+const SEGMENT_NAMES: readonly [number, string][] = [
+  [8 * 60, '清晨'],
+  [12 * 60, '正午'],
+  [18 * 60, '傍晚'],
+];
+const DOCK_KIND_RANK: Record<DockOptionKind, number> = {
+  commitment: 0,
+  sideline: 1,
+  world_beat: 2,
+  segment: 3,
+};
+
+const minuteOfDay = (t: number): number => ((t % DAY) + DAY) % DAY;
+
+function nextDaySegments(now: number, count = 4): DockOption[] {
+  const day0 = Math.floor(now / DAY);
+  const out: DockOption[] = [];
+  for (let d = day0; d <= day0 + 3 && out.length < count; d++) {
+    for (const [min, name] of SEGMENT_NAMES) {
+      const tick = d * DAY + min;
+      const deltaMin = tick - now;
+      if (deltaMin <= MIN_DOCK_GAP_MIN) continue;
+      const tag = d === day0 ? name : d === day0 + 1 ? `次日${name}` : `${d - day0}天后${name}`;
+      out.push({
+        tick,
+        kind: 'segment',
+        label: `下一个自然时段（${tag}）`,
+        reason: '近期暂无临近日程，推进至下一自然时段继续',
+        deltaMin,
+      });
+      if (out.length >= count) break;
+    }
+  }
+  return out;
+}
+
+/**
+ * Pure 0-cost deterministic auto-docking ("推进到下一件有事发生").
+ * Strict blind-play anti-spoiler & anti-meta-spoiler discipline when `spoilers === false`:
+ * - Commitments (`deferred` engagements, active `sideJob` deadlines) and `status === 'active'` side-line deadlines
+ *   are player-known and blind-safe (event/arc titles in deferred commitments are still masked when `!spoilers`).
+ * - Pack calendar milestones, fixed-date original-line rows, and pending grudges ALL collapse into an identical
+ *   neutral `world_beat` label & reason when `!spoilers` (zero title leak, zero ambush leak, zero meta-spoiler).
+ * - Calm days fall back to natural day segments (`08:00` / `12:00` / `18:00` / `次日 08:00`) strictly `> now + 60m`.
+ */
+export function suggestNextDock(input: SuggestNextDockInput): NextDockResult {
+  const { index: idx, now } = input;
+  const spoilers = !!input.spoilers;
+  const pack = idx.pack;
+  const state = idx.state;
+  const minTick = now + MIN_DOCK_GAP_MIN;
+  const horizonEnd = now + DOCK_HORIZON_DAYS * DAY;
+  const playerId = input.playerId ?? input.profile?.playerId ?? idx.playerId ?? null;
+  const activeGuise = input.activePlayerGuise || playerId;
+  const presentSet = new Set<Id>(input.present || []);
+  const focusSet = new Set<Id>(input.focusEvents || []);
+  const avoided = new Set<string>(input.avoidedScopes || []);
+  const underWay = underWayEvents(state);
+  const eng = engagementView(state, pack, { sideLines: input.sideLines });
+
+  const candidates: DockOption[] = [];
+
+  // 1. Player-known commitments (100% blind-safe; event/arc labels masked when !spoilers)
+  for (const s of eng.scopes.values()) {
+    const c = s.current;
+    if (!c || c.stance !== 'deferred' || c.until == null) continue;
+    if (c.until <= minTick || c.until > horizonEnd) continue;
+    const hideScopeTitle = !spoilers && (c.scopeKind === 'event' || c.scopeKind === 'arc');
+    const safeLabel = hideScopeTitle ? '' : (c.scopeLabel || c.scopeRef);
+    const reason = hideScopeTitle
+      ? (c.quote ? `暂缓约定「${c.quote.slice(0, 40)}」到期` : '暂缓约定到期')
+      : `「${safeLabel}」暂缓约定到期`;
+    candidates.push({
+      tick: c.until,
+      kind: 'commitment',
+      label: '暂缓约定到期',
+      reason,
+      deltaMin: c.until - now,
+    });
+  }
+
+  for (const c of state.contacts) {
+    if (!c.sideJob || c.expires == null || c.expires <= minTick) continue;
+    if (jobLapsed(state, c, now)) continue;
+    const dec = contactDecision(state, c);
+    if (dec && ['declined', 'done', 'ooc_suppress'].includes(dec.stance)) continue;
+    const target = Math.min(c.expires, Math.max(minTick + 1, c.expires - 120));
+    if (target <= minTick || target > horizonEnd) continue;
+    candidates.push({
+      tick: target,
+      kind: 'commitment',
+      label: '今日小任务截止前',
+      reason: c.job ? `小任务「${c.job.slice(0, 40)}」临近截止` : '今日小任务临近截止',
+      deltaMin: target - now,
+    });
+  }
+
+  // 2. Active side-line deadlines (ONLY status === 'active'; never locked/available when !spoilers)
+  if (input.sideLines?.length && input.sideLineStates && input.originalLine?.length) {
+    const origById = new Map(input.originalLine.map((r) => [r.id, r]));
+    for (const line of input.sideLines) {
+      const st = input.sideLineStates.get(line.id);
+      if (!st || st.status !== 'active') continue;
+      const deadlineId = line.failConditions?.deadlineOriginalId;
+      if (!deadlineId) continue;
+      const row = origById.get(deadlineId);
+      if (!row || !fixedDate(row)) continue;
+      let target = row.tick;
+      if (minuteOfDay(target) === 0 && target + LEAP_DEFAULT_MINUTE > minTick) {
+        target += LEAP_DEFAULT_MINUTE;
+      }
+      if (target <= minTick || target > horizonEnd) continue;
+      candidates.push({
+        tick: target,
+        kind: 'sideline',
+        label: '进行中支线截止前',
+        reason: `支线「${line.title}」临近截止节点`,
+        deltaMin: target - now,
+      });
+    }
+  }
+
+  // 3. Upcoming world milestones + pending grudges (MERGED into neutral 'world_beat' when !spoilers)
+  // 3a. Pack calendar events
+  for (const t of pack.timeIndex) {
+    if (t.lo > horizonEnd) break;
+    if (t.hi <= minTick) continue;
+    if (state.dispositions.has(t.id) || underWay.has(t.id)) continue;
+    const ev = pack.events.get(t.id);
+    if (!ev) continue;
+    if (ev.source_refs.some((r) => r.startsWith('gate_'))) continue;
+    if (triLabel(evalCondition(ev.canonical_preconditions, state, pack, { tick: Math.max(now, t.lo) })) === 'FALSE') continue;
+    if (avoided.has(scopeKey('event', ev.id)) || (ev.arc_id && avoided.has(scopeKey('arc', ev.arc_id)))) continue;
+
+    let target = t.lo;
+    if (!t.exact && minuteOfDay(target) === 0) {
+      target = Math.min(t.hi, target + LEAP_DEFAULT_MINUTE);
+    }
+    if (target <= minTick || target > horizonEnd) continue;
+
+    const blocked = eng.blockedBy({ eventId: ev.id, scopeKind: 'event', scopeRef: ev.id, actors: ev.entity_ids }, target);
+    if (blocked && (isBinding(blocked) || eng.bindingTopics(target).some((bt) => bt.current?.recordId === blocked.recordId))) {
+      continue;
+    }
+
+    if (!spoilers) {
+      const castIds = (ev.cast || []).map((m) => m.entity_id);
+      const involved = [...ev.entity_ids, ...castIds];
+      const myOrgs = playerId ? new Set(orgsOf(idx, playerId, target)) : new Set<Id>();
+      const relevant = ev.visibility.mode === 'public'
+        || playerVisible(idx, ev.visibility, playerId)
+        || focusSet.has(ev.id)
+        || (!!playerId && involved.includes(playerId))
+        || involved.some((id) => myOrgs.has(id) || presentSet.has(id));
+      if (!relevant) continue;
+    }
+
+    candidates.push({
+      tick: target,
+      kind: 'world_beat',
+      label: spoilers ? `${ev.title} [${ev.classification}]` : BLIND_BEAT_LABEL,
+      reason: spoilers ? `原作事件「${ev.title}」（${ev.classification}）` : BLIND_BEAT_REASON,
+      deltaMin: target - now,
+    });
+  }
+
+  // 3b. Original-line fixed-date fallback (for sparse pack.timeIndex campaigns)
+  if (input.originalLine?.length) {
+    for (const row of input.originalLine) {
+      if (!fixedDate(row)) continue;
+      if (input.doneOriginalIds?.has(row.id) || input.skippedOriginalIds?.has(row.id)) continue;
+      if (row.story && (row.story.kind === 'past' || row.story.kind === 'fiction' || row.story.kind === 'rule')) continue;
+      let target = row.tick;
+      if (minuteOfDay(target) === 0 && target + LEAP_DEFAULT_MINUTE > minTick) {
+        target += LEAP_DEFAULT_MINUTE;
+      }
+      if (target <= minTick || target > horizonEnd) continue;
+      candidates.push({
+        tick: target,
+        kind: 'world_beat',
+        label: spoilers ? row.title : BLIND_BEAT_LABEL,
+        reason: spoilers ? `原作固定日期节点「${row.title}」` : BLIND_BEAT_REASON,
+        deltaMin: target - now,
+      });
+    }
+  }
+
+  // 3c. Pending grudges (strictly filtered by guise & same_body rules, merged into 'world_beat' when !spoilers)
+  for (const g of grudgesNow(state, now, idx.identityLinksNow())) {
+    if (g.comes <= minTick || g.comes > horizonEnd) continue;
+    const targetId = g.target || playerId;
+    if (targetId && activeGuise && targetId !== activeGuise && !idx.knowsIdentityLink(g.holder, activeGuise, targetId)) {
+      continue;
+    }
+    if (idx.sameBodyPeers(g.holder).some((p) => presentSet.has(p))) {
+      continue;
+    }
+    const holderName = idx.entityName(g.holder);
+    candidates.push({
+      tick: g.comes,
+      kind: 'world_beat',
+      label: spoilers ? `主动敌对窗口：${holderName}` : BLIND_BEAT_LABEL,
+      reason: spoilers ? `${holderName} 的敌对窗口（${g.why}）` : BLIND_BEAT_REASON,
+      deltaMin: g.comes - now,
+    });
+  }
+
+  // Sort by earliest tick, tie-breaking commitment > sideline > world_beat, and dedupe by tick
+  candidates.sort((a, b) => a.tick - b.tick || DOCK_KIND_RANK[a.kind] - DOCK_KIND_RANK[b.kind]);
+  const deduped: DockOption[] = [];
+  const seenCandidateTicks = new Set<number>();
+  for (const c of candidates) {
+    if (seenCandidateTicks.has(c.tick)) continue;
+    seenCandidateTicks.add(c.tick);
+    deduped.push(c);
+  }
+
+  const segments = nextDaySegments(now, 4);
+  const primary = deduped[0] || segments[0];
+
+  // Build up to 3 deduped alternatives
+  const alternatives: DockOption[] = [];
+  const usedTicks = new Set<number>([primary.tick]);
+  const pushAlt = (opt: DockOption | undefined) => {
+    if (!opt || alternatives.length >= 3 || usedTicks.has(opt.tick)) return;
+    usedTicks.add(opt.tick);
+    alternatives.push(opt);
+  };
+
+  // If primary is a commitment or sideline, surface earliest world_beat as an alternative too
+  if (primary.kind === 'commitment' || primary.kind === 'sideline') {
+    pushAlt(deduped.find((c) => c.kind === 'world_beat' && c.tick !== primary.tick));
+  }
+  // If primary is > 24h away, ensure 次日清晨 08:00 is offered as a short-step choice
+  if (primary.deltaMin > DAY) {
+    const nextMorning = (Math.floor(now / DAY) + 1) * DAY + LEAP_DEFAULT_MINUTE;
+    if (nextMorning > minTick) {
+      pushAlt(segments.find((s) => s.tick === nextMorning) || {
+        tick: nextMorning,
+        kind: 'segment',
+        label: '下一个自然时段（次日清晨）',
+        reason: '近期暂无临近日程，推进至下一自然时段继续',
+        deltaMin: nextMorning - now,
+      });
+    }
+  }
+  for (const seg of segments) pushAlt(seg);
+  for (const c of deduped) pushAlt(c);
+
+  const hasUnanswered = unanswered(state, now).length > 0;
+  return {
+    now,
+    primary,
+    alternatives,
+    ...(hasUnanswered ? { currentActiveHint: '当前时段仍有未回应接触，也可直接发消息继续' } : {}),
+  };
 }

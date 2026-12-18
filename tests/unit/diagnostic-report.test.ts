@@ -46,7 +46,7 @@ describe('failure diagnostics', () => {
     const { engine, model, host } = await setup();
     model.rules.unshift({ task: 'discover', raw: 'PRIVATE_PROVIDER_BODY', once: true, respond: () => ({}) });
     model.draft('Clouds [1]', 'Clouds [2]', 'Clouds [3]');
-    model.on('evaluate', null, { decision: 'repair', violations: [{ code: 'tone', quote: 'Clouds', detail: 'the tone is wrong' }] });
+    model.on('evaluate', null, { decision: 'repair', violations: [{ code: 'contradiction', quote: 'Clouds', detail: 'the tone is wrong' }] });
     expect(await engine.runOperation('normal')).toBe(false);
     expect(turnLog(model)).toBeUndefined();
     const rs = host.persisted.campaign!.recoveryState;
@@ -58,7 +58,7 @@ describe('failure diagnostics', () => {
     expect(text).toMatch(/停止位置.*validating.*gate/);
     expect(text).toMatch(/首次异常.*discover.*重试/);
     expect(text).toContain('第3稿');
-    expect(text).toContain('审稿模型标记 tone');
+    expect(text).toContain('审稿模型标记 contradiction');
     expect(text).toContain('原文 / 送审字符数');
     expect(text).not.toMatch(/PRIVATE_|Clouds \[1\]/);
     expect(text).toContain('maxRepairs=2');
@@ -85,7 +85,7 @@ describe('failure diagnostics', () => {
 
   it('keeps a long report without including raw private drafts or unrelated settings', async () => {
     const { engine, model } = await setup(true);
-    const problems = Array.from({ length: 65 }, (_, i) => ({ code: 'tone', quote: 'Mist', detail: 'test '.repeat(50) + 'problem-' + i }));
+    const problems = Array.from({ length: 65 }, (_, i) => ({ code: 'contradiction', quote: 'Mist', detail: 'test '.repeat(50) + 'problem-' + i }));
     model.draft('Mist PRIVATE_DRAFT', 'Mist 2', 'Mist 3');
     model.on('evaluate', null, { decision: 'repair', violations: problems });
     expect(await engine.runOperation('normal')).toBe(false);
@@ -136,7 +136,7 @@ describe('failure diagnostics', () => {
     for (const [x, mark] of [[a, 'firstincident'], [b, 'secondincident']] as const) {
       x.model.rules.unshift({ task: 'discover', raw: JSON.stringify({ references: [], claims: [], [mark]: true }), once: true, respond: () => ({}) });
       x.model.draft('Mist 1', 'Mist 2', 'Mist 3');
-      x.model.on('evaluate', null, { decision: 'repair', violations: [{ code: 'tone', quote: 'Mist', detail: 'unclear' }] });
+      x.model.on('evaluate', null, { decision: 'repair', violations: [{ code: 'contradiction', quote: 'Mist', detail: 'unclear' }] });
     }
     expect(await Promise.all([a.engine.runOperation('normal'), b.engine.runOperation('normal')])).toEqual([false, false]);
     const first = diagnosticReport(a.engine.campaign()!.recoveryState);

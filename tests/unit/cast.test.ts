@@ -69,8 +69,10 @@ describe('event cast', () => {
     // the structured summary, one section per line, motives one per line
     expect(sec).toMatch(/Original route \(FREE: reference\):\n    Cause: Mira, a travelling medic[^\n]*\n    Motives:\n      · The Council — silence the medic[^\n]*\n    Course: In the unmodified example history, Mira dies in an ambush\./);
     expect(sec).toMatch(new RegExp(`${name(x, 'council')} arrives [^;]*10:30`));
-    // named outright at the end: who must be in the scene now, who comes next
-    expect(lastCtx(x)).toMatch(new RegExp(`AT THE EVENT UNDER WAY:\\n- [^\\n]*: present now — ${name(x, 'mira')}; still to come — ${name(x, 'council')} at [^\\n]*10:30\\. Everyone present now takes part`));
+    // named outright at the end: objective presence now (spotlight-softened) and who comes next
+    expect(lastCtx(x)).toMatch(new RegExp(`AT THE EVENT UNDER WAY:\\n- [^\\n]*: present now — ${name(x, 'mira')}; still to come — ${name(x, 'council')} at [^\\n]*10:30\\. Objective presence only: keep the active spotlight to 2–4 characters`));
+    expect(lastCtx(x)).toContain('background ensemble');
+    expect(lastCtx(x)).not.toContain('Everyone present now takes part');
     // the fight goes on past 10:30: the patrol is due
     expect(await turn(x, 'I fight on.', 'You trade blows. [CA3c]', { scene_end: at(1, 10, 35) })).toBe(true);
     expect(await turn(x, 'I fight on.', 'More blows. [CA3d]', { scene_end: at(1, 10, 40) })).toBe(true);
@@ -88,8 +90,26 @@ describe('event cast', () => {
     const sec = section(ctx, 'CANON EVENTS UNDER WAY');
     expect(sec).toMatch(new RegExp(`${name(x, 'council')} already here since [^;]*10:05 \\(actual play; the pack's time no longer applies\\)`));
     expect(sec).not.toMatch(new RegExp(`${name(x, 'council')} arrives`));
-    expect(ctx).toMatch(new RegExp(`AT THE EVENT UNDER WAY:\\n- [^\\n]*: present now — [^;\\n]*${name(x, 'council')}[^;\\n]*\\. Everyone present now`));
+    expect(ctx).toMatch(new RegExp(`AT THE EVENT UNDER WAY:\\n- [^\\n]*: present now — [^;\\n]*${name(x, 'council')}[^;\\n]*\\. Objective presence only: keep the active spotlight to 2–4 characters`));
     expect(ctx).not.toMatch(/still to come/);
+  });
+
+  it('CA7 AT THE EVENT UNDER WAY prioritizes cast in inp.present or named in inp.playerScope while preserving objective presence', async () => {
+    const x = await setup([
+      { entity_id: 'council', at: { day: 1, minute: 600 }, role: 'patrol answering the alarm' },
+      { entity_id: 'mira', at: { day: 1, minute: 600 }, role: 'travelling medic, the target' },
+    ]);
+    // council is listed first in cast[], but mira is physically present with the player
+    const fight = { scene_end: at(1, 10, 5), present: ['mira'], occurrences: [occ('o1', 'Ambush on the road', 'Bolts start flying', { pack_event_id: 'medic-ambush', disposition: 'ongoing', actors: ['mira', 'council'] })] };
+    expect(await turn(x, 'I step onto the road.', 'At 10:00 bolts start flying on the road. [CA7a]', fight)).toBe(true);
+    expect(await turn(x, 'I scan the square.', 'Dust settles. [CA7b]', { scene_end: at(1, 10, 10), present: [] })).toBe(true);
+    const ctxPresent = lastCtx(x);
+    expect(ctxPresent).toContain('Objective presence does NOT mean putting every listed person into active dialogue at once');
+    expect(ctxPresent).toMatch(new RegExp(`AT THE EVENT UNDER WAY:\\n- [^\\n]*: present now — ${name(x, 'mira')}, ${name(x, 'council')}\\. Objective presence only: keep the active spotlight to 2–4 characters`));
+    // next turn: present is now empty, but playerScope names Mira — Mira still sorts before The Council
+    expect(await turn(x, 'I call out to Mira.', 'Mira glances back. [CA7c]', { scene_end: at(1, 10, 15) })).toBe(true);
+    const ctxScope = lastCtx(x);
+    expect(ctxScope).toMatch(new RegExp(`AT THE EVENT UNDER WAY:\\n- [^\\n]*: present now — ${name(x, 'mira')}, ${name(x, 'council')}\\. Objective presence only: keep the active spotlight to 2–4 characters`));
   });
 
   it('CA4 an event without a cast adds neither a cast line nor the rule', async () => {

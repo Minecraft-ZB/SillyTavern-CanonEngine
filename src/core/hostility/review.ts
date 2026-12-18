@@ -45,6 +45,8 @@ export function gateHostility(h: HostilityReview, ev: HostilityEvalOut, a: {
   index: WorldIndex; text: string; userText: string; resolve: (x: string) => Id | null; isPerson: (id: Id) => boolean;
   /** what this reply records so far (fights it starts, contacts it makes) */
   records: RecordDraft[]; sceneEnd: StoryTime; draft: boolean;
+  /** When false (attempt >= 1), an omitted due grudge warns instead of blocking (stays due next turn). Default true. */
+  chanceBlocking?: boolean;
 }): { records: RecordDraft[]; violations: string[]; warnings: string[] } {
   const violations: string[] = [], warnings: string[] = [];
   const st = a.index.state;
@@ -143,12 +145,16 @@ export function gateHostility(h: HostilityReview, ev: HostilityEvalOut, a: {
       else if (attackers.includes(g.holder)) {
         begin(attackers, `${name(g.holder)} comes for the player (grudge: ${g.why})`);
         changes.push({ holder: g.holder, ...(g.target ? { target: g.target } : {}), why: g.why, quote: g.quote, comes: g.comes, ended: 'avenged', source: 'play' });
-      } else violations.push(`${name(g.holder)} holds a grudge against the player character (${g.why}) and comes for them in this reply, but the reply does not show it. Bring them in where the player character is — waiting on the way, at a door, catching up in the street — and stop where the attack begins; leave what the player character does to the player.`);
+      } else {
+        (a.chanceBlocking === false ? warnings : violations).push(`${name(g.holder)} holds a grudge against the player character (${g.why}) and comes for them in this reply, but the reply does not show it. Bring them in where the player character is — waiting on the way, at a door, catching up in the street — and stop where the attack begins; leave what the player character does to the player.`);
+      }
     } else {
       if (started || attackers.length) {
         danger = { node: h.due.node.id, place: h.due.from };
         begin(attackers, `${h.due.node.name}`);
-      } else violations.push(`The danger of this place and hour reaches the player character in this reply (${h.due.node.name}), but the reply does not show it. Bring in people of the sort it says, who pick the player character, and stop where the attack begins; leave what the player character does to the player.`);
+      } else {
+        warnings.push(`The danger of this place and hour reaches the player character in this reply (${h.due.node.name}), but the reply does not show it. Bring in people of the sort it says, who pick the player character, and stop where the attack begins; leave what the player character does to the player.`);
+      }
     }
   }
   const records: RecordDraft[] = [];
