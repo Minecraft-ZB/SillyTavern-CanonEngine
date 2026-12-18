@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.94.0 — 2026-12-18
+
+- **信息来源渠道区分 + 唤醒知情边界（全题材通用 · 0 额外模型调用；含 `search-index.ts` 索引扩展，Luker 服务端插件需 `--server` 重打并重启，PG 索引自动重建无需删库）**：
+  - **轻量通用渠道与可信度结构（[types.ts](src/core/domain/types.ts)、[util.ts](src/core/domain/util.ts)、[evaluate.schema.json](schemas/runtime/evaluate.schema.json)）**：`Occurrence` 新增 4 个可选字段 `channel`（`in_person` / `direct_message` / `group_channel` / `public_media`，普通面对面省略）、`channelNote`（≤24 字载体短名，如 `飞讯私聊` / `论坛匿名帖` / `传音玉简`）、`anonymous?: true` 与 `unverified?: true`；评估 Schema 宽容 `null` 并保留 `SHAPE` 自动枚举展开；`breaksSceneBox` / `segmentSceneChain` 禁止跨渠道或跨 `visibility.mode` 事件混并进同一场景盒。
+  - **唤醒 `visibility` / `knowers`、收紧 `present` 物理在场与防传闻变事实（[prompts.ts](src/core/runtime/prompts.ts)、[gate.ts](src/core/runtime/gate.ts)）**：`GM_INTEGRATION_RULES`、`PROMPTS.evaluate` 与 `PROMPTS.mind` 明确区分面对面亲历、1v1 私聊、封闭群聊与公开媒体传闻；`present` 彻底移除远程文字与实时语音/视频通话（改由 `scene_entities`/`actors` 正常驱动关系与角色盘算，杜绝远程对象瞬移到现场）；`gate.ts` 确定性将 `direct_message`/`group_channel` 自动收窄为 `restricted`、兜底补齐 `knower_ids`（匿名私聊严禁泄出隐藏发件人但必保玩家本人作为收/发件人在知情名单内，`secret` 仅兜底 `actors` 不牵连受害者），并在程序侧拦截 `unverified: true` 附带的 `transitions` 与 `pack_event_id` 杜绝网帖谣言改写客观世界状态。
+  - **全链路索引、记忆协作渠道标签与非剧透防泄底（[search-index.ts](src/v2/search-index.ts)、[live-recall.ts](src/hosts/sillytavern/live-recall.ts)、[world-query.ts](src/core/domain/world-query.ts)、[context.ts](src/core/runtime/context.ts)、[views.ts](src/core/runtime/views.ts)、[player-identity.ts](src/core/runtime/player-identity.ts)、[scripts/build.mjs](scripts/build.mjs)）**：`searchRows` 直接索引渠道/匿名/未核实与 `channelNote`（保留既有 SQL 数组下标，并纳入 `__CANON_SERVER_RULES__`）；`live-recall.ts` 候选行与最终摘录附带紧凑渠道标签（如 `[飞讯私聊]`、`[论坛热帖·匿名·未核实]`），且 `restricted` 严格只进知情者本尊 `perActor` 通道绝不漏给无关第三方；`context.ts` 保护远程/匿名/未核实记录不被折成纯标题并在 `KNOWLEDGE BOUNDARIES` 覆盖 `restricted`/`secret`/远程/`unverified` 及 `public_media + anonymous`；清理 `player-identity.ts` 历史绕路使既有 `knower_ids` 里的 `sourceId` 直接投影为 `playerId`；`views.ts` 放行玩家已知的 `restricted` 私聊新角色进入非剧透名录，同时隐藏 NPC 间私聊/秘密及匿名发帖人真身。
+  - **世界线轻展示、非剧透匿名防护与 `v2` 只读兼容（[graph.ts](src/core/ui/graph.ts)、[i18n.ts](src/core/ui/i18n.ts)、[style.css](style.css)、[src/v2/contracts.ts](src/v2/contracts.ts)、[src/v2/import-v1.ts](src/v2/import-v1.ts)、[src/v2/viewer.ts](src/v2/viewer.ts)）**：零新增主菜单大窗，仅对非默认事件在时间轴列表、事件详情与因果图副标题显示轻量标签（`私聊`/`群聊`/`媒体`/`匿名`/`未核实`/`限知`/`秘密`）与 `来源渠道：`/`知情范围：`；未开剧透时 `sceneRefs` 与 `epistemicDetailLines` 同步屏蔽匿名事件发件人，防止搜索或详情页泄底；`v2` 导出与查看器透传并展示渠道/匿名/未核实芯片。
+
 ## 1.93.0 — 2026-12-18
 
 - **实体别名归并与去重治理 · 第二层（源头提取公开 `aliases`、打包期 4 条件自动归并闸门与服务端结构校验，需重打 `--server` 并重启 Luker）**：

@@ -1,6 +1,6 @@
 // Actual-history retrieval (causal OR mentioned) and independent entity/scene state queries.
 // Lookups never traverse the Hard graph and never depend on anchor relevance.
-import type { AddressChange, FactValue, Id, Occurrence, RelationChange, RelationStage, RelationView, StoryTime } from './types';
+import type { AddressChange, FactValue, Id, Occurrence, OccurrenceChannel, RelationChange, RelationStage, RelationView, StoryTime } from './types';
 import type { LoadedPack } from './pack';
 import { normalizeName, pairKey } from './pack';
 import type { Checkpoint, OccurrenceEntry, WorldState } from './reducer';
@@ -89,6 +89,10 @@ export interface HistoryRecordView {
   consequences: { occurrenceId: string; title: string }[];
   laterChanges: string[];
   visibility: string;
+  channel?: OccurrenceChannel;
+  channelNote?: string;
+  anonymous?: true;
+  unverified?: true;
   evidence: { messageId: string; quote: string }[];
   packEventId?: Id;
 }
@@ -505,6 +509,10 @@ export class WorldIndex {
       consequences: [...(this.reverseCauses.get(id) || [])].map((c) => ({ occurrenceId: c, title: this.state.occurrences.get(c)?.title || c })),
       laterChanges: later,
       visibility: o.visibility.mode + (o.visibility.knower_ids.length ? ` (known to: ${o.visibility.knower_ids.map((x) => this.entityName(x)).join(', ')})` : ''),
+      ...(o.channel ? { channel: o.channel } : {}),
+      ...(o.channelNote ? { channelNote: o.channelNote } : {}),
+      ...(o.anonymous ? { anonymous: o.anonymous } : {}),
+      ...(o.unverified ? { unverified: o.unverified } : {}),
       evidence: (rec?.sourceRefs || []).flatMap((s) => s.spans.map((sp) => ({ messageId: s.messageId, quote: sp.quote }))),
       packEventId: o.packEventId,
     };

@@ -14,6 +14,7 @@ const rules = {
     .update(readFileSync('src/core/runtime/assets.ts','utf8').replace(/\r\n/g,'\n')).digest('hex')),
   __CANON_SERVER_RULES__: JSON.stringify(hashFiles(
     'src/core/runtime/assets.ts',
+    'src/v2/search-index.ts',
     'src/core/domain/entity-id.ts',
     'src/hosts/sillytavern/atlas-original.ts',
     'src/hosts/sillytavern/atlas-chronology.ts',

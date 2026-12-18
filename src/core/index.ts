@@ -39,8 +39,8 @@ export { reduce, type WorldState } from './domain/reducer';
 export { WorldIndex } from './domain/world-query';
 export { aspectReader, aspectWritten, ASPECTS, type Ability, type Aspects, type AspectKey, type SettingLink, type Fighting } from './domain/aspects';
 export { formatTick, fromTick, parseTickLabel, parseDateLabel, parseOriginLabel } from './domain/time';
-export { newId, sha256, deepClone, EngineError } from './domain/util';
-export type { LedgerRecord, AddressForm, AddressUse, RelationView, RelationStage, PackRelation } from './domain/types';
+export { newId, sha256, deepClone, EngineError, epistemicContextLabel, epistemicRecallTag, type EpistemicMeta } from './domain/util';
+export type { LedgerRecord, OccurrenceChannel, AddressForm, AddressUse, RelationView, RelationStage, PackRelation } from './domain/types';
 export type { CanonPack, PackEvent, PackEdge, PackEntity, PackWhen } from './domain/types';
 export type { EventSummary } from './domain/summary';
 

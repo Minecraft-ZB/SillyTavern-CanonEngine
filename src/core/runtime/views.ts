@@ -31,47 +31,55 @@ export interface NatureViewData {
   hidden: number;
 }
 
+function playerVisible(visibility: { mode: string; knower_ids: Id[] } | undefined, player?: Id | null): boolean {
+  if (!visibility) return false;
+  if (visibility.mode === 'public') return true;
+  return visibility.mode === 'restricted' && !!player && visibility.knower_ids.includes(player);
+}
+
 // Build only from the current replay. Book prose can describe future events;
-// in the normal view a public appearance unlocks the name, not the whole bio.
+// in the normal view a player-visible appearance unlocks the name, not the whole bio.
 function directory(idx: WorldIndex, spoilers: boolean, player = idx.playerId) {
   const s = idx.state, pack = idx.pack;
   const sources = new Map(pack.pack.sources.map(r => [r.id, r]));
   const appearances = new Map<Id, { count: number; last?: string }>();
   const privateCommits = new Set<string>();
-  const publicScenes: Occurrence[] = [];
+  const visibleScenes: Occurrence[] = [];
   const safe = (text: string) => !/[<>{}`]/.test(text) && redactDiagnostic(text) === text ? text.trim() : undefined;
   for (const o of s.occurrences.values()) {
     const record = s.recordById.get(o.recordId);
-    if (record?.visibility.mode !== 'public' || o.visibility.mode !== 'public' || !['gm','player'].includes(o.origin)) {
+    if (!playerVisible(record?.visibility, player) || !playerVisible(o.visibility, player) || !['gm','player'].includes(o.origin)) {
       privateCommits.add(o.commitId);
       continue;
     }
-    if (o.inProgressOf || record.evidenceKind !== 'direct') continue;
-    publicScenes.push(o);
-    for (const id of new Set([...o.actors, ...o.affected].map(id => playerIdentityId(idx, id)))) {
+    if (o.inProgressOf || record?.evidenceKind !== 'direct') continue;
+    visibleScenes.push(o);
+    // Keep concealed anonymous senders/posters out of the non-spoiler character roster until unmasked.
+    const shownIds = o.anonymous ? o.affected : [...o.actors, ...o.affected];
+    for (const id of new Set(shownIds.map(id => playerIdentityId(idx, id)))) {
       appearances.set(id, {count: (appearances.get(id)?.count || 0) + 1, last: safe(o.title)?.slice(0, 100)});
     }
   }
   // Runtime definitions are shared by every beat of a reply, including private
-  // beats. A unique, literal mention in a public account can reveal the name,
+  // beats. A unique, literal mention in a player-visible account can reveal the name,
   // but the description from that mixed reply must still be withheld.
   function addMentions(e: { id: Id; name: string }) {
     if (appearances.has(e.id) || e.name.length < 2 || idx.whoOne(e.name, {exact:true}) !== e.id) return;
-    const mentions = publicScenes.filter(o => o.title.includes(e.name) || o.account.includes(e.name));
+    const mentions = visibleScenes.filter(o => o.title.includes(e.name) || o.account.includes(e.name));
     if (mentions.length) appearances.set(e.id, {count: mentions.length, last: safe(mentions.at(-1)!.title)?.slice(0, 100)});
   }
   for (const e of s.runtimeEntities.values()) {
     const r = s.recordById.get(e.recordId);
-    if (r?.visibility.mode === 'public' && privateCommits.has(r.commitId)) addMentions(e);
+    if (playerVisible(r?.visibility, player) && privateCommits.has(r!.commitId)) addMentions(e);
   }
-  // A public scene can name a faction without using it as an actor.
+  // A visible scene can name a faction without using it as an actor.
   for (const e of pack.entities.values()) if (e.kind === 'organization') addMentions(e);
   function allowed(id: Id) {
     const live = s.runtimeEntities.get(id);
     if (live) {
       const record = s.recordById.get(live.recordId);
-      return record?.visibility.mode === 'public' && (record.kind === 'persona_seed' ||
-        !privateCommits.has(record.commitId) || appearances.has(id));
+      return playerVisible(record?.visibility, player) && (record!.kind === 'persona_seed' ||
+        !privateCommits.has(record!.commitId) || appearances.has(id));
     }
     const e = pack.entities.get(id);
     return !!e && !e.source_refs.some(ref => ref.startsWith('gate_'));
@@ -99,7 +107,8 @@ export function membershipView(idx: WorldIndex, tick: number, origin: Origin, sp
   const s = idx.state, pack = idx.pack;
   const roster = directory(idx, spoilers);
   const members = memberships(idx, tick);
-  const visible = (record?: Id) => !record || s.recordById.get(record)?.visibility.mode === 'public';
+  const player = idx.playerId;
+  const visible = (record?: Id) => !record || playerVisible(s.recordById.get(record)?.visibility, player);
   const str = (id: Id, p: string) => { const f = factAt(s, id, p, { tick }); return f.known && visible(f.supportRecordId) && typeof f.value === 'string' ? f.value : null; };
   const orgs = [...new Set([...pack.entities.values()].filter((e) => e.kind === 'organization').map((e) => e.id).concat([...s.runtimeEntities.values()].filter((e) => e.kind === 'organization').map((e) => e.id)))];
   const now = orgs.filter(roster.allowed).map((id) => {

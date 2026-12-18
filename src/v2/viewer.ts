@@ -87,6 +87,10 @@ function showEvent(e:Occurrence) {
   const p=e.evidence!, floor=floors.get(e.source);
   const el=add(list,'article'), line=add(el,'div','','line');
   add(line,'span',origin[p.origin]??p.origin,'chip');
+  const chLabels:Record<string,string>={direct_message:'私聊',group_channel:'群聊',public_media:'公开媒体'};
+  if((p.channel&&p.channel!=='in_person')||p.channelNote) add(line,'span',p.channelNote||chLabels[p.channel||'']||p.channel||'','chip');
+  if(p.anonymous) add(line,'span','匿名','chip warn');
+  if(p.unverified) add(line,'span','未核实','chip warn');
   add(line,'small',time(e.at)+(p.hi!==e.at?' 至 '+time(p.hi):'')+(p.precision==='approx'?' · 约':''));
   add(el,'h2',p.title);
   add(el,'p',e.account);

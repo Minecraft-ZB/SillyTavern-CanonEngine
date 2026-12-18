@@ -1,7 +1,7 @@
 // Deterministic gate over evaluator output: evidence, references, time, Hard invariants,
 // player agency, plan transitions, state contradictions, containment and coverage.
 // The evaluator's own verdicts never bypass these checks.
-import type { ContactInfo, FactDelta, FactValue, Id, NameBinding, Occurrence, RuntimeEntity, ScopeKind, SourceRef, StoryTime, Until } from '../domain/types';
+import type { ContactInfo, FactDelta, FactValue, Id, NameBinding, Occurrence, OccurrenceChannel, RuntimeEntity, ScopeKind, SourceRef, StoryTime, Until } from '../domain/types';
 import { NAMED_KINDS, bindingFrom, describes } from '../domain/names';
 import type { LoadedPack } from '../domain/pack';
 import { claimComparable, claimMatches, valuesEqual, coerceClaimValue } from '../domain/pack';
@@ -37,7 +37,8 @@ export interface EvalOutput extends CombatEvalOut, HostilityEvalOut {
   occurrences: {
     ref: string; title: string; account: string; actors: string[]; affected?: string[]; locations?: string[];
     time?: EvalOutput['scene_end']; causes?: string[]; quote: string; pack_event_id?: string | null; disposition?: 'occurred' | 'diverged' | 'ongoing' | null;
-    ref_phrases?: string[]; continues?: string | null; backstory?: boolean; visibility?: 'public' | 'restricted' | 'secret'; knowers?: string[]; origin?: 'player' | 'gm' | 'intervention';
+    ref_phrases?: string[]; continues?: string | null; backstory?: boolean; visibility?: 'public' | 'restricted' | 'secret' | null; knowers?: string[];
+    channel?: OccurrenceChannel | null; channel_note?: string | null; anonymous?: boolean | null; unverified?: boolean | null; origin?: 'player' | 'gm' | 'intervention';
   }[];
   state_claims: { entity_id: string; predicate: string; value: FactValue; quote: string; at?: { day: number; minute: number } | null }[];
   player_actions: { quote: string; authorized_by_quote: string | null; category?: string | null }[];
@@ -391,18 +392,38 @@ export function runGate(g: GateInput): GateResult {
     if (hc) { hc.status = 'fulfilled'; hc.occurrence_ref = o.ref; } else ev.hard_checks.push({ event_id: hid, status: 'fulfilled', occurrence_ref: o.ref, quote: o.quote });
     warnings.push(`occurrence "${o.title}" sets the required outcome of HARD "${pendingHardMap.get(hid)!.event.title}" within its window: taken as that event occurring`);
   }
+  const isPerson = (id: Id) => (index.entityExists(id) ? index.entityKind(id) : runtimeEntities.find((r) => r.id === id)?.kind) === 'person';
+  const cleanChannel = (raw?: string | null): OccurrenceChannel | undefined =>
+    raw === 'direct_message' || raw === 'group_channel' || raw === 'public_media' ? raw : undefined;
+  const cleanChannelNote = (raw?: string | null): string | undefined => {
+    const s = String(raw || '').replace(/[\x00-\x1f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 24);
+    return !s || /^(?:in_person|面对面|面谈)$/i.test(s) ? undefined : s;
+  };
   for (const o of ev.occurrences) {
     if (!hasQuote(o.quote)) { warnings.push(`occurrence "${o.title}" dropped: evidence quote not found in text`); continue; }
     const actors = uniq(o.actors.map(resolveId).filter(Boolean) as Id[]);
     const affected = uniq((o.affected || []).map(resolveId).filter(Boolean) as Id[]);
     const locations = uniq((o.locations || []).map(resolveId).filter(Boolean) as Id[]);
     const causes = (o.causes || []).filter((c) => index.state.occurrences.has(c) || occByRef.has(c));
+    const channel = cleanChannel(o.channel);
+    const anonymous = o.anonymous === true ? (true as const) : undefined;
+    const unverified = o.unverified === true ? (true as const) : undefined;
+    const channelNote = (channel || anonymous || unverified) ? cleanChannelNote(o.channel_note) : undefined;
     // Backstory: a small past the reply invents (an anecdote, a minor earlier incident) that nothing contradicts. It is
     // recorded at its past time so later replies can rely on it; it never links a canonical event, joins a scene box
     // or changes current facts.
     if (o.backstory) {
       if (o.pack_event_id || transitionsByRef.has(o.ref)) warnings.push(`backstory "${o.title}": canonical link / fact changes ignored`);
       o.pack_event_id = null; o.disposition = null; o.continues = null;
+      transitionsByRef.delete(o.ref);
+    }
+    // Unverified rumors, anonymous tips and public-media claims cannot establish objective world facts or settle canon events.
+    if (unverified) {
+      if (o.pack_event_id || transitionsByRef.has(o.ref)) {
+        const dropped = transitionsByRef.get(o.ref) || [];
+        warnings.push(`unverified occurrence "${o.title}": ${[dropped.length ? `${dropped.length} transition(s)` : '', o.pack_event_id ? 'canonical link' : ''].filter(Boolean).join(' & ')} ignored (unverified claims/rumors cannot establish world facts)`);
+      }
+      o.pack_event_id = null; o.disposition = null;
       transitionsByRef.delete(o.ref);
     }
     const deltas = transitionsByRef.get(o.ref) || [];
@@ -413,11 +434,30 @@ export function runGate(g: GateInput): GateResult {
     const undated = o.backstory && !(given && given.hi < g.clockTick);
     let time = o.backstory ? (!undated ? given! : { lo: g.clockTick - 365 * 1440, hi: g.clockTick - 1, precision: 'range' as const })
       : given || (g.leap && sceneEnd.lo > g.clockTick ? { lo: g.clockTick, hi: sceneEnd.lo, precision: 'range' as const } : { ...sceneEnd });
+    const origin: Occurrence['origin'] = o.origin === 'player' ? 'player' : o.origin === 'intervention' ? 'intervention' : 'gm';
+    let visMode: Occurrence['visibility']['mode'] = o.visibility === 'secret' || o.visibility === 'restricted' || o.visibility === 'public' ? o.visibility : 'public';
+    if ((channel === 'direct_message' || channel === 'group_channel') && visMode === 'public') visMode = 'restricted';
+    let knowerIds = uniq((o.knowers || []).map(resolveId).filter(Boolean) as Id[]);
+    if (visMode === 'restricted') {
+      if (!knowerIds.length) {
+        knowerIds = anonymous
+          ? uniq([...affected.filter(isPerson), ...(g.playerId && (origin === 'player' || actors.includes(g.playerId) || affected.includes(g.playerId)) ? [g.playerId] : [])])
+          : uniq([...actors.filter(isPerson), ...affected.filter(isPerson), ...(g.playerId && origin === 'player' ? [g.playerId] : [])]);
+      } else if (channel === 'direct_message' && g.playerId && (origin === 'player' || actors.includes(g.playerId) || affected.includes(g.playerId)) && !knowerIds.includes(g.playerId)) {
+        knowerIds = uniq([...knowerIds, g.playerId]);
+      }
+    } else if (visMode === 'secret' && !knowerIds.length) {
+      knowerIds = uniq([...actors.filter(isPerson), ...(g.playerId && origin === 'player' ? [g.playerId] : [])]);
+    }
     const occ: Occurrence = {
       occurrenceId: newId('occ'), title: o.title, account: o.account, actors, affected, locations, time, outcome: deltas,
       causes: causes.map((c) => occByRef.get(c)?.occurrenceId || c), refPhrases: uniq([o.title, ...(o.ref_phrases || [])]),
-      origin: o.origin === 'player' ? 'player' : o.origin === 'intervention' ? 'intervention' : 'gm',
-      visibility: { mode: o.visibility || 'public', knower_ids: uniq((o.knowers || []).map(resolveId).filter(Boolean) as Id[]) },
+      origin,
+      visibility: { mode: visMode, knower_ids: knowerIds },
+      ...(channel ? { channel } : {}),
+      ...(channelNote ? { channelNote } : {}),
+      ...(anonymous ? { anonymous } : {}),
+      ...(unverified ? { unverified } : {}),
       ...(undated ? { undated: true as const } : {}),
     };
     let kind: RecordDraft['kind'] = occ.origin === 'player' ? 'enacted_action' : occ.origin === 'intervention' ? 'authored_intervention' : 'world_event';
@@ -863,7 +903,6 @@ export function runGate(g: GateInput): GateResult {
     if (refToId.has(x) || runtimeEntities.some((r) => r.id === x)) return resolveId(x);
     return index.whoOne(x, { text, extra: names, exact: true, readIds: true, at });
   };
-  const isPerson = (id: Id) => (index.entityExists(id) ? index.entityKind(id) : runtimeEntities.find((r) => r.id === id)?.kind) === 'person';
   const said = (t: string) => normalizeName(g.userText || '').includes(normalizeName(t));
   /** The forms of address the review gives for a pair that the text bears out, each on the side of the one who uses
    *  it. A form is someone's own (live: the review put the player's 「电电」 for 美琴 on 美琴's side, from 美琴 putting up

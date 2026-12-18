@@ -12,7 +12,7 @@ import { sceneRoot, segmentSceneChain, uniq } from '../domain/util';
 import { defaultFilter, filteredGraph, orderedEvents, dayLabel, eventTime, views, allLanes as LANES, type View } from './worldline';
 import { getLang, t } from './i18n';
 import { deltaText } from '../domain/delta';
-import type { FactDelta } from '../domain/types';
+import type { FactDelta, Occurrence } from '../domain/types';
 import { comparisonData, filterComparison, mountComparison, type SparseGuideMeta } from './comparison';
 import { causeLabel, countLocalGuesses, originalLinks, projectedTracks, sequenceGuides, type Projection } from './comparison-projection';
 import { filterOrderFlow, hasOrderFlow, orderFlowDetails, orderFlowLayout, orderFlowTracks, shouldPreferOrderFlow, type CompareMapView, type OrderFlowBundle } from './comparison-order-flow';
@@ -74,6 +74,8 @@ export interface GNode {
   orderPhase?: 'before' | 'done' | 'next' | 'pending';
   orderRank?: number;
   orderChapter?: string;
+  /** Compact non-default epistemic/channel/visibility badges (omitted for ordinary face-to-face public events). */
+  epistemicBadges?: string[];
 }
 export interface GEdge { from: string; to: string; kind: string; note?: string; longSpan?: boolean }
 export interface GraphData {
@@ -86,6 +88,45 @@ export interface GraphData {
 
 const ORIGIN_KEYS = new Set(['player', 'gm', 'canon', 'offscreen', 'bootstrap', 'intervention']);
 const originLabel = (o: string) => (ORIGIN_KEYS.has(o) ? t(`g_origin_${o}`) : o);
+type EpistemicOcc = Pick<Occurrence, 'actors' | 'channel' | 'channelNote' | 'anonymous' | 'unverified' | 'visibility'>;
+function epistemicBadgesFor(occs: EpistemicOcc[]): string[] {
+  const badges: string[] = [];
+  const push = (s: string) => { if (s && !badges.includes(s)) badges.push(s); };
+  for (const o of occs) {
+    if (o.channel && o.channel !== 'in_person') push(t(`g_ch_short_${o.channel}`));
+    if (o.anonymous) push(t('g_ep_anonymous'));
+    if (o.unverified) push(t('g_ep_unverified'));
+    if (o.visibility?.mode === 'restricted') push(t('g_vis_restricted'));
+    else if (o.visibility?.mode === 'secret') push(t('g_vis_secret'));
+  }
+  return badges;
+}
+function epistemicDetailLines(L: LoadedPack, s: WorldState, occs: EpistemicOcc[], spoilers: boolean): string[] {
+  const lines: string[] = [];
+  const chParts: string[] = [];
+  for (const o of occs) {
+    const ch = o.channel && o.channel !== 'in_person' ? t(`g_ch_${o.channel}`) : '';
+    const note = (o.channelNote || '').trim();
+    const flags: string[] = [];
+    if (ch || note) flags.push(ch && note && note !== ch ? `${ch}（${note}）` : (ch || `${t('g_ch_in_person')}（${note}）`));
+    if (o.anonymous) flags.push(t('g_ep_anonymous'));
+    if (o.unverified) flags.push(t('g_ep_unverified'));
+    const text = flags.join(' · ');
+    if (text && !chParts.includes(text)) chParts.push(text);
+  }
+  if (chParts.length) lines.push(t('g_channel') + chParts.join(t('g_semi')));
+  const visParts: string[] = [];
+  for (const o of occs) {
+    if (!o.visibility || o.visibility.mode === 'public') continue;
+    const label = t(`g_vis_${o.visibility.mode}`);
+    const hide = !spoilers && o.anonymous ? new Set(o.actors || []) : null;
+    const who = o.visibility.knower_ids.filter((id) => !hide?.has(id)).map((id) => name(L, id, s)).filter(Boolean);
+    const text = who.length ? `${label}（${who.join(t('g_sep'))}）` : label;
+    if (!visParts.includes(text)) visParts.push(text);
+  }
+  if (visParts.length) lines.push(t('g_visibility') + visParts.join(t('g_semi')));
+  return lines;
+}
 /** A text with {name} fields filled in. */
 const tf = (key: string, vars: Record<string, string | number>) => t(key).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
 
@@ -101,8 +142,12 @@ function references(L: LoadedPack, s: WorldState | undefined, groups: [string[],
   return [...result.values()];
 }
 
-function sceneRefs(L: LoadedPack, s: WorldState, occurrences: {actors: string[]; affected: string[]; locations: string[]}[]) {
-  return references(L,s,[[occurrences.flatMap(x=>x.locations),'At'],[occurrences.flatMap(x=>x.actors),'Actor'],[occurrences.flatMap(x=>x.affected),'Affected']]);
+function sceneRefs(L: LoadedPack, s: WorldState, occurrences: {actors: string[]; affected: string[]; locations: string[]; anonymous?: true}[], spoilers = false) {
+  return references(L,s,[
+    [occurrences.flatMap(x=>x.locations),'At'],
+    [occurrences.flatMap(x=>!spoilers && x.anonymous ? [] : x.actors),'Actor'],
+    [occurrences.flatMap(x=>x.affected),'Affected'],
+  ]);
 }
 
 /** Canonical graph straight from the pack (Graph A). */
@@ -162,7 +207,7 @@ export function currentGraph(L: LoadedPack, s: WorldState, origin: { y: number; 
       const actual = occ?.outcome.length ? [t('g_actualOutcome') + occ.outcome.map((x) => (x.op === 'unset' ? `${name(L, x.entity_id, s)}.${x.predicate} ${t('g_unknownValue')}` : deltaText(x, (id) => name(L, id, s)))).join(t('g_semi'))] : [];
       if (occ?.account) n.account = occ.account;
       if (occ) {
-        n.refs = sceneRefs(L,s,[occ]);
+        n.refs = sceneRefs(L,s,[occ],spoilers);
         n.actual = { tick:occ.undated ? occ.time.hi : occ.time.lo, tickHi:occ.time.hi,
           when:occurrenceTime(occ,origin,getLang()), short:occ.undated ? t('g_timeUnknown') : shortRange(occ.time.lo,occ.time.hi,origin) };
       }
@@ -174,11 +219,14 @@ export function currentGraph(L: LoadedPack, s: WorldState, origin: { y: number; 
       const merged = new Set(occ?.linkedFrom || []);
       const after = [...s.occurrences.values()].filter((o) => o.afterOf === n.id && !merged.has(o.occurrenceId)).sort((a, b) => a.time.lo - b.time.lo);
       if (after.length) n.afterStory = after.length;
-      n.detail = [t('g_status') + statusLabel(n.status), ...(occ ? [t('g_account') + occ.account, t('g_source') + originLabel(occ.origin)] : []), ...actual, ...after.map((o) => tf('g_after', { t: formatTick(o.time.lo, origin) }) + o.account), ...(n.detail || [])];
+      const epBadges = occ ? epistemicBadgesFor([occ]) : [];
+      if (epBadges.length) n.epistemicBadges = epBadges;
+      const epLines = occ ? epistemicDetailLines(L, s, [occ], spoilers) : [];
+      n.detail = [t('g_status') + statusLabel(n.status), ...(occ ? [t('g_account') + occ.account, t('g_source') + originLabel(occ.origin)] : []), ...epLines, ...actual, ...after.map((o) => tf('g_after', { t: formatTick(o.time.lo, origin) }) + o.account), ...(n.detail || [])];
     } else {
       // shown under way in play, result not settled yet: judged when it ends
       const beats = [...s.occurrences.values()].filter((o) => o.inProgressOf === n.id).sort((a, b) => a.time.lo - b.time.lo);
-      if (beats.length) { n.inProgress = true; n.refs = sceneRefs(L,s,beats); }
+      if (beats.length) { n.inProgress = true; n.refs = sceneRefs(L,s,beats,spoilers); }
       n.detail = [t('g_status') + (beats.length ? t('g_underWay') : statusLabel(n.status)), ...beats.map((o) => t('g_soFar') + o.account), ...(n.detail || [])];
     }
     if (!spoilers && (n.status === 'future' || n.status === 'pending')) {
@@ -221,12 +269,15 @@ export function currentGraph(L: LoadedPack, s: WorldState, origin: { y: number; 
     const span = members.length > 1 ? { lo, hi, precision: 'range' as const } : first.time;
     const when = members.length === 1 ? occurrenceTime(first, origin, getLang()) : formatStoryTime(span, origin);
     const outcomes = members.flatMap(outcomeText);
+    const epBadges = epistemicBadgesFor(members);
+    const epLines = epistemicDetailLines(L, s, members, spoilers);
     g.nodes.push({
       id: root, title: dg ? dg.title + tf('g_parts', { n: members.length }) : members.length > 1 ? first.title + tf('g_parts', { n: members.length }) : first.title, lane: 'RUNTIME', tick: lo, tickHi: hi, when, short: shortRange(lo, hi, origin),
       summary: dg ? `${dg.summary}\n\n${members.map((m) => `· ${formatTick(m.time.lo, origin).split(' ')[1]} ${m.title}`).join('\n')}` : members.length > 1 ? members.map((m) => `${m.title}：${m.account}`).join('\n') : first.account,
-      refs: sceneRefs(L,s,members),
+      refs: sceneRefs(L,s,members,spoilers),
       status: 'runtime', origin: first.origin, members: members.map((m) => m.occurrenceId),
-      detail: [t('g_source') + uniq(members.map((m) => originLabel(m.origin))).join(t('g_sep')), ...(members.length > 1 && !dg ? [t('g_sameScene') + members.map((m) => `${formatTick(m.time.lo, origin).split(' ')[1]} ${m.title}`).join(' → ')] : []), ...(outcomes.length ? [t('g_actualOutcome') + outcomes.join(t('g_semi'))] : [])],
+      ...(epBadges.length ? { epistemicBadges: epBadges } : {}),
+      detail: [t('g_source') + uniq(members.map((m) => originLabel(m.origin))).join(t('g_sep')), ...epLines, ...(members.length > 1 && !dg ? [t('g_sameScene') + members.map((m) => `${formatTick(m.time.lo, origin).split(' ')[1]} ${m.title}`).join(' → ')] : []), ...(outcomes.length ? [t('g_actualOutcome') + outcomes.join(t('g_semi'))] : [])],
     });
   }
   // actual causal links (occurrence -> occurrence), mapped onto canon nodes / scene boxes where applicable
@@ -426,7 +477,11 @@ export interface GraphLayout { g: GraphData; mode: 'pack' | 'current'; L: Return
 export function graphLayout(g: GraphData, mode: 'pack' | 'current', shared?:ReturnType<typeof comparisonAxis>): GraphLayout {
   // an event in another time frame shows its local time in the box (the axis keeps the main clock)
   const timeText = (n: GNode) => (n.frame ? (n.frame.linked ? `${n.frame.name} ${n.frame.local.split(' ')[0]}` : n.frame.name) : n.short || n.when.split(' · ')[0]);
-  const g2 = { ...g, nodes: g.nodes.map((n) => ({ ...n, sub: mode === 'current' && n.status ? `${statusLabel(n.status)} · ${timeText(n)}` : timeText(n) })) };
+  const subOf = (n: GNode) => {
+    const base = mode === 'current' && n.status ? `${statusLabel(n.status)} · ${timeText(n)}` : timeText(n);
+    return !n.masked && n.epistemicBadges?.length ? `${n.epistemicBadges.join('·')} · ${base}` : base;
+  };
+  const g2 = { ...g, nodes: g.nodes.map((n) => ({ ...n, sub: subOf(n) })) };
   const L = layout(g2, shared);
   return { g, mode, L, pos: new Map(L.placed.map((p) => [p.id, p])) };
 }
@@ -1381,8 +1436,9 @@ export class GraphPanel {
       const status = n.inProgress ? t('wlInProgress') : n.status === 'unresolved' ? t('wlSettling') : n.status ? statusLabel(n.status) : laneLabel(n.lane);
       const title = n.masked ? t('wlHidden') : n.title;
       const excerpt = n.account || (n.status === 'diverged' || n.status === 'omitted' ? '' : n.summary);
+      const epHtml = !n.masked && n.epistemicBadges?.length ? n.epistemicBadges.map((b) => `<span class="cg-ep-tag">${esc(b)}</span>`).join('') : '';
       html += `<button class="cg-event" data-index="${i}" data-state="${n.status || n.lane}" aria-pressed="${n.id === this.selected}">
-        <span class="cg-meta"><time>${esc(eventTime(n,g.origin))}</time><span>${esc(status)}</span></span>
+        <span class="cg-meta"><time>${esc(eventTime(n,g.origin))}</time><span>${esc(status)}</span>${epHtml}</span>
         <strong>${esc(title)}</strong>${n.frame ? `<small>${esc(n.frame.name)} · ${esc(n.frame.local)}</small>` : ''}
         ${!n.masked && excerpt && excerpt !== title ? `<span class="cg-excerpt">${esc(clip(excerpt,130))}</span>` : ''}</button>`;
       if (i === nowIndex) html += marker;
@@ -2217,13 +2273,14 @@ export class GraphPanel {
       ? `<span class="cg-key ${n.projection.kind === 'guess' ? 'cg-key-guess' : 'cg-c-' + n.lane}">${esc(n.projection.label)}</span>`
       : `<span class="cg-key cg-c-${n.lane}">${phaseLabel || laneLabel(n.lane)}</span>`;
     const phaseBadge = n.projection && phaseLabel ? `<span class="cg-key cg-c-FREE">${phaseLabel}</span>` : '';
+    const epBadgesHtml = !n.masked && n.epistemicBadges?.length ? n.epistemicBadges.map((b) => `<span class="cg-key cg-ep-tag">${esc(b)}</span>`).join('') : '';
     const detail = this.el.querySelector<HTMLElement>('.cg-detail')!;
     if (detail.hidden) this.lastScroll = this.el.querySelector('.cg-stream')?.scrollTop || 0;
     detail.hidden = false;
     detail.innerHTML = `
       <div class="cg-detailbar"><button data-act="back">‹ ${t('wlBack')}</button><b>${this.comparing ? (id.startsWith('play:')?'本局经历':isOrderNode?'原作顺位':'原作参考')+' · ':isOrderNode?'原作顺位 · ':''}${t('wlDetail')}</b></div>
       <h3>${esc(n.title)}</h3>
-      <div class="cg-badges">${primaryBadge}${phaseBadge}${n.status && n.status !== 'runtime' ? `<span class="cg-key cg-s-${n.status}">${statusLabel(n.status)}</span>` : ''}</div>
+      <div class="cg-badges">${primaryBadge}${phaseBadge}${n.status && n.status !== 'runtime' ? `<span class="cg-key cg-s-${n.status}">${statusLabel(n.status)}</span>` : ''}${epBadgesHtml}</div>
       <div class="cg-when">${esc(n.masked ? n.short : n.when)}${n.floor !== undefined ? ` · <span class="cg-floor-tag">第 #${n.floor} 层</span>` : ''}</div>
       ${n.floor !== undefined && this.onJumpFloor ? `<button type="button" class="menu_button cg-jump-floor" data-act="jump-floor" data-floor="${n.floor}">定位聊天楼层 #${n.floor} ›</button>` : ''}
       ${pairDetails(g,n)}

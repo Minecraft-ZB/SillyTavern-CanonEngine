@@ -1,8 +1,27 @@
 # 世界织机 2.0 交接
 
-**2026-12-18　·　世界织机 1.93.0（已发布 `main` / 含前后端与解析规则更新，Luker 服务端插件需 `--server` 重打并重启）完成「实体别名归并与去重治理 · 第二层」：① 源头提取可选 `Item.aliases`（`person`/`org`/`place`，≤40 字最多 8 条，含句级保密身份/泛称/裸职务/凭据清洗，保持 `BLOCK_SCHEMA_VERSION=2` 零强制重跑）与三道源头卫生护栏（禁保密马甲、禁分段小标题拆成人物、禁组织混入 `relation.people`）；② 打包期 4 条件安全自动归并闸门（全书唯一归属、同 `kind`、无直接关系、尊重 `dismissed` 黑名单与手动规则，第一层弹层支持一键「拆回并忽略」）与干净人名优先主名方向修正；③ 核对编辑器零占位保真与服务端 `sync.mjs` 对 `focus.aliases` 的严格结构/体积/凭据校验；已通过 179 组 / 1,522 项单测、Playwright 回归及本机 Luker 前后端实装重启 `/capabilities` 规则哈希一致性验证。**
+**2026-12-18　·　世界织机 1.94.0（已发布 `main` / 含 `search-index.ts` 服务端规则哈希更新，Luker 服务端插件已同步 `--server` 重打并重启验证）完成 M14「信息来源渠道区分 + 唤醒知情边界」（0 额外模型调用、全题材通用）：① 4 类渠道（面对面 / 1v1 远程私聊 / 封闭群聊 / 公开媒体与传闻）+ 可选短载体名 `channelNote` + `anonymous` + `unverified`，防跨渠道/跨知情合盒；② 唤醒 `visibility`/`knowers`，异步文字与实时通话一并移出物理 `present`，`gate.ts` 自动限知/补齐知情者（含匿名私信保玩家本人知情）并拦截未核实传闻写入 `transitions`/结算原作事件；③ 打通 `search-index.ts`、`live-recall.ts` 摘录渠道标签（`restricted` 严限本尊 `perActor` 不泄露第三方）、`context.ts` `KNOWLEDGE BOUNDARIES`（含公开匿名帖防掉马）、`views.ts` 与 `graph.ts` 非剧透匿名防泄底及 `v2` 只读兼容；已通过 180 组 / 1,529 项单测、9 视口 `worldline.mjs` + 双端截图回归，以及本机 Luker 前后端实装重启 `/capabilities` 与 Chrome 强刷零报错验收。**
+
+## 下一对话接班速览（截至 `v1.94.0` 收官）
+
+- **当前基线与原则**：
+  - 仓库与公开订阅分支 `main`、开发分支 `codex/canon-2-phase1` 与标签 `v1.94.0` 全部对齐；本机 Luker 扩展目录与服务端插件 `canon-memory` 均为 `1.94.0`（`__CANON_SERVER_RULES__ = 6b6697b9717a08a3...`，16 文件哈希）。
+  - **已确立的开发总原则**：项目尚处开发期、暂无外部正式用户，今后设计**优先追求 RP 效果最强与架构最干净直观**，不再为了迁就旧存档/旧数据结构而折损效果或写拧巴绕路——如有结构变动只需如实说明是否需要开新档、自动重建索引或重打 `--server` 服务端插件。
+  - **本机环境与操作红线**：前端目录同步时务必保留本机 `dist/checkpoint.local.json`，服务端插件 `--server` 重打时务必保留 `scope.json`，PostgreSQL 7 张 `ce.*` 表含不可重建的 `world_atlas`/`sync_part` 付费缓存，严禁删库；未经授权不发起真实计费模型调用、不 `git push`。
+- **1.89.0 → 1.94.0 已收官的核心能力里程碑**：
+  - `1.89.0–1.90.0`：M0–M3 稳定基线、多世界书扫描、预设与自定义忽略标签兼容（`storyForReview` + `exclude`）、全界面联动打磨。
+  - `1.91.0`：前端全异常反馈 UI 成品化重构、世界书每局静默屏蔽批量管理（`#ce-lore-manager`）、一键体检自修复（`#ce-checkup`）、AI 工作台接管世界书/顺位/SQL、服务端防丢已付费回执与 `world_atlas` 防降级保护。
+  - `1.92.0`：世界线两线对照 2D 顺位因果流 + 0 费用本地推测；人物关系网 300+ 全景聚簇 + 已出场原作基础虚线叠加 + 关系演变历程；世界书立体文字关系提取（阶段二，零数字好感，三分流防剧透）。
+  - `1.92.1–1.93.0`：实体重名与别名治理两层闭环（0 费用本地高精准扫描 + 4 分类 AI 一键整理 + 旧存档无损投影 + 源头提取公开 `aliases` 与打包期 4 条件自动归并安全闸门）。
+  - `1.94.0`：信息来源渠道区分与唤醒知情边界（M14，详见下方）。
+- **待观察与后续推进方向**：
+  - 实机手机真机触控验证；
+  - 新开或继续真实多轮 RP 对话，实测观察 1.94.0 的私聊限知、论坛匿名传闻防掉马/防写事实、以及 1.93.0 源头 `aliases` 在新世界书解析中的命中效果；
+  - 可在下一新对话直接开启新专项需求（如多阶段任务/线索追踪、NPC 主动跨渠道联络演进等）。
 
 ## 从这里继续
+
+**1.94.0（已发布 `main` / 含前后端与 `search-index.ts` 服务端规则哈希更新）**　在 `1.93.0` 基础上落地 M14「信息来源渠道区分 + 唤醒知情边界」（0 额外模型调用、全题材通用）：① **数据结构与防串盒（`types.ts` / `util.ts` / `evaluate.schema.json`）**：`Occurrence` 新增 `channel`（`in_person` / `direct_message` / `group_channel` / `public_media`，普通面对面省略）、`channelNote`（≤24 字载体短名）、`anonymous?: true`、`unverified?: true`；Schema 宽容 `null` 并保持 `SHAPE` 自动枚举展开；`breaksSceneBox`/`segmentSceneChain` 禁止不同渠道或不同 `visibility.mode` 混入同一场景盒。② **唤醒知情、收紧 `present` 与防传闻写事实（`prompts.ts` / `gate.ts`）**：`GM_INTEGRATION_RULES`、`PROMPTS.evaluate` 与 `PROMPTS.mind` 明确区分四类渠道与可信度；`present` 彻底移出异步文字与实时语音/视频通话（保留 `scene_entities`/`actors` 正常驱动关系与角色盘算）；`gate.ts` 自动将 `direct_message`/`group_channel` 收窄为 `restricted`、兜底补全 `knower_ids`（匿名私聊隐藏未知发件人但必保玩家本人作为收/发件人在知情名单内，`secret` 仅兜底 `actors` 不牵连受害者），并在程序侧拦截 `unverified: true` 附带的 `transitions` 与 `pack_event_id`。③ **索引、记忆协作标签与非剧透防泄底（`search-index.ts` / `live-recall.ts` / `world-query.ts` / `context.ts` / `views.ts` / `player-identity.ts` / `graph.ts` / `v2/*` / `scripts/build.mjs`）**：`searchRows` 纳入渠道/匿名/未核实与 `channelNote` 关键词（保留既有 SQL 数组下标，纳入 `__CANON_SERVER_RULES__` 16 文件哈希 `6b6697b9717a08a3...`，PG 索引自动重建无需删库）；`live-recall.ts` 候选行与最终摘录携带紧凑标签（如 `[飞讯私聊]`、`[论坛热帖·匿名·未核实]`），`restricted` 严限知情者本尊 `perActor` 绝不漏给第三方；`context.ts` 保护非面对面/匿名/未核实记录不被折成纯标题并在 `KNOWLEDGE BOUNDARIES` 覆盖 `restricted`/`secret`/远程/`unverified` 及 `public_media + anonymous`；清理 `player-identity.ts` 绕路使既有 `knower_ids` 里的 `sourceId` 直接映射为 `playerId`；`views.ts` 与 `graph.ts`（`sceneRefs` + `epistemicDetailLines`）在非剧透模式下放行玩家已知私聊联系人、同时屏蔽匿名发件人真身防止搜索或详情页泄底；世界线卡片/详情与 `v2` 查看器补充轻量化渠道/知情标签。全量验证 `check:boundary`、`typecheck`、`npm run build`、**180/180** 单元测试（**1,529** 项）、9 视口 `worldline.mjs` + 双端截图回归，以及本机 Luker 前后端实装重启 `/capabilities` 规则哈希核对与 Chrome 强刷零报错验证全部通过。
 
 **1.93.0（已发布 `main` / 含前后端与服务端规则哈希更新）**　在 `1.92.1` 基础上完成「实体别名归并与去重治理 · 第二层」：① **源头提取与三道卫生护栏（`entity-id.ts` / `atlas-pipeline.ts` / `atlas-channel.ts` / `server/canon-memory/jobs.mjs`）**：共享句级保密表里身份校验 `isAliasSecretGuised()`，为 `person`/`org`/`place` 扩展纯可选 `aliases?: string[]`（单条 ≤ 40 字、最多 8 条，自动过滤泛称、占位词、裸职务、保密身份、控制字符与凭据，旧缓存 100% 兼容不强制重跑），同步纳入 `ENRICH_FIELDS` 与服务端 `jobs.mjs:139` 增量补全提示，并在提取提示、终审与 Tool Schema 写入三道零增次护栏（禁保密马甲、禁把设定分段小标题拆成独立 `person`、禁把组织/阵营/地点填入 `relation.people`）。② **4 条件打包期自动归并安全闸门与主名方向修正（`atlas-aliases.ts` / `atlas-pack.ts`）**：`computeSourceAutoAliases()` 严格同时满足全书唯一归属且安全非保密、同 `kind` 实体存在、无原始直接关系、未入 `dismissed` 黑名单且不覆盖用户/AI 显式规则四条件才自动归并（屏蔽条件锁定与梦境/虚构条目，确定性拆解双向互指无环），冲突声明转交第一层且不误进 0 费用自动合并；`isAnnotatedHeadingName()` / `preferCanonicalDirection()` 修复带长括号/主题后缀的分段标题倒挂为主名的问题。③ **编辑器保真、第一层可拆回与服务端校验（`atlas-ui.ts` / `style.css` / `server/canon-memory/sync.mjs` / `scripts/build.mjs`）**：核对编辑器仅在有 `aliases` 时紧凑展示并允许编辑/清空（改其他字段自动保真、旧缓存零占位）；「整理重名与别名」弹层以 `源头自动` 绿标呈现生效中的源头自动归并并支持一键「拆回并忽略」；服务端 `sync.mjs` 为 `focus.aliases` 补齐严格结构、512 KiB 体积与凭据校验（兼容缺省 `aliases` 老客户端）；`scripts/build.mjs` 将 `entity-id.ts` 纳入 `__CANON_SERVER_RULES__`（15 文件，新哈希 `fd8f6ef709d91252...`）。全量验证 `check:boundary`、`typecheck`、`npm run build`、**179/179** 单元测试（**1,522** 项）、3 套 Playwright E2E 回归及本机 Luker 前后端实装重启与只读 `/capabilities` 握手全部通过。**待跟进/观察项**：实体手机真机触控验证，以及后续新世界书实测中观察源头 `aliases` 提取命中率。
 

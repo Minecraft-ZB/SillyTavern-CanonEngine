@@ -154,20 +154,65 @@ export class EngineError extends Error {
  *  activity in one place, not a whole afternoon). */
 export const SCENE_BOX = { maxMembers: 4, maxSpanMinutes: 90 };
 
+export type EpistemicMeta = {
+  channel?: 'in_person' | 'direct_message' | 'group_channel' | 'public_media';
+  channelNote?: string;
+  anonymous?: true;
+  unverified?: true;
+};
+
+/** Compact English metadata label for model context (empty for ordinary face-to-face occurrences). */
+export function epistemicContextLabel(o: EpistemicMeta): string {
+  const ch = o.channel && o.channel !== 'in_person' ? o.channel : '';
+  const note = (o.channelNote || '').trim();
+  const parts: string[] = [];
+  if (ch || note) parts.push(`${ch || 'in_person'}${note ? ` (${note})` : ''}`);
+  if (o.anonymous) parts.push('anonymous');
+  if (o.unverified) parts.push('unverified');
+  return parts.join(', ');
+}
+
+const RECALL_CHANNEL_ZH: Record<string, string> = {
+  direct_message: '私聊',
+  group_channel: '群聊',
+  public_media: '公开媒体',
+};
+
+/** Compact bracketed Chinese tag for live-recall excerpts, e.g. "[飞讯私聊]" or "[论坛热帖·匿名·未核实]". */
+export function epistemicRecallTag(o: EpistemicMeta): string {
+  const parts: string[] = [];
+  const note = (o.channelNote || '').trim();
+  const ch = o.channel && o.channel !== 'in_person' ? RECALL_CHANNEL_ZH[o.channel] || '' : '';
+  if (note) parts.push(note);
+  else if (ch) parts.push(ch);
+  if (o.anonymous && !parts.some((p) => p.includes('匿名'))) parts.push('匿名');
+  if (o.unverified && !parts.some((p) => p.includes('未核实'))) parts.push('未核实');
+  return parts.length ? `[${parts.join('·')}]` : '';
+}
+
 /** Would adding `next` to the box made of `members` break the box limits? */
-export function breaksSceneBox(members: { time: { lo: number; hi: number }; locations: string[] }[], next: { time: { lo: number; hi: number }; locations: string[] }): boolean {
+export function breaksSceneBox(
+  members: { time: { lo: number; hi: number }; locations: string[]; channel?: string; visibility?: { mode: string } }[],
+  next: { time: { lo: number; hi: number }; locations: string[]; channel?: string; visibility?: { mode: string } },
+): boolean {
   if (!members.length) return false;
   if (members.length >= SCENE_BOX.maxMembers) return true;
   const lo = Math.min(...members.map((m) => m.time.lo), next.time.lo);
   const hi = Math.max(...members.map((m) => m.time.hi), next.time.hi);
   if (hi - lo > SCENE_BOX.maxSpanMinutes) return true;
+  const ch0 = members[0].channel || 'in_person';
+  const ch1 = next.channel || 'in_person';
+  if (ch0 !== ch1) return true;
+  const v0 = members[0].visibility?.mode;
+  const v1 = next.visibility?.mode;
+  if (v0 && v1 && v0 !== v1) return true;
   const places = new Set(members.flatMap((m) => m.locations));
   if (places.size && next.locations.length && !next.locations.some((l) => places.has(l))) return true;
   return false;
 }
 
 /** Splits a continues-chain (sorted by time) into boxes that respect the limits. */
-export function segmentSceneChain<T extends { time: { lo: number; hi: number }; locations: string[] }>(members: T[]): T[][] {
+export function segmentSceneChain<T extends { time: { lo: number; hi: number }; locations: string[]; channel?: string; visibility?: { mode: string } }>(members: T[]): T[][] {
   const out: T[][] = [];
   for (const m of members) {
     const cur = out[out.length - 1];

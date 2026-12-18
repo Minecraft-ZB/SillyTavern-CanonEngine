@@ -87,16 +87,18 @@ describe('branch-local player identity', () => {
     expect(idx.scanEntities('Captain Lee').map(x => x.id).sort()).toEqual([me, 'other'].sort());
   });
 
-  it('never grants private knowledge or infers knowledge from participation and leaves original events untouched', () => {
+  it('remaps existing knower_ids for the linked player without inferring knowledge from participation', () => {
     const raw = setup([record(5, { occurrences: [
       event('restricted', 'restricted'), event('secret', 'secret'), event('original', 'public', 'canon'),
       event('start', 'public', 'bootstrap'), { ...event('other', 'public'), visibility: { mode: 'public', knower_ids: ['mira'] } },
+      { ...event('unaware', 'restricted'), visibility: { mode: 'restricted', knower_ids: ['mira'] } },
     ] })]);
     const idx = projectPlayerIdentity(raw, link());
     expect(idx.state.occurrences.get('one')).toMatchObject({ actors: [me, 'mira'], affected: [me], visibility: { knower_ids: [me, 'mira'] } });
     expect(idx.state.occurrences.get('other')?.visibility.knower_ids).toEqual(['mira']);
+    expect(idx.state.occurrences.get('unaware')?.visibility).toEqual({ mode: 'restricted', knower_ids: ['mira'] });
     for (const mode of ['restricted', 'secret']) {
-      expect(idx.state.occurrences.get(mode)?.visibility).toEqual({ mode, knower_ids: [old, 'mira'] });
+      expect(idx.state.occurrences.get(mode)?.visibility).toEqual({ mode, knower_ids: [me, 'mira'] });
     }
     for (const key of ['original', 'start']) expect(idx.state.occurrences.get(key)).toBe(raw.state.occurrences.get(key));
   });

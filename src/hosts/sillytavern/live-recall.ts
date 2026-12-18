@@ -1,11 +1,11 @@
 // This is the live host path. Never open an exported archive or the harbour database.
-import { playerIdentityId, playerIdentitySource, applyPrompt, type PromptPolicy, sha256, type HostPort, type WorldIndex } from '../../core';
+import { epistemicRecallTag, playerIdentityId, playerIdentitySource, applyPrompt, type PromptPolicy, sha256, type HostPort, type WorldIndex } from '../../core';
 import { recallRange } from '../../v2/memory';
 import type { Category } from '../../v2/contracts';
 import { normalize as norm, tokens, searchRows, type IndexResponse, type SearchRecord } from '../../v2/search-index';
 
 export type LiveInput=Parameters<NonNullable<HostPort['recallForTurn']>>[0];
-export interface Row { id:string; title:string; detail:string; seq:number; age:number; score:number; cue:string; original?:string }
+export interface Row { id:string; title:string; detail:string; seq:number; age:number; score:number; cue:string; original?:string; epistemic?:string }
 export type Role='world'|'memory'|'assets'|'promise'|'relation'|'scene';
 export interface Lane { role:Role; actor?:string; rows:Row[] }
 export const QUESTION_MS=35000, PARALLEL_LIMIT=2, MAX_SOURCES=3, MAX_PARENTS=6;
@@ -125,8 +125,9 @@ export function planLanes(index:WorldIndex, text:string, scene:string[], player?
     const named=refs.some(id=>focus.has(id));
     const nearby=refs.some(id=>around.has(id));
     const score=Number(phrase)*4+Math.min(8,overlap)*2+Math.min(4,hits.length)*6+Number(named)*3+Number(nearby)*2+4/(1+age/360);
+    const epistemic=epistemicRecallTag(e)||undefined;
     const row:Row={id:e.occurrenceId,title:clean(e.title,72),detail:clean(e.account,148),seq:e.seq,age,score,
-      cue:phrase?'短语':hits.length?'标题匹配 '+hits.slice(0,4).join('、'):'事件关键词'};
+      cue:phrase?'短语':hits.length?'标题匹配 '+hits.slice(0,4).join('、'):'事件关键词',...(epistemic?{epistemic}:{})};
     if(e.visibility.mode==='public'){
       row.original=clean(e.title+' — '+e.account,e.title.length+e.account.length+4);
       for(const lane of specialists){
@@ -211,7 +212,7 @@ export function requestFor(lane:Lane, query:string, secretId:string,canRead=fals
         relation:'查找相关人物关系变化的直接证据，过往态度不一定是现状。',
         scene:'核对地点、人物到离场、环境变化。优先最近一条有效记录。',
       })[lane.role];
-  const rows=lane.rows.map((r,i)=>({id:i+1,ageMinutes:r.age,title:r.title,...(r.detail?{account:r.detail}:{})}));
+  const rows=lane.rows.map((r,i)=>({id:i+1,ageMinutes:r.age,title:r.title,...(r.epistemic?{channel:r.epistemic}:{}),...(r.detail?{account:r.detail}:{})}));
   const user=lane.actor ? {actor:lane.actor,entries:rows.map((r,i)=>({...r,match:lane.rows[i].cue}))}
     : {question:clean(query,480),entries:rows};
   const protocol=canRead&&!lane.actor
@@ -286,8 +287,9 @@ export function directParents(results:Result[],lookup:NonNullable<Options['looku
         const e=events.get(id);
         if(!e||e.occurrenceId!==id||e.visibility.mode!=='public'||e.time.lo>Math.min(now,root.time.hi)||
           !['player','gm'].includes(e.origin)||!e.title||!e.account){dropped++;continue;}
+        const epistemic=epistemicRecallTag(e)||undefined;
         rows.push({id,title:clean(e.title,72),detail:clean(e.account,148),seq:e.seq,age:Math.max(0,now-e.time.hi),
-          original:clean(e.title+' — '+e.account,e.title.length+e.account.length+4),score:0,cue:'直接前因'});
+          original:clean(e.title+' — '+e.account,e.title.length+e.account.length+4),score:0,cue:'直接前因',...(epistemic?{epistemic}:{})});
       }
     }
   }
@@ -363,7 +365,7 @@ export async function parallel(run:Run,lanes:Lane[],query:string,secretId:string
     const excerpts=run.excerpts=new Map<string,{tag:string;line:string}>();
     const appendPublic=(row:Row,label:string)=>{
       const tag=row.original && options.lookup?.indexed.has(row.id) ? '〔记'+(excerpts.size+1)+'〕' : '';
-      const line=tag+label+' · '+(row.original||row.title+' — '+row.detail);
+      const line=tag+label+(row.epistemic?' '+row.epistemic:'')+' · '+(row.original||row.title+' — '+row.detail);
       lines.push(line);
       if(tag)excerpts.set(row.id,{tag,line});
     };
@@ -371,7 +373,7 @@ export async function parallel(run:Run,lanes:Lane[],query:string,secretId:string
       const key=JSON.stringify([r.actor,row.id??row.title]);
       if(included.has(key))continue;
       included.add(key);
-      if(r.actor)lines.push('仅限'+r.actor+'的已知往事（不自动说出口）· '+row.title);
+      if(r.actor)lines.push('仅限'+r.actor+'的已知往事（不自动说出口）'+(row.epistemic?' '+row.epistemic:'')+' · '+row.title);
       else appendPublic(row,laneName(r)+'（本局历史，不能据此推断人物知情）');
     }
     for(const r of run.parents||[])appendPublic(r,'直接前因（不推断角色知情）');

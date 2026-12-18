@@ -11,7 +11,7 @@ import { eventTimeText, formatStoryTime, formatTick, startsText, toTick } from '
 import { causeOf, pendingHard, upcomingRoute } from '../domain/schedule';
 import { summaryLines } from '../domain/summary';
 import { evalCondition, triLabel } from '../domain/reducer';
-import { EngineError, sceneRoot, sha256 } from '../domain/util';
+import { EngineError, epistemicContextLabel, sceneRoot, sha256 } from '../domain/util';
 import { decisionsSection, sharedDecisionRules } from './integration';
 import type { CoverageEntry, PlanRevision } from './types';
 import { MAIN_FRAME, conversionText, frameName, localTime } from '../domain/frames';
@@ -252,7 +252,8 @@ function histLine(h: HistoryRecordView, triggers: Set<string> | undefined, compa
   if (h.outcome.length) parts.push(`  actual outcome: ${h.outcome.join('; ')}`);
   if (h.causes.length) parts.push(`  caused by: ${h.causes.map((c) => `${c.title} [${c.occurrenceId}]`).join('; ')}`);
   if (h.laterChanges.length) parts.push(`  later changes: ${(compact ? h.laterChanges.map(clip) : h.laterChanges).join('; ')}`);
-  parts.push(`  origin: ${h.origin}; visibility: ${h.visibility}`);
+  const ch = epistemicContextLabel(h);
+  parts.push(`  origin: ${h.origin}; visibility: ${h.visibility}${ch ? `; source_channel: ${ch}` : ''}`);
   if (!compact && h.evidence.length) parts.push(`  evidence: ${h.evidence.slice(0, 2).map((e) => `"${e.quote.slice(0, 120)}"`).join(' ')}`);
   return parts.join('\n');
 }
@@ -269,7 +270,8 @@ function sceneHistLine(hs: HistoryRecordView[], triggers: (Set<string> | undefin
   if (outcome.length) parts.push(`  actual outcome: ${outcome.join('; ')}`);
   if (causes.length) parts.push(`  caused by: ${causes.join('; ')}`);
   if (later.length) parts.push(`  later changes: ${(compact ? later.map(clip) : later).join('; ')}`);
-  parts.push(`  origin: ${all((h) => [h.origin]).join('/')}; visibility: ${all((h) => [h.visibility]).join('/')}`);
+  const chs = all((h) => { const c = epistemicContextLabel(h); return c ? [c] : []; });
+  parts.push(`  origin: ${all((h) => [h.origin]).join('/')}; visibility: ${all((h) => [h.visibility]).join('/')}${chs.length ? `; source_channel: ${chs.join(' / ')}` : ''}`);
   return parts.join('\n');
 }
 
@@ -545,6 +547,7 @@ function projectHistory(inp:PacketInput, groups:Map<string,string[]>, hist:strin
     const share=e.visibility.mode==='public' && excerpt && delivered.has(excerpt.line) &&
       excerpt.line.startsWith(excerpt.tag) && excerpt.line.endsWith(' · '+h.title+' — '+h.account);
     const summarize=!share && !pinned.has(id) && e.visibility.mode==='public' &&
+      !e.anonymous && !e.unverified && (!e.channel || e.channel === 'in_person') &&
       !e.packEventId && !e.linkedFrom?.length && !e.inProgressOf && !e.afterOf && inp.checkpointTick-e.time.hi>=120 &&
       !protectedEvent.test([h.title,h.account,...h.evidence.map(x=>x.quote),...e.refPhrases].join(' '));
     const time=previousTime===h.time && h.time.length>6?'同上时段':h.time;
@@ -557,7 +560,8 @@ function projectHistory(inp:PacketInput, groups:Map<string,string[]>, hist:strin
     if(h.causes.length)parts.push('前因 '+h.causes.map(c=>
       (single.has(c.occurrenceId)?'':c.title+' ')+'['+c.occurrenceId+']').join('；'));
     if(h.laterChanges.length)parts.push('后续 '+h.laterChanges.join('；'));
-    parts.push(h.origin+' / '+h.visibility);
+    const ch=epistemicContextLabel(h);
+    parts.push(h.origin+' / '+h.visibility+(ch?' / '+ch:''));
     if(!summarize && h.evidence.length){
       const evidence=h.evidence.slice(0,2);
       const key=JSON.stringify([e.recordId,e.visibility.mode,e.visibility.knower_ids,evidence]);
@@ -700,10 +704,21 @@ export function buildPacket(inp: PacketInput, compact = false): Packet {
     if (ready.length) required.push('PROPOSED ACTIONS (intentions, NOT accomplished; NPCs know only what they plausibly know; if the user\'s message skips past a window, that action happened off-screen during the skip):\n' + ready.map((s) => `- [${s.step_id}] ${formatTick(s.earliest)}–${formatTick(s.latest)} ${s.actors.map((a) => index.entityName(a)).join(', ')}: ${s.action} (${s.means}; ${s.visibility})`).join('\n'));
   }
   if (inp.stagedNotes.length) required.push('STAGED THIS OPERATION (validated but uncommitted):\n' + inp.stagedNotes.map((s) => '- ' + s).join('\n'));
-  // Knowledge boundaries
-  const restricted = occIds.map((id) => index.state.occurrences.get(id)!).filter((o) => o.visibility.mode !== 'public');
-  // Each record above already carries its visibility and knowers: state the rule once.
-  if (restricted.length) required.push(`KNOWLEDGE BOUNDARIES (world truth vs who knows it): ${restricted.length} record(s) above are not public and are known only to the knowers listed with them (none listed: no established knowledge holder). Physical consequences remain visible; do not disclose the hidden cause to the player or other NPCs${inp.perception?.player && READ(index, inp.perception.player).nature?.version.perceives?.kinds.length ? ' — except as a power that perceives reaches it (HOW THEY ARE)' : ''}.`);
+  // Knowledge boundaries & epistemic source channels
+  const occObjs = occIds.map((id) => index.state.occurrences.get(id)!);
+  const restricted = occObjs.filter((o) => o.visibility.mode !== 'public');
+  const remote = occObjs.filter((o) => o.channel && o.channel !== 'in_person');
+  const anon = occObjs.filter((o) => o.anonymous);
+  const unverified = occObjs.filter((o) => o.unverified);
+  // Each record above already carries its visibility, knowers and source_channel: state the rules once.
+  if (restricted.length || remote.length || anon.length || unverified.length) {
+    const notes: string[] = [];
+    if (restricted.length) notes.push(`${restricted.length} record(s) above are not public and are known only to the knowers listed with them (none listed: no established knowledge holder). Physical consequences remain visible; do not disclose the hidden cause to the player or other NPCs${inp.perception?.player && READ(index, inp.perception.player).nature?.version.perceives?.kinds.length ? ' — except as a power that perceives reaches it (HOW THEY ARE)' : ''}.`);
+    if (remote.length) notes.push(`${remote.length} record(s) occurred via remote channels (direct_message / group_channel / public_media): remote correspondents are NOT physically in the room.`);
+    if (unverified.length) notes.push(`${unverified.length} record(s) are marked unverified (posts, rumors or secondhand claims): treat them as unconfirmed hearsay, NOT established eyewitness facts.`);
+    if (anon.length) notes.push(`${anon.length} record(s) are marked anonymous (including public anonymous posts): keep the sender/poster's real identity concealed — never name or assume their real identity until revealed in play.`);
+    required.push(`KNOWLEDGE BOUNDARIES (world truth vs who knows it): ${notes.join(' ')}`);
+  }
   if (retrieval.ambiguous.length) required.push('AMBIGUOUS REFERENCES (do not guess; keep ambiguity in narration):\n' + retrieval.ambiguous.map((a) => '- ' + a).join('\n'));
   if (inp.requiredContacts && !inp.review) required.push(inp.requiredContacts);
   if (inp.hostile && !inp.review) required.push(inp.hostile);

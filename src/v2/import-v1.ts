@@ -95,6 +95,10 @@ export function convert(c:CampaignData, rows:OldMessage[], packText:string):Worl
     events.push({id:e.occurrenceId,at:e.time.lo,account:e.account,tags,causes,source:e.sourceMessageIds[0]??e.recordId,
       evidence:{title:e.title,origin:e.origin,recordId:e.recordId,hi:e.time.hi,precision:e.time.precision,
         actors:e.actors,affected:e.affected,places:e.locations,visibility:e.visibility.mode,knowers,
+        ...(e.channel ? { channel: e.channel } : {}),
+        ...(e.channelNote ? { channelNote: e.channelNote } : {}),
+        ...(e.anonymous ? { anonymous: true as const } : {}),
+        ...(e.unverified ? { unverified: true as const } : {}),
         bootstrapPackId,missingCauses,outcome:e.outcome}});
   }
   imported.entities=[...people.values()];

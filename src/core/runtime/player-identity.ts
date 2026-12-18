@@ -103,9 +103,10 @@ export function projectPlayerIdentity(index: WorldIndex, c: Binding): WorldIndex
   for (const [key, e] of state.occurrences) {
     if (e.origin === 'canon' || e.origin === 'bootstrap') continue;
     const actors = ids(e.actors), affected = ids(e.affected);
-    // Being involved does not imply knowing anything. Never transfer private permissions.
+    // Being involved does not imply knowing anything: never add playerId unless sourceId itself was already a knower.
+    // When sourceId IS already in knower_ids, remap it to playerId so private/restricted knowledge stays unified on the same person.
     const known = e.visibility.knower_ids;
-    const knowers = e.visibility.mode === 'public' ? ids(known) : known;
+    const knowers = ids(known);
     if (actors === e.actors && affected === e.affected && known === knowers) continue;
     occurrences.set(key, { ...e, actors, affected,
       visibility: known === knowers ? e.visibility : { ...e.visibility, knower_ids: knowers } });

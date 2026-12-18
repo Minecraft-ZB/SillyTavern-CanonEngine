@@ -406,10 +406,17 @@
             "type": "boolean"
           },
           "visibility": {
-            "enum": [
-              "public",
-              "restricted",
-              "secret"
+            "oneOf": [
+              {
+                "enum": [
+                  "public",
+                  "restricted",
+                  "secret"
+                ]
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "knowers": {
@@ -418,6 +425,40 @@
               "type": "string"
             },
             "maxItems": 200
+          },
+          "channel": {
+            "oneOf": [
+              {
+                "enum": [
+                  "in_person",
+                  "direct_message",
+                  "group_channel",
+                  "public_media"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "channel_note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 48
+          },
+          "anonymous": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "unverified": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "origin": {
             "enum": [

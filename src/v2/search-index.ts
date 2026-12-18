@@ -22,8 +22,9 @@ export function searchRows(records:SearchRecord[]) {
   return records.flatMap(record=>(record.occurrences||[]).filter(e=>e.visibility.mode!=='secret').map(e=>({
     id:e.occurrenceId,seq:record.sequence, source:record.recordId,
     body:JSON.stringify([e.title,e.account,e.origin,e.time.lo,e.time.hi,e.actors,e.affected,e.locations,
-      e.visibility.mode,e.visibility.knower_ids,e.causes,e.refPhrases,e.outcome]),
-    keys:tokens([e.title,e.account,...e.refPhrases].join(' ')).sort()
+      e.visibility.mode,e.visibility.knower_ids,e.causes,e.refPhrases,e.outcome,
+      e.channel||'in_person',!!e.anonymous,!!e.unverified,e.channelNote||'']),
+    keys:tokens([e.title,e.account,...e.refPhrases,e.channelNote||''].join(' ')).sort()
   }))).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
 }
 export interface IndexResponse { scope:string; proof:string; count:number; hits:string[]; revision:number; }

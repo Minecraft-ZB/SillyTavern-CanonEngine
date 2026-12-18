@@ -21,6 +21,7 @@ export interface Event {
   evidence?: {
     recordId:string; title:string; origin:string; hi:number; precision:string;
     actors:string[]; affected:string[]; places:string[]; visibility:string; knowers:string[];
+    channel?:string; channelNote?:string; anonymous?:true; unverified?:true;
     bootstrapPackId?:string; missingCauses:string[]; outcome:unknown[];
   };
 }

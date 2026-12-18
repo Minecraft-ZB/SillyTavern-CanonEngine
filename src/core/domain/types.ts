@@ -340,6 +340,9 @@ export interface RelationChange {
   eventRecord?: string;
 }
 
+/** How an occurrence was communicated or observed. Omitted means face-to-face ('in_person'). */
+export type OccurrenceChannel = 'in_person' | 'direct_message' | 'group_channel' | 'public_media';
+
 /** An actual occurrence (something that happened in this branch). */
 export interface Occurrence {
   occurrenceId: string;
@@ -370,6 +373,14 @@ export interface Occurrence {
   undated?: true;
   origin: 'player' | 'gm' | 'canon' | 'offscreen' | 'bootstrap' | 'intervention';
   visibility: Visibility;
+  /** Communication/observation channel. Omitted when plain face-to-face ('in_person'). */
+  channel?: OccurrenceChannel;
+  /** Optional short medium label (<=24 chars, e.g. 飞讯私聊 / 论坛匿名帖 / 传音玉简), omitted for plain in_person. */
+  channelNote?: string;
+  /** True when the sender/poster concealed their real identity behind a handle, mask or anonymous post. */
+  anonymous?: true;
+  /** True when content is secondhand rumor, gossip or an unverified post rather than directly witnessed fact. */
+  unverified?: true;
 }
 
 export interface LedgerRecord {
