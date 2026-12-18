@@ -179,7 +179,7 @@ function mountTopButton() {
       else if (act === 'reanalyze') { const st = await E.reanalyzeEvent(id); toast('info', t('reanalyzeDone').replace('{s}', t('reanalyzeStatus_' + st))); }
       else await E.undoForce(id);
     } catch (e) { reportError('graph', e); }
-  }, (id) => { try { return E.linkCandidates(id); } catch { return []; } }, () => { try { return E.membershipView(!!E.campaign()?.uiPreferences.spoilers); } catch { return null; } }, () => { try { return E.natureView(!!E.campaign()?.uiPreferences.spoilers); } catch { return null; } }, (spoilers,scope) => E.relationshipMap(scope,spoilers));
+  }, (id) => { try { return E.linkCandidates(id); } catch { return []; } }, () => { try { return E.membershipView(!!E.campaign()?.uiPreferences.spoilers); } catch { return null; } }, () => { try { return E.natureView(!!E.campaign()?.uiPreferences.spoilers); } catch { return null; } }, (spoilers,scope,includeCanonBase) => E.relationshipMap(scope,spoilers,includeCanonBase));
   const graphPrefs=panelStore('graph');
   graphPanel.alignmentEditor={
     review:async data=>{
@@ -225,6 +225,14 @@ function mountTopButton() {
     } else {
       toast('info', `第 #${floor} 层尚未加载到当前聊天视图中，可先向上滚动聊天记录后再定位。`);
     }
+  };
+  graphPanel.onOpenAtlas = () => {
+    if (graphPanel?.isOpen()) graphPanel.toggle(false);
+    void openAtlas(H, E, studio, undefined, undefined, (text) => void updateOrRelink(text)).catch((e) => reportError('atlas', e));
+  };
+  graphPanel.onOpenCheckup = () => {
+    if (graphPanel?.isOpen()) graphPanel.toggle(false);
+    openCheckupPanel();
   };
 
 }

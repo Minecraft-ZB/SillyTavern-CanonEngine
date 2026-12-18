@@ -17,6 +17,8 @@ const rules = {
     'src/hosts/sillytavern/atlas-original.ts',
     'src/hosts/sillytavern/atlas-chronology.ts',
     'src/hosts/sillytavern/atlas-sequence.ts',
+    'src/hosts/sillytavern/atlas-pipeline.ts',
+    'src/hosts/sillytavern/atlas-channel.ts',
     'src/core/runtime/story-class.ts',
     'server/canon-memory/index.mjs',
     'server/canon-memory/sync.mjs',

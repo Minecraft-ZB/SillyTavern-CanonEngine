@@ -7,7 +7,8 @@ import type { GEdge, GNode, GraphData } from './graph';
 export interface Projection {
   originalId:string;
   rank?:number;
-  kind:'match'|'partial'|'diverged';
+  kind:'match'|'partial'|'diverged'|'guess';
+  guess?:boolean;
   label:string;
   reason:string;
   impact?:string;
@@ -26,7 +27,7 @@ export function originalLinks(track:GraphData,data:OverviewData){
   const byRef=new Map<string,GNode[]>();
   const byId=new Map(track.nodes.map(n=>[n.id,n]));
   for(const n of track.nodes){
-    if(!n.projection)continue;
+    if(!n.projection||n.projection.kind==='guess')continue;
     const {originalId}=n.projection;
     if(!byRef.has(originalId))byRef.set(originalId,[]);
     byRef.get(originalId)!.push(n);
@@ -62,10 +63,11 @@ export function originalLinks(track:GraphData,data:OverviewData){
 export function sequenceGuides(track:GraphData):GEdge[]{
   const first=new Map<number,GNode>();
   for(const n of track.nodes){
+    if(n.projection?.kind==='guess')continue;
     const rank=n.projection?.rank;
     if(rank&&(!first.has(rank)||n.tick<first.get(rank)!.tick))first.set(rank,n);
   }
-  const ranked=new Map(track.nodes.map(n=>[n.id,n.projection?.rank]));
+  const ranked=new Map(track.nodes.map(n=>[n.id,n.projection?.kind==='guess'?undefined:n.projection?.rank]));
   const linked=new Set<number>();
   for(const e of track.edges){
     const a=ranked.get(e.from),b=ranked.get(e.to);
@@ -79,15 +81,36 @@ export function sequenceGuides(track:GraphData):GEdge[]{
   return guides;
 }
 
+/** Read-only count of 0-cost local guesses available for the current comparison snapshot. */
+export function countLocalGuesses(pack:GraphData,current:GraphData,read?:(data:OverviewData)=>AlignmentMark[]):number{
+  if(!pack.order&&!pack.overview?.lanes.some(l=>l.id==='order'))return 0;
+  const [,below]=comparisonData(pack,current,'');
+  const data=buildOverview(pack,current,'compare');
+  const {columns}=alignStory(data,alignmentEvidence(pack,current,data),read?.(data)||[],true);
+  const played=new Map(below.nodes.map(n=>[n.id,n]));
+  const fixed=new Set(data.lanes.filter(l=>l.side==='pack'&&l.id==='fixed').flatMap(l=>l.nodes.map(n=>n.id)));
+  const seen=new Set<string>();
+  for(const {original,links} of columns){
+    if(!original || fixed.has(original.id) || (!original.rank&&!original.id.startsWith('ref:')))continue;
+    for(const link of links){
+      if(link.unclear || link.kind!=='guess')continue;
+      const play=played.get(link.play.id);
+      if(!play || play.inProgress)continue;
+      seen.add(JSON.stringify([original.id,play.id]));
+    }
+  }
+  return seen.size;
+}
+
 /** The graph borrows coordinates, never dates. Build once per panel snapshot.
  * Use columns (not just the preferred link) to retain multi-scene digests.
  * No projection enters the calendar, story progress, or either causal graph. */
-export function projectedTracks(pack:GraphData,current:GraphData,read?:(data:OverviewData)=>AlignmentMark[]){
+export function projectedTracks(pack:GraphData,current:GraphData,read?:(data:OverviewData)=>AlignmentMark[],includeGuesses=false){
   const tracks=comparisonData(pack,current,'');
   if(!pack.order&&!pack.overview?.lanes.some(l=>l.id==='order'))return tracks;
   const [above,below]=tracks;
   const data=buildOverview(pack,current,'compare');
-  const {columns}=alignStory(data,alignmentEvidence(pack,current,data),read?.(data)||[],false);
+  const {columns}=alignStory(data,alignmentEvidence(pack,current,data),read?.(data)||[],includeGuesses);
   const played=new Map(below.nodes.map(n=>[n.id,n]));
   const fixed=new Set(data.lanes.filter(l=>l.side==='pack'&&l.id==='fixed').flatMap(l=>l.nodes.map(n=>n.id)));
   const phases={done:'已推进',before:'起点前',next:'下一幕',pending:'待推进'};
@@ -96,7 +119,8 @@ export function projectedTracks(pack:GraphData,current:GraphData,read?:(data:Ove
     if(!original || fixed.has(original.id) || (!original.rank&&!original.id.startsWith('ref:')))continue;
     for(const link of links){
       const {kind,reason,impact}=link;
-      if(link.unclear || (kind!=='match'&&kind!=='partial'&&kind!=='diverged'))continue;
+      const isGuess=includeGuesses&&kind==='guess';
+      if(link.unclear || (!isGuess && kind!=='match'&&kind!=='partial'&&kind!=='diverged'))continue;
       const play=played.get(link.play.id);
       if(!play || play.inProgress)continue;
       // Use a third namespace. Neither a raw pack ID nor a title identifies a match.
@@ -104,15 +128,22 @@ export function projectedTracks(pack:GraphData,current:GraphData,read?:(data:Ove
       if(seen.has(id))continue;
       seen.add(id);
       const {rank,phase,title,summary,source}=original;
-      const label=(link.manual?'手动':link.ai?'AI':'本局记录')+' · '+tag[kind];
       const state=phase?phases[phase]:'补充资料';
+      const label=isGuess?'本地推测 · 推测对应':(link.manual?'手动':link.ai?'AI':'本局记录')+' · '+tag[kind];
+      const short=isGuess?'本地推测 · 借本局时间':label+' · 借本局时间';
+      const when=isGuess
+        ? state+' · 本地免费推测（0 费用，未经 AI 核实）。借用本局时间定位 · '+play.when
+        : state+' · 原作日期未定。借用本局时间定位 · '+play.when;
       above.nodes.push({
         id,title:(rank?'第 '+rank+' 幕':'补充')+' · '+title,summary,lane:'FREE',
         tick:play.tick,tickHi:play.tickHi,
-        short:label+' · 借本局时间',
-        when:state+' · 原作日期未定。借用本局时间定位 · '+play.when,
+        short,
+        when,
         detail:source?[source]:[],
-        projection:{originalId:original.id,rank,kind,label,reason,impact},paired:[play.id],
+        projection:isGuess
+          ? {originalId:original.id,rank,kind:'guess',guess:true,label,reason,impact}
+          : {originalId:original.id,rank,kind,label,reason,impact},
+        paired:[play.id],
       });
       (play.paired??=[]).push(id);
     }

@@ -6,7 +6,7 @@ import {originalCandidates,sequenceCandidates} from './atlas-original';
 import {background,backgroundNotice,jobPanel,jobRoute} from './atlas-background';
 import {legacyFailure} from './sync-store';
 import {openSync,syncPanel} from './atlas-sync';
-import {parseOriginLabel,gateLabel,unlocked,storyLabels} from '../../core';
+import {parseOriginLabel,gateLabel,unlocked,storyLabels,normalizeName} from '../../core';
 import {ctx} from './st';
 import {routeInfo,presetText} from './atlas-channel';
 import {options,help,limits,safeguards,channelPanel,attachInlineValidation,type ChannelPrefs} from './atlas-controls';
@@ -221,6 +221,88 @@ const opt=(id:string,title:string,active='')=>`<option value="${esc(id)}"${id===
 const choices=(active='')=>Object.entries(kinds).map(([k,v])=>opt(k,v,active)).join('');
 const selectModel=(label:string,key:string,optional=false)=>`<label>${label}<select id="at-${key}">
 ${optional?opt('','使用提取模型'):''}${modelChoices().map(m=>opt(m.id,m.label)).join('')}</select></label>`;
+const ADDR_USE_LABELS:Record<string,string>={always:'总是',usually:'通常',sometimes:'有时'};
+const RELATION_TIMING_LABELS:Record<string,string>={initial:'开局既有',after_event:'某事件后转折'};
+
+export function isPeopleOrgUnit(u:Unit,b?:Block):boolean{
+  if(b?.deleted)return false;
+  if(u.lane==='人物关系'||u.lane==='地理组织')return true;
+  return !!b?.items.some(r=>r.kind==='person'||r.kind==='org'||r.kind==='relation');
+}
+
+export function renderRelationMeta(r:Item):string{
+  if(r.kind!=='relation')return '';
+  const timing=r.relationTiming==='initial'||r.relationTiming==='after_event'?r.relationTiming:undefined;
+  const rawViews=Array.isArray(r.views)?r.views:[];
+  const views=rawViews.filter(v=>{
+    if(!v||typeof v!=='object')return false;
+    const who=String(v.who||'').trim();
+    const sees=String(v.sees||'').trim();
+    const hasAddr=Array.isArray(v.address)&&v.address.some(a=>!!String(a?.term||'').trim());
+    return !!who&&(!!sees||hasAddr);
+  });
+  const together=typeof r.together==='string'?r.together.trim():'';
+  if(!timing&&!views.length&&!together)return '';
+  const people=Array.isArray(r.people)?r.people.map(p=>String(p||'').trim()).filter(Boolean):[];
+  const normPeople=people.map(normalizeName);
+  const timingBadge=timing
+    ?`<span class="at-rel-timing ${timing==='after_event'?'is-after':'is-initial'}">${esc(RELATION_TIMING_LABELS[timing])}</span>`
+    :'';
+  const viewRows=views.map(v=>{
+    const who=String(v.who||'').trim();
+    const whoNorm=normalizeName(who);
+    const other=people.length===2?(whoNorm===normPeople[0]?people[1]:whoNorm===normPeople[1]?people[0]:''):'';
+    const dir=other?`${who} → ${other}`:who;
+    const addrs=(Array.isArray(v.address)?v.address:[])
+      .map(a=>{
+        const term=String(a?.term||'').trim();
+        if(!term)return '';
+        const useLabel=a?.use?(ADDR_USE_LABELS[a.use]||String(a.use)):'';
+        const when=String(a?.when||'').trim();
+        const detail=[useLabel,when].filter(Boolean).join('：');
+        return detail?`「${term}」（${detail}）`:`「${term}」`;
+      })
+      .filter(Boolean);
+    const sees=String(v.sees||'').trim();
+    return `<div class="at-rel-view"><strong class="at-rel-who">${esc(dir)}</strong>`
+      +(addrs.length?`<span class="at-rel-addr">称呼：${esc(addrs.join('；'))}</span>`:'')
+      +(sees?`<span class="at-rel-sees">${esc(sees)}</span>`:'')
+      +'</div>';
+  }).join('');
+  const togetherRow=together
+    ?`<div class="at-rel-together"><b>相处模式：</b><span>${esc(together)}</span></div>`
+    :'';
+  return `<div class="at-rel-meta" role="region" aria-label="立体关系细节">`
+    +`<div class="at-rel-meta-head"><span class="at-rel-meta-title">立体关系细节</span>${timingBadge}</div>`
+    +(viewRows?`<div class="at-rel-views">${viewRows}</div>`:'')
+    +togetherRow
+    +`<small class="at-rel-note">编辑上方名称、内容或引文并保存时，会自动保留以上立体关系细节。</small></div>`;
+}
+
+export function withPreservedRelationMeta(raw:Record<string,unknown>,orig?:Item):Record<string,unknown>{
+  if(raw.kind!=='relation'||!orig)return raw;
+  const next:Record<string,unknown>={...raw};
+  if(orig.views!==undefined){
+    const views=structuredClone(orig.views);
+    const newPeople=Array.isArray(raw.people)?raw.people.map(p=>String(p||'').trim()).filter(Boolean):[];
+    const oldPeople=Array.isArray(orig.people)?orig.people.map(p=>String(p||'').trim()).filter(Boolean):[];
+    if(newPeople.length===2&&oldPeople.length===2){
+      const newNorm=newPeople.map(normalizeName);
+      const oldNorm=oldPeople.map(normalizeName);
+      for(const v of views){
+        const wn=normalizeName(v.who);
+        if(newNorm.includes(wn))continue;
+        if(wn===oldNorm[0]&&!newNorm.includes(oldNorm[0]))v.who=newPeople[0];
+        else if(wn===oldNorm[1]&&!newNorm.includes(oldNorm[1]))v.who=newPeople[1];
+      }
+    }
+    next.views=views;
+  }
+  if(orig.together!==undefined)next.together=orig.together;
+  if(orig.relationTiming!==undefined)next.relationTiming=orig.relationTiming;
+  return next;
+}
+
 const fields=(r:Item,i:number)=>{
   const control=(key:keyof Item,label:string,area=false,required=false)=>{
     const val=r[key];
@@ -233,6 +315,7 @@ const fields=(r:Item,i:number)=>{
   <label>分类<select data-key="kind">${choices(r.kind)}</select></label>
   ${control('name','名称或标题',false,true)}${control('text','具体内容',true,true)}${control('quote','逐字引文 · 最多 120 字',true,true)}
   ${control('people','人物 · 关系填双方，秘密只填知情人')}
+  ${renderRelationMeta(r)}
   ${control('keys','触发词 · 顿号分隔')}${control('condition','触发条件 · 历史填此项将转为条件事件')}
   <details ${r.kind==='history'?'open':''}><summary>历史事件的结果、地点和时间</summary>
   ${control('result','实际结果')}${control('place','地点')}<div class="ws-pair">${control('day','相对日')}${control('time','时间 HH:MM')}</div>
@@ -399,12 +482,12 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   <section class="ws-timeline">
   <div class="ws-row at-timeline-head"><div class="at-step-inline"><span class="at-step-num">3</span><h3 id="at-heading">审核与批量</h3></div><div class="at-bulk-btns"><button data-do="bulk">确认无疑点片段</button><button data-do="bulkAuto" class="ws-primary" data-hint="一次通过全部已终审且无终审异议的有效片段：允许同名提醒与历史结果自动补全，自动排除无异议的纯指令空段和少数缺引文/缺必填项的单项（可随时恢复），严格跳过含 AI 终审异议、锁定条件和失败的片段。">一键通过已终审</button></div></div>
   <div class="ws-row at-search-row"><input id="at-find" type="search" aria-label="搜索资料" placeholder="搜索人物、条目或原文"><select id="at-filter" aria-label="筛选资料">
-  <option value="">精读片段</option><option value="outside">简略时间线</option><option value="unknown">时间未明</option>
+  <option value="">精读片段</option><option value="people_org">人物与组织条目</option><option value="outside">简略时间线</option><option value="unknown">时间未明</option>
   <option value="suggest">AI 建议精读</option><option value="doubt">AI 存疑或失败</option><option value="core">未入选的关键资料</option>
   <option value="read">全部粗读结果</option><option value="pending">待粗读</option><option value="all">整本资料</option>
   <option value="valid">可批量通过</option><option value="invalid">引文或必填项不符</option><option value="removed">已删除</option><option value="failed">失败</option><option value="gated">有解锁条件</option><option value="issue">需要核对</option><option value="todo">尚未确认</option><option value="done">已确认</option>${choices()}</select></div>
   <small id="at-result"></small>
-  <div id="at-batch"><div class="at-batch-row"><button data-do="selectAll">全选筛选结果</button><button data-do="reverse">反选</button><button data-do="selectNone">清空选择</button><span id="at-picked" role="status"></span></div>
+  <div id="at-batch"><div class="at-batch-row"><button data-do="selectAll">全选筛选结果</button><button data-do="reverse">反选</button><button data-do="selectNone">清空选择</button><button type="button" data-do="selectPeopleOrg" data-hint="仅筛选人物、关系和组织相关条目并全选可批量操作片段，便于老卡按需补抽立体关系，无需重跑整本书。">仅选人物与组织</button><span id="at-picked" role="status"></span></div>
   <div class="at-batch-row" id="at-batch-actions" hidden>
   <button data-do="acceptMany" class="ws-primary">批量通过所选</button><button data-do="writeMany">批量写入数据库</button>
   <button data-do="restoreMany" hidden>恢复所选片段</button><button data-do="deleteMany" class="ws-danger">批量删除所选</button></div></div>
@@ -827,6 +910,23 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     for(const el of list.querySelectorAll<HTMLInputElement>('input[data-pick]'))el.checked=picked.has(el.dataset.pick!);
     tally();
   }
+  function selectPeopleOrg(){
+    if(findTimer!==undefined){clearTimeout(findTimer);findTimer=undefined;}
+    picked.clear();
+    find<HTMLSelectElement>('#at-filter').value='people_org';
+    tick('find').value='';
+    page=0;
+    drawList();
+    select('all');
+    list.scrollTop=0;
+    if(!lastShownCount){
+      status('当前精读范围内暂无人物或组织条目。');
+    }else if(!filtered.length){
+      status('已筛选人物与组织条目（共 '+lastShownCount+' 段）；请先完成解析后再批量勾选或重读。');
+    }else{
+      status('已筛选人物与组织条目（共 '+lastShownCount+' 段），已选中 '+filtered.length+' 段可批量操作片段。');
+    }
+  }
   function batchEdit(op:'accept'|'delete'|'restore'){
     flushFind();
     const chosen=filtered.filter(u=>picked.has(u.hash));
@@ -882,7 +982,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     const shown=filter==='outside'?brief.filter(({u,m})=>!q||[m.label,m.line,u.refs[0].title,u.body].join(' ').toLowerCase().includes(q)):source.filter(u=>{
       const b=cache[u.hash];
       const match=scoutFilter?(filter==='suggest'?suggested.has(u.hash):filter==='doubt'?doubt.has(u.hash):filter==='core'?core.has(u.hash):filter==='read'?!!note(u):true):
-        (filter==='removed'?!!b?.deleted:filter==='valid'?canPass(u):filter==='invalid'?evidenceIssue(u):filter==='failed'?!b?.omitted&&errors.has(u.hash):!b?.deleted&&(!filter||filter==='all'||(filter==='gated'?!!u.gate:filter==='unknown'?!outline.get(u.hash)?.length:filter==='issue'?flagged(u):filter==='todo'?!b?.approved:filter==='done'?b?.approved:b?.items.some(r=>r.kind===filter))));
+        (filter==='removed'?!!b?.deleted:filter==='valid'?canPass(u):filter==='invalid'?evidenceIssue(u):filter==='failed'?!b?.omitted&&errors.has(u.hash):filter==='people_org'?isPeopleOrgUnit(u,b):!b?.deleted&&(!filter||filter==='all'||(filter==='gated'?!!u.gate:filter==='unknown'?!outline.get(u.hash)?.length:filter==='issue'?flagged(u):filter==='todo'?!b?.approved:filter==='done'?b?.approved:b?.items.some(r=>r.kind===filter))));
       return match&&(!q||[u.refs[0].title,u.body,summary(u),note(u)?.why,...(b?.items||[]).map(r=>r.name+r.text)].join(' ').toLowerCase().includes(q));
     }).map(u=>({u,m:undefined}));
     lastShownCount=shown.length;
@@ -1358,13 +1458,15 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       return;
     }
     const rows=entryEls.map(el=>{
+      const origIdx=Number(el.dataset.index);
+      const orig=Number.isInteger(origIdx)&&origIdx>=0&&origIdx<b.items.length?b.items[origIdx]:undefined;
       const raw:Record<string,unknown>={};
       for(const f of el.querySelectorAll<HTMLInputElement>('[data-key]')){
         const k=f.dataset.key!;
         raw[k]=k==='day'?f.value.trim()?Number(f.value):null:k==='keys'||k==='people'?names(f.value):f.value;
       }
-      if(el.querySelector<HTMLInputElement>('[data-key=exclude]')!.checked)return {...b.items[Number(el.dataset.index)]||item({kind:'person'}),exclude:true};
-      const r=item(raw),issues=problems(r,u);
+      if(el.querySelector<HTMLInputElement>('[data-key=exclude]')!.checked)return {...orig||item({kind:'person'}),exclude:true};
+      const r=item(withPreservedRelationMeta(raw,orig)),issues=problems(r,u);
       if(issues.length)throw Error((r.name||'本项')+' · '+issues.join('，'));
       return r;
     });
@@ -1839,7 +1941,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     scout:prepareScout,suggest:()=>showFilter('suggest'),doubt:()=>showFilter('doubt'),core:()=>showFilter('core'),adopt,
     unadopt:()=>{focus.adopted=[];return applyFocus();},
     pin:()=>selected&&pin(selected),unpin:()=>{focus.pins=[];return applyFocus();},
-    selectAll:()=>select('all'),reverse:()=>select('reverse'),selectNone:()=>select('clear'),
+    selectAll:()=>select('all'),reverse:()=>select('reverse'),selectNone:()=>select('clear'),selectPeopleOrg,
     acceptMany:()=>batchEdit('accept'),deleteMany:()=>batchEdit('delete'),restoreMany:()=>batchEdit('restore'),
     writeMany:()=>{flushFind();return compile(true,approvedUnits().filter(u=>picked.has(u.hash)));},
     fast,coverageCheck:showCoverage,includeChatBooks:()=>guard(async()=>{
@@ -2029,7 +2131,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     if(n!==undefined){pane(+n);return;}
     if(el.dataset.drop!==undefined){void run(()=>guard(()=>{focus.ranges.splice(Number(el.dataset.drop),1);return applyFocus();}));return;}
     if(unit){void run(()=>guard(()=>{selected=scan?.units.find(u=>u.hash===unit);drawList();drawEditor();pane(2);}));return;}
-    if(op&&actions[op])void run(()=>['approve','add','next','prev','saveChannel','exportPrefs','resetPrefs','coverageCheck','dismissError','clearFilter','gotoApply','gotoStep1','showDone','reportQuick'].includes(op)?actions[op]():guard(actions[op]));
+    if(op&&actions[op])void run(()=>['approve','add','next','prev','saveChannel','exportPrefs','resetPrefs','coverageCheck','dismissError','clearFilter','selectPeopleOrg','gotoApply','gotoStep1','showDone','reportQuick'].includes(op)?actions[op]():guard(actions[op]));
   };
   dialog.oncancel=e=>{e.preventDefault();if(task.running)task.fold();else if(ac)ac.abort();else if(!layer.hidden)dismiss();else void run(()=>guard(close));};
   dialog.onclose=()=>{if(!task.folded&&!dialog.open)ac?.abort();};

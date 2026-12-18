@@ -1,5 +1,6 @@
+import {ADDRESS_USES} from '../../core';
 import {connection} from './atlas-route';
-import {kinds,realities,domains,trackKinds,ruleScopes} from './atlas-pipeline';
+import {kinds,realities,domains,trackKinds,ruleScopes,relationTimings} from './atlas-pipeline';
 import type {Stage} from './atlas-run';
 
 export type Effort='default'|'auto'|'off'|'low'|'high'|'max';
@@ -62,6 +63,17 @@ export function submission(stage:Stage){
     referencedTimes:{type:'array',items:{type:'object',properties:{
       label:{type:'string'},daysBefore:{type:'integer'},role:{type:'string'}
     },required:['label','role']}},
+    relationTiming:{type:'string',enum:relationTimings,description:'仅 relation 可选：initial（开局既有，可省略）或 after_event（前期未相识或某章/某事件后才成立或转折，须同时在 condition 写明触发事件）。'},
+    together:{type:'string',description:'仅 relation 可选：双方相处模式与雷区，简洁一句 <= 100 字；原文未提及一律省略，严禁编造数字好感。'},
+    views:{type:'array',maxItems:2,description:'仅 relation 可选：最多两方，描述不对称看法与原文明确写出的特殊称呼；原文未提及一律省略，严禁编造数字好感或信任值。',items:{type:'object',properties:{
+      who:{type:'string',description:'看法与称呼发出方，须为 people 中人名。'},
+      sees:{type:'string',description:'此方对另一方的看法与态度，简洁一句 <= 80 字；未提及省略。'},
+      address:{type:'array',maxItems:6,description:'仅填原文明确写出的特殊称呼（外号/敬称/昵称等），不含直呼全名；未提及省略。',items:{type:'object',properties:{
+        term:{type:'string',description:'纯称呼词本身，不含引号或解释。'},
+        use:{type:'string',enum:[...ADDRESS_USES],description:'always 唯一称呼 / usually 常用 / sometimes 特定场合（须填 when）。'},
+        when:{type:'string',description:'仅 use 为 sometimes 时填写使用场合。'}
+      },required:['term']}}
+    },required:['who']}},
     quote:{type:'string',description:'本段 body 的连续原文，最多 120 字。保留原标点和时间单位。'},
     condition:{type:'string',description:'quest 必填。线性原作使用原作进程·前一场景；其他分支保留原条件。'},
     day:{type:'integer',nullable:true,description:'只填相对第 0 天的明确整数。未知或涉及年、月跨度时用 null。'}

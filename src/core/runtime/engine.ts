@@ -4335,7 +4335,7 @@ export class CanonEngine {
   }
 
   /** The map has separate sources. The engine's existing relationsView API remains unchanged. */
-  relationshipMap(scope:RelationshipScope, spoilers:boolean) {
+  relationshipMap(scope:RelationshipScope, spoilers:boolean, includeCanonBase=false) {
     const c=this.campaign(), cur=this.current;
     if(!c || !cur || c.chatId!==this.host.chatId()) return null;
     const player=this.playerProfile()?.profile.playerId;
@@ -4355,7 +4355,7 @@ export class CanonEngine {
       }
     }
     const index = scope === 'canon' ? projectPlayerIdentity(cur.index,{packHash:c.packHash}) : cur.index;
-    return relationshipMap(index,scope,spoilers,player,c.binding.originDate,panel,previous);
+    return relationshipMap(index,scope,spoilers,player,c.binding.originDate,panel,previous,includeCanonBase);
   }
 
   inspector(spoilers: boolean) {

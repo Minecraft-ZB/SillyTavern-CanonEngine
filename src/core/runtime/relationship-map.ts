@@ -1,23 +1,36 @@
 import { playerIdentityId } from './player-identity';
 import { normalizeName, pairKey } from '../domain/pack';
-import type { WorldIndex } from '../domain/world-query';
-import type { RelationChange, Id } from '../domain/types';
+import { mergeRelation, type RelationBody, type WorldIndex } from '../domain/world-query';
+import type { RelationChange, RelationView, Id } from '../domain/types';
 import { formatTick } from '../domain/time';
 import type { HostPort, PanelRelation } from './host';
 import type { ReplayResult } from './replay';
 import type { Interpretation } from './types';
-import { relationsView, type RelationsViewData } from './views';
+import { relationsView, type RelationSide, type RelationsViewData } from './views';
 import { newId } from '../domain/util';
 
 type Origin = Parameters<typeof relationsView>[3];
 type OriginalRow = RelationsViewData['rows'][number];
 export type RelationshipScope = 'story' | 'shared' | 'canon';
 type Evidence = { count:number; recent:string[] };
+export interface RelationHistoryStep {
+  phase: 'past' | 'now' | 'later';
+  source: 'pack' | 'persona' | 'play' | 'ui' | 'event' | 'panel';
+  when: string | null;
+  bond: string;
+  why?: string;
+  ended?: boolean;
+  ab?: RelationSide;
+  ba?: RelationSide;
+  together?: string;
+}
 export type MapRow = Omit<OriginalRow,'source'> & {
   source?:string;
   playerId?:Id;
   panel?:Omit<PanelRelation,'quote'> & { floor:number };
   shared?:Evidence;
+  overlay?:boolean;
+  history?:RelationHistoryStep[];
 };
 export type RelationshipMap = { rows:MapRow[]; hidden:number };
 type Snapshot = { floor:number; rows:PanelRelation[] };
@@ -71,8 +84,193 @@ function sharedRecords(idx:WorldIndex,player:Id|undefined,origin:Origin) {
   return shared;
 }
 
-export function relationshipMap(idx:WorldIndex,scope:RelationshipScope,spoilers:boolean,player?:Id,origin:Origin=null,snapshot?:Snapshot,previous:RelationChange[]=[]):RelationshipMap {
-  if(scope==='canon') return relationsView(idx,spoilers,player,origin,true);
+function sidesOf(first:Id, views:RelationView[]) {
+  const one=(v?:RelationView):RelationSide|undefined=>v ? { ...(v.address?.length ? { address:v.address } : {}), sees:v.sees } : undefined;
+  const ab=one(views.find(v=>v.who===first)), ba=one(views.find(v=>v.who!==first));
+  return { ...(ab ? { ab } : {}), ...(ba ? { ba } : {}) };
+}
+
+function sameSide(a?:RelationSide, b?:RelationSide) {
+  return (a?.sees || '')===(b?.sees || '') && JSON.stringify(a?.address || [])===JSON.stringify(b?.address || []);
+}
+
+function sameHistoryStep(a:RelationHistoryStep, b:RelationHistoryStep) {
+  return a.bond===b.bond
+    && !!a.ended===!!b.ended
+    && (a.together || '')===(b.together || '')
+    && (a.why || '')===(b.why || '')
+    && sameSide(a.ab,b.ab)
+    && sameSide(a.ba,b.ba);
+}
+
+function dedupeSteps(steps:RelationHistoryStep[]) {
+  const out:RelationHistoryStep[]=[];
+  for(const step of steps){
+    const prev=out[out.length-1];
+    if(prev && sameHistoryStep(prev,step)) continue;
+    out.push(step);
+  }
+  return out;
+}
+
+function hasUsefulHistory(steps:RelationHistoryStep[]) {
+  return steps.length>1 || steps.some(s=>s.when!==null || s.phase==='later' || !!s.why);
+}
+
+/** Build the chronological evolution steps of a pair. Never leaks future canon stages when spoilers=false. */
+export function buildRelationHistory(
+  idx:WorldIndex,
+  a:Id,
+  b:Id,
+  origin:Origin,
+  spoilers:boolean,
+  canonOnly:boolean,
+):RelationHistoryStep[] {
+  const key=pairKey(a,b);
+  const packRel=idx.pack.relations.get(key);
+  const eventTitle=(evId?:Id|null)=>evId ? idx.pack.events.get(evId)?.title || evId : null;
+  const stageBody=(st:{ bond:string; views:RelationView[]; together?:string }):RelationBody=>({
+    bond:st.bond,
+    views:st.views,
+    ...(st.together ? { together:st.together } : {}),
+  });
+
+  if(canonOnly){
+    if(!packRel) return [];
+    let current=-1;
+    packRel.stages.forEach((st,i)=>{
+      if(st.from_event===null ? i===0 : idx.state.dispositions.get(st.from_event)?.disposition==='occurred') current=i;
+    });
+    const reached:RelationHistoryStep[]=[];
+    const later:RelationHistoryStep[]=[];
+    packRel.stages.forEach((st,i)=>{
+      if(i<=current){
+        if(st.from_event===null){
+          if(i!==0) return;
+          reached.push({
+            phase:'past',source:'pack',when:null,bond:st.bond,
+            ...(st.why ? { why:st.why } : {}),...sidesOf(a,st.views),
+            ...(st.together ? { together:st.together } : {}),
+          });
+        } else {
+          const d=idx.state.dispositions.get(st.from_event);
+          if(d?.disposition!=='occurred') return;
+          const title=eventTitle(st.from_event);
+          const when=title ? `${formatTick(d.tick,origin)} · ${title}` : formatTick(d.tick,origin);
+          reached.push({
+            phase:'past',source:'pack',when,bond:st.bond,
+            ...(st.why ? { why:st.why } : {}),...sidesOf(a,st.views),
+            ...(st.together ? { together:st.together } : {}),
+          });
+        }
+      } else if(spoilers){
+        later.push({
+          phase:'later',source:'pack',when:eventTitle(st.from_event),bond:st.bond,
+          ...(st.why ? { why:st.why } : {}),...sidesOf(a,st.views),
+          ...(st.together ? { together:st.together } : {}),
+        });
+      }
+    });
+    const pastNow=dedupeSteps(reached);
+    if(pastNow.length) pastNow[pastNow.length-1].phase='now';
+    return [...pastNow,...dedupeSteps(later)];
+  }
+
+  const changes=idx.state.relations.filter(c=>pairKey(c.people[0],c.people[1])===key
+    && (!c.event || idx.state.dispositions.get(c.event)?.recordId===c.eventRecord));
+  const firstChangeSeq=changes.length ? changes[0].seq : Infinity;
+  let body:RelationBody|null=null;
+  const reached:RelationHistoryStep[]=[];
+
+  if(packRel){
+    for(let i=0; i<packRel.stages.length; i++){
+      const st=packRel.stages[i];
+      if(st.from_event===null){
+        if(i===0){
+          body=stageBody(st);
+          reached.push({
+            phase:'past',source:'pack',when:null,bond:st.bond,
+            ...(st.why ? { why:st.why } : {}),...sidesOf(a,st.views),
+            ...(st.together ? { together:st.together } : {}),
+          });
+        }
+        continue;
+      }
+      const d=idx.state.dispositions.get(st.from_event);
+      if(!d || d.seq>=firstChangeSeq) continue;
+      if(d.disposition!=='occurred') break;
+      body=stageBody(st);
+      const title=eventTitle(st.from_event);
+      const when=title ? `${formatTick(d.tick,origin)} · ${title}` : formatTick(d.tick,origin);
+      reached.push({
+        phase:'past',source:'pack',when,bond:st.bond,
+        ...(st.why ? { why:st.why } : {}),...sidesOf(a,st.views),
+        ...(st.together ? { together:st.together } : {}),
+      });
+    }
+  }
+
+  for(const c of changes){
+    body=mergeRelation(body,c);
+    if(c.removed || !body) continue;
+    const source:RelationHistoryStep['source']=c.fromPanel ? 'panel' : c.source;
+    const tickStr=formatTick(c.tick,origin);
+    const evTitle=c.event ? eventTitle(c.event) : null;
+    const when=evTitle ? `${tickStr} · ${evTitle}` : tickStr;
+    const stageWhy=c.event ? packRel?.stages.find(s=>s.from_event===c.event)?.why?.trim() : undefined;
+    const why=c.quote?.trim() || stageWhy || undefined;
+    reached.push({
+      phase:'past',source,when,bond:body.bond,
+      ...(why ? { why } : {}),
+      ...(body.ended ? { ended:true } : {}),
+      ...sidesOf(a,body.views),
+      ...(body.together ? { together:body.together } : {}),
+    });
+  }
+
+  const pastNow=dedupeSteps(reached);
+  if(pastNow.length && body) pastNow[pastNow.length-1].phase='now';
+
+  const later:RelationHistoryStep[]=[];
+  if(spoilers && packRel){
+    for(let i=0; i<packRel.stages.length; i++){
+      const st=packRel.stages[i];
+      if(st.from_event===null ? i===0 : idx.state.dispositions.has(st.from_event)) continue;
+      later.push({
+        phase:'later',source:'pack',when:eventTitle(st.from_event),bond:st.bond,
+        ...(st.why ? { why:st.why } : {}),...sidesOf(a,st.views),
+        ...(st.together ? { together:st.together } : {}),
+      });
+    }
+  }
+  return [...pastNow,...dedupeSteps(later)];
+}
+
+export function relationshipMap(
+  idx:WorldIndex,
+  scope:RelationshipScope,
+  spoilers:boolean,
+  player?:Id,
+  origin:Origin=null,
+  snapshot?:Snapshot,
+  previous:RelationChange[]=[],
+  includeCanonBase=false,
+):RelationshipMap {
+  if(scope==='canon'){
+    const view=relationsView(idx,spoilers,player,origin,true);
+    const historyCache=new Map<string,RelationHistoryStep[]>();
+    const rows:MapRow[]=view.rows.map(row=>{
+      if(!row.ids) return row;
+      const key=pairKey(...row.ids);
+      let hist=historyCache.get(key);
+      if(!hist){
+        hist=buildRelationHistory(idx,row.ids[0],row.ids[1],origin,spoilers,true);
+        historyCache.set(key,hist);
+      }
+      return hasUsefulHistory(hist) ? { ...row, history:hist } : row;
+    });
+    return { rows, hidden:view.hidden };
+  }
   const shared=sharedRecords(idx,player,origin);
   const rows=new Map<string,MapRow>();
   const base=(ids:[Id,Id])=>({ids,a:idx.entityName(ids[0]),b:idx.entityName(ids[1]),player:!!player&&ids.includes(player),playerId:player,state:'now' as const,when:null});
@@ -80,7 +278,8 @@ export function relationshipMap(idx:WorldIndex,scope:RelationshipScope,spoilers:
     for(const [key,{ids,evidence}] of shared) rows.set(key,{...base(ids),source:'shared',bond:'',shared:evidence});
   } else {
     const changes=lastChanges(idx);
-    for(const row of relationsView(idx,false,player,origin).rows){
+    const allViewRows=relationsView(idx,false,player,origin).rows;
+    for(const row of allViewRows){
       if(!row.ids || row.source==='pack') continue;
       const key=pairKey(...row.ids);
       rows.set(key,{...row,playerId:player,source:changes.get(key)?.fromPanel?'panel':row.source,shared:shared.get(key)?.evidence});
@@ -108,8 +307,37 @@ export function relationshipMap(idx:WorldIndex,scope:RelationshipScope,spoilers:
           source:'panel',bond,panel,shared:shared.get(key)?.evidence});
       }
     }
+    if(includeCanonBase){
+      const appeared=new Set<Id>();
+      for(const row of rows.values()){
+        for(const id of row.ids || []){
+          if(!id.startsWith('panel:') && idx.entityExists(id)) appeared.add(id);
+        }
+      }
+      for(const row of allViewRows){
+        if(!row.ids || row.source!=='pack' || row.state!=='now' || row.ended) continue;
+        const [a,b]=row.ids;
+        const key=pairKey(a,b);
+        if(!appeared.has(a) || !appeared.has(b) || rows.has(key) || changes.get(key)?.removed) continue;
+        const hist=buildRelationHistory(idx,a,b,origin,false,true);
+        rows.set(key,{
+          ...row,
+          playerId:player,
+          source:'pack',
+          overlay:true,
+          shared:shared.get(key)?.evidence,
+          ...(hasUsefulHistory(hist) ? { history:hist } : {}),
+        });
+      }
+    }
+    for(const row of rows.values()){
+      if(row.overlay || !row.ids || row.ids.some(id=>id.startsWith('panel:'))) continue;
+      const hist=buildRelationHistory(idx,row.ids[0],row.ids[1],origin,spoilers,false);
+      if(hasUsefulHistory(hist)) row.history=hist;
+    }
   }
   return {rows:[...rows.values()].sort((a,b)=>Number(!a.player)-Number(!b.player)
+    ||Number(!!a.overlay)-Number(!!b.overlay)
     ||Number(neutralBond(a.bond))-Number(neutralBond(b.bond))||(b.shared?.count||0)-(a.shared?.count||0)),hidden:0};
 }
 

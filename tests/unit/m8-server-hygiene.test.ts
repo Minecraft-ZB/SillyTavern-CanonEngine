@@ -1134,14 +1134,21 @@ describe('M8 server hygiene fixes (items 10-13)', () => {
       expect(readme).toContain('atlas_downgrade');
       expect(readme).toContain('临时全速模式（使用当前所选模型）');
       expect(readme).not.toContain('DeepSeek Flash · 全速精读');
+      expect(readme).toContain('仅选人物与组织');
+      expect(readme).toContain('绝不编造数字好感度');
       expect(readme).toContain('TaihouKai');
       expect(readme).not.toMatch(/停止维护|不再维护/);
 
       expect(compat).toContain('host_unsupported');
       expect(compat).toContain('atlas_downgrade');
       expect(compat).toContain('bootId');
+      expect(compat).toContain('atlas-pipeline.ts');
+      expect(compat).toContain('atlas-channel.ts');
+      expect(compat).toContain('仅选人物与组织');
       const compatLine5 = compat.split(/\r?\n/)[4] || '';
       expect(compatLine5).toContain('__CANON_SERVER_RULES__');
+      expect(compatLine5).toContain('atlas-pipeline.ts');
+      expect(compatLine5).toContain('atlas-channel.ts');
       expect(compatLine5).toContain('--server');
       expect(compatLine5).not.toContain('remains compatible');
       expect(compatLine5).not.toContain('remains identical');
@@ -1153,6 +1160,8 @@ describe('M8 server hygiene fixes (items 10-13)', () => {
       expect(nextLine7).not.toContain('仅前端更新');
 
       for (const f of [
+        'src/hosts/sillytavern/atlas-pipeline.ts',
+        'src/hosts/sillytavern/atlas-channel.ts',
         'server/canon-memory/index.mjs',
         'server/canon-memory/sync.mjs',
         'server/canon-memory/jobs.mjs',
@@ -1163,6 +1172,9 @@ describe('M8 server hygiene fixes (items 10-13)', () => {
       ]) {
         expect(buildSrc).toContain(f);
       }
+
+      const jobsSrc = readFileSync(join(ROOT, 'server/canon-memory/jobs.mjs'), 'utf8');
+      expect(jobsSrc).toContain('referencedTimes、views、together、relationTiming');
     });
   });
 });

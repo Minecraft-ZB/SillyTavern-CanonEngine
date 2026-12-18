@@ -51,20 +51,68 @@ export function filterComparison(tracks:GraphData[],query:string):GraphData[] {
   }));
 }
 
-interface CompareActions {
+export interface OrderFlowMeta {
+  totalScenes:number;
+  nextRank:number;
+  causalEdges:number;
+  verifiedPairs:number;
+  guessPairs:number;
+}
+
+export interface SparseGuideMeta {
+  totalScenes:number;
+  fixedCount:number;
+  guessCount:number;
+  includeGuesses:boolean;
+  canOrderFlow:boolean;
+}
+
+export interface CompareActions {
   searching:boolean;
   selected():string|null;
   highlight(id:string):void;
   drag(value:boolean):void;
   select(id:string):void;
+  mode?:'calendar'|'order-flow';
+  orderMeta?:OrderFlowMeta;
+  sparseGuide?:SparseGuideMeta;
+  onAction?:(op:'order-flow'|'toggle-guess'|'overview')=>void;
 }
 
-/** Two independent vertical viewports share one horizontal origin, zoom and
- * ruler. Keep only a buffered window of each SVG in the DOM. */
+const escAttr=(s:string)=>typeof CSS!=='undefined'&&typeof CSS.escape==='function'?CSS.escape(s):s.replace(/["\\]/g,'\\$&');
+
+/** Two vertical viewports: in calendar mode they share one horizontal origin,
+ * zoom and ruler; in order-flow mode each track owns its own horizontal axis
+ * and zoom while clicking paired cards centers both sides smoothly. */
 export function mountComparison(canvas:HTMLElement, tracks:GraphLayout[], draw:typeof graphContent, actions:CompareActions) {
-  const mapped=tracks[0].L.placed.filter(n=>n.projection);
-  const ordered=tracks[0].g.order||mapped.length>0;
+  const isOrderFlow=actions.mode==='order-flow';
+  const mapped=isOrderFlow
+    ? tracks[0].L.placed.filter(n=>n.paired?.length)
+    : tracks[0].L.placed.filter(n=>n.projection);
+  const ordered=isOrderFlow||tracks[0].g.order||mapped.length>0;
+  const sg=!isOrderFlow&&!actions.searching?actions.sparseGuide:undefined;
+  const orderMeta:OrderFlowMeta=actions.orderMeta||{
+    totalScenes:tracks[0].g.nodes.length,
+    nextRank:tracks[0].L.placed.find(n=>n.orderPhase==='next')?.orderRank||1,
+    causalEdges:tracks[0].g.edges.length,
+    verifiedPairs:tracks[0].g.nodes.filter(n=>n.paired?.length&&n.projection?.kind!=='guess').length,
+    guessPairs:tracks[0].g.nodes.filter(n=>n.paired?.length&&n.projection?.kind==='guess').length,
+  };
   const originalCount=()=>{
+    if(isOrderFlow){
+      const total=Math.max(0,orderMeta.totalScenes);
+      const nextText=total&&orderMeta.nextRank<=total?`下一幕 ${orderMeta.nextRank} / ${total}`:total?`已走完 · 共 ${total} 幕`:'暂无顺位幕次';
+      const pairText=orderMeta.guessPairs
+        ?`已对应 ${orderMeta.verifiedPairs} 处 · 含本地推测 ${orderMeta.guessPairs} 处`
+        :`已对应 ${orderMeta.verifiedPairs} 处`;
+      const defaultRank=total?Math.min(Math.max(1,orderMeta.nextRank),total):1;
+      return `<span class="cg-of-stats">${nextText} · 因果边 ${orderMeta.causalEdges} 条 · ${pairText}</span>`+
+        `<span class="cg-of-controls">`+
+          (total?`<span class="cg-of-goto"><input type="number" class="cg-of-rank-input" min="1" max="${total}" step="1" inputmode="numeric" aria-label="跳到第几幕" value="${defaultRank}"><button type="button" class="cg-of-btn" data-of="jump" title="按幕号居中查看原作，不推进剧情">跳转</button></span>`+
+          `<button type="button" class="cg-of-btn" data-of="next" title="居中到下一幕">回到下一幕</button>`:'')+
+          (mapped.length?'<button type="button" class="cg-pair-jump" title="定位最近的对应，再点查看下一处。">定位对应 ›</button>':'')+
+        `</span>`;
+    }
     const fixed=tracks[0].g.nodes.filter(n=>!n.projection&&Number.isFinite(n.tick)).length;
     const unknown=tracks[0].g.nodes.length-mapped.length-fixed;
     const scenes=new Set(mapped.filter(n=>n.projection!.rank).map(n=>n.projection!.originalId)).size;
@@ -74,30 +122,57 @@ export function mountComparison(canvas:HTMLElement, tracks:GraphLayout[], draw:t
       (mapped.length?'<button type="button" class="cg-pair-jump" title="定位最近的对应，再点查看下一处。同一幕可对应多条本局经历。">借本局时间 '+count+' ›</button>':
         '<span>借本局时间 0 处</span>');
   };
+  const sparseGuideHtml=()=>{
+    if(!sg)return '';
+    const posCls=sg.fixedCount?'cg-sg-corner':'cg-sg-center';
+    const desc=`当前卡有 ${sg.totalScenes} 幕顺位剧情（无固定日期）`+
+      (sg.fixedCount?`，固定日期仅 ${sg.fixedCount} 件`:'')+
+      '，且本局尚未核实对应，上方日历轨较空。';
+    const guessLabel=sg.includeGuesses
+      ?'关闭本地推测'
+      :sg.guessCount>0?`开启本地推测（0 费用，约 ${sg.guessCount} 处）`:'开启本地推测（0 费用）';
+    return `<aside class="cg-sparse-guide ${posCls}" aria-label="日历轨为空引导">`+
+      `<p>${desc}</p><div class="cg-sg-actions">`+
+      (sg.canOrderFlow?'<button type="button" class="cg-sg-btn cg-sg-primary" data-sg-act="order-flow">切到顺位因果流</button>':'')+
+      `<button type="button" class="cg-sg-btn" data-sg-act="toggle-guess">${guessLabel}</button>`+
+      `<button type="button" class="cg-sg-btn" data-sg-act="overview">去总览核对剧情 ›</button>`+
+      `</div></aside>`;
+  };
   const rail = (i:number) => {
-    const title = i ? '本局经历' : ordered?'原作':'原作参考';
+    const title = i ? '本局经历' : isOrderFlow ? '原作顺位因果流' : ordered?'原作':'原作参考';
     const count = tracks[i].g.nodes.length;
-    const empty = actions.searching ? '没有匹配的事件' : i ? '本局暂无已发生的事件' : ordered?'暂无固定日期或明确对应。其余剧情见总览。':'尚未加载原作事件，请在世界解析中心加入原作时间线。';
+    const empty = actions.searching ? '没有匹配的事件' : i ? '本局暂无已发生的事件' : isOrderFlow ? '暂无可展示的主线顺位幕次。' : ordered?'暂无固定日期或明确对应。其余剧情见总览。':'尚未加载原作事件，请在世界解析中心加入原作时间线。';
+    const showGuide = !i && !!sg;
+    const overlay = showGuide
+      ? (count ? '<button type="button" class="cg-nearest" hidden>定位最近事件</button>' : '') + sparseGuideHtml()
+      : (count ? '<button type="button" class="cg-nearest" hidden>定位最近事件</button>' : '<div class="cg-no-events">'+empty+'</div>');
     return `<section class="cg-track" data-track="${i?'play':'pack'}">
       <div class="cg-track-title"><b>${title}</b>${!i&&ordered?originalCount():'<span>'+count+' 件</span>'}</div>
       <div class="cg-track-space">
-        <svg class="cg-svg" xmlns="http://www.w3.org/2000/svg" aria-label="${title}" tabindex="0"></svg>
-        ${count ? '<button type="button" class="cg-nearest" hidden>定位最近事件</button>' : '<div class="cg-no-events">'+empty+'</div>'}
+        <svg class="cg-svg" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMinYMin meet" aria-label="${title}" tabindex="0"></svg>
+        ${overlay}
       </div></section>`;
   };
-  canvas.innerHTML = `<div class="cg-split">${rail(0)}<div class="cg-ruler"></div>${rail(1)}</div>`;
+  const splitCls='cg-split'+(isOrderFlow?' cg-mode-order-flow':'')+(sg?' cg-pack-sparse':'');
+  canvas.innerHTML = `<div class="${splitCls}">${rail(0)}<div class="cg-ruler"></div>${rail(1)}</div>`;
   const ruler=canvas.querySelector<HTMLElement>('.cg-ruler')!;
   bindWorldlineSplit(ruler, { id:'tracks', label:getLang()==='en'?'Original and play track heights':'原作与本局高度',
     axis:'y', property:'--wl-track-height', min:80, minOther:80 });
   const rows=tracks.map((track,i)=>{
     const space=canvas.querySelectorAll<HTMLElement>('.cg-track-space')[i];
-    return {track, svg:space.querySelector<SVGSVGElement>('svg')!, jump:space.querySelector<HTMLButtonElement>('button'),
-      top:0, drawn:null as GraphView|null};
+    return {i, track, svg:space.querySelector<SVGSVGElement>('svg')!, jump:space.querySelector<HTMLButtonElement>('.cg-nearest'),
+      x:0, k:1, top:0, drawn:null as GraphView|null};
   });
-  const width=Math.max(...tracks.map(t=>t.L.width));
-  const axis=tracks[0].L;
+  const sharedWidth=Math.max(...tracks.map(t=>t.L.width));
+  const rowWidth=(row:typeof rows[number])=>isOrderFlow?row.track.L.width:sharedWidth;
+  const rulerRow=isOrderFlow?rows[1]:rows[0];
+  const rulerAxis=rulerRow.track.L;
   const selectedPoint=(id:string)=>tracks[0].pos.get(id) || tracks[1].pos.get(id);
   let pinned:string|undefined,centered=false;
+  let hoveredId:string|null=null;
+  let focusId:string|null=actions.selected();
+  const longSpanCount=(id:string|null)=>!id||!isOrderFlow?0:tracks[0].g.edges.filter(e=>e.longSpan&&(e.from===id||e.to===id)).length;
+  const hasLongSpanEdge=(id:string|null)=>longSpanCount(id)>0;
   const lightPair=(id?:string)=>{
     const target=id&&selectedPoint(id);
     const ids=new Set(target&&target.paired?.length?[target.id,...target.paired]:[]);
@@ -105,7 +180,20 @@ export function mountComparison(canvas:HTMLElement, tracks:GraphLayout[], draw:t
       el.classList.toggle('cg-pair-lit',ids.has(el.dataset.id!));
     }
   };
-  let cw=Math.max(1,canvas.clientWidth), x=0, k=1;
+  const applyOrderFlowEdgeHighlight=(id:string|null)=>{
+    if(!isOrderFlow)return;
+    const svg=rows[0].svg;
+    const sel=actions.selected();
+    const keep=new Set<string>();
+    if(sel&&tracks[0].pos.has(sel))keep.add(sel);
+    if(id&&tracks[0].pos.has(id))keep.add(id);
+    for(const el of svg.querySelectorAll<SVGElement>('.cg-edge')){
+      const from=el.dataset.from||'', to=el.dataset.to||'';
+      el.classList.toggle('cg-hl',keep.has(from)||keep.has(to));
+    }
+  };
+  const svgHeight=(svg:SVGSVGElement)=>svg.getBoundingClientRect().height || svg.clientHeight || 1;
+  let cw=Math.max(1,canvas.getBoundingClientRect().width || canvas.clientWidth);
   const nearest=(track:GraphLayout, at:number) => {
     let best:GraphLayout['L']['placed'][number]|undefined, distance=Infinity;
     for (const p of track.L.placed) {
@@ -117,20 +205,21 @@ export function mountComparison(canvas:HTMLElement, tracks:GraphLayout[], draw:t
   const clamp=(v:number,max:number)=>Math.max(0,Math.min(v,max));
   const drawRuler=()=>{
     // Tick text is generated from numeric calendar values; it never comes from a model.
+    const rx=rulerRow.x, rk=rulerRow.k;
     let end=-Infinity;
-    const now=axis.nowX===null ? -Infinity : (axis.nowX-x)/k;
+    const now=rulerAxis.nowX===null ? -Infinity : (rulerAxis.nowX-rx)/rk;
     const labels:string[]=[];
-    if(axis.axisStart && (axis.axisStart-x)/k>0 && (axis.axisStart-x)/k<cw+axis.axisStart){
-      const left=Math.max(0,(92-x)/k);
+    if(rulerAxis.axisStart && (rulerAxis.axisStart-rx)/rk>0 && (rulerAxis.axisStart-rx)/rk<cw+rulerAxis.axisStart){
+      const left=Math.max(0,(92-rx)/rk);
       labels.push(`<span style="left:${left}px">日期待定</span>`);
       end=left+68;
     }
-    for(const tick of axis.ticks){
-      const left=(tick.x-x)/k;
+    for(const tick of rulerAxis.ticks){
+      const left=(tick.x-rx)/rk;
       if(left>cw)break;
       if(left<0 || left<end)continue;
       const full=tick.major || end===-Infinity;
-      const label=full ? tick.label : tick.label.split(' ')[1];
+      const label=full ? tick.label : (tick.label.split(' ')[1] || tick.label);
       const right=left+label.length*7.5+12;
       if(right>cw)continue;
       if(now>=0 && left<now+46 && right>now)continue;
@@ -140,46 +229,101 @@ export function mountComparison(canvas:HTMLElement, tracks:GraphLayout[], draw:t
     if(now>=0 && now<cw)labels.push(`<b style="left:${now}px">现在</b>`);
     ruler.innerHTML=labels.join('');
   };
+  const redrawRow=(row:typeof rows[number], force=false)=>{
+    const {track,svg,drawn}=row;
+    const w=cw*row.k, h=svgHeight(svg)*row.k;
+    const rw=rowWidth(row);
+    row.x=rw<w ? (rw-w)/2 : clamp(row.x,rw-w);
+    row.top=clamp(row.top,track.L.height-h);
+    const x=row.x, y=row.top;
+    svg.setAttribute('viewBox',`${x} ${y} ${w} ${h}`);
+    const detail=row.k<=2.5;
+    const wantFocus=isOrderFlow&&row.i===0?(hoveredId||focusId||null):null;
+    const focusChanged=isOrderFlow&&row.i===0&&(drawn?.focusId??null)!==wantFocus&&(hasLongSpanEdge(drawn?.focusId??null)||hasLongSpanEdge(wantFocus));
+    let redrawn=false;
+    if(force || !drawn || drawn.detail!==detail || focusChanged || x<drawn.x0 || x+w>drawn.x1 || y<drawn.y0 || y+h>drawn.y1 || drawn.x1-drawn.x0>5*w){
+      row.drawn={x0:x-w,x1:x+2*w,y0:y-h,y1:y+2*h,detail,vw:w,focusId:wantFocus};
+      svg.innerHTML=draw(track,row.drawn,true);
+      redrawn=true;
+    }
+    if(row.jump)row.jump.hidden=track.L.placed.some(p=>p.x+p.w>=x && p.x<x+w && p.y+46>=y && p.y<y+h);
+    return redrawn;
+  };
   const apply=()=>{
-    const w=cw*k;
-    x=width<w ? (width-w)/2 : clamp(x,width-w);
-    drawRuler();
     let redrawn=false;
     for(const row of rows){
-      const {track,svg,drawn}=row, h=svg.clientHeight*k;
-      row.top=clamp(row.top,track.L.height-h);
-      const y=row.top;
-      svg.setAttribute('viewBox',`${x} ${y} ${w} ${h}`);
-      const detail=k<=2.5;
-      if(!drawn || drawn.detail!==detail || x<drawn.x0 || x+w>drawn.x1 || y<drawn.y0 || y+h>drawn.y1 || drawn.x1-drawn.x0>5*w){
-        row.drawn={x0:x-w,x1:x+2*w,y0:y-h,y1:y+2*h,detail};
-        svg.innerHTML=draw(track,row.drawn,true);
-        redrawn=true;
-      }
-      if(row.jump)row.jump.hidden=track.L.placed.some(p=>p.x+p.w>=x && p.x<x+w && p.y+46>=y && p.y<y+h);
+      if(redrawRow(row))redrawn=true;
     }
+    drawRuler();
     const id=actions.selected();
     if(redrawn && id)actions.highlight(id);
-    if(redrawn && pinned)lightPair(pinned);
+    if(redrawn && hoveredId)applyOrderFlowEdgeHighlight(hoveredId);
+    if(redrawn && (hoveredId||pinned))lightPair(hoveredId||pinned);
   };
+  const centerRowOn=(row:typeof rows[number], p:{x:number;y:number;w:number}|undefined, fallbackX:number, keepZoom:boolean, isPair=false)=>{
+    if(!keepZoom||row.k>2.5)row.k=1;
+    const w=cw*row.k, h=svgHeight(row.svg)*row.k;
+    const at=p?.x ?? fallbackX;
+    row.x=at-(isPair?Math.min(w*.38,Math.max(14,w-250)):w*.42);
+    row.top=p ? p.y-Math.max(0,Math.min(h*.4,(h-46)/2)) : 0;
+  };
+  const nextOrderNode=()=>tracks[0].L.placed.find(p=>p.orderPhase==='next')
+    || tracks[0].L.placed.find(p=>p.orderRank===orderMeta.nextRank)
+    || tracks[0].L.placed[tracks[0].L.placed.length-1];
   const center=(id?:string,keepZoom=false)=>{
+    if(isOrderFlow){
+      focusId=id||actions.selected();
+      if(!id){
+        // Default focus: top on 下一幕, bottom on 现在
+        const topTarget=nextOrderNode();
+        const bottomTarget=tracks[1].L.nowX!==null ? nearest(tracks[1],tracks[1].L.nowX) : tracks[1].L.placed[tracks[1].L.placed.length-1];
+        pinned=undefined;
+        centered=true;
+        centerRowOn(rows[0],topTarget,tracks[0].L.nowX??0,keepZoom,false);
+        centerRowOn(rows[1],bottomTarget,tracks[1].L.nowX??bottomTarget?.x??0,keepZoom,false);
+        apply();
+        lightPair();
+        return;
+      }
+      const target=selectedPoint(id);
+      if(!target){apply();return;}
+      const inTop=tracks[0].pos.has(target.id);
+      const ownRow=inTop?rows[0]:rows[1];
+      const otherRow=inTop?rows[1]:rows[0];
+      const peer=target.paired?.map(key=>otherRow.track.pos.get(key)).find(Boolean);
+      pinned=target.paired?.length?id:undefined;
+      centered=!!pinned;
+      centerRowOn(ownRow,target,target.x,keepZoom,!!pinned);
+      if(peer)centerRowOn(otherRow,peer,peer.x,keepZoom,true);
+      apply();
+      lightPair(pinned);
+      if(inTop&&target.orderRank){
+        const inp=canvas.querySelector<HTMLInputElement>('.cg-of-rank-input');
+        if(inp)inp.value=String(target.orderRank);
+      }
+      return;
+    }
+    const axis=tracks[0].L;
     const target=id ? selectedPoint(id) : mapped.find(p=>p.x===axis.nowX);
     const at=target?.x ?? axis.nowX ?? 0;
     pinned=target?.paired?.length?id:undefined;
     centered=!!pinned||(!id&&!!target);
+    let k=rows[0].k;
     if(!keepZoom||k>2.5)k=1;
-    x=at-(target?.paired?.length?Math.min(cw*k*.38,Math.max(14,cw*k-250)):cw*k*.42);
+    const x=at-(target?.paired?.length?Math.min(cw*k*.38,Math.max(14,cw*k-250)):cw*k*.42);
     for(const row of rows){
+      row.k=k; row.x=x;
       const peer=target?.paired?.map(key=>row.track.pos.get(key)).find(Boolean);
       const p=target && row.track.pos.has(target.id) ? target : peer || nearest(row.track,at);
-      const h=row.svg.clientHeight*k;
+      const h=svgHeight(row.svg)*k;
       // Keep the title in view even if a very short track cannot show a full node.
       row.top=p ? p.y-Math.max(0,Math.min(h*.4,(h-46)/2)) : 0;
     }
     apply();
     lightPair(pinned);
   };
-  const fit=()=>Math.max(1,width/cw,...rows.map(r=>r.track.L.height/Math.max(1,r.svg.clientHeight)));
+  const fitRow=(row:typeof rows[number])=>Math.max(1,rowWidth(row)/cw,row.track.L.height/Math.max(1,svgHeight(row.svg)));
+  const fitShared=()=>Math.max(1,sharedWidth/cw,...rows.map(r=>r.track.L.height/Math.max(1,svgHeight(r.svg))));
   let raf=0;
   const scheduleApply=()=>{
     if(raf)return;
@@ -187,45 +331,161 @@ export function mountComparison(canvas:HTMLElement, tracks:GraphLayout[], draw:t
       raf=requestAnimationFrame(()=>{raf=0;if(canvas.isConnected)apply();});
     } else apply();
   };
+  const zoomRow=(row:typeof rows[number], factor:number, px=cw/2, py?:number)=>{
+    const next=Math.max(.4,Math.min(fitRow(row)*1.2,row.k*factor));
+    row.x+=px*(row.k-next);
+    row.top+=(py!==undefined?py:svgHeight(row.svg)/2)*(row.k-next);
+    row.k=next;
+  };
   const zoom=(factor:number,px=cw/2,track?:GraphLayout,py?:number,defer=false)=>{
     centered=false;
-    const next=Math.max(.4,Math.min(fit()*1.2,k*factor));
-    x+=px*(k-next);
-    for(const row of rows)row.top+=(track===row.track && py!==undefined ? py : row.svg.clientHeight/2)*(k-next);
-    k=next;
+    if(isOrderFlow){
+      const targetRow=track?rows.find(r=>r.track===track):undefined;
+      if(targetRow)zoomRow(targetRow,factor,px,py);
+      else for(const row of rows)zoomRow(row,factor,cw/2);
+    } else {
+      const k=rows[0].k;
+      const next=Math.max(.4,Math.min(fitShared()*1.2,k*factor));
+      const nextX=rows[0].x+px*(k-next);
+      for(const row of rows){
+        row.x=nextX;
+        row.top+=(track===row.track && py!==undefined ? py : svgHeight(row.svg)/2)*(k-next);
+        row.k=next;
+      }
+    }
     if(defer)scheduleApply(); else apply();
   };
   const control=(op:string)=>{
-    if(op==='clear-pair'){pinned=undefined;lightPair();}
-    else if(op==='fit'){
-      centered=false;k=fit(); x=0;
-      for(const row of rows)row.top=0;
+    if(op==='clear-pair'){
+      pinned=undefined;
+      focusId=actions.selected();
+      lightPair();
+      if(isOrderFlow)apply();
+    } else if(op==='sync-focus'){
+      focusId=actions.selected();
+      if(isOrderFlow){
+        apply();
+        const id=actions.selected();
+        if(id)actions.highlight(id);
+      }
+    } else if(op==='fit'){
+      centered=false;
+      if(isOrderFlow){
+        for(const row of rows){row.k=fitRow(row);row.x=0;row.top=0;}
+      } else {
+        const fk=fitShared();
+        for(const row of rows){row.k=fk;row.x=0;row.top=0;}
+      }
       apply();
     } else if(op==='selected')center(actions.selected() || undefined,true);
     else if(op==='now')center();
     else zoom(op==='in' ? .75 : 1/.75);
   };
   canvas.querySelector('.cg-pair-jump')?.addEventListener('click',()=>{
+    if(!mapped.length)return;
     const index=mapped.findIndex(n=>n.id===pinned||n.paired?.includes(pinned||''));
-    const next=index<0?mapped.reduce((a,b)=>Math.abs(b.x-x-cw*k/2)<Math.abs(a.x-x-cw*k/2)?b:a):mapped[(index+1)%mapped.length];
+    const topRow=rows[0];
+    const next=index<0?mapped.reduce((a,b)=>Math.abs(b.x-topRow.x-cw*topRow.k/2)<Math.abs(a.x-topRow.x-cw*topRow.k/2)?b:a):mapped[(index+1)%mapped.length];
     center(next.id);
     if(actions.selected())actions.select(next.id);
   });
+  if(isOrderFlow){
+    const jumpToRank=()=>{
+      const inp=canvas.querySelector<HTMLInputElement>('.cg-of-rank-input');
+      if(!inp||!inp.value)return;
+      const rank=Math.round(Number(inp.value));
+      if(!Number.isFinite(rank)||rank<1)return;
+      const hit=tracks[0].L.placed.find(p=>p.orderRank===rank)
+        || tracks[0].L.placed.reduce<typeof tracks[0]['L']['placed'][number]|undefined>((best,p)=>{
+          if(!p.orderRank)return best;
+          if(!best||!best.orderRank)return p;
+          return Math.abs(p.orderRank-rank)<Math.abs(best.orderRank-rank)?p:best;
+        },undefined);
+      if(hit){
+        center(hit.id);
+        actions.select(hit.id);
+      }
+    };
+    canvas.querySelector('[data-of="jump"]')?.addEventListener('click',jumpToRank);
+    canvas.querySelector<HTMLInputElement>('.cg-of-rank-input')?.addEventListener('keydown',e=>{
+      if(e.key==='Enter'){e.preventDefault();jumpToRank();}
+    });
+    canvas.querySelector('[data-of="next"]')?.addEventListener('click',()=>{
+      const target=nextOrderNode();
+      if(target)center(target.id);
+      else center();
+    });
+  }
+  if(sg){
+    canvas.querySelector('.cg-sparse-guide')?.addEventListener('click',e=>{
+      const btn=(e.target as Element).closest<HTMLElement>('[data-sg-act]');
+      const op=btn?.dataset.sgAct as 'order-flow'|'toggle-guess'|'overview'|undefined;
+      if(op)actions.onAction?.(op);
+    });
+  }
+  const panRow=(row:typeof rows[number], dx:number, dy:number)=>{
+    if(isOrderFlow){
+      row.x+=dx*row.k;
+      row.top+=dy*row.k;
+    } else {
+      for(const r of rows)r.x+=dx*r.k;
+      row.top+=dy*row.k;
+    }
+  };
   for(const row of rows){
     const {svg,track}=row;
-    row.jump?.addEventListener('click',()=>center(nearest(track,x+cw*k/2)?.id));
+    row.jump?.addEventListener('click',()=>center(nearest(track,row.x+cw*row.k/2)?.id));
     svg.addEventListener('pointerover',e=>{
       if(e.pointerType!=='mouse'||e.buttons)return;
+      if(isOrderFlow&&row.i===0){
+        const hit=(e.target as Element).closest<SVGGElement>('.cg-node');
+        const id=hit?.dataset.id||null;
+        if(!id||id===hoveredId)return;
+        hoveredId=id;
+        if(hit?.classList.contains('cg-paired'))lightPair(id);
+        const wantLong=longSpanCount(id);
+        if(wantLong&&svg.querySelectorAll(`.cg-edge.cg-edge-long[data-from="${escAttr(id)}"], .cg-edge.cg-edge-long[data-to="${escAttr(id)}"]`).length<wantLong){
+          redrawRow(row,true);
+          const sel=actions.selected();
+          if(sel)actions.highlight(sel);
+        }
+        applyOrderFlowEdgeHighlight(id);
+        return;
+      }
       const hit=(e.target as Element).closest<SVGGElement>('.cg-node.cg-paired');
       if(hit)lightPair(hit.dataset.id);
     });
+    const clearHover=()=>{
+      if(!hoveredId)return;
+      const hadLong=hasLongSpanEdge(hoveredId);
+      hoveredId=null;
+      lightPair(pinned);
+      if(hadLong&&isOrderFlow){
+        redrawRow(rows[0],true);
+      }
+      const sel=actions.selected();
+      if(sel)actions.highlight(sel);
+      else applyOrderFlowEdgeHighlight(null);
+    };
     svg.addEventListener('pointerout',e=>{
-      if(e.pointerType==='mouse'&&(e.target as Element).closest('.cg-node.cg-paired'))lightPair(pinned);
+      if(e.pointerType!=='mouse')return;
+      if(isOrderFlow&&row.i===0){
+        const hit=(e.target as Element).closest<SVGGElement>('.cg-node');
+        if(!hit)return;
+        const nextHit=e.relatedTarget instanceof Element?e.relatedTarget.closest<SVGGElement>('.cg-node'):null;
+        if(nextHit&&nextHit.dataset.id===hit.dataset.id)return;
+        clearHover();
+        return;
+      }
+      if((e.target as Element).closest('.cg-node.cg-paired'))lightPair(pinned);
     });
+    svg.addEventListener('pointerleave',()=>{if(isOrderFlow&&row.i===0)clearHover();});
     svg.addEventListener('wheel',e=>{
       e.preventDefault();
       if(e.shiftKey || Math.abs(e.deltaX)>Math.abs(e.deltaY)){
-        centered=false;x+=(e.deltaX || e.deltaY)*k; scheduleApply();
+        centered=false;
+        panRow(row,e.deltaX || e.deltaY,0);
+        scheduleApply();
       } else {
         const rect=svg.getBoundingClientRect();
         zoom(e.deltaY>0?1.15:1/1.15,e.clientX-rect.left,track,e.clientY-rect.top,true);
@@ -237,8 +497,7 @@ export function mountComparison(canvas:HTMLElement, tracks:GraphLayout[], draw:t
       if(e.key==='Home')return center();
       if(e.key==='+' || e.key==='-')return control(e.key==='+'?'in':'out');
       centered=false;
-      x+=(e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0)*100*k;
-      row.top+=(e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0)*56*k;
+      panRow(row,(e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0)*100,(e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0)*56);
       apply();
     });
     const points=new Map<number,PointerEvent>();
@@ -265,7 +524,7 @@ export function mountComparison(canvas:HTMLElement, tracks:GraphLayout[], draw:t
       svg.classList.add('cg-grab');
       const dist=distance();
       points.set(e.pointerId,e);
-      x-=dx*k/points.size; row.top-=dy*k/points.size;
+      panRow(row,-dx/points.size,-dy/points.size);
       if(dist>0 && distance()>0){
         const [a,b]=points.values(),rect=svg.getBoundingClientRect();
         zoom(dist/distance(),(a.clientX+b.clientX)/2-rect.left,track,(a.clientY+b.clientY)/2-rect.top,true);
@@ -277,28 +536,38 @@ export function mountComparison(canvas:HTMLElement, tracks:GraphLayout[], draw:t
     };
     svg.addEventListener('pointerup',release);
     svg.addEventListener('pointercancel',release);
-    svg.addEventListener('lostpointercapture',release);
+    svg.addEventListener('lostpointercapture',e=>{if(e.target===svg)release(e);});
     svg.addEventListener('pointerleave',e=>{if(!svg.hasPointerCapture(e.pointerId))release(e);});
     svg.addEventListener('click',e=>{
       if(dragged || !(e.target as Element).closest('.cg-far'))return;
       const rect=svg.getBoundingClientRect();
-      const px=x+(e.clientX-rect.left)*k, py=row.top+(e.clientY-rect.top)*k;
-      const hit=track.L.placed.find(n=>px>=n.x-3*k && px<=n.x+n.w+3*k && py>=n.y && py<=n.y+46);
+      const px=row.x+(e.clientX-rect.left)*row.k, py=row.top+(e.clientY-rect.top)*row.k;
+      const hit=track.L.placed.find(n=>px>=n.x-3*row.k && px<=n.x+n.w+3*row.k && py>=n.y && py<=n.y+46);
       if(hit){center(hit.id);actions.select(hit.id);}
     });
   }
-  const resize=new ResizeObserver(()=>{
-    if(!canvas.clientWidth || !rows[0].svg.clientHeight)return;
-    const next=canvas.clientWidth;
-    x+=(cw-next)*k/2; cw=next;
+  const resize=typeof ResizeObserver==='function'?new ResizeObserver(()=>{
+    const next=canvas.getBoundingClientRect().width || canvas.clientWidth;
+    if(!next || !svgHeight(rows[0].svg))return;
+    for(const row of rows)row.x+=(cw-next)*row.k/2;
+    cw=next;
     // Mobile detail replaces the chart and changes the available track heights.
     // Keep the selected pair readable when going back. Respect manual pan/zoom.
     if(centered)return center(pinned,true);
     apply();
-  });
+  }):{disconnect(){},observe(){},unobserve(){}} as unknown as ResizeObserver;
   // When a remembered top size hits its limit, only the bottom pane may change.
   for (const row of rows) resize.observe(row.svg);
-  const first=mapped[0]||tracks.map(t=>t.L.placed[0]).filter(Boolean).sort((a,b)=>a.x-b.x)[0];
-  center(actions.searching || axis.nowX===null ? first?.id : undefined);
+  if(isOrderFlow){
+    if(actions.searching){
+      const firstHit=tracks[0].L.placed[0]||tracks[1].L.placed[0];
+      center(firstHit?.id);
+    } else {
+      center();
+    }
+  } else {
+    const first=mapped[0]||tracks.map(t=>t.L.placed[0]).filter(Boolean).sort((a,b)=>a.x-b.x)[0];
+    center(actions.searching || rulerAxis.nowX===null ? first?.id : undefined);
+  }
   return {resize,control};
 }

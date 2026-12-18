@@ -30,14 +30,15 @@ export { interpretationsFor, baseKey } from './runtime/replay';
 export { membershipView, natureView, type MembershipView, type NatureViewData } from './runtime/views';
 
 // history packs and the world
-export { validatePackText, lintPack, type LoadedPack, type LintIssue, type PackValidationResult } from './domain/pack';
+export { validatePackText, lintPack, normalizeName, type LoadedPack, type LintIssue, type PackValidationResult } from './domain/pack';
+export { cleanAddress, mergeAddress, ADDRESS_USES } from './domain/address';
 export { buildBootstrap } from './domain/schedule';
 export { reduce, type WorldState } from './domain/reducer';
 export { WorldIndex } from './domain/world-query';
 export { aspectReader, aspectWritten, ASPECTS, type Ability, type Aspects, type AspectKey, type SettingLink, type Fighting } from './domain/aspects';
 export { formatTick, fromTick, parseTickLabel, parseDateLabel, parseOriginLabel } from './domain/time';
 export { newId, sha256, deepClone, EngineError } from './domain/util';
-export type { LedgerRecord } from './domain/types';
+export type { LedgerRecord, AddressForm, AddressUse, RelationView, RelationStage, PackRelation } from './domain/types';
 export type { CanonPack, PackEvent, PackEdge, PackEntity, PackWhen } from './domain/types';
 export type { EventSummary } from './domain/summary';
 
