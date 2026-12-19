@@ -30,8 +30,31 @@ export interface Network {
   width: number; height: number; compact: boolean; page: number; pages: number; total: number; size: number;
   showAll: boolean; largeGraph: boolean;
 }
+export interface NetworkCommunityOverlay {
+  /** Map from canonical entityId (without 'entity:' prefix) -> palette slot 0..7 */
+  slotByEntity: ReadonlyMap<string, number>;
+  /** Map from canonical entityId -> communityId */
+  communityByEntity: ReadonlyMap<string, string>;
+  /** Whether at least 1 community exists (controls sidebar toggle visibility) */
+  hasCommunities: boolean;
+  /** Optional active focused community metadata */
+  focused?: {
+    id: string;
+    name: string;
+    colorIndex: number;
+    memberIds: ReadonlySet<string>;
+    /** Map from canonical entity pair `${minId}|${maxId}` -> 'ally' | 'conflict' */
+    bridgeKindByPair?: ReadonlyMap<string, 'ally' | 'conflict'>;
+  } | null;
+}
+export function communityPairKey(a: string, b: string): string {
+  return a < b ? `${a}|${b}` : `${b}|${a}`;
+}
+export function vertexEntityId(v: { id: string }): string | null {
+  return v.id.startsWith('entity:') ? v.id.slice(7) : null;
+}
 export const netDefaults = () => ({
-  page: 0, anchor: '', hidden: new Set<string>(), labels:true, light:true, fold:false, showAll:false,
+  page: 0, anchor: '', hidden: new Set<string>(), labels:true, light:true, fold:false, showAll:false, colorByCommunity:false,
 });
 type Options = ReturnType<typeof netDefaults>;
 const esc = (v:string) => v.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
@@ -646,7 +669,7 @@ function shape(v:Vertex) {
   return `<rect x="${-r*.8}" y="${-r*.8}" width="${r*1.6}" height="${r*1.6}" rx="5" ${v.kind==='Place'?'transform="rotate(45)"':''}/>`;
 }
 
-export function networkHtml(net:Network, options:Options, people:boolean) {
+export function networkHtml(net:Network, options:Options, people:boolean, communityOverlay?:NetworkCommunityOverlay) {
   const {nodes,edges,types,kinds,width,height,page,pages,total,size}=net;
   const check = (key:string,text:string,on:boolean,extra='') => `<label><input type="checkbox" data-layer="${esc(key)}" ${on?'checked':''}>${extra}${esc(text)}</label>`;
   const list = (all:Map<string,number>,type:boolean) => [...all].map(([k,n])=>
@@ -657,6 +680,51 @@ export function networkHtml(net:Network, options:Options, people:boolean) {
   for (const e of edges) {
     if (isIdentityEdgeKey(e.key)) { idVertices.add(e.a); idVertices.add(e.b); }
   }
+  const entityIdOf = (v: Vertex) => vertexEntityId(v) ?? '';
+  const normSlot = (n: number) => (Number.isFinite(n) ? ((Math.trunc(n) % 8) + 8) % 8 : 0);
+  const colorOn = people && !!options.colorByCommunity && !!communityOverlay?.hasCommunities;
+  const focused = people && communityOverlay?.focused ? communityOverlay.focused : null;
+  const focusedMemberVertexIdx = new Set<number>();
+  const focusedAdjacentVertexIdx = new Set<number>();
+  const edgeExtraClass: string[] = [];
+  const edgeDim: boolean[] = [];
+  if (focused) {
+    const vertexIdx = new Map<Vertex, number>();
+    nodes.forEach((v, i) => {
+      vertexIdx.set(v, i);
+      const eid = entityIdOf(v);
+      if (eid && focused.memberIds.has(eid)) focusedMemberVertexIdx.add(i);
+    });
+    for (let i = 0; i < edges.length; i++) {
+      const e = edges[i];
+      const ai = vertexIdx.get(e.a);
+      const bi = vertexIdx.get(e.b);
+      const aIn = ai !== undefined && focusedMemberVertexIdx.has(ai);
+      const bIn = bi !== undefined && focusedMemberVertexIdx.has(bi);
+      const touchesFocused = aIn || bIn;
+      const isCross = aIn !== bIn;
+      if (isCross) {
+        if (aIn && bi !== undefined) focusedAdjacentVertexIdx.add(bi);
+        else if (bIn && ai !== undefined) focusedAdjacentVertexIdx.add(ai);
+      }
+      let extra = '';
+      if (isCross && !isIdentityEdgeKey(e.key) && focused.bridgeKindByPair) {
+        const aEid = entityIdOf(e.a);
+        const bEid = entityIdOf(e.b);
+        if (aEid && bEid) {
+          const bridgeKind = focused.bridgeKindByPair.get(communityPairKey(aEid, bEid));
+          if (bridgeKind === 'ally' || bridgeKind === 'conflict') extra += ` cn-bridge-${bridgeKind}`;
+        }
+      }
+      if (!touchesFocused) {
+        extra += ' cn-dim';
+        edgeDim[i] = true;
+      } else {
+        edgeDim[i] = false;
+      }
+      edgeExtraClass[i] = extra;
+    }
+  }
   const labels = nodes.map((v,i)=>{
     const detail=v.player?t('relPlayer'):v.caption;
     const suffix=detail ? ' · '+detail : '';
@@ -664,7 +732,21 @@ export function networkHtml(net:Network, options:Options, people:boolean) {
     const hasId=idVertices.has(v);
     const idRing=hasId ? `<circle class="cn-id-ring" r="${v.radius+4.5}"/>` : '';
     const caption=detail ? `<text class="cn-caption${neutralBond(detail)?' cn-muted':''}" y="${v.radius+36}" text-anchor="middle">${esc(cap(detail,net.compact?7:10))}</text>` : '';
-    return `<g class="cn-node cn-${v.kind}${v.player?' cn-player':''}${hasId?' cn-has-id':''}" data-vertex="${i}" tabindex="0" role="button" aria-label="${esc(label(v.kind)+' · '+v.title+suffix)}" transform="translate(${v.x} ${v.y})">
+    const eid = (colorOn || focused) ? entityIdOf(v) : '';
+    let commCls = '';
+    let commAttr = '';
+    if (colorOn && eid) {
+      const slotVal = communityOverlay!.slotByEntity.get(eid);
+      if (slotVal !== undefined) {
+        commCls = ` cn-comm-s${normSlot(slotVal)}`;
+        const commId = communityOverlay!.communityByEntity.get(eid);
+        if (commId) commAttr = ` data-community="${esc(commId)}"`;
+      }
+    }
+    const focusCls = focused
+      ? (focusedMemberVertexIdx.has(i) ? ' cn-comm-focus' : !focusedAdjacentVertexIdx.has(i) ? ' cn-dim' : '')
+      : '';
+    return `<g class="cn-node cn-${v.kind}${v.player?' cn-player':''}${hasId?' cn-has-id':''}${commCls}${focusCls}" data-vertex="${i}"${commAttr} tabindex="0" role="button" aria-label="${esc(label(v.kind)+' · '+v.title+suffix)}" transform="translate(${v.x} ${v.y})">
       <title>${esc(v.title+suffix)}</title><circle class="cn-hit" r="${v.radius+8}"/>${idRing}${shape(v)}
       <text y="${v.radius+18}" text-anchor="middle">${esc(title)}</text>${caption}</g>`;
   }).join('');
@@ -676,26 +758,30 @@ export function networkHtml(net:Network, options:Options, people:boolean) {
     : (people && total>0
       ? tr('netShowingAll','当前显示 {shown} / 共 {n} 条').replace('{shown}',String(edges.length)).replace('{n}',String(total))
       : '');
+  const focusedPill = focused
+    ? `\n      <div class="cn-comm-pill" data-slot="${normSlot(focused.colorIndex)}" data-community-id="${esc(focused.id)}"><i class="cn-comm-pill-dot" aria-hidden="true"></i><span class="cn-comm-pill-text">${esc(tr('graph.factionsFocusedPill', '已聚焦：{name}').replace('{name}', () => focused.name))}</span><button type="button" class="cn-comm-pill-clear" data-act="clear-community-focus" title="${esc(tr('graph.factionsClearFocus', '清除聚焦'))}" aria-label="${esc(tr('graph.factionsClearFocus', '清除聚焦'))}">×</button></div>`
+    : '';
   return `<div class="cn-work" data-fold="${options.fold}" data-light="${options.light}" data-labels="${options.labels}" data-large="${net.largeGraph}" data-show-all="${net.showAll}">
     <aside class="cn-sidebar">
       <div class="cn-count">${stats.map(([n,k])=>`<div><b>${n}</b>${t(String(k))}</div>`).join('')}</div>
       ${summaryRange?`<div class="cn-range">${esc(summaryRange)}</div>`:''}
       <section><b>${t('netType')}</b>${list(types,true)}</section>
       ${kinds.size?`<section><b>${t('netKind')}</b>${list(kinds,false)}</section>`:''}
-      <section>${check('labels',t('netLabels'),options.labels)}${check('light',t('netLight'),options.light)}</section>
+      <section>${check('labels',t('netLabels'),options.labels)}${check('light',t('netLight'),options.light)}${people && communityOverlay?.hasCommunities ? check('communityColor', tr('graph.factionsColorToggle', '按社区着色'), !!options.colorByCommunity) : ''}</section>
       ${options.hidden.size?`<button data-act="all-layers">${t('netAll')}</button>`:''}
     </aside>
     <div class="cn-stage">
       <svg class="cg-svg cn-svg" xmlns="http://www.w3.org/2000/svg" data-w="${width}" data-h="${height}" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMinYMin meet">
         <defs><marker id="cn-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7Z" fill="#718092"/></marker></defs>
-        ${edges.map((e,i)=>isIdentityEdgeKey(e.key)?`<path class="cn-wire-aura cn-${esc(e.key)}" data-edge-aura="${i}" d="${path(e)}" aria-hidden="true"/>`:'').join('')}
+        ${edges.map((e,i)=>isIdentityEdgeKey(e.key)?`<path class="cn-wire-aura cn-${esc(e.key)}${edgeDim[i]?' cn-dim':''}" data-edge-aura="${i}" d="${path(e)}" aria-hidden="true"/>`:'').join('')}
         ${edges.map((e,i)=>{
           const idl=e.pair?.identityLink;
           const tip=idl ? (idl.note ? `${label(e.key)} · ${idl.note}` : label(e.key)) : (e.pair?.bond || label(e.key));
-          return `<path class="cn-wire cn-${esc(e.key)}" data-edge="${i}" d="${path(e)}" ${e.directed?'marker-end="url(#cn-arrow)"':''}><title>${esc(tip)}</title></path>`;
+          const wireExtra = edgeExtraClass[i] || '';
+          return `<path class="cn-wire cn-${esc(e.key)}${wireExtra}" data-edge="${i}" d="${path(e)}" ${e.directed?'marker-end="url(#cn-arrow)"':''}><title>${esc(tip)}</title></path>`;
         }).join('')}
         ${labels}
-      </svg>
+      </svg>${focusedPill}
       ${!nodes.length?`<div class="cn-empty"><button data-act="all-layers">${t('netAll')}</button></div>`:''}
       ${pages>1?`<div class="cn-pagination" title="${esc(range)}">
         ${buttons('net-prev','wlPrevious','‹',page<=0)}

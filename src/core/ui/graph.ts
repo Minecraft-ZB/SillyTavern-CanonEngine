@@ -2,7 +2,24 @@
 // Pure SVG (no external libraries). Layout: a real time axis left→right (each box spans its event's
 // start to end), swim lanes by classification (HARD / SOFT / FREE / 本局事件), greedy row packing inside lanes.
 import type { RelationshipMap, RelationshipScope } from '../runtime/relationship-map';
-import { identityLinkKnowersText, identityLinkPillsHtml, makeNetwork, relationEvidence, relationTimelineHtml, layoutNetwork, networkHtml, netDefaults, netDetails, updateNetwork, type Reference, type Network } from './network';
+import type { BondTendency, CommunityBridge, CommunityBrief, FactionOverview } from '../runtime/community-graph';
+import {
+  communityPairKey,
+  identityLinkKnowersText,
+  identityLinkPillsHtml,
+  makeNetwork,
+  relationEvidence,
+  relationTimelineHtml,
+  layoutNetwork,
+  networkHtml,
+  netDefaults,
+  netDetails,
+  updateNetwork,
+  vertexEntityId,
+  type NetworkCommunityOverlay,
+  type Reference,
+  type Network,
+} from './network';
 import type { LoadedPack } from '../domain/pack';
 import type { OccurrenceEntry, WorldState } from '../domain/reducer';
 import type { WorldIndex } from '../domain/world-query';
@@ -1054,6 +1071,11 @@ export class GraphPanel {
         ev.preventDefault();
         this.collapseCompareExpand();
       }
+      else if (this.panel === 'relations' && this.web && this.focusedCommunityId) {
+        ev.preventDefault();
+        this.focusedCommunityId = '';
+        this.renderPanel();
+      }
       else if (this.diagram && this.el.querySelector('.cg-detail:not([hidden])')) this.closeDetail();
       else if (this.web && this.narrow() && !this.netSettings.fold) this.toggleLayers();
       else if (this.el.classList.contains('cg-focus-mode')) this.toggleFocus();
@@ -1089,14 +1111,20 @@ export class GraphPanel {
   onOpenAtlas?: (opts?: { view?: 'aliases' }) => void;
   onOpenCheckup?: () => void;
   livingWorld?: LivingWorldController;
+  getCommunities?: (spoilers: boolean, scope: RelationshipScope, includeCanonBase?: boolean) => FactionOverview | null;
   openAt(opts: { mode?: 'current' | 'pack'; panel?: WorldlinePanel; query?: string; comparing?: boolean } = {}) {
     if (!this.isOpen()) this.toggle(true);
-    if (opts.comparing !== undefined) this.comparing = opts.comparing && !!this.data.pack && !!this.data.current;
+    if (opts.comparing !== undefined) {
+      this.comparing = opts.comparing && !!this.data.pack && !!this.data.current;
+      if (this.comparing) { this.factionsView = false; this.focusedCommunityId = ''; }
+    }
     if (opts.mode && this.data[opts.mode]) {
+      if (opts.mode !== this.mode) this.focusedCommunityId = '';
       this.mode = opts.mode;
       if (opts.comparing === undefined) this.comparing = false;
     }
     if (opts.panel) {
+      if (opts.panel !== 'relations') { this.factionsView = false; this.focusedCommunityId = ''; }
       this.panel = opts.panel;
       if (opts.panel === 'overview' || opts.panel === 'list' || opts.panel === 'map') this.lastEvents = opts.panel;
       if (opts.panel === 'pulses') {
@@ -1185,9 +1213,16 @@ export class GraphPanel {
       this.relations = undefined;
       this.sharedOnly = false;
       this.includeCanonBase = false;
+      this.factionsView = false;
+      this.factionsFilter = 'all';
+      this.focusedCommunityId = '';
+      this.cachedOverview = null;
+      this.overviewLoaded = false;
+      this.activeCommunityOverlay = undefined;
       this.selectedVertex = -1;
       this.focusedVertex = false;
       this.netSettings.showAll = false;
+      this.netSettings.colorByCommunity = false;
       this.list = this.filtered = this.GL = null;
       this.data = { current: null, pack: null };
       this.mapControl = undefined;
@@ -1212,6 +1247,12 @@ export class GraphPanel {
   private focusedVertex = false;
   private temporal = false;
   private table = false;
+  private factionsView = false;
+  private factionsFilter: 'all' | 'conflict' | 'bridges' = 'all';
+  private focusedCommunityId = '';
+  private cachedOverview: FactionOverview | null = null;
+  private overviewLoaded = false;
+  private activeCommunityOverlay?: NetworkCommunityOverlay;
   private saveView?: (settings:Record<string,boolean>)=>void;
   configureView(settings:Record<string,unknown>|undefined,save:(settings:Record<string,boolean>)=>void){
     this.saveView=save;
@@ -1221,11 +1262,66 @@ export class GraphPanel {
     if(typeof settings?.table==='boolean')this.table=settings.table;
   }
   private get diagram() { return this.panel === 'map' || this.panel === 'relations'; }
-  private get web() { return !this.comparing && (this.panel === 'map' ? !this.temporal : this.panel === 'relations' && !this.table); }
+  private get factionsActive() { return !this.comparing && this.panel === 'relations' && this.factionsView && !!this.getCommunities; }
+  private get web() { return !this.comparing && (this.panel === 'map' ? !this.temporal : this.panel === 'relations' && !this.table && !this.factionsActive); }
+  private communityOverview(spoilers: boolean): FactionOverview | null {
+    if (!this.getCommunities) return null;
+    if (!this.overviewLoaded) {
+      const overlay = this.mode === 'current' && !this.sharedOnly ? this.includeCanonBase : false;
+      try {
+        this.cachedOverview = this.getCommunities(spoilers, this.relationScope, overlay);
+      } catch {
+        this.cachedOverview = null;
+      }
+      this.overviewLoaded = true;
+    }
+    return this.cachedOverview;
+  }
+  private buildCommunityOverlay(overview: FactionOverview | null): NetworkCommunityOverlay | undefined {
+    if (!this.getCommunities || !overview) return undefined;
+    const slotByEntity = new Map<string, number>();
+    const communityByEntity = new Map<string, string>();
+    for (const c of overview.communities) {
+      const slot = Number.isFinite(c.colorIndex) ? ((Math.trunc(c.colorIndex) % 8) + 8) % 8 : 0;
+      for (const id of c.memberIds) {
+        slotByEntity.set(id, slot);
+        communityByEntity.set(id, c.id);
+      }
+    }
+    let focused: NetworkCommunityOverlay['focused'] = null;
+    if (this.focusedCommunityId) {
+      const target = overview.communities.find((c) => c.id === this.focusedCommunityId);
+      if (target) {
+        const bridgeKindByPair = new Map<string, 'ally' | 'conflict'>();
+        for (const b of target.bridges) {
+          const pk = communityPairKey(b.personA, b.personB);
+          if (b.kind === 'conflict' || !bridgeKindByPair.has(pk)) {
+            bridgeKindByPair.set(pk, b.kind);
+          }
+        }
+        focused = {
+          id: target.id,
+          name: target.name,
+          colorIndex: target.colorIndex,
+          memberIds: new Set(target.memberIds),
+          bridgeKindByPair,
+        };
+      } else {
+        this.focusedCommunityId = '';
+      }
+    }
+    return {
+      slotByEntity,
+      communityByEntity,
+      hasCommunities: overview.communities.length > 0,
+      focused,
+    };
+  }
   private resetNetwork() {
-    const { light, labels, showAll } = this.netSettings;
-    this.netSettings = { ...netDefaults(), light, labels, showAll, fold:this.narrow() || this.el.classList.contains('cg-focus-mode') };
+    const { light, labels, showAll, colorByCommunity } = this.netSettings;
+    this.netSettings = { ...netDefaults(), light, labels, showAll, colorByCommunity, fold:this.narrow() || this.el.classList.contains('cg-focus-mode') };
     this.network = undefined;
+    this.activeCommunityOverlay = undefined;
     this.selectedVertex = -1;
     this.focusedVertex = false;
   }
@@ -1237,7 +1333,11 @@ export class GraphPanel {
     const h = Math.max(180,canvas.clientHeight - 58);
     const g = makeNetwork(events,rows,settings,w,h);
     this.network = g;
-    canvas.innerHTML = networkHtml(g,settings,this.panel==='relations');
+    const overlay = this.panel === 'relations' && this.loaded && this.getCommunities
+      ? this.buildCommunityOverlay(this.communityOverview(this.loaded.spoilers))
+      : undefined;
+    this.activeCommunityOverlay = overlay;
+    canvas.innerHTML = networkHtml(g, settings, this.panel === 'relations', overlay);
     this.bindCanvas();
     if (this.panel === 'relations') {
       const allBtn = this.el.querySelector<HTMLElement>('[data-act="net-show-all"]');
@@ -1251,10 +1351,43 @@ export class GraphPanel {
         if (hit < 0) hit = g.nodes.findIndex((n) => n.title.toLowerCase().includes(q));
         if (hit < 0) hit = 0;
         this.selectedVertex = hit;
-        this.markVertex(hit);
+        this.applyNetworkHighlight(hit);
         this.centerVertex(hit);
+      } else if (overlay?.focused) {
+        this.centerCommunity(overlay.focused.memberIds);
       }
     }
+  }
+
+  private centerCommunity(memberIds: ReadonlySet<string>) {
+    const net = this.network;
+    const svg = this.el.querySelector<SVGSVGElement>('.cn-svg');
+    if (!net || !svg || !memberIds.size) return;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    let count = 0;
+    for (const v of net.nodes) {
+      const eid = vertexEntityId(v);
+      if (!eid || !memberIds.has(eid)) continue;
+      const r = v.radius || 18;
+      if (v.x - r < minX) minX = v.x - r;
+      if (v.x + r > maxX) maxX = v.x + r;
+      if (v.y - r < minY) minY = v.y - r;
+      if (v.y + r + 38 > maxY) maxY = v.y + r + 38;
+      count++;
+    }
+    if (!count) return;
+    const cw = svg.clientWidth || Math.max(300, (this.el.clientWidth || 1200) - 360);
+    const ch = svg.clientHeight || Math.max(200, (this.el.clientHeight || 800) - 160);
+    const pad = 96;
+    const boxW = Math.max(260, (maxX - minX) + pad * 2);
+    const boxH = Math.max(200, (maxY - minY) + pad * 2);
+    const scale = Math.max(0.55, boxW / cw, boxH / ch);
+    const w = cw * scale;
+    const h = ch * scale;
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    this.vb = { x: cx - w / 2, y: cy - h / 2, w, h };
+    svg.setAttribute('viewBox', `${this.vb.x} ${this.vb.y} ${this.vb.w} ${this.vb.h}`);
   }
 
   private centerVertex(index: number) {
@@ -1271,27 +1404,102 @@ export class GraphPanel {
     this.focusedVertex = true;
   }
 
-  private markVertex(index: number) {
+  private applyNetworkHighlight(hoverIdx?: number) {
     const net = this.network;
     if (!net) return;
-    const here = net.nodes[index];
-    const related = new Set(net.edges.filter(e=>e.a===here || e.b===here).flatMap(e=>[e.a,e.b]));
-    this.el.querySelectorAll<SVGGElement>('.cn-node').forEach((el,i)=>{
-      el.classList.toggle('cn-selected',i===index);
-      el.classList.toggle('cn-dim',!!here && i!==index && !related.has(net.nodes[i]));
+    const targetIdx = hoverIdx !== undefined ? hoverIdx : this.selectedVertex;
+    const here = targetIdx >= 0 ? net.nodes[targetIdx] : undefined;
+    const focused = !here && this.panel === 'relations' && this.focusedCommunityId
+      ? this.activeCommunityOverlay?.focused ?? null
+      : null;
+
+    if (here) {
+      const related = new Set(net.edges.filter(e => e.a === here || e.b === here).flatMap(e => [e.a, e.b]));
+      this.el.querySelectorAll<SVGGElement>('.cn-node').forEach((el, i) => {
+        el.classList.toggle('cn-selected', i === targetIdx);
+        el.classList.toggle('cn-dim', i !== targetIdx && !related.has(net.nodes[i]));
+      });
+      this.el.querySelectorAll<SVGPathElement>('.cn-wire').forEach((el, i) => {
+        const edge = net.edges[i];
+        if (!edge) return;
+        el.classList.toggle('cn-highlight', edge.a === here || edge.b === here);
+        el.classList.toggle('cn-dim', edge.a !== here && edge.b !== here);
+      });
+      this.el.querySelectorAll<SVGPathElement>('.cn-wire-aura').forEach((el) => {
+        const idx = Number(el.getAttribute('data-edge-aura'));
+        const edge = net.edges[idx];
+        if (!edge) return;
+        el.classList.toggle('cn-highlight', edge.a === here || edge.b === here);
+        el.classList.toggle('cn-dim', edge.a !== here && edge.b !== here);
+      });
+      return;
+    }
+
+    if (focused) {
+      const vertexIdx = new Map(net.nodes.map((v, i) => [v, i] as const));
+      const focusedMembers = new Set<number>();
+      const focusedAdjacent = new Set<number>();
+      net.nodes.forEach((v, i) => {
+        const eid = vertexEntityId(v);
+        if (eid && focused.memberIds.has(eid)) focusedMembers.add(i);
+      });
+      const edgeDim: boolean[] = [];
+      const edgeBridge: Array<'ally' | 'conflict' | ''> = [];
+      for (let i = 0; i < net.edges.length; i++) {
+        const e = net.edges[i];
+        const ai = vertexIdx.get(e.a);
+        const bi = vertexIdx.get(e.b);
+        const aIn = ai !== undefined && focusedMembers.has(ai);
+        const bIn = bi !== undefined && focusedMembers.has(bi);
+        const touchesFocused = aIn || bIn;
+        const isCross = aIn !== bIn;
+        if (isCross) {
+          if (aIn && bi !== undefined) focusedAdjacent.add(bi);
+          else if (bIn && ai !== undefined) focusedAdjacent.add(ai);
+        }
+        let bKind: 'ally' | 'conflict' | '' = '';
+        if (isCross && e.key !== 'SameBody' && e.key !== 'LinkedMind' && focused.bridgeKindByPair) {
+          const aEid = vertexEntityId(e.a);
+          const bEid = vertexEntityId(e.b);
+          if (aEid && bEid) {
+            bKind = focused.bridgeKindByPair.get(communityPairKey(aEid, bEid)) || '';
+          }
+        }
+        edgeDim[i] = !touchesFocused;
+        edgeBridge[i] = bKind;
+      }
+      this.el.querySelectorAll<SVGGElement>('.cn-node').forEach((el, i) => {
+        el.classList.remove('cn-selected');
+        el.classList.toggle('cn-comm-focus', focusedMembers.has(i));
+        el.classList.toggle('cn-dim', !focusedMembers.has(i) && !focusedAdjacent.has(i));
+      });
+      this.el.querySelectorAll<SVGPathElement>('.cn-wire').forEach((el, i) => {
+        el.classList.remove('cn-highlight');
+        el.classList.toggle('cn-dim', !!edgeDim[i]);
+        el.classList.toggle('cn-bridge-ally', edgeBridge[i] === 'ally');
+        el.classList.toggle('cn-bridge-conflict', edgeBridge[i] === 'conflict');
+      });
+      this.el.querySelectorAll<SVGPathElement>('.cn-wire-aura').forEach((el) => {
+        const idx = Number(el.getAttribute('data-edge-aura'));
+        el.classList.remove('cn-highlight');
+        el.classList.toggle('cn-dim', !!edgeDim[idx]);
+      });
+      return;
+    }
+
+    this.el.querySelectorAll<SVGGElement>('.cn-node').forEach((el) => {
+      el.classList.remove('cn-selected', 'cn-dim', 'cn-comm-focus');
     });
-    this.el.querySelectorAll<SVGPathElement>('.cn-wire').forEach((el,i)=>{
-      const edge=net.edges[i];
-      el.classList.toggle('cn-highlight',!!here && (edge.a===here || edge.b===here));
-      el.classList.toggle('cn-dim',!!here && edge.a!==here && edge.b!==here);
+    this.el.querySelectorAll<SVGPathElement>('.cn-wire').forEach((el) => {
+      el.classList.remove('cn-highlight', 'cn-dim', 'cn-bridge-ally', 'cn-bridge-conflict');
     });
-    this.el.querySelectorAll<SVGPathElement>('.cn-wire-aura').forEach((el)=>{
-      const idx=Number(el.getAttribute('data-edge-aura'));
-      const edge=net.edges[idx];
-      if (!edge) return;
-      el.classList.toggle('cn-highlight',!!here && (edge.a===here || edge.b===here));
-      el.classList.toggle('cn-dim',!!here && edge.a!==here && edge.b!==here);
+    this.el.querySelectorAll<SVGPathElement>('.cn-wire-aura').forEach((el) => {
+      el.classList.remove('cn-highlight', 'cn-dim');
     });
+  }
+
+  private markVertex(index: number) {
+    this.applyNetworkHighlight(index >= 0 ? index : undefined);
   }
 
   private openVertex(index:number) {
@@ -1389,13 +1597,28 @@ export class GraphPanel {
           + `</div>`;
       }
     }
+    let commColorBtn = '';
+    if (this.panel === 'relations' && this.web && this.loaded && this.getCommunities) {
+      const overview = this.communityOverview(this.loaded.spoilers);
+      if (overview && overview.communities.length > 0) {
+        commColorBtn = `<button type="button" class="cn-comm-color-btn${this.netSettings.colorByCommunity ? ' is-on' : ''}" data-act="toggle-community-color" aria-pressed="${!!this.netSettings.colorByCommunity}">${esc(t('graph.factionsColorToggle'))}</button>`;
+      }
+    }
     const aliasJump = this.panel === 'relations' && this.onOpenAtlas
       ? `<button type="button" class="cg-alias-jump" data-act="open-atlas-aliases" title="${esc(t('mergeAliasesTip'))}">${esc(t('mergeAliasesJump'))}</button>`
       : '';
+    const hasFactions = this.panel === 'relations' && !!this.getCommunities;
+    const classicActive = this.panel === 'map' ? !this.web : (this.table && !this.factionsActive);
+    const viewsHtml = hasFactions
+      ? `<div class="cn-views"><button type="button" data-act="web"${this.web ? ' class="is-on"' : ''} aria-pressed="${this.web}">${t('netGraph')}</button>
+      <button type="button" data-act="factions"${this.factionsActive ? ' class="is-on"' : ''} aria-pressed="${this.factionsActive}">${esc(t('graph.factionsView'))}</button>
+      <button type="button" data-act="classic"${classicActive ? ' class="is-on"' : ''} aria-pressed="${classicActive}">${t('netTable')}</button></div>`
+      : `<div class="cn-views"><button data-act="web" aria-pressed="${this.web}">${t('netGraph')}</button>
+      <button data-act="classic" aria-pressed="${!this.web}">${t(this.panel==='map'?'netTime':'netTable')}</button></div>`;
     return `<div class="cn-bar">
-      <div class="cn-views"><button data-act="web" aria-pressed="${this.web}">${t('netGraph')}</button>
-      <button data-act="classic" aria-pressed="${!this.web}">${t(this.panel==='map'?'netTime':'netTable')}</button></div>
+      ${viewsHtml}
       ${relModeSeg}
+      ${commColorBtn}
       ${aliasJump}
       ${this.web ? `<button data-act="layers" aria-expanded="${!this.netSettings.fold}">${t('netOptions')}</button>`:''}
       <button data-act="net-focus">${t(focus ? 'netExit':'netFocus')}</button>
@@ -1614,6 +1837,12 @@ export class GraphPanel {
       this.panel = this.lastEvents = 'overview';
       this.pulseFilter = 'all';
       this.pulseError = '';
+      this.factionsView = false;
+      this.factionsFilter = 'all';
+      this.focusedCommunityId = '';
+      this.cachedOverview = null;
+      this.overviewLoaded = false;
+      this.netSettings.colorByCommunity = false;
       this.revealedSpoilers.clear();
       this.filter = defaultFilter();
       this.resetView();
@@ -1631,6 +1860,8 @@ export class GraphPanel {
   private renderPanel() {
     if (this.searchTimer) { clearTimeout(this.searchTimer); this.searchTimer = null; }
     this.relations = undefined;
+    this.cachedOverview = null;
+    this.overviewLoaded = false;
     this.projectionTracks=undefined;
     this.comparePlan = null;
     this.compareBasePlan = null;
@@ -1673,7 +1904,9 @@ export class GraphPanel {
         ${tool('digest', t('digest'), 'class="cg-digest"')}<small>${esc(t('digestTip'))}</small>
         ${d.digested ? tool('undigest', t('undigest')) : ''}</div></details>` : '';
     const previous = this.keepView
-      ? (this.panel === 'pulses' ? this.el.querySelector('.cg-pulses-wrap')?.scrollTop : this.el.querySelector('.cg-stream')?.scrollTop)
+      ? (this.panel === 'pulses' ? this.el.querySelector('.cg-pulses-wrap')?.scrollTop
+        : this.factionsActive ? this.el.querySelector('.cg-factions-wrap')?.scrollTop
+          : this.el.querySelector('.cg-stream')?.scrollTop)
       : undefined;
     this.el.innerHTML = `
       <div class="cg-head">
@@ -1736,6 +1969,7 @@ export class GraphPanel {
     this.orderFlowTop=undefined;
     this.GL = null;
     this.network = undefined;
+    this.activeCommunityOverlay = undefined;
     this.list = null;
     this.filtered = this.panel!=='overview'&&this.events && g ? filteredGraph(g, this.filter, this.panel === 'map') : null;
     const view = this.filtered;
@@ -1759,7 +1993,7 @@ export class GraphPanel {
       render(this.filter.q?0:undefined);
     }
     const oldTop = this.keepView
-      ? (previous ?? (this.panel === 'pulses' ? this.el.querySelector('.cg-pulses-wrap')?.scrollTop : undefined))
+      ? (previous ?? (this.panel === 'pulses' ? this.el.querySelector('.cg-pulses-wrap')?.scrollTop : this.factionsActive ? this.el.querySelector('.cg-factions-wrap')?.scrollTop : undefined))
       : undefined;
     this.el.dataset.panel = this.panel;
     this.el.classList.toggle('cg-diagram', this.diagram);
@@ -1914,7 +2148,14 @@ export class GraphPanel {
       if(today&&!this.filter.q)scroller.scrollTop=today.offsetTop;
       return;
     }
-    if (this.panel === 'relations' && this.web) {
+    if (this.panel === 'relations' && this.factionsActive) {
+      const overview = this.communityOverview(d.spoilers);
+      canvas.innerHTML = this.renderFactionsView(overview, d.spoilers);
+      if (oldTop !== undefined) {
+        const wrap = canvas.querySelector<HTMLElement>('.cg-factions-wrap');
+        if (wrap) wrap.scrollTop = oldTop;
+      }
+    } else if (this.panel === 'relations' && this.web) {
       const { data, q, rows } = this.filteredRelationRows(d.spoilers);
       if (rows.length) this.drawNetwork(canvas, null, rows);
       else if (!data) canvas.innerHTML = `<div class="cg-empty">${t('graphNoData')}</div>`;
@@ -2163,6 +2404,273 @@ export class GraphPanel {
       return `<tr class="cg-mstate-${r.state}${r.overlay ? ' cg-row-overlay' : ''}"><td>${esc(r.a)}${r.player ? ` <span class="cg-hint">${t('naturePlayer')}</span>` : ''}</td><td>${esc(r.b)}</td><td>${when(r)}</td><td>${esc(r.bond)}${relationEvidence(r)}${this.relationHistoryFold(r)}</td><td>${side(r.ab)}</td><td>${side(r.ba)}</td><td>${esc(r.together || '')}</td></tr>`;
     }).join('');
     return `${nav}<div class="cg-memberswrap"><table class="canon-table cg-members cg-relations"><tr><th>${t('relationsA')}</th><th>${t('relationsB')}</th><th>${t('relationsWhen')}</th><th>${t('relationsBond')}</th><th>${t('relationsAB')}</th><th>${t('relationsBA')}</th><th>${t('relationsTogether')}</th></tr>${body}</table>${v.hidden ? `<div class="cg-hint">${t('relationsHidden').replace('{n}', String(v.hidden))}</div>` : ''}</div>`;
+  }
+
+  /** 势力格局: card-based faction/community sub-view inside the Relations tab (0-cost, anti-spoiler). */
+  private renderFactionsView(overview: FactionOverview | null, spoilers: boolean): string {
+    const q = this.filter.q.trim().toLowerCase();
+    const renderUnclustered = (ov: FactionOverview): string => {
+      if (!ov.unclustered || ov.unclustered.count <= 0) return '';
+      const people = q
+        ? ov.unclustered.preview.filter((u) =>
+            u.name.toLowerCase().includes(q) || (!!u.orgHint && u.orgHint.toLowerCase().includes(q)),
+          )
+        : ov.unclustered.preview;
+      if (q && !people.length) return '';
+      const count = q ? people.length : ov.unclustered.count;
+      const chips = people.map((u) =>
+        `<button type="button" class="cg-fac-hub${u.isPlayer ? ' is-player' : ''}" data-act="faction-open-person" data-entity-id="${esc(u.entityId)}" data-entity-name="${esc(u.name)}">${esc(u.name)}${u.orgHint ? ` <small>${esc(u.orgHint)}</small>` : ''}</button>`,
+      ).join('');
+      return `<details class="cg-fac-unclustered"${q ? ' open' : ''}><summary>${esc(t('graph.factionsUnclustered').replace('{n}', String(count)))}</summary><div class="cg-fac-hubs">${chips}</div></details>`;
+    };
+
+    if (!overview || overview.communities.length === 0) {
+      const relData = this.relationRows(spoilers);
+      if (!overview && !relData) return `<div class="cg-empty">${t('graphNoData')}</div>`;
+      if (this.mode === 'pack' && (relData?.rows.length ?? 0) === 0) {
+        return this.packRelationsEmptyHtml();
+      }
+      const enableBaseBtn = this.mode === 'current' && !this.sharedOnly && !this.includeCanonBase
+        ? `<button type="button" data-act="faction-enable-canon-base">${esc(t('graph.factionsEmptyEnableBase'))}</button>`
+        : '';
+      const unclusteredHtml = overview ? renderUnclustered(overview) : '';
+      return `<div class="cg-factions-wrap"><div class="cg-fac-empty"><h4>${esc(t('graph.factionsEmptyTitle'))}</h4><p>${esc(t('graph.factionsEmptyBody'))}</p>${enableBaseBtn}</div>${unclusteredHtml}</div>`;
+    }
+
+    const tendencyKeys: Record<BondTendency, string> = {
+      intimate: 'graph.factionsTendencyIntimate',
+      ally: 'graph.factionsTendencyAlly',
+      colleague: 'graph.factionsTendencyColleague',
+      mixed: 'graph.factionsTendencyMixed',
+      shared: 'graph.factionsTendencyShared',
+      loose: 'graph.factionsTendencyLoose',
+    };
+
+    const matchCommunityQuery = (c: CommunityBrief): boolean => {
+      if (!q) return true;
+      const visibleFields: string[] = [
+        c.name,
+        ...c.primaryOrgs.slice(0, 3).map((o) => o.name),
+        ...c.coreHubs.flatMap((h) => (h.orgHint ? [h.name, h.orgHint] : [h.name])),
+        ...c.bridges.flatMap((b) => [b.personAName, b.personBName, b.label, b.communityAName, b.communityBName]),
+        ...c.recentAnchors.map((a) => a.text),
+      ];
+      return visibleFields.some((s) => !!s && s.toLowerCase().includes(q));
+    };
+
+    const filtered = overview.communities.filter((c) => {
+      if (this.factionsFilter === 'conflict' && !c.bridges.some((b) => b.kind === 'conflict')) return false;
+      if (this.factionsFilter === 'bridges' && c.totalBridgeCount <= 0) return false;
+      return matchCommunityQuery(c);
+    });
+
+    const statsText = t('graph.factionsSummary')
+      .replace('{c}', String(overview.stats.communityCount))
+      .replace('{b}', String(overview.totalBridgeCount))
+      .replace('{u}', String(overview.unclustered.count));
+
+    const filterOpts: Array<['all' | 'conflict' | 'bridges', string]> = [
+      ['all', 'graph.factionsFilterAll'],
+      ['conflict', 'graph.factionsFilterConflict'],
+      ['bridges', 'graph.factionsFilterBridges'],
+    ];
+    const filtersHtml = `<div class="cg-fac-filters" role="group">${filterOpts.map(([val, key]) => {
+      const on = this.factionsFilter === val;
+      return `<button type="button" class="cg-fac-filter${on ? ' is-on' : ''}" data-act="faction-filter" data-filter="${val}" aria-pressed="${on}">${esc(t(key))}</button>`;
+    }).join('')}</div>`;
+    const summaryHtml = `<div class="cg-fac-summary"><div class="cg-fac-stats">${esc(statsText)}</div>${filtersHtml}</div>`;
+
+    const renderBridge = (c: CommunityBrief, b: CommunityBridge): string => {
+      const isSideA = b.communityA === c.id;
+      const p1Id = isSideA ? b.personA : b.personB;
+      const p1Name = isSideA ? b.personAName : b.personBName;
+      const p2Id = isSideA ? b.personB : b.personA;
+      const p2Name = isSideA ? b.personBName : b.personAName;
+      const otherCommId = isSideA ? b.communityB : b.communityA;
+      const otherCommName = (isSideA ? b.communityBName : b.communityAName) || otherCommId;
+      const kindCls = b.kind === 'conflict' ? 'is-conflict' : 'is-ally';
+      const kindLabel = t(b.kind === 'conflict' ? 'graph.factionsBridgeConflict' : 'graph.factionsBridgeAlly');
+      return `<div class="cg-fac-bridge ${kindCls}">`
+        + `<span class="cg-fac-bridge-kind">${esc(kindLabel)}</span>`
+        + `<button type="button" data-act="faction-open-person" data-entity-id="${esc(p1Id)}" data-entity-name="${esc(p1Name)}">${esc(p1Name)}</button>`
+        + `<span aria-hidden="true">↔</span>`
+        + `<button type="button" data-act="faction-open-person" data-entity-id="${esc(p2Id)}" data-entity-name="${esc(p2Name)}">${esc(p2Name)}</button>`
+        + (b.label ? `<span class="cg-fac-bridge-label">${esc(b.label)}</span>` : '')
+        + `<button type="button" data-act="faction-focus-community" data-community-id="${esc(otherCommId)}">${esc(otherCommName)}</button>`
+        + `</div>`;
+    };
+
+    const renderCard = (c: CommunityBrief): string => {
+      const slot = Number.isFinite(c.colorIndex) ? ((Math.trunc(c.colorIndex) % 8) + 8) % 8 : 0;
+      const headHtml = `<div class="cg-fac-head">`
+        + `<i class="cg-fac-dot" aria-hidden="true"></i>`
+        + `<h4 class="cg-fac-title">${esc(c.name)}</h4>`
+        + (c.hasPlayer ? `<span class="cg-fac-you">${esc(t('graph.factionsYouHere'))}</span>` : '')
+        + `<span class="cg-fac-badge">${esc(t('graph.factionsMembers').replace('{n}', String(c.memberCount)))}</span>`
+        + `</div>`;
+
+      const orgPills = c.primaryOrgs.slice(0, 3).map((o) => `<span class="cg-fac-org">${esc(o.name)}</span>`).join('');
+      const tendencyLabel = t(tendencyKeys[c.internalBondTendency] || 'graph.factionsTendencyLoose');
+      const metaHtml = `<div class="cg-fac-meta">${orgPills}<span class="cg-fac-tendency">${esc(tendencyLabel)}</span></div>`;
+
+      const hubsHtml = c.coreHubs.length
+        ? `<div class="cg-fac-sec"><div class="cg-fac-sec-label">${esc(t('graph.factionsHubs'))}</div><div class="cg-fac-hubs">${c.coreHubs.map((h) =>
+            `<button type="button" class="cg-fac-hub${h.isPlayer ? ' is-player' : ''}" data-act="faction-open-person" data-entity-id="${esc(h.entityId)}" data-entity-name="${esc(h.name)}">${esc(h.name)}${h.orgHint ? ` <small>${esc(h.orgHint)}</small>` : ''}</button>`,
+          ).join('')}</div></div>`
+        : '';
+
+      let bridgesHtml = '';
+      if (c.bridges.length > 0) {
+        const visibleBridges = c.bridges.slice(0, 4);
+        const overflowBridges = c.bridges.slice(4);
+        const moreHtml = overflowBridges.length
+          ? `<details class="cg-fac-bridge-more"><summary>${esc(t('graph.factionsMoreBridges').replace('{n}', String(overflowBridges.length)))}</summary><div class="cg-fac-bridges">${overflowBridges.map((b) => renderBridge(c, b)).join('')}</div></details>`
+          : '';
+        bridgesHtml = `<div class="cg-fac-sec"><div class="cg-fac-sec-label">${esc(t('graph.factionsBridges'))}</div><div class="cg-fac-bridges">${visibleBridges.map((b) => renderBridge(c, b)).join('')}</div>${moreHtml}</div>`;
+      }
+
+      const anchorsHtml = c.recentAnchors.length > 0
+        ? `<div class="cg-fac-sec"><div class="cg-fac-sec-label">${esc(t('graph.factionsAnchors'))}</div><div class="cg-fac-anchors">${c.recentAnchors.map((a) =>
+            `<div class="cg-fac-anchor"><div class="cg-fac-anchor-meta"><time>${esc(a.timeLabel)}</time>${a.tag ? `<span class="cg-fac-anchor-tag">${esc(a.tag)}</span>` : ''}</div><p class="cg-fac-anchor-text">${esc(a.text)}</p></div>`,
+          ).join('')}</div></div>`
+        : '';
+
+      const footHtml = `<div class="cg-fac-foot"><button type="button" class="cg-fac-focus" data-act="faction-focus-community" data-community-id="${esc(c.id)}">${esc(t('graph.factionsFocusNet'))}</button></div>`;
+
+      return `<article class="cg-fac-card" data-community-id="${esc(c.id)}" data-slot="${slot}">${headHtml}${metaHtml}${hubsHtml}${bridgesHtml}${anchorsHtml}${footHtml}</article>`;
+    };
+
+    const bodyHtml = filtered.length
+      ? `<div class="cg-fac-grid">${filtered.map(renderCard).join('')}</div>`
+      : `<div class="cg-fac-empty"><p>${esc(t('graph.factionsNoMatch'))}</p></div>`;
+
+    return `<div class="cg-factions-wrap">${summaryHtml}${bodyHtml}${renderUnclustered(overview)}</div>`;
+  }
+
+  /** Open person detail inspector directly from visible relation rows (works even when network SVG is unmounted). */
+  private openPersonDetail(entityId: string, name: string) {
+    const detail = this.el.querySelector<HTMLElement>('.cg-detail');
+    if (!detail || !this.loaded) return;
+    const relData = this.relationRows(this.loaded.spoilers);
+    const allRows = relData?.rows || [];
+    let matched = allRows.filter((r) => {
+      if (entityId && r.ids) return r.ids[0] === entityId || r.ids[1] === entityId;
+      return !!name && (r.a === name || r.b === name);
+    });
+    if (!matched.length && name) {
+      matched = allRows.filter((r) => r.a === name || r.b === name);
+    }
+    const displayName = name
+      || (matched[0] ? (matched[0].ids?.[0] === entityId ? matched[0].a : matched[0].b) : entityId);
+    const itemsHtml = matched.map((r) => {
+      const isA = entityId && r.ids ? r.ids[0] === entityId : r.a === displayName;
+      const otherName = isA ? r.b : r.a;
+      const otherId = r.ids ? (isA ? r.ids[1] : r.ids[0]) : '';
+      if (r.identityLink) {
+        const meta = r.identityLink;
+        const modeKey = meta.mode === 'same_body' ? 'SameBody' : 'LinkedMind';
+        const modeText = t('net' + modeKey);
+        const body = `<div class="cn-bond cn-bond-id">${identityLinkPillsHtml(meta)}${meta.note ? `<div class="cn-id-note">${esc(meta.note)}</div>` : ''}<div class="cn-id-knowers">${esc(identityLinkKnowersText(meta))}</div></div>`;
+        return `<button type="button" data-act="faction-open-person" data-entity-id="${esc(otherId)}" data-entity-name="${esc(otherName)}"><span class="cn-id-tag cn-${esc(modeKey)}">${esc(modeText)}</span>${esc(otherName)}<b>›</b></button>${body}`;
+      }
+      const fallbackKey = r.source === 'shared' ? 'netShared' : r.ended ? 'netEnded' : r.state === 'later' ? 'netFuture' : r.source === 'panel' ? 'netPanel' : 'netBond';
+      const srcLabel = r.overlay
+        ? t('netPackBase')
+        : r.source && r.state === 'now' && !r.ended
+          ? t('relSource_' + r.source)
+          : t(fallbackKey);
+      const bondHtml = `<div class="cn-bond">${[
+        r.when ? `<small>${esc(r.when)}</small>` : '',
+        esc(r.bond),
+        relationEvidence(r),
+        r.ab?.sees ? `<p>${esc(r.a)} → ${esc(r.b)}<br>${esc(r.ab.sees)}</p>` : '',
+        r.ba?.sees ? `<p>${esc(r.b)} → ${esc(r.a)}<br>${esc(r.ba.sees)}</p>` : '',
+        r.together ? `<p>${esc(r.together)}</p>` : '',
+        relationTimelineHtml(r.history),
+      ].join('')}</div>`;
+      return `<button type="button" data-act="faction-open-person" data-entity-id="${esc(otherId)}" data-entity-name="${esc(otherName)}"><span>${esc(srcLabel)}</span>${esc(otherName)}<b>›</b></button>${bondHtml}`;
+    }).join('');
+
+    const zh = getLang() === 'zh';
+    const locateBtn = `<button type="button" data-act="faction-locate-person" data-entity-id="${esc(entityId)}" data-entity-name="${esc(displayName)}">${esc(t('graph.factionsLocatePerson'))}</button>`;
+    const eventsBtn = `<button type="button" class="cg-filter-jump" data-filter-name="${esc(displayName)}">${zh ? '看相关事件 ›' : 'Events ›'}</button>`;
+    const listHtml = matched.length
+      ? `<div class="cg-rel cn-linked"><b>${esc(t('netRelated'))} · ${matched.length}</b>${itemsHtml}</div>`
+      : `<div class="cg-hint">${esc(t('relationsNone'))}</div>`;
+
+    this.selected = this.armed = null;
+    if (detail.hidden) this.lastScroll = this.el.querySelector('.cg-factions-wrap')?.scrollTop || 0;
+    detail.hidden = false;
+    detail.innerHTML = `<div class="cg-detailbar"><button type="button" data-act="back">‹ ${esc(t('wlBack'))}</button><b>${esc(t('netPerson'))}</b></div>`
+      + `<h3>${esc(displayName)}</h3>`
+      + `<div class="cg-nactions">${locateBtn}${eventsBtn}</div>`
+      + listHtml;
+    detail.scrollTop = 0;
+    if (this.narrow()) detail.querySelector('button')?.focus({ preventScroll: true });
+  }
+
+  /** Switch to network web view and locate/focus a specific person vertex. */
+  private locatePersonInNetwork(entityId: string, name: string) {
+    if (!this.loaded) return;
+    const d = this.loaded;
+    this.factionsView = false;
+    this.table = false;
+    this.filter.q = '';
+    const { rows } = this.filteredRelationRows(d.spoilers);
+    const panelW = this.el.clientWidth || (typeof innerWidth === 'number' ? innerWidth : 1200);
+    const stageW = Math.max(300, panelW - (this.netSettings.fold || this.narrow() ? 0 : 216));
+    const pageSize = stageW <= 760 ? 8 : stageW < 1250 ? 16 : 24;
+    if (rows.length > pageSize) this.netSettings.showAll = true;
+    this.resetView();
+    this.renderPanel();
+
+    const targetId = entityId ? `entity:${entityId}` : '';
+    const findIdx = (net?: Network) => {
+      if (!net) return -1;
+      let idx = targetId ? net.nodes.findIndex((n) => n.id === targetId) : -1;
+      if (idx < 0 && name) idx = net.nodes.findIndex((n) => n.title === name);
+      return idx;
+    };
+    let idx = findIdx(this.network);
+    if (idx < 0 && !this.netSettings.showAll && rows.length > 0) {
+      this.netSettings.showAll = true;
+      this.renderPanel();
+      idx = findIdx(this.network);
+    }
+    if (idx >= 0) {
+      this.openVertex(idx);
+      this.centerVertex(idx);
+    }
+  }
+
+  /** Bidirectional focus: switch to network web view, enable community color & full view if paged, and frame the community. */
+  private focusCommunityInNetwork(communityId: string) {
+    if (!communityId || !this.loaded || !this.getCommunities) return;
+    const d = this.loaded;
+    const overview = this.communityOverview(d.spoilers);
+    const comm = overview?.communities.find((c) => c.id === communityId);
+    if (!comm) return;
+
+    this.filter.q = '';
+    this.factionsView = false;
+    this.table = false;
+    this.focusedCommunityId = communityId;
+    this.netSettings.colorByCommunity = true;
+    const { rows } = this.filteredRelationRows(d.spoilers);
+    const panelW = this.el.clientWidth || (typeof innerWidth === 'number' ? innerWidth : 1200);
+    const stageW = Math.max(300, panelW - (this.netSettings.fold || this.narrow() ? 0 : 216));
+    const pageSize = stageW <= 760 ? 8 : stageW < 1250 ? 16 : 24;
+    if (rows.length > pageSize) this.netSettings.showAll = true;
+    this.resetView();
+    this.renderPanel();
+
+    if (this.network && !this.netSettings.showAll && rows.length > this.network.edges.length) {
+      const present = new Set(this.network.nodes.map((n) => vertexEntityId(n)).filter((x): x is string => !!x));
+      if (comm.memberIds.some((id) => !present.has(id))) {
+        this.netSettings.showAll = true;
+        this.renderPanel();
+      }
+    }
   }
 
   private formatEvolveError(reason?: string): string {
@@ -2563,7 +3071,7 @@ export class GraphPanel {
       const restoreHover = () => {
         if (hoveredVertex < 0) return;
         hoveredVertex = -1;
-        this.markVertex(this.selectedVertex);
+        this.applyNetworkHighlight();
       };
       svg.addEventListener('pointerover', e => {
         if (e.pointerType !== 'mouse' || e.buttons || this.dragged) return;
@@ -2572,7 +3080,7 @@ export class GraphPanel {
         const idx = Number(hit.dataset.vertex);
         if (!Number.isFinite(idx) || idx === hoveredVertex) return;
         hoveredVertex = idx;
-        this.markVertex(idx);
+        this.applyNetworkHighlight(idx);
       });
       svg.addEventListener('pointerout', e => {
         if (e.pointerType !== 'mouse') return;
@@ -2638,6 +3146,7 @@ export class GraphPanel {
         layoutNetwork(net,this.netSettings.anchor,cw,ch,svg);
         W=net.width; H=net.height;
         if (this.focusedVertex && this.selectedVertex >= 0) this.centerVertex(this.selectedVertex);
+        else if (this.activeCommunityOverlay?.focused) this.centerCommunity(this.activeCommunityOverlay.focused.memberIds);
         else this.mapControl?.('fit');
       } else apply();
     });
@@ -2727,12 +3236,18 @@ export class GraphPanel {
     if (tg.classList.contains('cn-canon-base')) {
       this.includeCanonBase = tg.checked;
       this.relations = undefined;
+      this.focusedCommunityId = '';
+      this.cachedOverview = null;
+      this.overviewLoaded = false;
       this.resetView();
       this.renderPanel();
       return;
     }
     if (tg.classList.contains('cn-scope')) {
       this.sharedOnly = tg.value==='shared';
+      this.focusedCommunityId = '';
+      this.cachedOverview = null;
+      this.overviewLoaded = false;
       this.resetView();
       this.renderPanel();
       return;
@@ -2743,6 +3258,17 @@ export class GraphPanel {
         if(this.netSettings[layer]!==tg.checked)this.saveView?.({[layer]:tg.checked});
         this.netSettings[layer]=tg.checked;
         this.el.querySelector<HTMLElement>('.cn-work')!.dataset[layer]=String(tg.checked);
+      } else if (layer === 'communityColor') {
+        this.netSettings.colorByCommunity = tg.checked;
+        const barBtn = this.el.querySelector<HTMLElement>('[data-act="toggle-community-color"]');
+        if (barBtn) {
+          barBtn.classList.toggle('is-on', tg.checked);
+          barBtn.setAttribute('aria-pressed', String(tg.checked));
+        }
+        const y = this.el.querySelector('.cn-sidebar')?.scrollTop || 0;
+        this.draw();
+        const sidebar = this.el.querySelector('.cn-sidebar');
+        if (sidebar) sidebar.scrollTop = y;
       } else {
         if(tg.checked) this.netSettings.hidden.delete(layer);
         else this.netSettings.hidden.add(layer);
@@ -2816,7 +3342,7 @@ export class GraphPanel {
   private closeDetail() {
     this.selectedVertex = -1;
     this.focusedVertex = false;
-    this.markVertex(-1);
+    this.applyNetworkHighlight();
     const detail = this.el.querySelector<HTMLElement>('.cg-detail')!;
     const stream = this.el.querySelector<HTMLElement>('.cg-stream');
     const scroll = this.narrow() ? this.lastScroll : stream?.scrollTop;
@@ -2902,6 +3428,8 @@ export class GraphPanel {
         this.comparing = false;
         if (this.data.current) this.mode = 'current';
         this.panel = this.lastEvents = 'list';
+        this.factionsView = false;
+        this.focusedCommunityId = '';
         this.filter = defaultFilter();
         this.filter.q = name;
         this.resetView();
@@ -3053,10 +3581,69 @@ export class GraphPanel {
       }
       return;
     }
+    if (act === 'toggle-community-color') {
+      this.netSettings.colorByCommunity = !this.netSettings.colorByCommunity;
+      this.renderPanel();
+      return;
+    }
+    if (act === 'faction-filter') {
+      const f = b?.dataset.filter;
+      if (f === 'all' || f === 'conflict' || f === 'bridges') {
+        if (this.factionsFilter !== f) {
+          this.factionsFilter = f;
+          this.draw();
+        }
+      }
+      return;
+    }
+    if (act === 'faction-enable-canon-base') {
+      this.includeCanonBase = true;
+      this.relations = undefined;
+      this.focusedCommunityId = '';
+      this.cachedOverview = null;
+      this.overviewLoaded = false;
+      this.resetView();
+      this.renderPanel();
+      return;
+    }
+    if (act === 'faction-open-person') {
+      this.openPersonDetail(b?.dataset.entityId || '', b?.dataset.entityName || '');
+      return;
+    }
+    if (act === 'faction-locate-person') {
+      this.locatePersonInNetwork(b?.dataset.entityId || '', b?.dataset.entityName || '');
+      return;
+    }
+    if (act === 'faction-focus-community') {
+      this.focusCommunityInNetwork(b?.dataset.communityId || '');
+      return;
+    }
+    if (act === 'clear-community-focus') {
+      if (this.focusedCommunityId) {
+        this.focusedCommunityId = '';
+        this.renderPanel();
+      }
+      return;
+    }
+    if (act === 'factions' && this.panel === 'relations' && this.getCommunities) {
+      if (!this.factionsView) {
+        this.factionsView = true;
+        this.focusedCommunityId = '';
+        this.resetView();
+        this.renderPanel();
+      }
+      return;
+    }
     if (act === 'web' || act === 'classic') {
-      if (this.panel==='map') this.temporal=act==='classic';
-      else this.table=act==='classic';
-      this.saveView?.({[this.panel==='map'?'temporal':'table']:act==='classic'});
+      if (this.panel==='map') {
+        this.temporal=act==='classic';
+        this.saveView?.({ temporal: act==='classic' });
+      } else {
+        this.factionsView = false;
+        this.table=act==='classic';
+        if (act === 'classic') this.focusedCommunityId = '';
+        this.saveView?.({ table: act==='classic' });
+      }
       this.resetView();
       this.renderPanel();
       return;
@@ -3091,7 +3678,7 @@ export class GraphPanel {
       return;
     }
     if(act==='compare'){
-      this.aligned=true;this.comparing=true;this.compareView='auto';this.includeGuesses=false;this.mode='current';this.panel='overview';this.filter=defaultFilter();
+      this.aligned=true;this.comparing=true;this.compareView='auto';this.includeGuesses=false;this.mode='current';this.panel='overview';this.factionsView=false;this.focusedCommunityId='';this.filter=defaultFilter();
       this.resetView();this.renderPanel();return;
     }
     if(this.comparing && (act==='list'||act==='map'||act==='overview')){
@@ -3106,6 +3693,10 @@ export class GraphPanel {
     if (b?.dataset.mode) {
       this.mode = b.dataset.mode as 'pack' | 'current';
       if (!['relations', 'nature', 'members'].includes(this.panel) && !(this.panel === 'pulses' && this.mode === 'current')) this.panel = this.lastEvents;
+      if (this.panel !== 'relations') this.factionsView = false;
+      this.focusedCommunityId = '';
+      this.cachedOverview = null;
+      this.overviewLoaded = false;
       this.netSettings.showAll = false;
       this.resetView();
       this.filter = defaultFilter();
@@ -3120,6 +3711,8 @@ export class GraphPanel {
       if ((this.events || act==='relations' || act==='pulses') && this.panel === act) return;
       if (act === 'pulses' && this.data.current) this.mode = 'current';
       this.panel = act === this.panel ? this.lastEvents : act;
+      if (this.panel !== 'relations') this.factionsView = false;
+      this.focusedCommunityId = '';
       if (this.panel==='overview'||this.panel==='list'||this.panel==='map') this.lastEvents = this.panel;
       if (!wasEvents || !this.events) { this.filter.q = ''; this.resetView(); }
       if (this.diagram) {

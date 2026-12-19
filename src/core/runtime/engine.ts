@@ -40,7 +40,8 @@ import { askEnds, needsUntil, readUntil, withUntil, type EndAsk } from './ends';
 import { checkLeapPlan, leapBatches, leapChapters, mergeLeapPlans, leapEventInput, leapEvents, leapNotes, leapProblem, leapRecord, leapSection, leapText, parseLeap, suggestNextDock, LEAP_VOICE, type CheckedLeapPlan, type LeapPlanOut, type NextDockResult } from './leap';
 import { CONTINUE_INSTRUCTION, EVAL_ORDER_NOTE, EVAL_SIDE_NOTE, EVAL_FRAMES_NOTE, EVAL_GROUPS_NOTE, EVAL_CHANCE_NOTE, EVAL_LEAP_NOTE, EXTRACT_GROUPS_NOTE, HARD_LAST_RESORT_INSTRUCTION, PROMPTS, REPAIR_INSTRUCTION, replyLengthNote } from './prompts';
 import { baseKey, earliestChange, fingerprintPrefix, interpretationsFor, replay, sameBasis, scopeOf, stateHash, type ReplayResult } from './replay';
-import { buildPacket, DELIBERATION_TEXT, MIND_FIELDS, MIND_PLAN_MAX, mindsSection, retrieve, sceneFrameOf, type AcquaintanceAgendaNote, type ClaimInput, type LivingWorldReviewBg, type MindOut, type RefInput, type Retrieval, type WorldRumorNote } from './context';
+import { buildPacket, DELIBERATION_TEXT, MIND_FIELDS, MIND_PLAN_MAX, mindsSection, relationSectionPairKeys, relationSectionPeople, retrieve, sceneFrameOf, type AcquaintanceAgendaNote, type ClaimInput, type LivingWorldReviewBg, type MindOut, type RefInput, type Retrieval, type WorldRumorNote } from './context';
+import { buildFactionOverview, buildMacroFactionBrief, type FactionOverview } from './community-graph';
 import { MAIN_FRAME, conversionText, frameName, localTime } from '../domain/frames';
 import { matchScope, namingRecord, runGate, toStoryTime, type EvalOutput, type GateInput, type GateResult } from './gate';
 import { checkTimeEvidence, evidenceLine, settleSceneEnd } from './scenetime';
@@ -227,6 +228,8 @@ export interface EngineSettings {
   narrativePacing: NarrativePacing;
   /** Default Living World offscreen evolution mode for new chats ('auto' | 'manual' | 'off'). */
   livingWorldMode: LivingWorldMode;
+  /** M21: inject compact <=320-char blind-safe macro faction brief into GM context on cross-faction/conflict scenes (default true). */
+  factionBriefContext?: boolean;
 }
 
 /** Enriched Living World view returned by `CanonEngine.livingWorldView()`. */
@@ -309,6 +312,7 @@ export const DEFAULT_SETTINGS: Required<EngineSettings> = {
   alignmentLookahead: 2,
   narrativePacing: DEFAULT_NARRATIVE_PACING,
   livingWorldMode: DEFAULT_LIVING_WORLD_MODE,
+  factionBriefContext: true,
 };
 
 /** Standard state predicates overlaid in memory for eventless/original-line packs without altering packHash. */
@@ -1946,6 +1950,8 @@ export class CanonEngine {
     accept?: boolean;
     /** Compact read-only summary of M18 visible rumors & scene-NPC agendas injected into GM (never secret_truth/privatePlan). */
     livingWorldBackground?: LivingWorldReviewBg | null;
+    /** M21 read-only echo of the macro faction brief ACTUALLY included in the GM packet (review only; undefined if omitted or dropped by budget). */
+    macroFactionReviewBrief?: string;
   }): Promise<ReviewResult> {
     // Keep the original for identity and publication. The gate, discovery, retrieval and
     // evaluator must all see the same narrative, even when staged events cause a second pass.
@@ -2014,6 +2020,7 @@ export class CanonEngine {
       decisions: decisionsSection(decisions) || undefined,
       states: statesSection(index, uniq([...(prof ? [prof.profile.playerId] : []), ...a.sceneSeeds, ...retrieval.entities.keys()]), (id) => this.fighterName(index, prof?.profile ?? null, id), tick) || undefined,
       livingWorldBackground: a.livingWorldBackground ?? undefined,
+      macroFactionReviewBrief: a.macroFactionReviewBrief || undefined,
     });
     const due = pendingHard(pack, index.state).filter((h) => h.lo <= tick + this.settings.horizonMinutes);
     const groups = prof ? recognitionGroups(index, prof.profile) : [];
@@ -2870,6 +2877,7 @@ export class CanonEngine {
           states: statesSection(rIndex, uniq([...(prof ? [prof.profile.playerId] : []), ...(prevGmInterp?.present || []), ...sceneSeeds, ...fightNow(rIndex.state).participants]), (id) => this.fighterName(rIndex, prof?.profile ?? null, id), cp) || undefined,
           worldRumors: turnWorldRumors,
           acquaintanceAgendas: turnAcquaintanceAgendas,
+          macroFactionBrief: undefined as string | undefined,
         };
         // 战斗分析 (combat/turn.ts): a fight under way is judged before the reply and the GM writes the ruling
         const turnCombat = await combatBeforeReply(rIndex, !leapTo && !continuing, async () => {
@@ -2990,6 +2998,50 @@ export class CanonEngine {
         packetArgs.budgetChars-=recallNote.length;
         if(packetArgs.budgetChars<=0)throw new EngineError('capacity','专项证据和资产已占满记忆包，未截断。请缩小本轮范围或提高预算。');
         const packed=log.watch('assemble');
+        // M21 6-Gate Conditional Macro Faction Brief (0 LLM calls, strictly blind-safe, <= 320 chars, optional[] only)
+        if (this.settings.factionBriefContext !== false && !c.nsfwMode && !privateScene && !leapTo) {
+          const macroOverview = this.computeFactionOverview('story', false, true, {
+            index: rIndex,
+            tick: cp,
+            livingWorld: lwAllowed ? turnLwReduced : null,
+            presentIds: lwPresentIds,
+          });
+          if (macroOverview && macroOverview.communities.length >= 2) {
+            const relPeople = relationSectionPeople(
+              rIndex,
+              retrieval,
+              packetArgs.perception?.player,
+              packetArgs.playerScope.join(' '),
+              packetArgs.present,
+            );
+            const existingPairs = relationSectionPairKeys(rIndex, relPeople.here, cp, {
+              scene: relPeople.scene,
+              player: packetArgs.perception?.player,
+            });
+            const sceneIds = uniq([
+              ...relPeople.here,
+              ...(userInterp?.sceneEntities || []).filter((id) => rIndex.entityExists(id) && rIndex.entityKind(id) === 'person'),
+            ]);
+            const existingPulseIds = new Set<string>([
+              ...(turnWorldRumors || []).map((r) => r.pulseId),
+              ...turnLwRecallLines.map((r) => r.pulseId),
+            ]);
+            const uiLang: 'zh' | 'en' = (this.settings as { uiLang?: string }).uiLang === 'en' ? 'en' : 'zh';
+            const briefResult = buildMacroFactionBrief({
+              overview: macroOverview,
+              sceneEntityIds: sceneIds,
+              existingRelationPairs: existingPairs,
+              existingPulseIds,
+              lang: uiLang,
+              index: rIndex,
+              playerId: prof?.profile.playerId ?? rIndex.playerId ?? null,
+              maxChars: 320,
+            });
+            if (briefResult.text) {
+              packetArgs.macroFactionBrief = briefResult.text;
+            }
+          }
+        }
         // Only the story and its repairs append recallNote. The characters' private
         // planning prompt must still have self-contained, unlinked history.
         Object.assign(packetArgs,{storyRecall:recallNote});
@@ -3056,7 +3108,8 @@ export class CanonEngine {
         for (let attempt = 0; attempt <= this.settings.maxRepairs + (lastResort ? 1 : 0); attempt++) {
           log.stage = 'evaluate';
           this.setStatus('validating', attempt > this.settings.maxRepairs ? 'Re-checking final HARD repair…' : attempt ? `Re-checking repaired draft (${attempt}/${this.settings.maxRepairs})…` : 'Validating…');
-          let review = await this.reviewCandidate({ text: candidate, verifiedAssets, orderSteps, sideSteps, index: rIndex, userEntry: lastIsUser || op !== 'continue' ? userEntry : null, operationId, signal: abort.signal, mode: 'draft', plan, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: lp?.notes || [], stagedHard: lp?.stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept, livingWorldBackground: turnLivingWorldBg });
+          const actualMacroBrief = packet.includedMacroFactionBrief;
+          let review = await this.reviewCandidate({ text: candidate, verifiedAssets, orderSteps, sideSteps, index: rIndex, userEntry: lastIsUser || op !== 'continue' ? userEntry : null, operationId, signal: abort.signal, mode: 'draft', plan, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: lp?.notes || [], stagedHard: lp?.stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept, livingWorldBackground: turnLivingWorldBg, macroFactionReviewBrief: actualMacroBrief });
           this.checkFences(fences, excludeLast);
           // Interval adjudication for the proposed advance. The review that sees the staged results may place the
           // reply's end later: then the events whose windows close in the extra time are settled too (live finding:
@@ -3082,7 +3135,7 @@ export class CanonEngine {
             log.stage = 'evaluate';
             const stagedIndex = this.readIndex(pack, this.overlay(rIndex.state, adj.records.filter((r) => r.storyTime.lo <= end.lo)));
             const stagedHard = new Map([...(lp?.stagedHard || []), ...adj.stagedHard]);
-            review = await this.reviewCandidate({ text: candidate, verifiedAssets, orderSteps, sideSteps, index: stagedIndex, userEntry: lastIsUser || op !== 'continue' ? userEntry : null, operationId, signal: abort.signal, mode: 'draft', plan, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: [...(lp?.notes || []), ...adj.notes], stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept, livingWorldBackground: turnLivingWorldBg });
+            review = await this.reviewCandidate({ text: candidate, verifiedAssets, orderSteps, sideSteps, index: stagedIndex, userEntry: lastIsUser || op !== 'continue' ? userEntry : null, operationId, signal: abort.signal, mode: 'draft', plan, forced: planInfo.forced, sceneSeeds, reevalReasons: null, stagedNotes: [...(lp?.notes || []), ...adj.notes], stagedHard, fences, attempt, offered, required, jumpTo, chance, leapTo, ruling, combatFailed, hostile, accept: !!turn?.accept, livingWorldBackground: turnLivingWorldBg, macroFactionReviewBrief: actualMacroBrief });
             const stagedTimeBound = review.gate.timeBound;
             // Gate HARD crossing with staged offscreen occurrences against the committed clock
             review.gate = runGate({
@@ -5750,6 +5803,121 @@ export class CanonEngine {
     }
     const index = scope === 'canon' ? projectPlayerIdentity(cur.index,{packHash:c.packHash}) : cur.index;
     return relationshipMap(index,scope,spoilers,player,c.binding.originDate,panel,previous,includeCanonBase);
+  }
+
+  private computeFactionOverview(
+    scope: RelationshipScope,
+    spoilers: boolean,
+    includeCanonBase: boolean,
+    overrides?: {
+      index?: WorldIndex;
+      tick?: number;
+      livingWorld?: ReducedLivingWorld | null;
+      presentIds?: Id[];
+    },
+  ): FactionOverview | null {
+    const c = this.campaign(), cur = this.current;
+    if (!c || !cur || c.chatId !== this.host.chatId()) return null;
+    const prof = this.playerProfile();
+    const player = prof?.profile.playerId ?? cur.index.playerId ?? undefined;
+    const playerName = prof?.profile.personaName || undefined;
+    const panel = scope === 'story' && player ? latestPanel(this.host, cur.replay) : undefined;
+    const previous: NonNullable<Interpretation['records'][number]['relations']> = [];
+    if (scope === 'story' && this.host.originalHash) for (const { index: msgIdx, interp } of cur.replay.applied) {
+      if (interp.role !== 'gm' || interp.origin !== 'extraction' || interp.flashback) continue;
+      const hash = this.host.originalHash(msgIdx, interp);
+      if (!hash || hash === interp.contentHash) continue;
+      const original = interpretationsFor(c.interpretations, baseKey({ ...interp, contentHash: hash })).find((x) => x.origin === 'engine_commit' && !x.flashback);
+      const text = this.host.selectedReply?.(msgIdx, interp);
+      if (!original || !text) continue;
+      for (const r of original.records) if (r.visibility.mode === 'public') for (const rel of r.relations || []) {
+        if (rel.source === 'play' && !rel.removed && !rel.ended && rel.quote && text.includes(rel.quote)) previous.push(rel);
+      }
+    }
+    const baseIndex = overrides?.index ?? cur.index;
+    const index = scope === 'canon' ? projectPlayerIdentity(baseIndex, { packHash: c.packHash }) : baseIndex;
+    const nowTick = overrides?.tick ?? (this.storyNow() ?? cur.replay.state.clock.lo);
+    const lwMode = this.livingWorldMode();
+    const nsfwMode = !!c.nsfwMode;
+    const reducedLw = overrides && 'livingWorld' in overrides
+      ? overrides.livingWorld
+      : (lwMode !== 'off' && !nsfwMode ? reduceLivingWorld(c.livingWorld, c.manifest, cur.replay, nowTick) : null);
+    const lastGm = overrides?.presentIds
+      ? null
+      : [...cur.replay.applied].reverse().find((x) => x.interp.role === 'gm' && !x.interp.flashback)?.interp;
+    const present = overrides?.presentIds
+      ? overrides.presentIds.filter((id) => index.entityExists(id))
+      : (lastGm?.present || []).filter((id) => index.entityExists(id));
+    const activeGuise = this.activePlayerGuise(index, player ?? null, present);
+    const lang: 'zh' | 'en' = (this.settings as { uiLang?: string }).uiLang === 'en' ? 'en' : 'zh';
+    const origin = c.binding.originDate || parseOriginLabel(index.pack.pack.calendar.origin_label) || null;
+    return buildFactionOverview({
+      index,
+      tick: nowTick,
+      scope,
+      spoilers,
+      includeCanonBase,
+      player,
+      playerName,
+      previous,
+      panel,
+      livingWorld: reducedLw,
+      livingWorldMode: lwMode,
+      nsfwMode,
+      dismissedPulseIds: c.livingWorld?.prefs?.dismissedIds,
+      followedPulseIds: c.livingWorld?.prefs?.followedIds,
+      lang,
+      baseStateHash: cur.replay.stateHashes.at(-1),
+      origin,
+      playerProfile: prof?.profile ?? null,
+      activeGuise,
+    });
+  }
+
+  /** M21 GraphRAG community & faction overview (read-only, 12-slot LRU cached, 0 LLM calls). */
+  factionOverview(scope: RelationshipScope = 'story', spoilers = false, includeCanonBase = false): FactionOverview | null {
+    return this.computeFactionOverview(scope, spoilers, includeCanonBase);
+  }
+
+  /** M21 pack-only canon faction overview (no play state, 12-slot LRU cached, 0 LLM calls). */
+  packFactions(packText: string, spoilers = false): FactionOverview {
+    const r = validatePackText(packText);
+    if (!r.ok || !r.loaded) {
+      throw new EngineError('invalid_pack', r.errors[0]?.message || 'Invalid canon pack.');
+    }
+    const pack = r.loaded;
+    const cs = Math.min(pack.coverage.start, toTick(pack.pack.initial_state.at));
+    const initRec: LedgerRecord = {
+      recordId: `pack-init-${pack.hash.slice(0, 12)}`,
+      sequence: 1,
+      branchId: 'pack',
+      commitId: `pack-init-${pack.hash.slice(0, 12)}`,
+      kind: 'initial_bootstrap',
+      storyTime: { lo: cs, hi: cs, precision: 'minute' },
+      sourceRefs: [],
+      factsSetOrUnset: pack.pack.initial_state.facts.map((f) => ({
+        op: 'set',
+        entity_id: f.fact.entity_id,
+        predicate: f.fact.predicate,
+        value: f.fact.value,
+      })),
+      eventOccurrenceIds: [],
+      visibility: { mode: 'public', knower_ids: [] },
+      summary: `Pack baseline (${pack.pack.pack_id}@${pack.pack.pack_version})`,
+      evidenceKind: 'bootstrap',
+    };
+    const index = new WorldIndex(pack, reduceRecords(pack, [initRec]));
+    const origin = parseOriginLabel(pack.pack.calendar.origin_label) || null;
+    const lang: 'zh' | 'en' = (this.settings as { uiLang?: string }).uiLang === 'en' ? 'en' : 'zh';
+    return buildFactionOverview({
+      index,
+      tick: pack.coverage.start,
+      scope: 'canon',
+      spoilers,
+      includeCanonBase: false,
+      origin,
+      lang,
+    });
   }
 
   inspector(spoilers: boolean) {

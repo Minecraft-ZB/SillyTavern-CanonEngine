@@ -79,7 +79,7 @@ let graphPanel: GraphPanel | null = null;
 let unsubVectorTelemetry: (() => void) | undefined;
 let resumeStudio: (()=>void) | undefined;
 /** A library pack opened for viewing (历史包库 → 查看): shown in the graph without binding it to a chat. */
-let packPreview: { label: string; pack: LoadedPack; origin: { y: number; m: number; d: number } | null } | null = null;
+let packPreview: { label: string; pack: LoadedPack; origin: { y: number; m: number; d: number } | null; text?: string } | null = null;
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
@@ -453,6 +453,17 @@ function mountTopButton() {
       });
     },
     modelHint: () => livingWorldModelHint(),
+  };
+  graphPanel.getCommunities = (spoilers, scope, includeCanonBase) => {
+    try {
+      if (packPreview) {
+        const packText = packPreview.text ?? (packPreview.text = JSON.stringify(packPreview.pack.pack));
+        return packText ? (E.packFactions?.(packText, spoilers) ?? null) : null;
+      }
+      return E.factionOverview?.(scope, spoilers, includeCanonBase) ?? null;
+    } catch {
+      return null;
+    }
   };
 
 }
@@ -1050,6 +1061,7 @@ function renderSettings() {
       `<select class="text_pole" data-set="livingWorldMode" aria-label="${settingsEn ? 'Default Living World mode' : '新局默认活世界演化'}">${livingWorldOptionsHtml(defLwMode, settingsEn)}</select>`,
       esc(settingsEn ? LIVING_WORLD_META[defLwMode].descEn : LIVING_WORLD_META[defLwMode].descZh),
     ) +
+    check('factionBriefContext', s.factionBriefContext !== false, esc(t('settings.factionBriefContext')), 'settings.factionBriefContextHint') +
     check('mindPlans', (s as any).mindPlans !== false, t('mindPlans'), 'mindPlansTip') + ((s as any).mindPlans !== false ? mindField() : '') +
     field(t('replyLength'), 'replyLengthTip', `<input type="text" class="text_pole" data-set="replyLength" value="${esc(String(s.replyLength || ''))}" placeholder="${esc(t('replyLengthPlaceholder'))}">`, t('replyLengthShort')) +
     field(t('oocKeyword'), 'oocKeywordTip', `<input type="text" class="text_pole" data-set="oocKeyword" value="${esc(String(s.oocKeyword ?? 'OOC'))}" placeholder="OOC">`, t('oocKeywordShort')) +
@@ -1253,7 +1265,8 @@ async function onSettingsClick(ev: Event) {
       if (act === 'lib-enable') openBindWizard(text); else await updateOrRelink(text);
     } else if (act === 'lib-view') {
       const e = libEntry(); if (!e) return;
-      const r = validatePackText(await loadFromLibrary(e));
+      const rawText = await loadFromLibrary(e);
+      const r = validatePackText(rawText);
       if (!r.ok || !r.loaded) {
         const errors = r.errors.map(x => x.path + ' ' + x.message);
         const at = Date.now();
@@ -1261,7 +1274,7 @@ async function onSettingsClick(ev: Event) {
           diagnosticReport({ status: 'error', errorKind: 'invalid_pack', reason: errors.join('\n'), at }, 'pack'));
         return;
       }
-      packPreview = { label: `${e.title} v${e.version}`, pack: r.loaded, origin: parseOriginLabel(r.loaded.pack.calendar.origin_label) };
+      packPreview = { label: `${e.title} v${e.version}`, pack: r.loaded, origin: parseOriginLabel(r.loaded.pack.calendar.origin_label), text: rawText };
       openGraph();
     } else if (act === 'lib-del') {
       const e = libEntry(); if (!e) return;

@@ -210,6 +210,71 @@ function directory(idx: WorldIndex, spoilers: boolean, player = idx.playerId) {
   return { allowed, brief };
 }
 
+export interface VisibleOrgMembership {
+  orgId: Id;
+  orgName: string;
+  leaderId?: Id;
+  memberIds: Id[];
+  status?: string;
+}
+
+/**
+ * Pure ID-preserving visible organization memberships at `tick`, enforcing the exact same
+ * `gate_*`, `privateCommits`, `roster.allowed`, and `playerVisible(supportRecord)` gates as `membershipView()`.
+ * Every member and leader ID is projected via `playerIdentityId(idx, canonicalEntityId(idx, id))`, deduplicated,
+ * and sorted stably by code-point order so homonyms and renames never collide.
+ */
+export function visibleOrgMemberships(
+  idx: WorldIndex,
+  tick: number,
+  spoilers: boolean,
+  player?: Id,
+): VisibleOrgMembership[] {
+  const s = idx.state, pack = idx.pack;
+  const effectivePlayer = player ?? idx.playerId;
+  const roster = directory(idx, spoilers, effectivePlayer);
+  const members = memberships(idx, tick);
+  const visible = (record?: Id) => !record || playerVisible(idx, s.recordById.get(record)?.visibility, effectivePlayer);
+  const str = (id: Id, p: string) => {
+    const f = factAt(s, id, p, { tick });
+    return f.known && visible(f.supportRecordId) && typeof f.value === 'string' ? f.value : null;
+  };
+  const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  const orgs = [
+    ...new Set(
+      [...pack.entities.values()]
+        .filter((e) => e.kind === 'organization')
+        .map((e) => e.id)
+        .concat([...s.runtimeEntities.values()].filter((e) => e.kind === 'organization').map((e) => e.id)),
+    ),
+  ].sort(cmp);
+  const out: VisibleOrgMembership[] = [];
+  for (const id of orgs) {
+    if (!roster.allowed(id)) continue;
+    const leaderRaw = str(id, 'leader');
+    const leaderId = leaderRaw && roster.allowed(leaderRaw) ? normalizeViewerId(idx, leaderRaw) : undefined;
+    const st = factAt(s, id, 'status', { tick });
+    const status = st.known && visible(st.supportRecordId) && typeof st.value === 'string' ? st.value : undefined;
+    const list = factAt(s, id, 'members', { tick });
+    const rawIds = (members.get(id) || []).filter(
+      (m) =>
+        roster.allowed(m) &&
+        visible(list.known ? list.supportRecordId : factAt(s, m, 'affiliation', { tick }).supportRecordId),
+    );
+    const memberIds = [...new Set(rawIds.map((m) => normalizeViewerId(idx, m)))].sort(cmp);
+    const brief = roster.brief(id);
+    if (!leaderId && !memberIds.length && !status && !brief) continue;
+    out.push({
+      orgId: normalizeViewerId(idx, id),
+      orgName: idx.entityName(id),
+      ...(leaderId ? { leaderId } : {}),
+      memberIds,
+      ...(status ? { status } : {}),
+    });
+  }
+  return out;
+}
+
 /** Organizations at `tick` (leader, members, status and how old it is) and the pack's membership changes; the ones
  *  still to come only with spoilers. */
 export function membershipView(idx: WorldIndex, tick: number, origin: Origin, spoilers: boolean): MembershipView {

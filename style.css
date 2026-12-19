@@ -426,6 +426,64 @@ dialog:is(#ce-recall,#ce-monitor,#ce-workshop,#ce-prompts,#ce-studio,#ce-atlas,#
   color-scheme:light; --cn-bg:#f9fafb; --cn-pane:#fff; --cn-dot:#dce1e8; --cn-text:#202b3b; --cn-sub:#586779;
   --cn-line:#dfe5eb; --cn-wire:#69768c; --cn-on:#007d70; --cn-select:#e1f6f0;
 }
+/* M21 8-Slot Community Palette & Bridge Stroke Tokens (avoids M15 gold #e5a94c/#b87414 & magenta #d473b8/#a13a86) */
+.cn-work {
+  --cn-comm-0: #38b2ac;
+  --cn-comm-1: #5a9cf8;
+  --cn-comm-2: #f06e6e;
+  --cn-comm-3: #52c788;
+  --cn-comm-4: #977ef2;
+  --cn-comm-5: #eb8c54;
+  --cn-comm-6: #62b8e0;
+  --cn-comm-7: #9bc254;
+  --cn-bridge-conflict: var(--ce-bad, #e05d5d);
+  --cn-bridge-ally: var(--ce-good, #43b581);
+}
+.cn-work[data-light="true"] {
+  --cn-comm-0: #0d7a74;
+  --cn-comm-1: #2563c9;
+  --cn-comm-2: #c23838;
+  --cn-comm-3: #1c8551;
+  --cn-comm-4: #6246c9;
+  --cn-comm-5: #ba571c;
+  --cn-comm-6: #1f749c;
+  --cn-comm-7: #5b7d1a;
+  --cn-bridge-conflict: #c23838;
+  --cn-bridge-ally: #1c8551;
+}
+.canon-graph-panel .cg-factions-wrap {
+  --cn-comm-0: #38b2ac;
+  --cn-comm-1: #5a9cf8;
+  --cn-comm-2: #f06e6e;
+  --cn-comm-3: #52c788;
+  --cn-comm-4: #977ef2;
+  --cn-comm-5: #eb8c54;
+  --cn-comm-6: #62b8e0;
+  --cn-comm-7: #9bc254;
+}
+@supports (color: light-dark(white, black)) {
+  .canon-graph-panel .cg-factions-wrap {
+    --cn-comm-0: light-dark(#0d7a74, #38b2ac);
+    --cn-comm-1: light-dark(#2563c9, #5a9cf8);
+    --cn-comm-2: light-dark(#c23838, #f06e6e);
+    --cn-comm-3: light-dark(#1c8551, #52c788);
+    --cn-comm-4: light-dark(#6246c9, #977ef2);
+    --cn-comm-5: light-dark(#ba571c, #eb8c54);
+    --cn-comm-6: light-dark(#1f749c, #62b8e0);
+    --cn-comm-7: light-dark(#5b7d1a, #9bc254);
+  }
+}
+.canon-graph-panel[data-theme="light"] .cg-factions-wrap,
+:root[data-theme="light"] .canon-graph-panel .cg-factions-wrap {
+  --cn-comm-0: #0d7a74;
+  --cn-comm-1: #2563c9;
+  --cn-comm-2: #c23838;
+  --cn-comm-3: #1c8551;
+  --cn-comm-4: #6246c9;
+  --cn-comm-5: #ba571c;
+  --cn-comm-6: #1f749c;
+  --cn-comm-7: #5b7d1a;
+}
 .cn-sidebar { padding:18px 15px; width:216px; flex:none; border-right:1px solid var(--cn-line); background:var(--cn-pane); overflow:auto; overscroll-behavior:contain; }
 .cn-work[data-fold=true] .cn-sidebar { display:none; }
 .cn-count { display:grid; grid-template-columns:repeat(3,1fr); border:1px solid var(--cn-line); border-radius:10px; }
@@ -6871,5 +6929,796 @@ dialog#ce-vector-recall:not(:has(> :is(main, .vr-main, .vr-content, .vr-scroll))
   }
   #ce-vector-recall footer {
     padding: 7px 14px;
+  }
+}
+
+/* ============================================================================
+ * M21 Faction / Community GraphRAG ("势力格局" Sub-View & Network Coloring/Focus)
+ * 100% --ce-* / --wl-* / --cn-* + color-mix() for Dark & Light themes
+ * Preserves all M10/M15/M18 wire opacity, PackBase dash, gold/magenta & 7-tab contracts
+ * ============================================================================ */
+
+/* 1. Network Community Coloring, Focus Ring, Bridge Wires, Focus Pill & Toggle
+ *    (8-slot --cn-comm-0..7 & --cn-bridge-* palette tokens are defined alongside .cn-work above) */
+.cn-node.cn-comm-s0, .cn-dot.cn-comm-s0 { --cn-color: var(--cn-comm-0); }
+.cn-node.cn-comm-s1, .cn-dot.cn-comm-s1 { --cn-color: var(--cn-comm-1); }
+.cn-node.cn-comm-s2, .cn-dot.cn-comm-s2 { --cn-color: var(--cn-comm-2); }
+.cn-node.cn-comm-s3, .cn-dot.cn-comm-s3 { --cn-color: var(--cn-comm-3); }
+.cn-node.cn-comm-s4, .cn-dot.cn-comm-s4 { --cn-color: var(--cn-comm-4); }
+.cn-node.cn-comm-s5, .cn-dot.cn-comm-s5 { --cn-color: var(--cn-comm-5); }
+.cn-node.cn-comm-s6, .cn-dot.cn-comm-s6 { --cn-color: var(--cn-comm-6); }
+.cn-node.cn-comm-s7, .cn-dot.cn-comm-s7 { --cn-color: var(--cn-comm-7); }
+
+.cn-node.cn-comm-focus circle:not(.cn-hit):not(.cn-id-ring) {
+  stroke: var(--cn-on);
+  stroke-width: 2.6px;
+}
+.cn-work[data-light="true"] .cn-node.cn-comm-focus circle:not(.cn-hit):not(.cn-id-ring) {
+  stroke: var(--cn-text);
+  stroke-width: 2.6px;
+}
+
+.cn-wire.cn-bridge-conflict {
+  stroke: var(--cn-bridge-conflict, var(--ce-bad));
+  opacity: 0.78;
+  stroke-dasharray: 6 3;
+}
+.cn-wire.cn-bridge-ally {
+  stroke: var(--cn-bridge-ally, var(--ce-good));
+  opacity: 0.75;
+}
+.cn-work[data-large="true"] .cn-wire.cn-bridge-conflict:not(.cn-dim) {
+  stroke: var(--cn-bridge-conflict, var(--ce-bad));
+  opacity: 0.82;
+  stroke-width: 2.1;
+  stroke-dasharray: 6 3;
+}
+.cn-work[data-large="true"] .cn-wire.cn-bridge-ally:not(.cn-dim) {
+  stroke: var(--cn-bridge-ally, var(--ce-good));
+  opacity: 0.78;
+  stroke-width: 1.9;
+}
+.cn-work .cn-wire.cn-bridge-conflict.cn-highlight,
+.cn-work[data-large="true"] .cn-wire.cn-bridge-conflict.cn-highlight {
+  stroke: var(--cn-bridge-conflict, var(--ce-bad));
+  opacity: 1;
+  stroke-width: 2.6;
+  stroke-dasharray: 6 3;
+}
+.cn-work .cn-wire.cn-bridge-ally.cn-highlight,
+.cn-work[data-large="true"] .cn-wire.cn-bridge-ally.cn-highlight {
+  stroke: var(--cn-bridge-ally, var(--ce-good));
+  opacity: 1;
+  stroke-width: 2.5;
+}
+.cn-work[data-light="true"] .cn-wire.cn-bridge-conflict:not(.cn-dim),
+.cn-work[data-light="true"] .cn-wire.cn-bridge-conflict.cn-highlight {
+  stroke: var(--cn-bridge-conflict);
+}
+.cn-work[data-light="true"] .cn-wire.cn-bridge-ally:not(.cn-dim),
+.cn-work[data-light="true"] .cn-wire.cn-bridge-ally.cn-highlight {
+  stroke: var(--cn-bridge-ally);
+}
+
+.cn-comm-pill {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  max-width: calc(100% - 20px);
+  padding: 4px 6px 4px 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--comm-color, var(--cn-on, var(--ce-accent))) 50%, var(--cn-line, var(--ce-line)));
+  background: color-mix(in srgb, var(--cn-pane, var(--ce-surface, var(--ce-panel))) 94%, var(--comm-color, var(--cn-on, var(--ce-accent))));
+  color: var(--cn-text, var(--ce-fg, var(--ce-ink)));
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--cn-bg, var(--ce-bg)) 30%, transparent);
+  min-width: 0;
+  box-sizing: border-box;
+}
+.cn-comm-pill[data-slot="0"] { --comm-color: var(--cn-comm-0); }
+.cn-comm-pill[data-slot="1"] { --comm-color: var(--cn-comm-1); }
+.cn-comm-pill[data-slot="2"] { --comm-color: var(--cn-comm-2); }
+.cn-comm-pill[data-slot="3"] { --comm-color: var(--cn-comm-3); }
+.cn-comm-pill[data-slot="4"] { --comm-color: var(--cn-comm-4); }
+.cn-comm-pill[data-slot="5"] { --comm-color: var(--cn-comm-5); }
+.cn-comm-pill[data-slot="6"] { --comm-color: var(--cn-comm-6); }
+.cn-comm-pill[data-slot="7"] { --comm-color: var(--cn-comm-7); }
+
+.cn-comm-pill-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--comm-color, var(--cn-on, var(--ce-accent)));
+}
+.cn-comm-pill-label,
+.cn-comm-pill > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.canon-graph-panel .cn-stage .cn-comm-pill button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  min-width: 28px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--cn-line, var(--ce-line));
+  background: color-mix(in srgb, var(--cn-on, var(--ce-accent)) 10%, var(--cn-pane, var(--ce-surface, var(--ce-panel))));
+  color: var(--cn-text, var(--ce-fg, var(--ce-ink)));
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.15;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.canon-graph-panel .cn-stage .cn-comm-pill button:hover {
+  background: color-mix(in srgb, var(--cn-on, var(--ce-accent)) 20%, var(--cn-select, var(--ce-selected)));
+  border-color: var(--cn-on, var(--ce-accent));
+  color: var(--cn-text, var(--ce-fg, var(--ce-ink)));
+}
+
+.canon-graph-panel .cn-bar .cn-comm-color-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 33px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--wl-line);
+  background: var(--wl-bg);
+  color: var(--wl-sub);
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  transition: background-color .14s ease, border-color .14s ease, color .14s ease;
+}
+.canon-graph-panel .cn-bar .cn-comm-color-btn:hover {
+  background: color-mix(in srgb, var(--ce-accent) 14%, var(--ce-surface, var(--wl-soft)));
+  border-color: color-mix(in srgb, var(--ce-accent) 46%, var(--wl-line));
+  color: var(--ce-fg, var(--wl-text));
+}
+.canon-graph-panel .cn-bar .cn-comm-color-btn[aria-pressed="true"],
+.canon-graph-panel .cn-bar .cn-comm-color-btn.is-on {
+  background: var(--ce-selected);
+  border-color: color-mix(in srgb, var(--ce-accent) 56%, var(--wl-line));
+  color: var(--wl-mint);
+  font-weight: 650;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ce-accent) 30%, transparent);
+}
+.canon-graph-panel .cn-bar .cn-comm-color-btn[aria-pressed="true"]:hover,
+.canon-graph-panel .cn-bar .cn-comm-color-btn.is-on:hover {
+  background: color-mix(in srgb, var(--ce-accent) 20%, var(--ce-selected));
+  border-color: var(--ce-accent);
+  color: var(--ce-fg, var(--wl-text));
+}
+.canon-graph-panel .cg-detail .cg-nactions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 10px;
+}
+.canon-graph-panel .cg-detail [data-act="faction-locate-person"] {
+  min-height: 32px;
+  padding: 4px 11px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--wl-mint);
+  margin: 0;
+}
+.canon-graph-panel .cg-detail .cg-nactions .cg-filter-jump {
+  min-height: 32px;
+  padding: 4px 11px;
+  font-size: 12.5px;
+}
+
+/* 3. Factions Sub-View (.cg-factions-wrap) */
+.canon-graph-panel .cg-factions-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--wl-line) transparent;
+  padding: 14px 16px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--wl-bg);
+  color: var(--wl-text);
+  box-sizing: border-box;
+  max-width: 100%;
+}
+.canon-graph-panel .cg-factions-wrap *,
+.canon-graph-panel .cg-factions-wrap *::before,
+.canon-graph-panel .cg-factions-wrap *::after {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+/* Override legacy dark #2a4052 hover from style.css:189 for full Dark & Light clarity */
+.canon-graph-panel .cg-factions-wrap :is(button, summary):hover {
+  background: color-mix(in srgb, var(--ce-accent) 14%, var(--ce-surface, var(--ce-panel)));
+  border-color: color-mix(in srgb, var(--ce-accent) 52%, var(--ce-line));
+  color: var(--ce-fg, var(--ce-ink));
+}
+
+.canon-graph-panel .cg-fac-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--ce-panel);
+  border: 1px solid var(--ce-line);
+}
+.canon-graph-panel .cg-fac-stats {
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.45;
+  color: var(--ce-muted);
+  font-variant-numeric: tabular-nums;
+  flex: 1 1 200px;
+}
+.canon-graph-panel .cg-fac-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.canon-graph-panel .cg-factions-wrap .cg-fac-filter {
+  min-height: 32px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--ce-line);
+  background: var(--ce-card);
+  color: var(--ce-muted);
+  font-size: 12.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  transition: background-color .14s ease, border-color .14s ease, color .14s ease;
+}
+.canon-graph-panel .cg-factions-wrap .cg-fac-filter.is-on,
+.canon-graph-panel .cg-factions-wrap .cg-fac-filter[aria-pressed="true"] {
+  background: var(--ce-selected);
+  color: var(--ce-accent);
+  border-color: var(--ce-accent);
+  font-weight: 700;
+}
+.canon-graph-panel .cg-factions-wrap .cg-fac-filter.is-on:hover,
+.canon-graph-panel .cg-factions-wrap .cg-fac-filter[aria-pressed="true"]:hover {
+  background: color-mix(in srgb, var(--ce-accent) 20%, var(--ce-selected));
+  border-color: var(--ce-accent);
+  color: var(--ce-fg, var(--ce-ink));
+}
+
+.canon-graph-panel .cg-fac-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+  width: 100%;
+}
+
+.canon-graph-panel .cg-fac-card {
+  --fac-accent: var(--cn-comm-0);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--ce-line);
+  border-left: 3px solid var(--fac-accent);
+  background: var(--ce-card);
+  color: var(--ce-ink);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.canon-graph-panel .cg-fac-card[data-slot="0"] { --fac-accent: var(--cn-comm-0); }
+.canon-graph-panel .cg-fac-card[data-slot="1"] { --fac-accent: var(--cn-comm-1); }
+.canon-graph-panel .cg-fac-card[data-slot="2"] { --fac-accent: var(--cn-comm-2); }
+.canon-graph-panel .cg-fac-card[data-slot="3"] { --fac-accent: var(--cn-comm-3); }
+.canon-graph-panel .cg-fac-card[data-slot="4"] { --fac-accent: var(--cn-comm-4); }
+.canon-graph-panel .cg-fac-card[data-slot="5"] { --fac-accent: var(--cn-comm-5); }
+.canon-graph-panel .cg-fac-card[data-slot="6"] { --fac-accent: var(--cn-comm-6); }
+.canon-graph-panel .cg-fac-card[data-slot="7"] { --fac-accent: var(--cn-comm-7); }
+
+.canon-graph-panel .cg-fac-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.canon-graph-panel .cg-fac-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--fac-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--fac-accent) 22%, transparent);
+}
+.canon-graph-panel .cg-fac-title {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--ce-ink);
+  flex: 1 1 auto;
+}
+.canon-graph-panel .cg-fac-you {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.45;
+  white-space: nowrap;
+  flex: none;
+  background: var(--ce-selected);
+  color: var(--ce-accent);
+  border: 1px solid color-mix(in srgb, var(--ce-accent) 48%, var(--ce-line));
+}
+.canon-graph-panel .cg-fac-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex: none;
+  background: color-mix(in srgb, var(--fac-accent) 14%, var(--ce-panel));
+  color: var(--ce-ink);
+  border: 1px solid color-mix(in srgb, var(--fac-accent) 42%, var(--ce-line));
+}
+
+.canon-graph-panel .cg-fac-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+.canon-graph-panel .cg-fac-org {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  background: var(--ce-panel);
+  color: var(--ce-ink);
+  border: 1px solid var(--ce-line);
+}
+.canon-graph-panel .cg-fac-tendency {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  background: color-mix(in srgb, var(--fac-accent) 12%, var(--ce-control));
+  color: var(--ce-muted);
+  border: 1px solid color-mix(in srgb, var(--fac-accent) 32%, var(--ce-line));
+}
+
+.canon-graph-panel .cg-fac-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--ce-line) 72%, transparent);
+}
+.canon-graph-panel .cg-fac-sec-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--ce-muted);
+  line-height: 1.3;
+}
+
+.canon-graph-panel .cg-fac-hubs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.canon-graph-panel .cg-factions-wrap .cg-fac-hub {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--ce-border);
+  background: var(--ce-control);
+  color: var(--ce-ink);
+  font-size: 12.5px;
+  font-weight: 550;
+  line-height: 1.35;
+  text-align: left;
+  transition: background-color .14s ease, border-color .14s ease, color .14s ease;
+}
+.canon-graph-panel .cg-factions-wrap .cg-fac-hub.is-player {
+  border-color: color-mix(in srgb, var(--ce-accent) 54%, var(--ce-border));
+  background: color-mix(in srgb, var(--ce-selected) 64%, var(--ce-control));
+  color: var(--ce-accent);
+  font-weight: 650;
+}
+.canon-graph-panel .cg-factions-wrap .cg-fac-hub small {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ce-muted);
+}
+
+.canon-graph-panel .cg-fac-bridges {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.canon-graph-panel .cg-fac-bridge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 7px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--ce-line);
+  border-left-width: 3px;
+  background: var(--ce-control);
+  color: var(--ce-ink);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.canon-graph-panel .cg-fac-bridge.is-ally {
+  border-color: color-mix(in srgb, var(--ce-good) 38%, var(--ce-line));
+  border-left-color: var(--ce-good);
+  background: color-mix(in srgb, var(--ce-good) 9%, var(--ce-control));
+}
+.canon-graph-panel .cg-fac-bridge.is-conflict {
+  border-color: color-mix(in srgb, var(--ce-bad) 42%, var(--ce-line));
+  border-left-color: var(--ce-bad);
+  background: color-mix(in srgb, var(--ce-bad) 10%, var(--ce-control));
+}
+.canon-graph-panel .cg-fac-bridge-kind {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+  flex: none;
+  border: 1px solid var(--ce-line);
+  background: var(--ce-panel);
+  color: var(--ce-muted);
+}
+.canon-graph-panel .cg-fac-bridge.is-ally .cg-fac-bridge-kind {
+  background: var(--ce-ok);
+  color: var(--ce-good);
+  border-color: color-mix(in srgb, var(--ce-good) 44%, var(--ce-line));
+}
+.canon-graph-panel .cg-fac-bridge.is-conflict .cg-fac-bridge-kind {
+  background: var(--ce-error);
+  color: var(--ce-bad);
+  border-color: color-mix(in srgb, var(--ce-bad) 44%, var(--ce-line));
+}
+.canon-graph-panel .cg-factions-wrap .cg-fac-bridge button {
+  min-height: 26px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--ce-line);
+  background: var(--ce-panel);
+  color: var(--ce-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.canon-graph-panel .cg-fac-bridge-label {
+  color: var(--ce-muted);
+  font-size: 12px;
+  line-height: 1.45;
+  flex: 1 1 120px;
+}
+.canon-graph-panel .cg-fac-bridge-more {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 2px;
+}
+.canon-graph-panel .cg-factions-wrap .cg-fac-bridge-more > summary {
+  align-self: flex-start;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--ce-line);
+  background: var(--ce-panel);
+  color: var(--ce-muted);
+  font-size: 12px;
+  font-weight: 600;
+  list-style: none;
+}
+.canon-graph-panel .cg-factions-wrap .cg-fac-bridge-more > summary::-webkit-details-marker {
+  display: none;
+}
+.canon-graph-panel .cg-factions-wrap .cg-fac-bridge-more[open] > summary {
+  color: var(--ce-accent);
+  border-color: color-mix(in srgb, var(--ce-accent) 44%, var(--ce-line));
+}
+.canon-graph-panel .cg-fac-bridge-more > .cg-fac-bridges {
+  margin-top: 6px;
+}
+
+.canon-graph-panel .cg-fac-anchors {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.canon-graph-panel .cg-fac-anchor {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--ce-line);
+  border-left: 3px solid color-mix(in srgb, var(--fac-accent) 72%, var(--ce-accent));
+  background: var(--ce-control);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ce-ink);
+}
+.canon-graph-panel .cg-fac-anchor-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+  font-size: 11.5px;
+  color: var(--ce-muted);
+}
+.canon-graph-panel .cg-fac-anchor time {
+  font-size: 11.5px;
+  color: var(--ce-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.canon-graph-panel .cg-fac-anchor-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--ce-accent) 12%, var(--ce-panel));
+  color: var(--ce-accent);
+  border: 1px solid color-mix(in srgb, var(--ce-accent) 34%, var(--ce-line));
+}
+.canon-graph-panel .cg-fac-anchor-text,
+.canon-graph-panel .cg-fac-anchor p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: color-mix(in srgb, var(--ce-ink) 90%, var(--ce-muted));
+}
+
+.canon-graph-panel .cg-fac-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--ce-line) 72%, transparent);
+}
+.canon-graph-panel .cg-factions-wrap .cg-fac-focus {
+  min-height: 36px;
+  padding: 6px 13px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--fac-accent) 52%, var(--ce-border));
+  background: color-mix(in srgb, var(--fac-accent) 14%, var(--ce-panel));
+  color: var(--ce-ink);
+  font-size: 13px;
+  font-weight: 650;
+  transition: background-color .14s ease, border-color .14s ease, color .14s ease;
+}
+.canon-graph-panel .cg-factions-wrap .cg-fac-focus:hover {
+  background: color-mix(in srgb, var(--fac-accent) 24%, var(--ce-surface, var(--ce-panel)));
+  border-color: var(--fac-accent);
+  color: var(--ce-fg, var(--ce-ink));
+}
+
+.canon-graph-panel .cg-fac-unclustered {
+  border-radius: 12px;
+  border: 1px solid var(--ce-line);
+  background: var(--ce-panel);
+  padding: 10px 13px;
+}
+.canon-graph-panel .cg-factions-wrap .cg-fac-unclustered > summary {
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ce-muted);
+  font-size: 13px;
+  font-weight: 650;
+  list-style: none;
+}
+.canon-graph-panel .cg-factions-wrap .cg-fac-unclustered > summary::-webkit-details-marker {
+  display: none;
+}
+.canon-graph-panel .cg-factions-wrap .cg-fac-unclustered > summary::after {
+  content: "";
+  margin-left: auto;
+  width: 7px;
+  height: 7px;
+  border-right: 1.8px solid currentColor;
+  border-bottom: 1.8px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+  flex: none;
+}
+.canon-graph-panel .cg-factions-wrap .cg-fac-unclustered[open] > summary {
+  color: var(--ce-ink);
+  margin-bottom: 8px;
+}
+.canon-graph-panel .cg-factions-wrap .cg-fac-unclustered[open] > summary::after {
+  transform: translateY(1px) rotate(225deg);
+}
+.canon-graph-panel .cg-fac-unclustered-list,
+.canon-graph-panel .cg-fac-unclustered > .cg-fac-hubs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 4px;
+}
+
+.canon-graph-panel .cg-fac-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+  max-width: 520px;
+  width: 100%;
+  margin: 24px auto;
+  padding: 26px 20px;
+  border-radius: 14px;
+  border: 1px dashed var(--ce-border);
+  background: var(--ce-panel);
+  color: var(--ce-muted);
+}
+.canon-graph-panel .cg-fac-empty :is(h3, h4, strong) {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--ce-ink);
+}
+.canon-graph-panel .cg-fac-empty p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--ce-muted);
+}
+.canon-graph-panel .cg-factions-wrap .cg-fac-empty button {
+  margin-top: 4px;
+  min-height: 38px;
+  padding: 7px 16px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--ce-accent) 52%, var(--ce-border));
+  background: var(--ce-selected);
+  color: var(--ce-accent);
+  font-size: 13.5px;
+  font-weight: 650;
+}
+.canon-graph-panel .cg-factions-wrap .cg-fac-empty button:hover {
+  background: color-mix(in srgb, var(--ce-accent) 20%, var(--ce-selected));
+  border-color: var(--ce-accent);
+  color: var(--ce-fg, var(--ce-ink));
+}
+
+/* 4. M21 Responsive Breakpoints (959px, 900px/coarse, 760px, 420px — zero overflow down to 320px) */
+@media (max-width: 959px) {
+  .canon-graph-panel .cg-fac-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 900px), (pointer: coarse) {
+  .canon-graph-panel .cg-factions-wrap .cg-fac-focus,
+  .canon-graph-panel .cg-factions-wrap .cg-fac-empty button {
+    min-height: 44px;
+  }
+  .canon-graph-panel .cg-factions-wrap .cg-fac-filter {
+    min-height: 40px;
+  }
+  .canon-graph-panel .cg-factions-wrap .cg-fac-hub {
+    min-height: 36px;
+  }
+}
+@media (max-width: 760px) {
+  .canon-graph-panel .cg-factions-wrap {
+    padding: 10px 12px 24px;
+    gap: 10px;
+  }
+  .canon-graph-panel .cg-fac-summary {
+    padding: 9px 10px;
+    gap: 7px 8px;
+  }
+  .canon-graph-panel .cg-fac-card {
+    padding: 11px 12px;
+    gap: 8px;
+  }
+  .canon-graph-panel .cn-stage .cn-comm-pill {
+    top: 6px;
+    left: 6px;
+    max-width: calc(100% - 12px);
+    padding: 4px 6px 4px 9px;
+    font-size: 12px;
+  }
+  .canon-graph-panel .cn-bar .cn-comm-color-btn {
+    min-height: 36px;
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 420px) {
+  .canon-graph-panel .cg-factions-wrap {
+    padding: 8px 10px 22px;
+    gap: 9px;
+  }
+  .canon-graph-panel .cg-fac-summary {
+    padding: 8px 9px;
+  }
+  .canon-graph-panel .cg-fac-filters {
+    width: 100%;
+  }
+  .canon-graph-panel .cg-factions-wrap .cg-fac-filter {
+    flex: 1 1 auto;
+    padding: 5px 8px;
+    font-size: 12px;
+  }
+  .canon-graph-panel .cg-fac-card {
+    padding: 10px;
+  }
+  .canon-graph-panel .cg-factions-wrap .cg-fac-focus {
+    width: 100%;
+  }
+  .canon-graph-panel .cg-fac-empty {
+    margin: 12px auto;
+    padding: 20px 14px;
+  }
+  .canon-graph-panel .cn-bar .cn-comm-color-btn {
+    padding: 4px 6px;
+    font-size: 11.5px;
+  }
+  .canon-graph-panel .cn-stage .cn-comm-pill {
+    max-width: calc(100% - 12px);
+    font-size: 11.5px;
   }
 }

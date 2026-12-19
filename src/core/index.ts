@@ -85,7 +85,7 @@ export { isStrongDismissal, type TopicBlockView, type BindingReason } from './ru
 export { storyOnly } from './runtime/ooc';
 export { parseLeapTime, suggestNextDock, MIN_DOCK_GAP_MIN, type DockOption, type DockOptionKind, type NextDockResult } from './runtime/leap';
 export { interpretationsFor, baseKey } from './runtime/replay';
-export { membershipView, natureView, playerVisible, identityLinkVisible, identityLinksView, type MembershipView, type NatureViewData, type IdentityLinkViewRow } from './runtime/views';
+export { membershipView, visibleOrgMemberships, natureView, playerVisible, identityLinkVisible, identityLinksView, type MembershipView, type VisibleOrgMembership, type NatureViewData, type IdentityLinkViewRow } from './runtime/views';
 
 // history packs and the world
 export { validatePackText, lintPack, normalizeName, GENERIC_ALIASES, type LoadedPack, type LintIssue, type PackValidationResult } from './domain/pack';
@@ -111,4 +111,26 @@ export { t, setLang, getLang } from './ui/i18n';
 export * from './runtime/prompt-policy';
 export * from './runtime/world-baseline';
 export * from './runtime/vector-whitelist';
+export {
+  buildCommunityGraph,
+  buildFactionOverview,
+  clearFactionOverviewCache,
+  buildMacroFactionBrief,
+  type CommunityNamingBasis,
+  type BondTendency,
+  type BridgeKind,
+  type LostTie,
+  type CommunityLivingWorldInput,
+  type CommunityOrgStat,
+  type CommunityHub,
+  type CommunityBridge,
+  type CommunityAnchor,
+  type CommunityBrief,
+  type UnclusteredPerson,
+  type FactionOverview,
+  type CommunityGraphInput,
+  type CommunityGraphData,
+  type MacroFactionBriefInput,
+  type MacroFactionBriefResult,
+} from './runtime/community-graph';
 export { scanCampaignIntegrity, migrateCampaign189, type IntegrityIssue, type IntegrityCounts, type IntegrityReport, type MigrationRule, type MigrationChange, type MigrationReport, type MigrationResult } from './runtime/migrate-189';

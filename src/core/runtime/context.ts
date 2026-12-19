@@ -265,12 +265,25 @@ export interface PacketInput {
   acquaintanceAgendas?: readonly AcquaintanceAgendaNote[];
   /** Living World reviewer background: read-only summary of ONLY the visible rumors & scene agendas injected this turn (review only; never secret_truth). */
   livingWorldBackground?: LivingWorldReviewBg | null;
+  /** M21 conditional <=320-char blind-safe macro faction brief (optional section, GM only). */
+  macroFactionBrief?: string;
+  /** M21 read-only review echo of the macro faction brief ACTUALLY included in the GM packet (review only). */
+  macroFactionReviewBrief?: string;
   /** The reviewer's copy: it gets the player's input, due HARD events and canon events now as separate inputs,
    *  so those sections and the GM-only background (canon routes, where others stand) are left out. */
   review?: boolean;
 }
 
-export interface Packet { text: string; facts: string; hash: string; required: number; optional: number; truncatedOptional: boolean }
+export interface Packet {
+  text: string;
+  facts: string;
+  hash: string;
+  required: number;
+  optional: number;
+  truncatedOptional: boolean;
+  /** Trimmed macro faction brief body that actually fit in `optional[]` and was appended to `text` (undefined if omitted or dropped by budgetChars). */
+  includedMacroFactionBrief?: string;
+}
 
 const clip = (s: string) => (s.length > 160 ? s.slice(0, 157) + '…' : s);
 /** Canon events starting within this much story time are announced to the GM ("about to start"). */
@@ -426,10 +439,14 @@ const RELATION_HEAD = 'RELATIONSHIPS (how the people here stand with each other 
 // User: the GM often gets wrong how people address each other. Only the forms that are not simply the name are given,
 // each with how often and when it is used, apart from the rest of the relation so they are not lost in it.
 const ADDRESS_HEAD = 'FORMS OF ADDRESS (how one person here addresses or refers to another where it is not simply by name; use them in what they say, and think, about that person: always — the only form they use for them, never another; usually — their common form; sometimes — only in the situation given. Toward anyone not listed here, people use the name as the story would; a form listed is that person\'s own, not the others\' who know the same one. The player character\'s forms are the Persona\'s and the player\'s own words: with none listed, they too use the name.)';
-/** The relations among the people here (in the scene, the player character included, or named in the text), as
- *  WorldIndex.relationNow has them: pairs both in the scene first (those without the player first: the player has
- *  their own lines too), then in the scene with one named, then two named. */
-export function relationSection(index: WorldIndex, retrieval: Retrieval, origin: PacketInput['origin'], player?: Id, playerText = '', present?: Id[]): string {
+/** People selected for `relationSection()` in exact priority order (`here = [...scene, ...mentioned]`). */
+export function relationSectionPeople(
+  index: WorldIndex,
+  retrieval: Retrieval,
+  player?: Id,
+  playerText = '',
+  present?: Id[],
+): { scene: Id[]; mentioned: Id[]; here: Id[] } {
   const isPerson = (id: Id) => index.entityKind(id) === 'person';
   // who is with the player: the last reply's present when known (live: the scene list of a reply named 24 entities —
   // everyone it mentioned — and filled the list with people elsewhere), else the retrieval's scene
@@ -442,21 +459,66 @@ export function relationSection(index: WorldIndex, retrieval: Retrieval, origin:
   const mentioned = [...named].filter((id) => isPerson(id) && id !== player && !scene.includes(id));
   // live (first turn): 美琴 and 白井 were named in the player's message, not yet "in the scene", and their pair was left
   // out while the player's pairs with each were in. Everyone here counts; the pairs in the scene come first.
-  const here = [...scene, ...mentioned];
+  return { scene, mentioned, here: [...scene, ...mentioned] };
+}
+
+function selectRelationPairs(
+  index: WorldIndex,
+  here: readonly Id[],
+  sceneSet: ReadonlySet<Id>,
+  player?: Id,
+): { tier: number; key: string; rel: NonNullable<ReturnType<WorldIndex['relationNow']>> }[] {
   const seen = new Set<string>();
-  const pairs: { tier: number; rel: NonNullable<ReturnType<WorldIndex['relationNow']>> }[] = [];
-  here.forEach((a, i) => here.slice(i + 1).forEach((b) => {
-    const k = pairKey(a, b);
-    if (seen.has(k)) return;
-    seen.add(k);
-    const rel = index.relationNow(a, b);
-    const inScene = (x: Id) => scene.includes(x);
-    if (rel) pairs.push({ tier: inScene(a) && inScene(b) ? (a === player || b === player ? 1 : 0) : inScene(a) || inScene(b) ? 2 : 3, rel });
-  }));
-  if (!pairs.length) return '';
+  const pairs: { tier: number; key: string; rel: NonNullable<ReturnType<WorldIndex['relationNow']>> }[] = [];
+  for (let i = 0; i < here.length; i++) {
+    const a = here[i];
+    for (let j = i + 1; j < here.length; j++) {
+      const b = here[j];
+      const k = pairKey(a, b);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const rel = index.relationNow(a, b);
+      if (rel) {
+        const aIn = sceneSet.has(a);
+        const bIn = sceneSet.has(b);
+        pairs.push({
+          tier: aIn && bIn ? (a === player || b === player ? 1 : 0) : aIn || bIn ? 2 : 3,
+          key: k,
+          rel,
+        });
+      }
+    }
+  }
   pairs.sort((x, y) => x.tier - y.tier);
+  return pairs.slice(0, RELATION_MAX);
+}
+
+/** Canonical `a|b` pair keys displayed by `relationSection()` (capped at `RELATION_MAX = 12`). */
+export function relationSectionPairKeys(
+  idx: WorldIndex,
+  here: readonly Id[],
+  _tick?: number,
+  opts?: { scene?: readonly Id[]; player?: Id },
+): Set<string> {
+  const people = [...new Set(here.filter((id) => idx.entityKind(id) === 'person'))];
+  const sceneSet = new Set<Id>(opts?.scene ? opts.scene : people);
+  const shown = selectRelationPairs(idx, people, sceneSet, opts?.player);
+  const keys = new Set<string>();
+  for (const { key, rel } of shown) {
+    keys.add(key);
+    keys.add(pairKey(rel.people[0], rel.people[1]));
+  }
+  return keys;
+}
+
+/** The relations among the people here (in the scene, the player character included, or named in the text), as
+ *  WorldIndex.relationNow has them: pairs both in the scene first (those without the player first: the player has
+ *  their own lines too), then in the scene with one named, then two named. */
+export function relationSection(index: WorldIndex, retrieval: Retrieval, origin: PacketInput['origin'], player?: Id, playerText = '', present?: Id[]): string {
+  const { scene, here } = relationSectionPeople(index, retrieval, player, playerText, present);
+  const shown = selectRelationPairs(index, here, new Set(scene), player);
+  if (!shown.length) return '';
   const name = (id: Id) => index.entityName(id);
-  const shown = pairs.slice(0, RELATION_MAX);
   const address = shown.flatMap(({ rel }) => (rel.ended ? [] : rel.views.filter((v) => v.address?.length)
     .map((v) => `- ${name(v.who)} → ${name(rel.people.find((x) => x !== v.who)!)}: ${addressLine(v.address)}`)));
   return RELATION_HEAD + '\n' + shown.map(({ rel }) => {
@@ -720,12 +782,21 @@ export function sandboxHints(inp:Pick<PacketInput,'pack'|'index'|'present'|'play
 
 export const WORLD_RUMORS_MAX = 2;
 export const ACQUAINTANCE_AGENDAS_MAX = 3;
+export const MACRO_FACTION_BRIEF_MAX = 320;
 
 const cleanInline = (s: string) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
 const WORLD_RUMORS_HEAD = 'WORLD RUMORS — OPTIONAL ATMOSPHERE (optional atmosphere only: at most 0–1 organic passing mention if the scene naturally fits; NEVER output formatted news boxes, newspaper banners or bulletin panels that clash with card UI; NEVER force the player into quests; skip silently in tense, urgent or private scenes; for [FOLLOWED] items, let clues surface naturally if the player asks or investigates):';
 const ACQUAINTANCE_AGENDAS_HEAD = 'ACQUAINTANCE OFFSCREEN CONTINUITY (recent offscreen continuity for acquaintances present, entering or mentioned in this turn; reflect private direction naturally through dialogue/behavior only — NEVER narrate as omniscient exposition):';
 const LIVING_WORLD_REVIEW_HEAD = 'BACKGROUND ALREADY INJECTED INTO THIS TURN (DO NOT FLAG AS UNSUPPORTED — read-only summary of visible world rumors and scene-NPC offscreen continuity already provided to the GM; organic mentions of these items are grounded, not unsupported):';
+const MACRO_FACTION_HEAD = '## FACTION OVERVIEW (READ-ONLY MACRO CONTEXT)';
+const MACRO_FACTION_REVIEW_HEAD = '## FACTION OVERVIEW GIVEN TO GM (READ-ONLY BACKGROUND — DO NOT FLAG AS UNSUPPORTED)';
+
+function clampMacroBrief(raw: string): string {
+  const s = raw.trim();
+  if (s.length <= MACRO_FACTION_BRIEF_MAX) return s;
+  return `${s.slice(0, MACRO_FACTION_BRIEF_MAX - 1).trimEnd()}…`;
+}
 
 function worldRumorsSection(rumors: readonly WorldRumorNote[] | undefined): string {
   if (!rumors?.length) return '';
@@ -878,11 +949,18 @@ export function buildPacket(inp: PacketInput, compact = false): Packet {
   // Optional
   if (inp.focus?.length) optional.push('PLAYER WANTS TO EXPERIENCE (关注; for these events only this overrides "do not steer"): give the player character natural in-world chances to be present or involved when each one starts — an invitation, a rumor or news that reaches them, an errand or a chance meeting that brings them there, characters who would plausibly involve them. Lead up to it plausibly; do not force its course or result, do not act or decide for the player, and accept a decline:\n' + inp.focus.join('\n'));
   if (inp.opportunities.length) optional.push('PARTICIPATION OPPORTUNITIES (offer in-world only if plausible; never force; a decline is respected):\n' + inp.opportunities.map((s) => '- ' + s).join('\n'));
+  let macroFactionSection: string | undefined;
+  let macroFactionBody: string | undefined;
   if (!inp.review && !inp.privateScene) {
     const rumorsBlock = worldRumorsSection(inp.worldRumors);
     if (rumorsBlock) optional.push(rumorsBlock);
     const agendasBlock = acquaintanceAgendasSection(inp.acquaintanceAgendas);
     if (agendasBlock) optional.push(agendasBlock);
+    if (!inp.leap && inp.macroFactionBrief?.trim()) {
+      macroFactionBody = clampMacroBrief(inp.macroFactionBrief);
+      macroFactionSection = `${MACRO_FACTION_HEAD}\n${macroFactionBody}`;
+      optional.push(macroFactionSection);
+    }
   }
   const canonRef = dueSoon.slice(0, 3).map((h) => `- ${h.event.title}: original route — ${h.event.summary}`);
   if (canonRef.length) optional.push('CANON REFERENCE (original routes; reference only, NOT facts):\n' + canonRef.join('\n'));
@@ -926,14 +1004,20 @@ export function buildPacket(inp: PacketInput, compact = false): Packet {
     const lwBg = livingWorldReviewSection(inp.livingWorldBackground);
     if (lwBg) required.push(lwBg);
   }
+  if (inp.review && inp.macroFactionReviewBrief?.trim()) {
+    required.push(`${MACRO_FACTION_REVIEW_HEAD}\n${clampMacroBrief(inp.macroFactionReviewBrief)}`);
+  }
   optional.unshift(...sandboxHints(inp));
   if (inp.review) optional.length = 0;
   const reqText = required.join('\n\n');
   let text = reqText;
   let truncated = false;
+  let includedMacroFactionBrief: string | undefined;
   for (const o of optional) {
-    if (text.length + (projected?.saved??0) + o.length + 2 <= inp.budgetChars) text += '\n\n' + o;
-    else truncated = true;
+    if (text.length + (projected?.saved??0) + o.length + 2 <= inp.budgetChars) {
+      text += '\n\n' + o;
+      if (macroFactionSection && o === macroFactionSection) includedMacroFactionBrief = macroFactionBody;
+    } else truncated = true;
   }
   if (reqText.length > inp.budgetChars) {
     if (!compact) return buildPacket(inp, true);
@@ -944,5 +1028,13 @@ export function buildPacket(inp: PacketInput, compact = false): Packet {
   const optionalSize=text.length-reqText.length;
   if(projected)inp.historyPlan!.report({review:!!inp.review,before:text.length+projected.saved,after:text.length,
     folded:projected.folded,total:hist.length,linked:projected.linked,dedup:projected.dedup});
-  return { text, facts, hash: sha256(text), required: text.length-optionalSize, optional: optionalSize, truncatedOptional: truncated };
+  return {
+    text,
+    facts,
+    hash: sha256(text),
+    required: text.length-optionalSize,
+    optional: optionalSize,
+    truncatedOptional: truncated,
+    ...(includedMacroFactionBrief ? { includedMacroFactionBrief } : {}),
+  };
 }

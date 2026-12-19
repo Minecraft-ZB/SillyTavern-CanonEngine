@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.102.0 — 2026-12-19
+
+- **离线 0 费用 GraphRAG 势力社区聚簇 & 宏观格局卡（M21 · Offline Zero-Cost Community Clustering & Faction Overview · 全题材通用 · 100% 纯前端更新，`__CANON_ASSET_RULES__` 与 `__CANON_SERVER_RULES__` 均与 `1.96.0`–`1.101.0` 比特级一致，免重打 `--server`、免重启 Luker 容器、零 PG DDL、旧存档 0 迁移、0 额外 LLM 费用）**：
+  - **纯确定性离线签权社区聚簇、敌对硬隔离与 8 重防剧透密封（新建 [community-graph.ts](src/core/runtime/community-graph.ts)，更新 [views.ts](src/core/runtime/views.ts)、[core/index.ts](src/core/index.ts)）**：
+    - 在 [views.ts](src/core/runtime/views.ts) 新增保留规范实体 `Id` 的 `visibleOrgMemberships()`（完整对齐 `gate_*`/`privateCommits`/`playerVisible` 门控并投影至 `playerIdentityId`，彻底避免同名实体碰撞）；
+    - 实现零 `Math.random()`、零 DOM、经 `../hostility` 调用 `grudgesNow` 的两阶段签权 Louvain + Leiden 风格连通性 BFS 精炼（typed array 无内层 `Map` 分配），融合可见关系、组织同圈与共现权重；引入超大组织 `S > 24` 防团炸护栏（仅星形核心加权与已有显式正边增幅，杜绝 $O(S^2)$ 团炸）与死敌/仇恨硬隔离（负向边清零同组织与共现正向权重，绝不把死敌强揉进同一阵营，而是提炼为跨圈 `conflict` 冲突桥）；920 节点 / 2,340 边大图冷算 **14.3–22.2 ms**（`< 50 ms` 目标），配套 12 槽 `O(1)` 复合指纹 LRU 缓存（热命中 **0.018 ms**，不依赖遗漏关系/仇恨的 `stateHash`）；
+    - 物理分轨密封 8 项防剧透与 M15 隔离红线：绝不跨 `identity_links` 合并节点或将未揭露 `same_body`/`linked_mind` 变为盲玩聚簇边/跨圈桥（含与无保密马甲的盲玩产出比特级一致）；`grudgesNow()` 显式传 `visibleLinks` 且仇恨严格挂在 `(g.holder, g.target || player)` 绝不跨未揭露马甲合并；盲玩不吸纳未出场原作角色、不抄原作简介、匿名事件绝不按 `o.actors` 归圈、活世界零参与聚簇且近况锚点仅取已解锁 `publicOpen`/非穿帮 `circleScoped` 文本（严禁读 `secretTruth`/原始 `entityIds`/`orgIds`）；盲玩社区名/桥文案/锚点与宏观简报出口均过 `leaksSecretIdentity` 复查，含玩家社区在无主导组织时自动优先可见非玩家枢纽或中性「你所在圈子」命名。
+  - **6 门控 `<= 320` 字宏观势力简报注入与精准审稿回显同步（更新 [context.ts](src/core/runtime/context.ts)、[engine.ts](src/core/runtime/engine.ts)）**：
+    - `EngineSettings.factionBriefContext` 默认 `true`（零存档迁移），新增 `engine.factionOverview()` 与 `engine.packFactions()` 只读查询；
+    - 仅当开启开关、非私密/非跳过、存在 `>= 2` 盲玩社区且当前场景跨越有桥多社区或触及未在 `RELATIONSHIPS` 明说的活跃冲突桥时，在 `optional[]` 尾部注入 `<= 320` 字宏观简报（与 `RELATIONSHIPS` 共用 `relationSectionPairKeys()` 精确去重并与 `worldRumors` 按 `pulseId` 去重；日常回合 0 噪音、不破坏 `required[]` 缓存前缀、绝不触发 `capacity` 报错）；
+    - `Packet.includedMacroFactionBrief` 仅在实际通过 `budgetChars` 写入正文包时才赋值，`reviewCandidate()`（含离屏与返修重拼路径）仅在正文包实际包含该简报时才向 `review` 回显只读背景，绝不把被截断丢弃的内容误喂给审稿器。
+  - **世界线「势力格局」子视图、网图双向聚焦与双宿主接线（更新 [network.ts](src/core/ui/network.ts)、[graph.ts](src/core/ui/graph.ts)、[i18n.ts](src/core/ui/i18n.ts)、[style.css](style.css)、[ui.ts](src/hosts/sillytavern/ui.ts)、[app.ts](src/hosts/web/app.ts)）**：
+    - 严格维持世界线 7 个顶栏页签（`320×568` 中/英单行零溢出）与 7 参 `GraphPanel` 构造；在「关系」页签接入 `关系网 | 势力格局 | 列表` 三档切换（`factionsView` 仅会话态，不覆写 `table` 偏好；未挂载 `getCommunities` 时 100% 保持既有旧表现）；
+    - 「势力格局」双列/单列卡片展示社区色标、`含你` 徽章、组织与关系倾向胶囊、可点开 `.cg-detail` 并支持「在关系网中定位此人」的核心枢纽、红虚冲突/绿实盟友跨圈桥（超过 4 条折叠）、动态近况锚点、未归圈折叠区、盲玩防搜索探测过滤与空态一键「开启叠加原作基础关系」引导；
+    - 关系网图新增默认关闭的「按社区着色」（保持 M10/M15 布局与 HTML 比特级一致，8 色深浅调色板避开 M15 琥珀金与兰紫）；点击格局卡「在网图中聚焦此社区」自动切回网图、开启着色并在分页时切全量防裁切、居中框选 `viewBox`、悬停离开恢复聚焦、展示防遮挡 `.cn-comm-pill` 胶囊且 `Escape` 优先清聚焦不误关世界线；同步接入酒馆端与 Web 端 `getCommunities` 及设置面板「宏观势力格局简报（0 费用）」一键开关（`#canon-engine-status` 单按钮保持不变）。
+
 ## 1.101.0 — 2026-12-19
 
 - **硅基流动（付费优先）等 OpenAI 兼容向量异步混合召回（M20 · Async Semantic Vector Hybrid Recall · 全题材通用 · 100% 纯前端更新，`__CANON_ASSET_RULES__` 与 `__CANON_SERVER_RULES__` 均与 `1.96.0`–`1.100.0` 比特级一致，免重打 `--server`、免重启 Luker 容器、零 PG DDL，通吃原版 SillyTavern 与 Luker，默认关闭零打扰）**：

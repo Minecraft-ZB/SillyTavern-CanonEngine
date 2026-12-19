@@ -170,6 +170,18 @@ graph.livingWorld = {
   },
 };
 
+let previewPackText = '';
+graph.getCommunities = (spoilers, scope, includeCanonBase) => {
+  try {
+    if (!engine.campaign() && previewPackText) {
+      return engine.packFactions(previewPackText, spoilers);
+    }
+    return engine.factionOverview(scope, spoilers, includeCanonBase);
+  } catch {
+    return null;
+  }
+};
+
 const inspector = createInspector({
   engine: () => engine,
   settings: () => ({ inspectorOpen: settings.inspectorOpen, quietDayJobs: engine.settings.quietDayJobs, dangers: engine.settings.dangers, dangerLevel: engine.settings.dangerLevel }),
@@ -205,11 +217,13 @@ async function renderTitle() {
       </div>
     </section>`;
   let packText = '';
+  previewPackText = '';
   const packSel = $<HTMLSelectElement>('#pack'), startSel = $<HTMLSelectElement>('#start'), info = $('#packinfo'), go = $<HTMLButtonElement>('#go');
   const usePack = (text: string) => {
     packText = text;
     const p = engine.previewPack(text);
-    if (!p.ok || !p.summary) { info.textContent = p.errors.slice(0, 3).map((e) => `${e.path} ${e.message}`).join('; '); go.disabled = true; return; }
+    if (!p.ok || !p.summary) { previewPackText = ''; info.textContent = p.errors.slice(0, 3).map((e) => `${e.path} ${e.message}`).join('; '); go.disabled = true; return; }
+    previewPackText = text;
     const S = p.summary, origin = parseOriginLabel(S.originLabel);
     info.textContent = `${S.title} · ${S.events} · ${S.hardCount} HARD`;
     startSel.innerHTML = S.arcs.map((a) => `<option value="${a.lo - 1}">${esc(formatTick(a.lo, origin).replace(/\s*\(D-?\d+\)$/, ''))} — ${esc(a.title)}</option>`).join('');
@@ -218,6 +232,7 @@ async function renderTitle() {
     startSel.disabled = false; go.disabled = false;
   };
   packSel.addEventListener('change', async () => {
+    previewPackText = '';
     go.disabled = true; startSel.disabled = true; info.textContent = '';
     if (packSel.value === 'file') { $<HTMLInputElement>('#packfile').click(); return; }
     if (!packSel.value) return;
@@ -268,6 +283,7 @@ async function renderTitle() {
 
 /** Back to no game: what the engine was doing for the game ends first, then the game is let go for other tabs. */
 async function leaveGame() {
+  previewPackText = '';
   host.game = null;
   engine.sourceChanged('chat_changed');
   try { await engine.onChatLoaded(); } catch { /* nothing is open */ }
@@ -276,6 +292,7 @@ async function leaveGame() {
 
 // ------------------------------------------------------------------------------------------------ the game
 async function openGame(id: string) {
+  previewPackText = '';
   if (!(await lock.acquire(id))) {
     lock.setCampaign(null);
     toast('warning', L('openElsewhere'));
