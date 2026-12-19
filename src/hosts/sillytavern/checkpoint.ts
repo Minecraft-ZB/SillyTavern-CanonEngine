@@ -52,8 +52,17 @@ export function rootOf(c:CampaignData,expected=family){
 let accountSpace='';
 let serverVerify=false;
 let serverRules='';
+export type MemoryDbMode = '' | 'unix' | 'tcp' | 'tcp+ssl';
+let serverDbMode: MemoryDbMode = '';
 let boundHost:StHost|undefined;
 export function memoryServerRules(){return serverRules;}
+export function memoryDbMode(): MemoryDbMode { return serverDbMode; }
+export function formatDbModeLabel(mode: MemoryDbMode): string {
+  if (mode === 'unix') return 'Socket';
+  if (mode === 'tcp') return '本机 TCP';
+  if (mode === 'tcp+ssl') return 'TCP+SSL';
+  return '';
+}
 export function serverRulesMismatch():boolean{
   const local=typeof __CANON_SERVER_RULES__==='string'?__CANON_SERVER_RULES__:'';
   const remote=memoryServerRules();
@@ -80,6 +89,7 @@ export async function discoverMemory(){
   accountSpace='';
   serverVerify=false;
   serverRules='';
+  serverDbMode='';
   if(boundHost)boundHost.verifyToken=undefined;
   if(!probeMemory)return;
   try{
@@ -90,6 +100,7 @@ export async function discoverMemory(){
       if(boundHost)attachVerify(boundHost);
     }
     if(typeof result?.serverRules==='string')serverRules=result.serverRules;
+    if(result?.dbMode==='unix'||result?.dbMode==='tcp'||result?.dbMode==='tcp+ssl')serverDbMode=result.dbMode;
     if(serverRulesMismatch())console.warn('[CanonEngine] 后端规则版本与前端不一致，请更新服务端。');
   }catch{/* An older or absent service keeps its original behaviour. */}
 }
@@ -237,6 +248,12 @@ function readVectorSettings() {
 }
 let activePlan: {operation:string; plan:NonNullable<ReturnType<NonNullable<StHost['historyPlan']>>>}|undefined;
 let dbStatus='等待核对本局索引';
+function renderDbStatus(): string {
+  const modeLabel = formatDbModeLabel(serverDbMode);
+  return modeLabel && dbStatus.startsWith('PostgreSQL 已核对')
+    ? `${dbStatus} · ${modeLabel}`
+    : dbStatus;
+}
 let syncTimer:ReturnType<typeof setTimeout>|undefined;
 let syncedRevision:number|undefined;
 let unsynced:{source:CampaignData;revision:number;reason:string}|undefined;
@@ -252,7 +269,7 @@ export function monitorCenter(host:StHost){
   if(!scope)return undefined;
   restoreRecall(scope,host);
   if(centerScope!==scope){center?.disconnect();center=undefined;centerScope=scope;}
-  return center??=new MonitorCenter(scope,()=>dbStatus);
+  return center??=new MonitorCenter(scope,()=>renderDbStatus());
 }
 export function sourceMoved(){
   unsynced=undefined;
@@ -974,7 +991,7 @@ export function showRecall(host:StHost,engine:CanonEngine) {
     };
     const run=latest;
     const status=box.querySelector<HTMLElement>('.ce-recall-state')!;
-    status.textContent=dbStatus;
+    status.textContent=renderDbStatus();
     status.dataset.aligned=syncedRevision===host.getCampaign()?.revision?'yes':'no';
     const vecStatus=box.querySelector<HTMLElement>('[data-rc-vector-status]');
     if(vecStatus){

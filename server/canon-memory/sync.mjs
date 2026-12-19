@@ -1,4 +1,12 @@
 import {createHash,randomUUID} from 'node:crypto';
+import {ensureSchema} from './db-config.mjs';
+
+export function ownerOf(req){
+  const h=req?.user?.profile?.handle;
+  if(typeof h==='string'&&h.trim())return h.trim();
+  const u=req?.user?.handle;
+  return typeof u==='string'&&u.trim()?u.trim():'';
+}
 
 // Author-only data, deliberately separate from both the searchable game index
 // and the confirmed world library. No client can choose the account.
@@ -287,13 +295,13 @@ export async function syncOperation(db,owner,body,inside){
 // Wait for the shared DDL to commit before acquiring a second pool client.
 const initialized=new WeakMap();
 export function ensureSync(db){
-  if(!initialized.has(db))initialized.set(db,db.query(syncDDL).catch(e=>{initialized.delete(db);throw e;}));
+  if(!initialized.has(db))initialized.set(db,(async()=>{await ensureSchema(db);await db.query(syncDDL);})().catch(e=>{initialized.delete(db);throw e;}));
   return initialized.get(db);
 }
 export function registerSync(router,db,config,jobs=false){
   router.post('/sync',async(req,res)=>{
     res.set('Cache-Control','no-store');
-    const owner=req.user?.profile?.handle;
+    const owner=ownerOf(req);
     if(!owner||owner!==config.owner||!req.user?.directories?.chats)return res.sendStatus(403);
     try{
       await ensureSync(db);

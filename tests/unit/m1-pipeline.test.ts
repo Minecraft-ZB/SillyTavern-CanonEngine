@@ -39,6 +39,7 @@ function makeFakeDb() {
 
   const query = async (sql: string, params: any[] = []) => {
     const q = sql.replace(/\s+/g, ' ').trim();
+    if (q.includes('FROM pg_namespace') || q.startsWith('CREATE SCHEMA')) return { rows: [{ '?column?': 1 }], rowCount: 1 };
     if (q === 'BEGIN' || q === 'COMMIT' || q === 'ROLLBACK' || q.startsWith('CREATE TABLE')) return { rows: [], rowCount: 0 };
     if (q.includes("to_regclass('ce.atlas_job')")) {
       return { rows: [{ tbl: 'ce.atlas_job' }], rowCount: 1 };

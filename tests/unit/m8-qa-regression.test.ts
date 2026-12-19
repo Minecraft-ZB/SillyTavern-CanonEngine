@@ -507,6 +507,7 @@ describe('M8 QA cross-boundary regression tests (Round 1 + Round 2)', () => {
     const atlasDb = {
       async query(sql: string, params: any[] = []) {
         const q = sql.replace(/\s+/g, ' ').trim();
+        if (q.includes('FROM pg_namespace') || q.startsWith('CREATE SCHEMA')) return { rows: [{ '?column?': 1 }], rowCount: 1 };
         if (q.startsWith('CREATE TABLE')) return { rows: [], rowCount: 0 };
         if (q.startsWith('SELECT body, digest FROM ce.world_atlas')) {
           const [owner, card] = params;

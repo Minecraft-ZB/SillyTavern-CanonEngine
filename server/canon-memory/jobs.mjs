@@ -1,5 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {ensureSync,syncOperation} from './sync.mjs';
+import {ensureSchema} from './db-config.mjs';
+import {ensureSync,syncOperation,ownerOf} from './sync.mjs';
 import {need,hex,normalizePlan,unitsOf,validateRemaining,remaining} from './job-plan.mjs';
 import {modelRequest,modelReply} from './job-models.mjs';
 import {accountPools,coalesce} from './job-queue.mjs';
@@ -209,7 +210,7 @@ export function registerJobs(router,db,config,models){
     }catch{/* Ignore transient DB unavailability or shutdown during startup recovery. */ return false;}
   }
   const ensure=async()=>{
-    await (ddlReady??=ensureSync(db).then(()=>db.query(ddl)).catch(e=>{ddlReady=undefined;throw e;}));
+    await (ddlReady??=(async()=>{await ensureSchema(db);await ensureSync(db);await db.query(ddl);})().catch(e=>{ddlReady=undefined;throw e;}));
     if(!recovered&&!closing){
       const p=(sweeping??=sweep().finally(()=>{sweeping=undefined;}));
       if(await p)recovered=true;
@@ -355,11 +356,11 @@ export function registerJobs(router,db,config,models){
   }
   router.post('/jobs',async(req,res)=>{
     res.set('Cache-Control','no-store');
-    const user=req.user;
-    if(!user?.profile?.handle||user.profile.handle!==config.owner||!user.directories?.chats)return res.sendStatus(403);
+    const user=req.user,owner=ownerOf(req);
+    if(!owner||owner!==config.owner||!user?.directories?.chats)return res.sendStatus(403);
     try{
       // Do not retain the Express request, session, socket or browser credentials.
-      res.json(await command({profile:{handle:config.owner},directories:user.directories},req.body||{}));
+      res.json(await command({profile:{handle:owner},directories:user.directories},req.body||{}));
     }catch(e){res.status(e.publicCode?e.status:503).json({error:e.publicCode||'offline',...(e.publicMessage?{message:e.publicMessage}:{})});}
   });
   return async()=>{

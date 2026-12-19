@@ -1,13 +1,35 @@
 import {registerJobs} from './jobs.mjs';
 import {lukerModels} from './job-models.mjs';
-import {registerSync} from './sync.mjs';
+import {registerSync,ownerOf} from './sync.mjs';
+import {resolveDbConfig,ensureSchema,redactDbError} from './db-config.mjs';
 import { createHash } from 'node:crypto';
 import { open, readFile, realpath } from 'node:fs/promises';
-import { resolve, sep, basename } from 'node:path';
+import { resolve, posix, win32, basename } from 'node:path';
 import pg from 'pg';
 import { searchRows } from '../../src/v2/search-index.ts';
 import { assetRows } from '../../src/core/runtime/assets.ts';
 import { validatePackText } from '../../src/core/domain/pack.ts';
+
+export { ownerOf };
+export function normalizeForCompare(p,platform=process.platform){
+  if(typeof p!=='string'||!p||p.includes('\0'))return '';
+  const mod=platform==='win32'?win32:posix;
+  const resolved=mod.resolve(p);
+  return platform==='win32'?resolved.toLowerCase():resolved;
+}
+export function isWithinRoot(root,candidate,platform=process.platform){
+  const r=normalizeForCompare(root,platform);
+  const c=normalizeForCompare(candidate,platform);
+  if(!r||!c||c===r)return false;
+  const s=platform==='win32'?'\\':'/';
+  const prefix=r.endsWith(s)?r:r+s;
+  return c.startsWith(prefix);
+}
+export function sameCanonicalPath(a,b,platform=process.platform){
+  const na=normalizeForCompare(a,platform);
+  const nb=normalizeForCompare(b,platform);
+  return Boolean(na&&nb&&na===nb);
+}
 
 export const info={id:'canon-memory',name:'Canon local memory',description:'Private PostgreSQL store (7 tables in ce schema, including non-rebuildable world_atlas and sync_part paid caches; do not drop)'};
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -77,7 +99,9 @@ export async function search(pool, config, directory, terms,request=config,readI
   const t=target(config,request),scope=t.scope;
   const root=await realpath(directory);
   const file=resolve(root,t.character,t.file);
-  if(!file.startsWith(root+sep)||await realpath(file)!==file)throw Error('scope');
+  if(!isWithinRoot(root,file))throw Error('scope');
+  const real=await realpath(file);
+  if(!isWithinRoot(root,real)||!sameCanonicalPath(real,file))throw Error('scope');
   const client=await pool.connect();
   try {
     await client.query('BEGIN');
@@ -116,10 +140,14 @@ export async function search(pool, config, directory, terms,request=config,readI
     throw e;
   } finally {client.release();}
 }
-export function makePool(){
-  const db=new pg.Pool({host:'/run/canon-memory',user:'ce_index',port:5432,database:'canon_memory',max:6,
-    connectionTimeoutMillis:3000,statement_timeout:15000, idle_in_transaction_session_timeout:5000});
-  db.on('error',()=>console.warn('[canon-memory] connection unavailable'));
+export function makePool(scopeConfig={},env=process.env){
+  let resolved;
+  try{resolved=resolveDbConfig(scopeConfig,env);}
+  catch(e){throw Error('[canon-memory] invalid database configuration: '+redactDbError(e));}
+  for(const w of resolved.warnings||[])console.warn('[canon-memory]',w);
+  const db=new pg.Pool(resolved.poolConfig);
+  db._canonDbMode=resolved.mode;
+  db.on('error',()=>console.warn('[canon-memory] connection unavailable ('+resolved.mode+')'));
   return db;
 }
 // This library is user-authored data, not a rebuildable conversation index.
@@ -151,7 +179,7 @@ export function registerAtlas(router,db,config){
   let ready;
   router.post('/atlas',async(req,res)=>{
     res.set('Cache-Control','no-store');
-    const owner=req.user?.profile?.handle;
+    const owner=ownerOf(req);
     if(!owner||owner!==config.owner||!req.user?.directories?.chats)return res.sendStatus(403);
     const {action,card,text,force}=req.body||{};
     if(typeof card!=='string'||!/^[a-f0-9]{64}$/.test(card)||!['save','read'].includes(action)||
@@ -167,7 +195,7 @@ export function registerAtlas(router,db,config){
       }catch{return res.sendStatus(422);}
     }
     try{
-      ready??=db.query(atlasDDL).catch(e=>{ready=undefined;throw e;});
+      ready??=(async()=>{await ensureSchema(db);await db.query(atlasDDL);})().catch(e=>{ready=undefined;throw e;});
       await ready;
       if(action==='read'){
         const {rows}=await db.query(`SELECT body, digest FROM ce.world_atlas WHERE owner=$1 AND card=$2
@@ -209,7 +237,7 @@ export function registerAtlas(router,db,config){
 export function registerVerify(router,config){
   router.post('/verify',async(req,res)=>{
     res.set('Cache-Control','no-store');
-    const owner=req.user?.profile?.handle;
+    const owner=ownerOf(req);
     if(!owner||owner!==config.owner||!req.user?.directories?.chats||!req.body)return res.sendStatus(403);
     const {character,file}=req.body;
     if(typeof character!=='string'||typeof file!=='string')return res.sendStatus(400);
@@ -221,13 +249,13 @@ export function registerVerify(router,config){
     try{
       const root=await realpath(req.user.directories.chats);
       const filePath=resolve(root,chat.character,chat.file);
-      if(!filePath.startsWith(root+sep))return res.sendStatus(403);
+      if(!isWithinRoot(root,filePath))return res.sendStatus(403);
       let real;
       try{real=await realpath(filePath);}catch(e){
         if(e?.code==='ENOENT'||e?.code==='ENOTDIR')return res.json({ok:false,detail:'chat not found on the server'});
         throw e;
       }
-      if(!real.startsWith(root+sep)||real!==filePath)return res.sendStatus(403);
+      if(!isWithinRoot(root,real)||!sameCanonicalPath(real,filePath))return res.sendStatus(403);
       let header;
       try{
         const first=await readFirstLine(filePath);
@@ -247,21 +275,24 @@ export function registerVerify(router,config){
 }
 export async function init(router) {
   const config=JSON.parse(await readFile(new URL('./scope.json',import.meta.url),'utf8'));
-  pool=makePool();
   if(typeof config.owner!=='string'||!config.owner.trim())throw Error('Missing account');
+  pool=makePool(config);
+  const dbMode=pool._canonDbMode||'unix';
   router.post('/capabilities',(req,res)=>{
     res.set('Cache-Control','no-store');
-    if(!req.user?.directories?.chats||req.user.profile?.handle!==config.owner)return res.sendStatus(403);
-    return res.json({version:2,namespace:config.universal===true?hash(['owner',config.owner]):null,verify:true,serverRules});
+    const owner=ownerOf(req);
+    if(!req.user?.directories?.chats||!owner||owner!==config.owner)return res.sendStatus(403);
+    return res.json({version:2,namespace:config.universal===true?hash(['owner',config.owner]):null,verify:true,serverRules,dbMode});
   });
   registerVerify(router,config);
   registerAtlas(router,pool,config);
   stopJobs=registerJobs(router,pool,config,lukerModels);
   registerSync(router,pool,config,true);
-  let initialized=false;
+  let searchReady;
   router.post('/search',async(req,res)=>{
     res.set('Cache-Control','no-store');
-    if(!req.user?.directories?.chats || req.user?.profile?.handle!==config.owner || !req.body)
+    const owner=ownerOf(req);
+    if(!req.user?.directories?.chats || !owner || owner!==config.owner || !req.body)
       return res.sendStatus(403);
     let chat;
     try{chat=target(config,req.body);}catch{return res.sendStatus(403);}
@@ -271,7 +302,8 @@ export async function init(router) {
     try{verifyRead(readIds);}catch{return res.sendStatus(400);}
     if(!Array.isArray(terms)||terms.length>160||terms.some(t=>typeof t!=='string'||t.length>6))return res.sendStatus(400);
     try{
-      if(!initialized){await pool.query(ddl);initialized=true;}
+      searchReady??=(async()=>{await ensureSchema(pool);await pool.query(ddl);})().catch(e=>{searchReady=undefined;throw e;});
+      await searchReady;
       const result=await search(pool,config,req.user.directories.chats,terms,chat,readIds);
       return res.json(result);
     }catch(e){

@@ -26,6 +26,7 @@ const rules = {
     'src/hosts/sillytavern/atlas-channel.ts',
     'src/core/runtime/story-class.ts',
     'server/canon-memory/index.mjs',
+    'server/canon-memory/db-config.mjs',
     'server/canon-memory/sync.mjs',
     'server/canon-memory/jobs.mjs',
     'server/canon-memory/job-models.mjs',

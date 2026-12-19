@@ -1,0 +1,9 @@
+{
+  "name": "worldloom-canon-memory",
+  "private": true,
+  "type": "module",
+  "main": "index.mjs",
+  "dependencies": {
+    "pg": "^8.13.1"
+  }
+}

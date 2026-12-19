@@ -761,9 +761,9 @@ describe('M15 Stream B: atlasDraft packing, priority, existence gate, gate isola
 });
 
 // ============================================================================
-// 4. Server Validation (`sync.mjs`, `index.mjs`) & 19-file `__CANON_SERVER_RULES__` (`scripts/build.mjs`)
+// 4. Server Validation (`sync.mjs`, `index.mjs`) & 20-file `__CANON_SERVER_RULES__` (`scripts/build.mjs`)
 // ============================================================================
-describe('M15 Stream B: server sync.mjs validation, index.mjs atlasStats/downgrade & build.mjs 19-file hash', () => {
+describe('M15 Stream B: server sync.mjs validation, index.mjs atlasStats/downgrade & build.mjs 20-file hash', () => {
   const cardSpace = 'c'.repeat(64);
   const baseFocus = { focus: { enabled: false, pins: [], ranges: [], linked: true, important: true, uncertain: false } };
 
@@ -854,15 +854,16 @@ describe('M15 Stream B: server sync.mjs validation, index.mjs atlasStats/downgra
     expect(isAtlasDowngrade({ entities: 2, events: 1, relations: 1, hints: 0, total: 4 }, withLinks, true)).toBe(false);
   });
 
-  it('scripts/build.mjs hashes exactly 19 source-of-truth files in __CANON_SERVER_RULES__ and excludes generated validators.js', () => {
+  it('scripts/build.mjs hashes exactly 20 source-of-truth files in __CANON_SERVER_RULES__ and excludes generated validators.js', () => {
     const buildSrc = readFileSync(join(ROOT, 'scripts/build.mjs'), 'utf8');
     const m = buildSrc.match(/__CANON_SERVER_RULES__:\s*JSON\.stringify\(hashFiles\(([\s\S]*?)\)\)/);
     expect(m).toBeTruthy();
     const files = [...m![1].matchAll(/'([^']+)'/g)].map((x) => x[1]);
-    expect(files).toHaveLength(19);
+    expect(files).toHaveLength(20);
     expect(files).toContain('schemas/canon-pack.schema.json');
     expect(files).toContain('src/core/domain/pack.ts');
     expect(files).toContain('src/core/domain/identity-links.ts');
+    expect(files).toContain('server/canon-memory/db-config.mjs');
     expect(files.some((f) => f.includes('validators.js'))).toBe(false);
   });
 });

@@ -36,6 +36,7 @@ function makeFakeSyncDb() {
     const q = sql.replace(/\s+/g, ' ').trim();
     if (q === 'BEGIN') { inTransaction = true; return { rows: [], rowCount: 0 }; }
     if (q === 'COMMIT' || q === 'ROLLBACK') { inTransaction = false; return { rows: [], rowCount: 0 }; }
+    if (q.includes('FROM pg_namespace') || q.startsWith('CREATE SCHEMA')) return { rows: [{ '?column?': 1 }], rowCount: 1 };
     if (q.startsWith('CREATE TABLE')) return { rows: [], rowCount: 0 };
     if (q.startsWith('INSERT INTO ce.sync_head')) {
       const [owner, space] = params;
@@ -377,6 +378,7 @@ describe('M0 infra fixes', () => {
             namespace: hash(['owner', 'alice']),
             verify: true,
             serverRules: expectedRules,
+            dbMode: 'unix',
           });
         } finally {
           await exit();

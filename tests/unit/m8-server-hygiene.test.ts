@@ -81,6 +81,7 @@ function makeFakeServerDb(opts: { hasAtlasJobTable?: boolean } = {}) {
       }
       return { rows: [], rowCount: 0 };
     }
+    if (q.includes('FROM pg_namespace') || q.startsWith('CREATE SCHEMA')) return { rows: [{ '?column?': 1 }], rowCount: 1 };
     if (q.startsWith('CREATE TABLE')) return { rows: [], rowCount: 0 };
 
     // sweep(): stale running/pausing/cancelling jobs by expired lease or different bootId

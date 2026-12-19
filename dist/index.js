@@ -39446,7 +39446,7 @@ function projectPlayerIdentity(index, c) {
 
 // src/core/runtime/types.ts
 var STORAGE_VERSION = 1;
-var ENGINE_RELEASE = "1.103.0";
+var ENGINE_RELEASE = "1.104.0";
 
 // src/core/runtime/lore.ts
 var norm = (s) => s.normalize("NFKC").trim().toLowerCase();
@@ -84330,12 +84330,19 @@ function rootOf(c, expected = family) {
 var accountSpace = "";
 var serverVerify = false;
 var serverRules = "";
+var serverDbMode = "";
 var boundHost;
 function memoryServerRules() {
   return serverRules;
 }
+function formatDbModeLabel(mode) {
+  if (mode === "unix") return "Socket";
+  if (mode === "tcp") return "\u672C\u673A TCP";
+  if (mode === "tcp+ssl") return "TCP+SSL";
+  return "";
+}
 function serverRulesMismatch() {
-  const local = true ? "a40fadccbd77833e9200b7680fd26a9daf60ac7f09b5f8ed37675c9df867d907" : "";
+  const local = true ? "eda9702a800e1a056ad56ed32cdc45b327de93f5dbf5c86d08c7c577e156c003" : "";
   const remote2 = memoryServerRules();
   return Boolean(local && remote2 && local !== remote2);
 }
@@ -84366,6 +84373,7 @@ async function discoverMemory() {
   accountSpace = "";
   serverVerify = false;
   serverRules = "";
+  serverDbMode = "";
   if (boundHost) boundHost.verifyToken = void 0;
   if (!probeMemory) return;
   try {
@@ -84376,6 +84384,7 @@ async function discoverMemory() {
       if (boundHost) attachVerify(boundHost);
     }
     if (typeof result?.serverRules === "string") serverRules = result.serverRules;
+    if (result?.dbMode === "unix" || result?.dbMode === "tcp" || result?.dbMode === "tcp+ssl") serverDbMode = result.dbMode;
     if (serverRulesMismatch()) console.warn("[CanonEngine] \u540E\u7AEF\u89C4\u5219\u7248\u672C\u4E0E\u524D\u7AEF\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u66F4\u65B0\u670D\u52A1\u7AEF\u3002");
   } catch {
   }
@@ -84511,6 +84520,10 @@ function readVectorSettings() {
 }
 var activePlan;
 var dbStatus = "\u7B49\u5F85\u6838\u5BF9\u672C\u5C40\u7D22\u5F15";
+function renderDbStatus() {
+  const modeLabel = formatDbModeLabel(serverDbMode);
+  return modeLabel && dbStatus.startsWith("PostgreSQL \u5DF2\u6838\u5BF9") ? `${dbStatus} \xB7 ${modeLabel}` : dbStatus;
+}
 var syncTimer;
 var syncedRevision;
 var unsynced;
@@ -84530,7 +84543,7 @@ function monitorCenter(host2) {
     center = void 0;
     centerScope = scope2;
   }
-  return center ??= new MonitorCenter(scope2, () => dbStatus);
+  return center ??= new MonitorCenter(scope2, () => renderDbStatus());
 }
 function sourceMoved() {
   unsynced = void 0;
@@ -85279,7 +85292,7 @@ function showRecall(host2, engine2) {
     };
     const run2 = latest;
     const status2 = box.querySelector(".ce-recall-state");
-    status2.textContent = dbStatus;
+    status2.textContent = renderDbStatus();
     status2.dataset.aligned = syncedRevision === host2.getCampaign()?.revision ? "yes" : "no";
     const vecStatus = box.querySelector("[data-rc-vector-status]");
     if (vecStatus) {

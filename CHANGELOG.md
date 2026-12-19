@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.104.0 — 2026-12-19
+
+- **跨平台 PostgreSQL 后端升级（M23 · 摆脱 Docker Unix Socket 限制，支持 Windows/Linux 原生 PG 与自备云 PG，100% 向下兼容 Docker Luker）+ GitHub 门面文档全面焕新（前后端联合更新：`__CANON_ASSET_RULES__` 保持比特级不变，`__CANON_SERVER_RULES__` 纳入 `db-config.mjs` 升级至 20 文件新哈希 `eda9702a800e1a05...`；启用 `canon-memory` 服务端插件的用户需同步执行 `node scripts/build.mjs --server <仓库外绝对目录>` 并重启酒馆，无需删库或开新档）**：
+  - **多模式安全连接解析与幂等 `ce` Schema 自动初始化（新建 [db-config.mjs](server/canon-memory/db-config.mjs)、[package.json](server/canon-memory/package.json)、[init-native.sql](server/canon-memory/init-native.sql)，更新 [index.mjs](server/canon-memory/index.mjs)、[sync.mjs](server/canon-memory/sync.mjs)、[jobs.mjs](server/canon-memory/jobs.mjs)）**：
+    - 严格按优先级解析连接：① 专用环境变量 `CANON_MEMORY_DATABASE_URL` 或 `CANON_MEMORY_PG_HOST`/`PORT`/`USER`/`PASSWORD`/`DATABASE`/`SSL`/`SSL_REJECT_UNAUTHORIZED`（绝不劫持宿主机通用 `DATABASE_URL` / `PG*`）；② `scope.json` 可选非敏感 `db` 配置（检测到明文凭据温和警告且绝不回显）；③ 零配置 100% 回退原 Docker Unix Socket（`/run/canon-memory`），保障现有 Docker Luker 平滑零改动升级；
+    - 完整解析云 PG `sslmode`（`disable`/`require`/`verify-ca`/`verify-full`/`no-verify`）与 `CANON_MEMORY_PG_SSL_REJECT_UNAUTHORIZED`，适配 Neon / Supabase / 自建 TCP PG；`redactDbError()` 统一剥离连接串、密码、用户名、IP 与主机名，确保日志、报错与接口零凭据泄露；
+    - 实现 WeakMap 竞态安全 `ensureSchema(pool)` 并覆盖 `/search`、`/atlas`、`/sync`、`/jobs` 全部 4 处建表入口：先只读查询 `pg_namespace` 确认 `ce` 是否存在（存在即跳过，保护 Docker `ce_index` 最小权限角色绝不触发 `42501` 权限报错），仅空库时执行 `CREATE SCHEMA IF NOT EXISTS ce` 并安全处理并发冲突码 `23505`/`42P06`。
+  - **Windows 原版 SillyTavern 全链路兼容、只读自检 CLI 与前端轻量 `dbMode` 展示（更新 [index.mjs](server/canon-memory/index.mjs)、[job-models.mjs](server/canon-memory/job-models.mjs)、[build.mjs](scripts/build.mjs)、[checkpoint.ts](src/hosts/sillytavern/checkpoint.ts)，新建 [check-server-db.mjs](scripts/check-server-db.mjs)）**：
+    - 新增跨平台 `normalizeForCompare` / `isWithinRoot` / `sameCanonicalPath` 解决 Windows 盘符大小写（`G:\` vs `g:\`）、尾斜杠与 NTFS 大小写差异误拒 `403`，同时严防 `..` 越界、前缀兄弟目录、跨盘与逃逸软链；统一 `ownerOf(req)` 兼容原版 ST 单用户 `default-user` 与多用户；
+    - 强化 `job-models.mjs` 在非 Luker 原版 ST 下的优雅降级：`/capabilities`、`/verify`、`/search`、`/atlas`、`/sync` 全通运行，`/jobs` 干净返回 `501 host_unsupported` 不崩插件；
+    - `/capabilities` 零额外查询补充脱敏字段 `dbMode: 'unix' | 'tcp' | 'tcp+ssl'`，前端 [checkpoint.ts](src/hosts/sillytavern/checkpoint.ts) 在 `#ce-recall` PostgreSQL 状态条轻度展示连接模式（严守单复选框 `=== 1`）；
+    - 新增本地 100% 只读自检脚本 [check-server-db.mjs](scripts/check-server-db.mjs)（启动酒馆前一键验证连通性与 `ce` 权限，0 写库、0 打印敏感凭据），[build.mjs](scripts/build.mjs) 将 `server/canon-memory/db-config.mjs` 纳入 20 文件 `__CANON_SERVER_RULES__`。
+  - **GitHub 门面文档全面重修与零隐私合成展示图（更新 [README.md](README.md)，新建 [docs/SERVER_SETUP.md](docs/SERVER_SETUP.md) 与 5 张 `docs/images/*.png`）**：
+    - [README.md](README.md) 瘦身为 167 行大白话门面：顶部清晰声明主力支持 Windows 原版 SillyTavern 与 Luker 端（纯前端即装即用、可选 PG 增强），涵盖 7 大核心能力速览、5 张离线合成零隐私高清实拍（`worldline-comparison.png`、`factions-overview.png`、`network-focus.png`、`living-world-pulses.png`、`recall-and-vector.png`）、3 分钟纯前端上手与 7 张 `ce.*` 防误删红线；
+    - 新建 430 行 [docs/SERVER_SETUP.md](docs/SERVER_SETUP.md)，大白话分步覆盖 Docker Luker、Windows 原生 PG、Linux 原生 PG 与自备云 PG 4 条部署路径、环境变量优先级表与报错排障对照。
+
 ## 1.103.0 — 2026-12-19
 
 - **全协议工具调用解包（OpenAI / 原生 Gemini / 原生 Claude）+ 后台任务自定义前置预设 + PG 记忆协作解除 DeepSeek 硬绑定（M22 · 全题材通用 · 100% 纯前端更新，`__CANON_ASSET_RULES__` 与 `__CANON_SERVER_RULES__` 均与 `1.96.0`–`1.102.0` 比特级一致，0 触碰 `atlas-channel.ts` 与全部 19 个服务端真源文件，免重打 `--server`、免重启 Luker 容器、零 PG DDL、旧存档与旧设置 0 迁移）**：

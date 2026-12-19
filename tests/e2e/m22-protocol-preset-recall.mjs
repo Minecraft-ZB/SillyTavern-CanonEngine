@@ -32,10 +32,12 @@ function parseShotsDir() {
 const SHOTS_DIR = parseShotsDir();
 if (SHOTS_DIR) mkdirSync(SHOTS_DIR, { recursive: true });
 
-// Sanity-verify built dist/index.js includes M22 markers and preserves version 1.102.0
-const distText = readFileSync('dist/index.js', 'utf8');
+// Sanity-verify built dist/index.js includes M22 markers and matches package.json version
+const ROOT = process.cwd();
+const PKG_VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
+const distText = readFileSync(join(ROOT, 'dist/index.js'), 'utf8');
 for (const marker of [
-  '1.102.0',
+  PKG_VERSION,
   'ce-task-preset',
   'canon-preset-row',
   'tp-import-preview',
@@ -1761,7 +1763,7 @@ async function runS4(browser) {
       const missingOpt = page.locator('#ce-recall option[data-missing="true"]');
       assert.equal(await missingOpt.count(), 1);
       assert.equal(await missingOpt.getAttribute('value'), 'profile:gone');
-      assert.equal(await missingOpt.isDisabled(), true);
+      assert.equal(await missingOpt.evaluate((el) => el.disabled && el.matches(':disabled')), true);
       assert.match(await missingOpt.textContent(), /原酒馆连接已删除或不可用/);
 
       const hintEl = page.locator('#ce-recall [data-connection-hint]');
