@@ -1,6 +1,7 @@
 import type { GNode, GraphData, GraphLayout, GraphView, graphContent } from './graph';
+import type { ExpandBand } from './comparison-balance';
 import { bindWorldlineSplit } from './worldline-split';
-import { getLang } from './i18n';
+import { getLang, t } from './i18n';
 
 /** The pack and the ledger may share IDs. Project into two private namespaces
  * for the viewer only. An elapsed deadline is not proof of an occurrence. */
@@ -77,9 +78,14 @@ export interface CompareActions {
   orderMeta?:OrderFlowMeta;
   sparseGuide?:SparseGuideMeta;
   onAction?:(op:'order-flow'|'toggle-guess'|'overview')=>void;
+  expandBand?:ExpandBand|null;
+  focusId?:string|null;
+  onCollapseExpand?:()=>void;
+  onBlankClick?:()=>void;
 }
 
 const escAttr=(s:string)=>typeof CSS!=='undefined'&&typeof CSS.escape==='function'?CSS.escape(s):s.replace(/["\\]/g,'\\$&');
+const escHtml=(s:unknown)=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 
 /** Two vertical viewports: in calendar mode they share one horizontal origin,
  * zoom and ruler; in order-flow mode each track owns its own horizontal axis
@@ -167,6 +173,7 @@ export function mountComparison(canvas:HTMLElement, tracks:GraphLayout[], draw:t
   const rowWidth=(row:typeof rows[number])=>isOrderFlow?row.track.L.width:sharedWidth;
   const rulerRow=isOrderFlow?rows[1]:rows[0];
   const rulerAxis=rulerRow.track.L;
+  const activeBand=!isOrderFlow?(actions.expandBand??null):null;
   const selectedPoint=(id:string)=>tracks[0].pos.get(id) || tracks[1].pos.get(id);
   let pinned:string|undefined,centered=false;
   let hoveredId:string|null=null;
@@ -203,16 +210,49 @@ export function mountComparison(canvas:HTMLElement, tracks:GraphLayout[], draw:t
     return best;
   };
   const clamp=(v:number,max:number)=>Math.max(0,Math.min(v,max));
+  const estRulerTextW=(s:string,px:number)=>[...s].reduce((a,c)=>a+(/[\u0000-\u00ff]/.test(c)?px*0.65:px*1.08),0);
   const drawRuler=()=>{
     // Tick text is generated from numeric calendar values; it never comes from a model.
     const rx=rulerRow.x, rk=rulerRow.k;
     let end=-Infinity;
     const now=rulerAxis.nowX===null ? -Infinity : (rulerAxis.nowX-rx)/rk;
     const labels:string[]=[];
+    let pillMeta:{left:number;right:number;html:string;bandHtml:string}|null=null;
+    if(activeBand){
+      const bx0=(activeBand.x0-rx)/rk;
+      const bx1=(activeBand.x1-rx)/rk;
+      const visLeft=Math.max(0,bx0);
+      const visRight=Math.min(cw,bx1);
+      const bandHtml=bx1>0 && bx0<cw
+        ? `<div class="cg-expand-ruler-band" style="left:${visLeft}px;width:${Math.max(2,visRight-visLeft)}px"></div>`
+        : '';
+      const pillText=t('cmpExpandPill').replace('{n}',String(activeBand.count));
+      const closeLabel=`${t('cmpExpandCollapse')} ×`;
+      const pillW=Math.min(
+        Math.max(120,cw-16),
+        Math.ceil(estRulerTextW(pillText,11.5)+estRulerTextW(closeLabel,11)+48),
+      );
+      const maxPillLeft=Math.max(8,cw-pillW-8);
+      const anchor=bx1>0 && bx0<cw ? (visLeft+visRight-pillW)/2 : (bx1<=0 ? 8 : maxPillLeft);
+      const pillLeft=Math.max(8,Math.min(maxPillLeft,anchor));
+      pillMeta={
+        left:pillLeft,
+        right:pillLeft+pillW,
+        bandHtml,
+        html:`<div class="cg-expand-pill" data-expand-pill="1" style="left:${pillLeft}px">`+
+          `<span>${escHtml(pillText)}</span>`+
+          `<button type="button" class="cg-expand-close" data-act="collapse-expand" title="${escHtml(t('cmpExpandCollapseTitle'))}">${escHtml(closeLabel)}</button>`+
+        `</div>`,
+      };
+    }
+    const hitsPill=(l:number,r:number)=>!!pillMeta && l<pillMeta.right+8 && r>pillMeta.left-8;
+    if(pillMeta?.bandHtml)labels.push(pillMeta.bandHtml);
     if(rulerAxis.axisStart && (rulerAxis.axisStart-rx)/rk>0 && (rulerAxis.axisStart-rx)/rk<cw+rulerAxis.axisStart){
       const left=Math.max(0,(92-rx)/rk);
-      labels.push(`<span style="left:${left}px">日期待定</span>`);
-      end=left+68;
+      if(!hitsPill(left,left+68)){
+        labels.push(`<span style="left:${left}px">日期待定</span>`);
+        end=left+68;
+      }
     }
     for(const tick of rulerAxis.ticks){
       const left=(tick.x-rx)/rk;
@@ -220,14 +260,57 @@ export function mountComparison(canvas:HTMLElement, tracks:GraphLayout[], draw:t
       if(left<0 || left<end)continue;
       const full=tick.major || end===-Infinity;
       const label=full ? tick.label : (tick.label.split(' ')[1] || tick.label);
-      const right=left+label.length*7.5+12;
+      const right=left+Math.max(label.length*7.5+12, estRulerTextW(label,11)+12);
       if(right>cw)continue;
       if(now>=0 && left<now+46 && right>now)continue;
+      if(hitsPill(left,right))continue;
       labels.push(`<span style="left:${left}px" class="${full?'cg-date-tick':''}">${label}</span>`);
       end=right;
     }
-    if(now>=0 && now<cw)labels.push(`<b style="left:${now}px">现在</b>`);
+    if(now>=0 && now<cw && !hitsPill(now,now+46))labels.push(`<b style="left:${now}px">现在</b>`);
+    if(pillMeta)labels.push(pillMeta.html);
     ruler.innerHTML=labels.join('');
+    if(pillMeta){
+      const pill=ruler.querySelector<HTMLElement>('.cg-expand-pill');
+      const closeBtn=ruler.querySelector<HTMLButtonElement>('.cg-expand-close');
+      if(pill){
+        const rRect=ruler.getBoundingClientRect();
+        let pRect=pill.getBoundingClientRect();
+        if(rRect.width>0 && pRect.width>0 && pRect.width<rRect.width){
+          if(pRect.right>rRect.right-6){
+            const fixedLeft=Math.max(6,rRect.width-pRect.width-6);
+            pill.style.left=`${fixedLeft}px`;
+            pRect=pill.getBoundingClientRect();
+          }
+          for(const child of [...ruler.children]){
+            if(child.tagName!=='SPAN' && child.tagName!=='B')continue;
+            const cRect=child.getBoundingClientRect();
+            if(cRect.width>0 && cRect.width<rRect.width && cRect.left<pRect.right+4 && cRect.right>pRect.left-4){
+              child.remove();
+            }
+          }
+        }
+        pill.addEventListener('pointerdown',e=>{e.stopPropagation();});
+        pill.addEventListener('dblclick',e=>{e.stopPropagation();});
+        pill.addEventListener('click',e=>{e.stopPropagation();});
+      }
+      if(closeBtn){
+        closeBtn.addEventListener('pointerdown',e=>{e.stopPropagation();});
+        closeBtn.addEventListener('dblclick',e=>{e.stopPropagation();});
+        closeBtn.addEventListener('keydown',e=>{
+          if(e.key==='Enter'||e.key===' '){
+            e.preventDefault();
+            e.stopPropagation();
+            actions.onCollapseExpand?.();
+          }
+        });
+        closeBtn.addEventListener('click',e=>{
+          e.preventDefault();
+          e.stopPropagation();
+          actions.onCollapseExpand?.();
+        });
+      }
+    }
   };
   const redrawRow=(row:typeof rows[number], force=false)=>{
     const {track,svg,drawn}=row;
@@ -242,11 +325,11 @@ export function mountComparison(canvas:HTMLElement, tracks:GraphLayout[], draw:t
     const focusChanged=isOrderFlow&&row.i===0&&(drawn?.focusId??null)!==wantFocus&&(hasLongSpanEdge(drawn?.focusId??null)||hasLongSpanEdge(wantFocus));
     let redrawn=false;
     if(force || !drawn || drawn.detail!==detail || focusChanged || x<drawn.x0 || x+w>drawn.x1 || y<drawn.y0 || y+h>drawn.y1 || drawn.x1-drawn.x0>5*w){
-      row.drawn={x0:x-w,x1:x+2*w,y0:y-h,y1:y+2*h,detail,vw:w,focusId:wantFocus};
+      row.drawn={x0:x-w,x1:x+2*w,y0:y-h,y1:y+2*h,detail,vw:w,focusId:wantFocus,expandBand:activeBand};
       svg.innerHTML=draw(track,row.drawn,true);
       redrawn=true;
     }
-    if(row.jump)row.jump.hidden=track.L.placed.some(p=>p.x+p.w>=x && p.x<x+w && p.y+46>=y && p.y<y+h);
+    if(row.jump)row.jump.hidden=track.L.placed.some(p=>p.x+p.w>=x && p.x<x+w && p.y+(p.h??46)>=y && p.y<y+h);
     return redrawn;
   };
   const apply=()=>{
@@ -260,12 +343,12 @@ export function mountComparison(canvas:HTMLElement, tracks:GraphLayout[], draw:t
     if(redrawn && hoveredId)applyOrderFlowEdgeHighlight(hoveredId);
     if(redrawn && (hoveredId||pinned))lightPair(hoveredId||pinned);
   };
-  const centerRowOn=(row:typeof rows[number], p:{x:number;y:number;w:number}|undefined, fallbackX:number, keepZoom:boolean, isPair=false)=>{
+  const centerRowOn=(row:typeof rows[number], p:{x:number;y:number;w:number;h?:number}|undefined, fallbackX:number, keepZoom:boolean, isPair=false)=>{
     if(!keepZoom||row.k>2.5)row.k=1;
     const w=cw*row.k, h=svgHeight(row.svg)*row.k;
     const at=p?.x ?? fallbackX;
     row.x=at-(isPair?Math.min(w*.38,Math.max(14,w-250)):w*.42);
-    row.top=p ? p.y-Math.max(0,Math.min(h*.4,(h-46)/2)) : 0;
+    row.top=p ? p.y-Math.max(0,Math.min(h*.4,(h-(p.h??46))/2)) : 0;
   };
   const nextOrderNode=()=>tracks[0].L.placed.find(p=>p.orderPhase==='next')
     || tracks[0].L.placed.find(p=>p.orderRank===orderMeta.nextRank)
@@ -317,7 +400,7 @@ export function mountComparison(canvas:HTMLElement, tracks:GraphLayout[], draw:t
       const p=target && row.track.pos.has(target.id) ? target : peer || nearest(row.track,at);
       const h=svgHeight(row.svg)*k;
       // Keep the title in view even if a very short track cannot show a full node.
-      row.top=p ? p.y-Math.max(0,Math.min(h*.4,(h-46)/2)) : 0;
+      row.top=p ? p.y-Math.max(0,Math.min(h*.4,(h-(p.h??46))/2)) : 0;
     }
     apply();
     lightPair(pinned);
@@ -539,11 +622,19 @@ export function mountComparison(canvas:HTMLElement, tracks:GraphLayout[], draw:t
     svg.addEventListener('lostpointercapture',e=>{if(e.target===svg)release(e);});
     svg.addEventListener('pointerleave',e=>{if(!svg.hasPointerCapture(e.pointerId))release(e);});
     svg.addEventListener('click',e=>{
-      if(dragged || !(e.target as Element).closest('.cg-far'))return;
-      const rect=svg.getBoundingClientRect();
-      const px=row.x+(e.clientX-rect.left)*row.k, py=row.top+(e.clientY-rect.top)*row.k;
-      const hit=track.L.placed.find(n=>px>=n.x-3*row.k && px<=n.x+n.w+3*row.k && py>=n.y && py<=n.y+46);
-      if(hit){center(hit.id);actions.select(hit.id);}
+      if(dragged)return;
+      const targetEl=e.target as Element|null;
+      if(targetEl?.closest('.cg-far')){
+        const rect=svg.getBoundingClientRect();
+        const px=row.x+(e.clientX-rect.left)*row.k, py=row.top+(e.clientY-rect.top)*row.k;
+        const hit=track.L.placed.find(n=>px>=n.x-3*row.k && px<=n.x+n.w+3*row.k && py>=n.y && py<=n.y+(n.h??46));
+        if(hit){center(hit.id);actions.select(hit.id);}
+        else actions.onBlankClick?.();
+        return;
+      }
+      if(!targetEl?.closest('.cg-node')){
+        actions.onBlankClick?.();
+      }
     });
   }
   const resize=typeof ResizeObserver==='function'?new ResizeObserver(()=>{
@@ -566,8 +657,23 @@ export function mountComparison(canvas:HTMLElement, tracks:GraphLayout[], draw:t
       center();
     }
   } else {
-    const first=mapped[0]||tracks.map(t=>t.L.placed[0]).filter(Boolean).sort((a,b)=>a.x-b.x)[0];
-    center(actions.searching || rulerAxis.nowX===null ? first?.id : undefined);
+    if(actions.focusId && selectedPoint(actions.focusId)){
+      center(actions.focusId);
+    } else if(activeBand){
+      const k=1;
+      const x=activeBand.x0-cw*k*.42;
+      for(const row of rows){
+        row.k=k; row.x=x;
+        const p=nearest(row.track,activeBand.x0);
+        const h=svgHeight(row.svg)*k;
+        row.top=p ? p.y-Math.max(0,Math.min(h*.4,(h-(p.h??46))/2)) : 0;
+      }
+      apply();
+      lightPair(actions.selected()||undefined);
+    } else {
+      const first=mapped[0]||tracks.map(t=>t.L.placed[0]).filter(Boolean).sort((a,b)=>a.x-b.x)[0];
+      center(actions.searching || rulerAxis.nowX===null ? first?.id : undefined);
+    }
   }
   return {resize,control};
 }

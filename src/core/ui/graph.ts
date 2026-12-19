@@ -19,6 +19,17 @@ import { getLang, t } from './i18n';
 import { deltaText } from '../domain/delta';
 import type { FactDelta, Id, Occurrence } from '../domain/types';
 import { comparisonData, filterComparison, mountComparison, type SparseGuideMeta } from './comparison';
+import {
+  buildBalancedComparison,
+  computeExpandWindow,
+  isClusterNodeId,
+  isNodeInExpandWindow,
+  type BalancedComparisonPlan,
+  type ClusterCardMeta,
+  type CompareBalanceMode,
+  type CompareExpandWindow,
+  type ExpandBand,
+} from './comparison-balance';
 import { causeLabel, countLocalGuesses, originalLinks, projectedTracks, sequenceGuides, type Projection } from './comparison-projection';
 import { filterOrderFlow, hasOrderFlow, orderFlowDetails, orderFlowLayout, orderFlowTracks, shouldPreferOrderFlow, type CompareMapView, type OrderFlowBundle } from './comparison-order-flow';
 import type { AlignmentMark } from '../runtime/alignment-marks';
@@ -418,12 +429,12 @@ export function statusLabel(st?: GStatus): string {
 // distance grows with the logarithm of the gap, so hours stay readable next to decades while order
 // and overlap stay exact. A box runs from its start to its end time; a box too narrow for its text
 // shows the text beside it.
-const NODE_H = 46, ROW_GAP = 10, LANE_PAD = 28, AXIS_H = 40, LEFT = 92, MIN_BAR = 10, UNK_W = 168;
+const NODE_H = 46, CLUSTER_H = 68, CLUSTER_MIN_W = 224, ROW_GAP = 10, LANE_PAD = 28, AXIS_H = 40, LEFT = 92, MIN_BAR = 10, UNK_W = 168;
 const laneLabel = (l: string) => t(`g_lane_${l}`);
 const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const monthLabel = (mo: number) => (getLang() === 'en' ? MONTHS_EN[mo - 1] : t('g_month').replace('{m}', String(mo)));
 
-interface Placed extends GNode { x: number; y: number; w: number; inside: boolean; title2: string; sub2: string }
+interface Placed extends GNode { x: number; y: number; w: number; h?: number; inside: boolean; title2: string; sub2: string }
 
 /** Pixels between two adjacent boundaries `dt` minutes apart. */
 const gapPx = (dt: number) => (dt <= 0 ? 0 : 10 + 26 * Math.log2(1 + dt / 60));
@@ -447,7 +458,12 @@ export function timeScale(ticks: number[], x0: number, spacing = 0): { x: (t: nu
   return { x: at, end: xs.length ? xs[xs.length - 1] : x0 };
 }
 
-export function layout(g: GraphData, shared?: ReturnType<typeof comparisonAxis>): { placed: Placed[]; width: number; height: number; laneY: Record<string, [number, number]>; ticks: { x: number; label: string; major: boolean }[]; nowX: number | null; axisStart: number } {
+export function layout(
+  g: GraphData,
+  shared?: ReturnType<typeof comparisonAxis>,
+  clusters?: ReadonlyMap<string, ClusterCardMeta>,
+): { placed: Placed[]; width: number; height: number; laneY: Record<string, [number, number]>; ticks: { x: number; label: string; major: boolean }[]; nowX: number | null; axisStart: number } {
+  void clusters;
   // events at the same time (several of one day whose order alone is known) are stacked in the order they come in —
   // the pack's order, which the nodes keep — never by title (live: "其中第 5/8 件" drawn above 4/8, 3/8, 6/8 …)
   const seq = new Map(g.nodes.map((n, i) => [n.id, i]));
@@ -460,16 +476,32 @@ export function layout(g: GraphData, shared?: ReturnType<typeof comparisonAxis>)
   if (g.nowTick !== null) bounds.push(g.nowTick);
   const sc = shared?.sc ?? timeScale(bounds, axisStart + 10);
   const rowsByLane: Record<string, number[]> = { HARD: [], SOFT: [], FREE: [], RUNTIME: [] };
-  const geo = new Map<string, { x: number; w: number; row: number; inside: boolean; title2: string; sub2: string }>();
+  const rowMaxHByLane: Record<string, number[]> = { HARD: [], SOFT: [], FREE: [], RUNTIME: [] };
+  const geo = new Map<string, { x: number; w: number; h: number; row: number; inside: boolean; title2: string; sub2: string }>();
   const unkIdx: Record<string, number> = { HARD: 0, SOFT: 0, FREE: 0, RUNTIME: 0 };
   for (const n of sorted) {
     const subRaw = n.sub || n.short || n.when.split(' · ')[0];
     if (!Number.isFinite(n.tick)) {
       const row = unkIdx[n.lane]++;
-      geo.set(n.id, { x: LEFT, w: UNK_W, row, inside: true, title2: clip(n.title, 13), sub2: clip(subRaw, 26) });
+      rowMaxHByLane[n.lane][row] = Math.max(rowMaxHByLane[n.lane][row] || NODE_H, NODE_H);
+      geo.set(n.id, { x: LEFT, w: UNK_W, h: NODE_H, row, inside: true, title2: clip(n.title, 13), sub2: clip(subRaw, 26) });
       continue;
     }
     const x = sc.x(n.tick);
+    const isCluster = isClusterNodeId(n.id);
+    if (isCluster) {
+      const w = Math.max(CLUSTER_MIN_W, sc.x(n.tickHi ?? n.tick) - x);
+      const h = CLUSTER_H;
+      const title2 = clip(n.title, 20), sub2 = clip(subRaw, 28);
+      const end = x + w + 4;
+      const rows = rowsByLane[n.lane];
+      let r = rows.findIndex((e) => e + 8 <= x);
+      if (r < 0) { rows.push(0); r = rows.length - 1; }
+      rows[r] = end;
+      rowMaxHByLane[n.lane][r] = Math.max(rowMaxHByLane[n.lane][r] || NODE_H, h);
+      geo.set(n.id, { x, w, h, row: r, inside: true, title2, sub2 });
+      continue;
+    }
     const w = Math.max(MIN_BAR, sc.x(n.tickHi ?? n.tick) - x);
     const title2 = clip(n.title, 16), sub2 = clip(subRaw, 28);
     const need = boxTextWidth(n,title2,sub2) + 16;
@@ -479,21 +511,34 @@ export function layout(g: GraphData, shared?: ReturnType<typeof comparisonAxis>)
     let r = rows.findIndex((e) => e + 8 <= x);
     if (r < 0) { rows.push(0); r = rows.length - 1; }
     rows[r] = end;
-    geo.set(n.id, { x, w, row: r, inside, title2, sub2 });
+    rowMaxHByLane[n.lane][r] = Math.max(rowMaxHByLane[n.lane][r] || NODE_H, NODE_H);
+    geo.set(n.id, { x, w, h: NODE_H, row: r, inside, title2, sub2 });
   }
   const laneY: Record<string, [number, number]> = {};
+  const rowYByLane: Record<string, number[]> = {};
   let y = shared ? 0 : AXIS_H;
   for (const l of LANES) {
-    if (!g.nodes.some((n) => n.lane === l)) { laneY[l] = [y, y]; continue; }
+    if (!g.nodes.some((n) => n.lane === l)) { laneY[l] = [y, y]; rowYByLane[l] = []; continue; }
     const rows = Math.max(1, rowsByLane[l].length, unknown.length ? unkIdx[l] : 0);
-    laneY[l] = [y, y + LANE_PAD + rows * (NODE_H + ROW_GAP)];
+    const ys: number[] = [];
+    let curY = y + LANE_PAD / 2;
+    for (let r = 0; r < rows; r++) {
+      ys.push(curY);
+      curY += (rowMaxHByLane[l][r] ?? NODE_H) + ROW_GAP;
+    }
+    rowYByLane[l] = ys;
+    laneY[l] = [y, curY + LANE_PAD / 2];
     y = laneY[l][1] + 6;
   }
   void unkRows;
-  const placed: Placed[] = sorted.map((n) => { const p = geo.get(n.id)!; return { ...n, x: p.x, w: p.w, inside: p.inside, title2: p.title2, sub2: p.sub2, y: laneY[n.lane][0] + LANE_PAD / 2 + p.row * (NODE_H + ROW_GAP) }; });
+  const placed: Placed[] = sorted.map((n) => {
+    const p = geo.get(n.id)!;
+    const py = rowYByLane[n.lane][p.row] ?? (laneY[n.lane][0] + LANE_PAD / 2 + p.row * (NODE_H + ROW_GAP));
+    return { ...n, x: p.x, w: p.w, h: p.h, inside: p.inside, title2: p.title2, sub2: p.sub2, y: py };
+  });
   const ticks = shared?.ticks ?? axisTicks(g, sc, bounds);
   const nowX = g.nowTick !== null ? sc.x(g.nowTick) : null;
-  const width = Math.max(sc.end, ...placed.map((p) => p.x + p.w + (p.inside ? 0 : 6 + boxTextWidth(p,p.title2,p.sub2) + 16))) + 60;
+  const width = Math.max(sc.end, ...placed.map((p) => p.x + p.w + (p.inside ? (isClusterNodeId(p.id) ? 4 : 0) : 6 + boxTextWidth(p,p.title2,p.sub2) + 16))) + 60;
   return { placed, width, height: y + 10, laneY, ticks, nowX, axisStart };
 }
 
@@ -554,16 +599,35 @@ function nowLabel(g: GraphData): string {
 }
 
 const clip = (s: string, n: number) => ([...s].length > n ? [...s].slice(0, n - 1).join('') + '…' : s);
+const clipToPx = (s: string, px: number, maxPx: number): string => {
+  if (maxPx <= 0 || !s) return '';
+  if (textW(s, px) <= maxPx) return s;
+  const ellW = textW('…', px);
+  const chars = [...s];
+  let acc = 0;
+  let end = 0;
+  for (; end < chars.length; end++) {
+    const cw = textW(chars[end], px);
+    if (acc + cw + ellW > maxPx) break;
+    acc += cw;
+  }
+  return end > 0 ? chars.slice(0, end).join('') + '…' : '';
+};
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
 /** The part of the graph to draw: a window in layout coordinates, and whether text is drawn (zoomed far out it is
  *  not: thousands of labels too small to read only make panning slow). */
-export interface GraphView { x0: number; x1: number; y0: number; y1: number; detail: boolean; vw?: number; focusId?: string | null }
-export interface GraphLayout { g: GraphData; mode: 'pack' | 'current'; L: ReturnType<typeof layout>; pos: Map<string, Placed>; guides?:GEdge[] }
+export interface GraphView { x0: number; x1: number; y0: number; y1: number; detail: boolean; vw?: number; focusId?: string | null; expandBand?: ExpandBand | null }
+export interface GraphLayout { g: GraphData; mode: 'pack' | 'current'; L: ReturnType<typeof layout>; pos: Map<string, Placed>; guides?: GEdge[]; clusters?: Map<string, ClusterCardMeta>; expandBand?: ExpandBand | null }
 
 /** Positions of every box (computed once per data change; drawing a window of it is cheap). */
-export function graphLayout(g: GraphData, mode: 'pack' | 'current', shared?:ReturnType<typeof comparisonAxis>): GraphLayout {
+export function graphLayout(
+  g: GraphData,
+  mode: 'pack' | 'current',
+  shared?: ReturnType<typeof comparisonAxis>,
+  clusters?: Map<string, ClusterCardMeta>,
+): GraphLayout {
   // an event in another time frame shows its local time in the box (the axis keeps the main clock)
   const timeText = (n: GNode) => (n.frame ? (n.frame.linked ? `${n.frame.name} ${n.frame.local.split(' ')[0]}` : n.frame.name) : n.short || n.when.split(' · ')[0]);
   const subOf = (n: GNode) => {
@@ -571,8 +635,8 @@ export function graphLayout(g: GraphData, mode: 'pack' | 'current', shared?:Retu
     return !n.masked && n.epistemicBadges?.length ? `${n.epistemicBadges.join('·')} · ${base}` : base;
   };
   const g2 = { ...g, nodes: g.nodes.map((n) => ({ ...n, sub: subOf(n) })) };
-  const L = layout(g2, shared);
-  return { g, mode, L, pos: new Map(L.placed.map((p) => [p.id, p])) };
+  const L = layout(g2, shared, clusters);
+  return { g, mode, L, pos: new Map(L.placed.map((p) => [p.id, p])), ...(clusters ? { clusters } : {}) };
 }
 
 /** The SVG's contents for a window of the layout (everything when no window is given). A very large pack (FGO: 3,747
@@ -580,9 +644,13 @@ export function graphLayout(g: GraphData, mode: 'pack' | 'current', shared?:Retu
 export function graphContent(GL: GraphLayout, view?: GraphView | null, split = false): string {
   const { g, mode, L, pos } = GL;
   const v: GraphView = view || { x0: -Infinity, x1: Infinity, y0: -Infinity, y1: Infinity, detail: true };
+  const activeBand = view?.expandBand !== undefined ? view.expandBand : (GL.expandBand ?? null);
+  const band = activeBand
+    ? `<rect class="cg-expand-band" x="${activeBand.x0}" y="0" width="${Math.max(40, activeBand.x1 - activeBand.x0)}" height="${L.height}" />`
+    : '';
   const isOrderFlow = mode === 'pack' && L.placed.some((n) => n.orderRank !== undefined || n.orderPhase !== undefined);
-  const boxEnd = (n: Placed) => n.x + n.w + (n.inside || !v.detail ? 0 : 6 + boxTextWidth(n,n.title2,n.sub2) + 12);
-  const shown = (n: Placed) => boxEnd(n) >= v.x0 && n.x <= v.x1 && n.y + NODE_H >= v.y0 && n.y <= v.y1;
+  const boxEnd = (n: Placed) => n.x + n.w + (n.inside || !v.detail ? (isClusterNodeId(n.id) ? 4 : 0) : 6 + boxTextWidth(n,n.title2,n.sub2) + 12);
+  const shown = (n: Placed) => boxEnd(n) >= v.x0 && n.x <= v.x1 && n.y + (n.h ?? NODE_H) >= v.y0 && n.y <= v.y1;
   const lanes = LANES.filter((l) => L.laneY[l][1] > L.laneY[l][0]).map((l, i) => `<rect x="0" y="${L.laneY[l][0]}" width="${L.width}" height="${L.laneY[l][1] - L.laneY[l][0]}" class="cg-lane cg-lane-${i % 2}"/><text x="${Math.max(8, Math.min(v.x0 + 8, L.width - 120))}" y="${L.laneY[l][0] + 18}" class="cg-lane-label">${laneLabel(l)}</text>`).join('');
   const ticks = isOrderFlow
     ? (!v.detail ? '' : L.ticks.filter((tk) => tk.x >= v.x0 - 160 && tk.x <= v.x1 + 40).map((tk) =>
@@ -595,14 +663,15 @@ export function graphContent(GL: GraphLayout, view?: GraphView | null, split = f
         + (L.axisStart > LEFT && v.x0 <= L.axisStart ? `<text x="${LEFT}" y="${AXIS_H - 12}" class="cg-tick-label">${t('g_timeUnknown')}</text><line x1="${L.axisStart - 20}" y1="${AXIS_H - 6}" x2="${L.axisStart - 20}" y2="${L.height}" class="cg-tick cg-tick-major"/>` : '');
   const vw = v.vw ?? (Number.isFinite(v.x0) && Number.isFinite(v.x1) ? (v.x1 - v.x0) / 3 : Infinity);
   const minNodeY = isOrderFlow && L.placed.length ? Math.min(...L.placed.map((p) => p.y)) : 30;
-  const maxNodeBottom = isOrderFlow && L.placed.length ? Math.max(...L.placed.map((p) => p.y + NODE_H)) : L.height - 24;
+  const maxNodeBottom = isOrderFlow && L.placed.length ? Math.max(...L.placed.map((p) => p.y + (p.h ?? NODE_H))) : L.height - 24;
   // zoomed far out the links are a tangle too small to follow: boxes only
   const edges = !v.detail ? '' : [...g.edges,...(GL.guides||[])].map((e) => {
     const a = pos.get(e.from), b = pos.get(e.to);
     if (!a || !b) return '';
+    const ah = a.h ?? NODE_H, bh = b.h ?? NODE_H;
     // a link is drawn when its span crosses the window
-    if (Math.max(a.x + a.w, b.x + b.w) < v.x0 || Math.min(a.x, b.x) > v.x1 || Math.max(a.y, b.y) + NODE_H + 60 < v.y0 || Math.min(a.y, b.y) > v.y1) return '';
-    const x1 = a.x + a.w, y1 = a.y + NODE_H / 2, x2 = b.x, y2 = b.y + NODE_H / 2;
+    if (Math.max(a.x + a.w, b.x + b.w) < v.x0 || Math.min(a.x, b.x) > v.x1 || Math.max(a.y + ah, b.y + bh) + 60 < v.y0 || Math.min(a.y, b.y) > v.y1) return '';
+    const x1 = a.x + a.w, y1 = a.y + ah / 2, x2 = b.x, y2 = b.y + bh / 2;
     const focused = !!v.focusId && (e.from === v.focusId || e.to === v.focusId);
     // Performance guard: skip unfocused ultra-long order-flow edges spanning > 2.5x viewport width
     if (isOrderFlow && e.longSpan && !focused && Number.isFinite(vw) && Math.abs(x2 - x1) > vw * 2.5) return '';
@@ -616,16 +685,16 @@ export function graphContent(GL: GraphLayout, view?: GraphView | null, split = f
         d = `M${x1},${y1} C${x1 + 26},${y1} ${x1 + 10},${corridorY} ${x1 + 40},${corridorY} L${x2 - 40},${corridorY} C${x2 - 10},${corridorY} ${x2 - 26},${y2} ${x2},${y2}`;
       } else {
         const botY = Math.min(L.height - 4, maxNodeBottom + 16);
-        d = `M${a.x + a.w / 2},${a.y + NODE_H} C${a.x + a.w / 2},${botY} ${b.x + b.w / 2},${botY} ${b.x + b.w / 2},${b.y + NODE_H}`;
+        d = `M${a.x + a.w / 2},${a.y + ah} C${a.x + a.w / 2},${botY} ${b.x + b.w / 2},${botY} ${b.x + b.w / 2},${b.y + bh}`;
       }
     } else if (isOrderFlow && e.kind === 'precedes' && a.x === b.x && b.y > a.y) {
-      d = `M${a.x + a.w / 2},${a.y + NODE_H} L${b.x + b.w / 2},${b.y}`;
+      d = `M${a.x + a.w / 2},${a.y + ah} L${b.x + b.w / 2},${b.y}`;
     } else {
       // Two scenes may share the same occurrence. Route outside their bars
       // so the arrowhead does not disappear under the next row.
       d = split&&mode==='pack'&&a.x===b.x
         ? `M${a.x},${y1} C${a.x-42},${y1} ${b.x-42},${y2} ${b.x},${y2}`
-        : x2 >= x1 ? `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}` : `M${a.x + a.w / 2},${a.y + NODE_H} C${a.x + a.w / 2},${a.y + NODE_H + 60} ${b.x + b.w / 2},${b.y + NODE_H + 60} ${b.x + b.w / 2},${b.y + NODE_H}`;
+        : x2 >= x1 ? `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}` : `M${a.x + a.w / 2},${a.y + ah} C${a.x + a.w / 2},${a.y + ah + 60} ${b.x + b.w / 2},${b.y + bh + 60} ${b.x + b.w / 2},${b.y + bh}`;
     }
     const original=(split||isOrderFlow)&&mode==='pack'&&e.kind==='enables';
     const label=original?causeLabel(e.note):e.kind==='precedes'?'顺位先后，不代表因果':e.kind;
@@ -643,12 +712,48 @@ export function graphContent(GL: GraphLayout, view?: GraphView | null, split = f
     const groups = new Map<string, string[]>();
     for (const n of L.placed) if (shown(n)) {
       const cls=clsOf(n);
+      const nh = n.h ?? NODE_H;
       if(!groups.has(cls)) groups.set(cls,[]);
-      groups.get(cls)!.push(`M${n.x.toFixed(1)},${n.y}h${n.w.toFixed(1)}v${NODE_H}h${(-n.w).toFixed(1)}z`);
+      groups.get(cls)!.push(`M${n.x.toFixed(1)},${n.y}h${n.w.toFixed(1)}v${nh}h${(-n.w).toFixed(1)}z`);
     }
     return [...groups].map(([cls, ds]) => `<g class="cg-far ${cls}"><path class="cg-agg" d="${ds.join('')}"/></g>`).join('');
   };
   const nodes = !v.detail ? far() : L.placed.filter(shown).map((n) => {
+    if (isClusterNodeId(n.id)) {
+      const meta = GL.clusters?.get(n.id);
+      const h = n.h ?? CLUSTER_H;
+      const trackSide: 'pack' | 'play' = meta?.track ?? (mode === 'pack' ? 'pack' : 'play');
+      const side = t(trackSide === 'pack' ? 'cmpClusterCanon' : 'cmpClusterPlay');
+      const badgeText = meta ? tf('cmpClusterCount', { side, n: meta.count }) : n.title;
+      const rangeRaw = meta?.rangeLabel ?? n.when ?? n.short ?? '';
+      const badgeW = Math.min(n.w - 16, Math.max(54, Math.ceil(textW(badgeText, 11)) + 14));
+      const rangeAvail = Math.max(0, n.w - 16 - badgeW - 8);
+      const rangeText = rangeAvail >= 28 ? clipToPx(rangeRaw, 10.5, rangeAvail) : '';
+      const ctaText = getLang() === 'en' ? 'Expand ▸' : '展开 ▸';
+      const ctaW = Math.ceil(textW(ctaText, 10.5)) + 8;
+      const previews = meta?.previews?.length
+        ? meta.previews.slice(0, 2)
+        : (n.summary ? [{ id: n.id, title: n.summary, when: '', paired: !!n.paired?.length }] : []);
+      const previewHtml = previews.map((p, idx) => {
+        const avail = idx === 0 ? Math.max(40, n.w - 18) : Math.max(40, n.w - 18 - ctaW - 6);
+        const prefix = p.paired ? '★ ' : '· ';
+        const line = clipToPx(`${prefix}${p.title}`, 11, avail);
+        const py = n.y + (idx === 0 ? 41 : 58);
+        return line ? `<text class="cg-cluster-preview" x="${n.x + 9}" y="${py}">${esc(line)}</text>` : '';
+      }).join('');
+      const ariaLabel = rangeRaw ? `${badgeText} · ${rangeRaw}` : badgeText;
+      const tipText = `${ariaLabel}${previews.length ? ' · ' + previews.map((p) => p.title).join(' / ') : ''}`;
+      const pairedCls = n.paired?.length ? ' cg-paired' : '';
+      return `<g class="cg-node cg-cluster-card${pairedCls}" data-id="${esc(n.id)}" data-cluster="1" tabindex="0" role="button" aria-label="${esc(ariaLabel)}">`
+        + `<rect class="cg-cluster-stack" x="${n.x + 4}" y="${n.y - 4}" width="${n.w}" height="${h}" rx="8" />`
+        + `<rect class="cg-cluster-bg" x="${n.x}" y="${n.y}" width="${n.w}" height="${h}" rx="8" />`
+        + `<rect class="cg-cluster-badge-bg" x="${n.x + 8}" y="${n.y + 7}" width="${badgeW}" height="18" rx="5" />`
+        + `<text class="cg-cluster-badge" x="${n.x + 15}" y="${n.y + 19.5}">${esc(badgeText)}</text>`
+        + (rangeText ? `<text class="cg-cluster-range" x="${n.x + n.w - 8}" y="${n.y + 19.5}" text-anchor="end">${esc(rangeText)}</text>` : '')
+        + previewHtml
+        + `<text class="cg-cluster-cta" x="${n.x + n.w - 8}" y="${n.y + h - 10}" text-anchor="end">${esc(ctaText)}</text>`
+        + `<title>${esc(tipText)}</title></g>`;
+    }
     const cls = clsOf(n);
     const tx = n.inside ? 8 : n.w + 6;
     const tc = n.inside ? '' : ' cg-out';
@@ -669,7 +774,7 @@ export function graphContent(GL: GraphLayout, view?: GraphView | null, split = f
       : `<line x1="${L.nowX}" y1="0" x2="${L.nowX}" y2="${L.height}" class="cg-now"/><text x="${L.nowX + 4}" y="12" class="cg-now-label">${esc(nowLabel(g))}</text>`)
     : '';
   const markers = ['enables', 'motivates', 'precedes', 'related', 'cause', 'inferred'].map((k) => `<marker id="cg-arrow-${split ? mode+'-' : ''}${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="cg-arrow-${k}"/></marker>`).join('');
-  return `<defs>${markers}</defs>${lanes}${ticks}${edges}${split ? now+nodes : nodes+now}`;
+  return `${band}<defs>${markers}</defs>${lanes}${ticks}${edges}${split ? now+nodes : nodes+now}`;
 }
 
 export function renderGraphSvg(g: GraphData, mode: 'pack' | 'current', view?: GraphView | null, GL?: GraphLayout): string {
@@ -749,15 +854,51 @@ function comparisonAxis(g:GraphData) {
   return {axisStart,sc,ticks};
 }
 
-export function comparisonLayout(pack:GraphData,current:GraphData,q:string,source=projectedTracks(pack,current)) {
-  const [above,below]=filterComparison(source,q);
+export function comparisonLayout(
+  pack: GraphData,
+  current: GraphData,
+  q: string,
+  source = projectedTracks(pack, current),
+  opts?: { balanceMode?: CompareBalanceMode; expand?: CompareExpandWindow | null },
+) {
+  const [above, below] = filterComparison(source, q);
   // A search can hide the representative occurrence of a multi-pair scene.
-  if(q.trim()&&pack.overview)originalLinks(above,pack.overview);
-  const both={...below,nodes:[...above.nodes,...below.nodes],edges:[...above.edges,...below.edges]};
-  const shared=comparisonAxis(both);
-  const tracks=[graphLayout(above,'pack',shared),graphLayout(below,'current',shared)];
-  tracks[0].guides=sequenceGuides(above);
-  return {both,tracks};
+  if (q.trim() && pack.overview) originalLinks(above, pack.overview);
+  const searching = !!q.trim();
+  const mode: CompareBalanceMode = opts?.balanceMode ?? 'union';
+  const plan = buildBalancedComparison({
+    pack: above,
+    current: below,
+    mode,
+    expand: opts?.expand ?? null,
+    searching,
+  });
+  const both: GraphData = {
+    ...plan.current,
+    nodes: [...plan.pack.nodes, ...plan.current.nodes],
+    edges: [...plan.pack.edges, ...plan.current.edges],
+  };
+  const tracks: [GraphLayout, GraphLayout] = [
+    graphLayout(plan.pack, 'pack', plan.axis, plan.clusters),
+    graphLayout(plan.current, 'current', plan.axis, plan.clusters),
+  ];
+  tracks[0].expandBand = plan.axis.expandBand ?? null;
+  tracks[1].expandBand = plan.axis.expandBand ?? null;
+  tracks[0].guides = sequenceGuides(plan.pack);
+  return { both, tracks, plan, sourceTracks: { pack: above, current: below } };
+}
+
+function expandWindowsEqual(a: CompareExpandWindow | null, b: CompareExpandWindow | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.sourceId === b.sourceId &&
+    a.compressedTrack === b.compressedTrack &&
+    a.winLo === b.winLo &&
+    a.winHi === b.winHi &&
+    a.expandedNodeIds.length === b.expandedNodeIds.length &&
+    a.expandedNodeIds.every((id, i) => id === b.expandedNodeIds[i])
+  );
 }
 
 /** Cross-track navigation is separate from the cause/effect list. */
@@ -909,6 +1050,10 @@ export class GraphPanel {
       if(this.overview?.escape())return;
       const open = this.el.querySelector<HTMLDetailsElement>('.cg-popup[open]');
       if (open) open.open = false;
+      else if (this.comparing && this.panel === 'map' && this.resolvedCompareView !== 'order-flow' && this.compareExpand) {
+        ev.preventDefault();
+        this.collapseCompareExpand();
+      }
       else if (this.diagram && this.el.querySelector('.cg-detail:not([hidden])')) this.closeDetail();
       else if (this.web && this.narrow() && !this.netSettings.fold) this.toggleLayers();
       else if (this.el.classList.contains('cg-focus-mode')) this.toggleFocus();
@@ -916,8 +1061,20 @@ export class GraphPanel {
       else this.toggle(false);
     });
     this.el.addEventListener('keydown', ev=>{
+      if (ev.isComposing) return;
       const target = (ev.target as Element).closest<SVGElement>('.cn-node');
-      if (target && (ev.key==='Enter'||ev.key===' ')) { ev.preventDefault(); this.openVertex(Number(target.dataset.vertex)); }
+      if (target && (ev.key==='Enter'||ev.key===' ')) { ev.preventDefault(); this.openVertex(Number(target.dataset.vertex)); return; }
+      const cluster = (ev.target as Element).closest<SVGElement>('.cg-cluster-card');
+      if (cluster && (ev.key==='Enter'||ev.key===' ')) {
+        ev.preventDefault();
+        if (cluster.dataset.id) this.handleCompareNodeClick(cluster.dataset.id);
+        return;
+      }
+      const mask = (ev.target as Element).closest<HTMLElement>('[data-act="toggle-spoiler-mask"]');
+      if (mask && (ev.key === 'Enter' || ev.key === ' ' || ev.key === 'Spacebar')) {
+        ev.preventDefault();
+        if (mask.dataset.maskKey) this.toggleSpoilerMask(mask.dataset.maskKey, true);
+      }
     });
     this.el.addEventListener('compositionend', ev => this.onInput(ev));
     document.body.appendChild(this.el);
@@ -964,6 +1121,13 @@ export class GraphPanel {
   private compareView: 'auto' | CompareMapView = 'auto';
   private includeGuesses = false;
   private resolvedCompareView: CompareMapView = 'calendar';
+  private compareBalance: CompareBalanceMode = 'union';
+  private compareExpand: CompareExpandWindow | null = null;
+  private comparePlan: BalancedComparisonPlan | null = null;
+  private compareBasePlan: BalancedComparisonPlan | null = null;
+  private compareSourceTracks: { pack: GraphData; current: GraphData } | null = null;
+  private selectedCluster: ClusterCardMeta | null = null;
+  private pendingCompareFocusId: string | null = null;
   private alignmentMarksCache?: AlignmentMark[];
   private orderFlowBundle?: OrderFlowBundle;
   private orderFlowTop?: GraphData;
@@ -974,6 +1138,7 @@ export class GraphPanel {
   private pulseFilter: PulseFilter = 'all';
   private pulseBusy = false;
   private pulseError = '';
+  private revealedSpoilers = new Set<string>();
   overviewEditor?:OverviewEditor;
   alignmentEditor?:AlignmentEditor;
   private aligned=true;
@@ -1011,6 +1176,7 @@ export class GraphPanel {
       this.pulseFilter = 'all';
       this.pulseBusy = false;
       this.pulseError = '';
+      this.revealedSpoilers.clear();
       this.overview?.dispose();this.overview=undefined;
       this.filter = defaultFilter();
       this.el.classList.remove('cg-focus-mode');
@@ -1029,6 +1195,10 @@ export class GraphPanel {
       this.compareView = 'auto';
       this.includeGuesses = false;
       this.resolvedCompareView = 'calendar';
+      this.clearCompareExpand();
+      this.comparePlan = null;
+      this.compareBasePlan = null;
+      this.compareSourceTracks = null;
       this.alignmentMarksCache = undefined;
       this.orderFlowBundle = undefined;
       this.orderFlowTop = undefined;
@@ -1181,8 +1351,20 @@ export class GraphPanel {
           + `<input type="checkbox" data-compare-guess ${this.includeGuesses ? 'checked' : ''}>`
           + `<em>含本地推测<i class="cg-guess-cost"> (0 费用)</i></em></label>`
         : '';
+      const balanceModes: [CompareBalanceMode, string, string][] = [
+        ['union', 'cmpBalanceUnion', 'cmpBalanceUnionTip'],
+        ['canon', 'cmpBalanceCanon', 'cmpBalanceCanonTip'],
+        ['play', 'cmpBalancePlay', 'cmpBalancePlayTip'],
+      ];
+      const balanceSeg = this.panel === 'map' && !isOrderFlow
+        ? `<div class="cg-balance-seg" role="group" aria-label="${esc(t('cmpBalanceLabel'))}">`
+          + balanceModes.map(([m, labelKey, tipKey]) =>
+            `<button type="button" class="cg-balance-btn${m === this.compareBalance ? ' is-on' : ''}" data-compare-balance="${m}" aria-pressed="${m === this.compareBalance}" title="${esc(t(tipKey))}">${esc(t(labelKey))}</button>`
+          ).join('')
+          + `</div>`
+        : '';
       return `<div class="cn-bar cg-compare-bar">
-        <strong>上下对照</strong>${controls}<span class="cg-compare-hint">${hint}</span>
+        <strong>上下对照</strong>${controls}${balanceSeg}<span class="cg-compare-hint">${hint}</span>
         <button data-act="out" aria-label="${t('wlOut')}">−</button><button data-act="in" aria-label="${t('wlIn')}">＋</button>
         <button data-act="fit">${t('graphFit')}</button><button data-act="net-focus">${t(focus ? 'netExit':'netFocus')}</button>
       </div>`;
@@ -1220,8 +1402,179 @@ export class GraphPanel {
     </div>`;
   }
 
+  private clearCompareExpand() {
+    this.compareExpand = null;
+    this.selectedCluster = null;
+    this.pendingCompareFocusId = null;
+  }
+
+  private collapseCompareExpand() {
+    if (!this.compareExpand && !this.selectedCluster) return;
+    const prevSource = this.compareExpand?.sourceId ?? null;
+    this.clearCompareExpand();
+    this.selected = null;
+    if (prevSource && !isClusterNodeId(prevSource)) {
+      this.pendingCompareFocusId = prevSource;
+    }
+    this.draw();
+  }
+
+  private ensureCompareBasePlan(): BalancedComparisonPlan | null {
+    if (!this.compareSourceTracks) return null;
+    if (
+      !this.compareBasePlan ||
+      this.compareBasePlan.axis.mode !== this.compareBalance
+    ) {
+      this.compareBasePlan = buildBalancedComparison({
+        pack: this.compareSourceTracks.pack,
+        current: this.compareSourceTracks.current,
+        mode: this.compareBalance,
+        expand: null,
+        searching: false,
+      });
+    }
+    return this.compareBasePlan;
+  }
+
+  private clusterItemsHtml(members: GNode[], query: string): string {
+    const q = query.trim().toLowerCase();
+    const list = q
+      ? members.filter((m) =>
+          [m.title, m.summary, m.account || '', m.when, m.short || '', ...(m.refs || []).map((r) => r.name)]
+            .join(' ')
+            .toLowerCase()
+            .includes(q),
+        )
+      : members;
+    if (!list.length) {
+      return `<div class="cg-cluster-empty">${esc(t('cmpClusterEmpty'))}</div>`;
+    }
+    const pairedLabel = esc(t('cmpClusterPaired'));
+    return list.map((m) => {
+      const isPaired = !!(m.paired && m.paired.length);
+      const whenText = m.short || m.when || '';
+      const sumText = m.account || m.summary || '';
+      return `<button type="button" class="cg-cluster-item" data-cluster-member="${esc(m.id)}">`
+        + `<span class="cg-cluster-item-top"><span>${esc(m.title)}</span>${whenText ? `<span class="cg-cluster-item-when">${esc(whenText)}</span>` : ''}</span>`
+        + (isPaired ? `<span class="cg-cluster-paired-tag">${pairedLabel}</span>` : '')
+        + (sumText ? `<span class="cg-cluster-item-sum">${esc(clip(sumText, 90))}</span>` : '')
+        + `</button>`;
+    }).join('');
+  }
+
+  private renderClusterDetail(meta: ClusterCardMeta) {
+    const detail = this.el.querySelector<HTMLElement>('.cg-detail');
+    if (!detail) return;
+    const sideLabel = t(meta.track === 'pack' ? 'cmpClusterCanon' : 'cmpClusterPlay');
+    const title = tf('cmpClusterTitle', { side: sideLabel, n: meta.count });
+    const targetBalance: CompareBalanceMode = meta.track === 'pack' ? 'canon' : 'play';
+    const switchKey = meta.track === 'pack' ? 'cmpClusterSwitchCanon' : 'cmpClusterSwitchPlay';
+    const searchPlaceholder = esc(t('cmpClusterSearch'));
+    if (detail.hidden) this.lastScroll = this.el.querySelector('.cg-stream')?.scrollTop || 0;
+    detail.hidden = false;
+    detail.innerHTML = `<div class="cg-detailbar"><button type="button" data-act="back">‹ ${esc(t('wlBack'))}</button><b>${esc(sideLabel)} · ${esc(t('wlDetail'))}</b></div>`
+      + `<div class="cg-cluster-detail">`
+      + `<div class="cg-cluster-head">`
+      + `<h3>${esc(title)}</h3>`
+      + `<div class="cg-cluster-range">${esc(meta.rangeLabel)}</div>`
+      + `<p>${esc(t('cmpClusterHint'))}</p>`
+      + `</div>`
+      + `<div class="cg-cluster-actions">`
+      + `<button type="button" class="cg-cluster-switch" data-switch-balance="${targetBalance}">${esc(t(switchKey))}</button>`
+      + `</div>`
+      + `<input type="search" class="text_pole cg-cluster-search" placeholder="${searchPlaceholder}" aria-label="${searchPlaceholder}">`
+      + `<div class="cg-cluster-list">${this.clusterItemsHtml(meta.members, '')}</div>`
+      + `</div>`;
+    detail.scrollTop = 0;
+    if (this.narrow()) detail.querySelector('button')?.focus({ preventScroll: true });
+  }
+
+  private handleCompareNodeClick(id: string) {
+    if (!this.comparing || this.panel !== 'map' || this.resolvedCompareView === 'order-flow') {
+      this.select(id, true);
+      const node = this.filtered?.nodes.find((x) => x.id === id);
+      if (this.comparing) this.mapControl?.(node?.paired?.length ? 'selected' : 'clear-pair');
+      return;
+    }
+    const searching = !!this.filter.q.trim();
+    if (
+      this.compareBalance === 'union' ||
+      searching ||
+      !this.compareSourceTracks ||
+      this.comparePlan?.axis.effectiveMode === 'union'
+    ) {
+      this.selectedCluster = null;
+      this.select(id, true);
+      const node = this.filtered?.nodes.find((x) => x.id === id);
+      this.mapControl?.(node?.paired?.length ? 'selected' : 'clear-pair');
+      return;
+    }
+    const basePlan = this.ensureCompareBasePlan();
+    if (!basePlan) return;
+
+    // 1. Clicked a compressed-side Cluster Card: unfold all members and open searchable Cluster Detail panel.
+    if (isClusterNodeId(id)) {
+      const meta = this.comparePlan?.clusters.get(id) ?? basePlan.baseClusters.get(id) ?? null;
+      if (!meta) return;
+      const compressedTrack: 'pack' | 'play' = this.compareBalance === 'canon' ? 'play' : 'pack';
+      const nextExpand = computeExpandWindow(this.compareSourceTracks, this.compareBalance, id, basePlan)
+        ?? (meta.memberIds.length > 0
+          ? {
+              sourceId: meta.id,
+              compressedTrack,
+              winLo: meta.tickLo,
+              winHi: meta.tickHi,
+              expandedNodeIds: [...meta.memberIds],
+              expandedCount: meta.memberIds.length,
+            }
+          : null);
+      this.compareExpand = nextExpand;
+      this.selectedCluster = meta;
+      this.selected = null;
+      this.pendingCompareFocusId = nextExpand?.expandedNodeIds[0] ?? null;
+      this.draw();
+      return;
+    }
+
+    // 2. Clicked an already-expanded compressed-side event: keep accordion open and show its detail.
+    if (isNodeInExpandWindow(this.compareExpand, id)) {
+      this.selectedCluster = null;
+      this.select(id, true);
+      const node = this.filtered?.nodes.find((x) => x.id === id);
+      this.mapControl?.(node?.paired?.length ? 'selected' : 'clear-pair');
+      return;
+    }
+
+    // 3. Clicked a primary-side event E: compute Focus+Context local accordion window.
+    const primaryGraph = this.compareBalance === 'canon' ? this.compareSourceTracks.pack : this.compareSourceTracks.current;
+    if (primaryGraph.nodes.some((n) => n.id === id)) {
+      const prevExpand = this.compareExpand;
+      const nextExpand = computeExpandWindow(this.compareSourceTracks, this.compareBalance, id, basePlan);
+      const changed = !expandWindowsEqual(prevExpand, nextExpand);
+      this.compareExpand = nextExpand;
+      this.selectedCluster = null;
+      this.selected = id;
+      if (changed) {
+        this.pendingCompareFocusId = id;
+        this.draw();
+      } else {
+        this.select(id, true);
+        const node = this.filtered?.nodes.find((x) => x.id === id);
+        this.mapControl?.(node?.paired?.length ? 'selected' : 'clear-pair');
+      }
+      return;
+    }
+
+    // 4. Clicked an unclustered individual compressed-side event: select without mutating expand.
+    this.selectedCluster = null;
+    this.select(id, true);
+    const node = this.filtered?.nodes.find((x) => x.id === id);
+    this.mapControl?.(node?.paired?.length ? 'selected' : 'clear-pair');
+  }
+
   private resetView() {
     this.resetNetwork();
+    this.clearCompareExpand();
     this.keepView = false;
     this.selected = null;
     this.armed = null;
@@ -1261,9 +1614,11 @@ export class GraphPanel {
       this.panel = this.lastEvents = 'overview';
       this.pulseFilter = 'all';
       this.pulseError = '';
+      this.revealedSpoilers.clear();
       this.filter = defaultFilter();
       this.resetView();
     }
+    if (!d.spoilers && this.revealedSpoilers.size) this.revealedSpoilers.clear();
     this.loaded = d;
     this.data = { pack: d.pack, current: d.current };
     this.preview = !!d.preview;
@@ -1277,6 +1632,9 @@ export class GraphPanel {
     if (this.searchTimer) { clearTimeout(this.searchTimer); this.searchTimer = null; }
     this.relations = undefined;
     this.projectionTracks=undefined;
+    this.comparePlan = null;
+    this.compareBasePlan = null;
+    this.compareSourceTracks = null;
     this.alignmentMarksCache=undefined;
     this.orderFlowBundle=undefined;
     this.orderFlowTop=undefined;
@@ -1408,7 +1766,7 @@ export class GraphPanel {
     if (!this.diagram) this.el.classList.remove('cg-focus-mode');
     detail.hidden = true;
     detail.replaceChildren();
-    if (!view?.nodes.some(n => n.id === this.selected)) this.selected = null;
+    if (!this.comparing && !view?.nodes.some(n => n.id === this.selected)) this.selected = null;
     if(this.panel==='overview'){
       const data=buildOverview(d.pack,d.current,this.comparing?'compare':this.mode);
       const clear=()=>{this.filter.q='';this.el.querySelector<HTMLInputElement>('.cg-q')!.value=''};
@@ -1429,7 +1787,11 @@ export class GraphPanel {
           this.orderFlowBundle ??= orderFlowTracks(d.pack, d.current, (data) => this.readAlignmentMarks(data), this.includeGuesses);
           const filteredBundle = filterOrderFlow(this.orderFlowBundle, this.filter.q);
           const { both, tracks } = orderFlowLayout(filteredBundle, true);
+          this.comparePlan = null;
+          this.compareBasePlan = null;
+          this.compareSourceTracks = null;
           this.filtered = both;
+          if (this.selected && !both.nodes.some((n) => n.id === this.selected)) this.selected = null;
           this.orderFlowTop = tracks[0].g;
           this.dragged = false;
           const viewer = mountComparison(canvas, tracks, graphContent, {
@@ -1452,8 +1814,37 @@ export class GraphPanel {
           return;
         }
         this.projectionTracks ??= projectedTracks(d.pack, d.current, (data) => this.readAlignmentMarks(data), this.includeGuesses);
-        const { both, tracks } = comparisonLayout(d.pack, d.current, this.filter.q, this.projectionTracks);
+        const activeExpand = searching ? null : this.compareExpand;
+        const { both, tracks, plan, sourceTracks } = comparisonLayout(
+          d.pack,
+          d.current,
+          this.filter.q,
+          this.projectionTracks,
+          { balanceMode: this.compareBalance, expand: activeExpand },
+        );
+        this.comparePlan = plan;
+        this.compareSourceTracks = sourceTracks;
+        if (!activeExpand || searching || plan.axis.effectiveMode === 'union') {
+          this.compareBasePlan = plan;
+        } else if (
+          !this.compareBasePlan ||
+          this.compareBasePlan.axis.mode !== this.compareBalance ||
+          this.compareBasePlan.axis.effectiveMode !== plan.axis.effectiveMode
+        ) {
+          this.compareBasePlan = buildBalancedComparison({
+            pack: sourceTracks.pack,
+            current: sourceTracks.current,
+            mode: this.compareBalance,
+            expand: null,
+            searching: false,
+          });
+        }
+        if (this.compareExpand && !searching && !plan.axis.expandBand) {
+          this.compareExpand = null;
+          this.selectedCluster = null;
+        }
         this.filtered = both;
+        if (this.selected && !both.nodes.some((n) => n.id === this.selected)) this.selected = null;
         this.dragged = false;
         if (strip && order) {
           this.story = mountStory(strip, d.pack, tracks[0].g, this.filter.q, (rank) => this.openStory(rank));
@@ -1463,8 +1854,8 @@ export class GraphPanel {
             this.storyObserver.observe(strip, { childList: true });
           }
         }
-        const mappedCount = tracks[0].L.placed.filter((n) => n.projection).length;
-        const fixedCount = tracks[0].g.nodes.filter((n) => !n.projection && Number.isFinite(n.tick)).length;
+        const mappedCount = sourceTracks.pack.nodes.filter((n) => n.projection).length;
+        const fixedCount = sourceTracks.pack.nodes.filter((n) => !n.projection && Number.isFinite(n.tick)).length;
         const ordered = !!tracks[0].g.order || hasOrderFlow(d.pack);
         const totalScenes = d.pack.order?.scenes.length ?? d.pack.overview?.lanes.find((l) => l.side === 'pack' && l.id === 'order')?.nodes.length ?? 0;
         let sparseGuide: SparseGuideMeta | undefined;
@@ -1478,13 +1869,21 @@ export class GraphPanel {
             canOrderFlow: hasOrderFlow(d.pack),
           };
         }
+        const focusId = this.pendingCompareFocusId;
+        this.pendingCompareFocusId = null;
         const viewer = mountComparison(canvas, tracks, graphContent, {
           mode: 'calendar',
           searching,
           selected: () => this.selected,
           highlight: (id) => this.highlight(id),
           drag: (flag) => (this.dragged = flag),
-          select: (id) => this.select(id, true),
+          select: (id) => this.handleCompareNodeClick(id),
+          expandBand: searching ? null : (plan.axis.expandBand ?? null),
+          focusId,
+          onCollapseExpand: () => this.collapseCompareExpand(),
+          onBlankClick: () => {
+            if (this.compareExpand) this.collapseCompareExpand();
+          },
           sparseGuide,
           onAction: (op) => {
             if (op === 'order-flow') {
@@ -1505,6 +1904,8 @@ export class GraphPanel {
         });
         this.resize = viewer.resize;
         this.mapControl = viewer.control;
+        if (this.selectedCluster) this.renderClusterDetail(this.selectedCluster);
+        else if (this.selected) this.select(this.selected, true);
         return;
       }
       canvas.innerHTML=compareLines(d.pack,d.current,this.filter.q,this.compareLimit);
@@ -1785,6 +2186,39 @@ export class GraphPanel {
     return parts.length ? tf('lwBadgeLockedDetail', { need: parts.join(' · ') }) : t('lwBadgeLocked');
   }
 
+  private toggleSpoilerMask(maskKey: string, restoreFocus = false) {
+    if (!maskKey) return;
+    if (this.revealedSpoilers.has(maskKey)) this.revealedSpoilers.delete(maskKey);
+    else this.revealedSpoilers.add(maskKey);
+    this.keepView = true;
+    const prevTop = this.el.querySelector<HTMLElement>('.cg-pulses-wrap')?.scrollTop;
+    this.draw(prevTop);
+    if (restoreFocus) {
+      const safe = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+        ? CSS.escape(maskKey)
+        : maskKey.replace(/["\\]/g, '\\$&');
+      this.el.querySelector<HTMLElement>(`[data-act="toggle-spoiler-mask"][data-mask-key="${safe}"]`)?.focus({ preventScroll: true });
+    }
+  }
+
+  private formatCompactExpiryDate(tick: number, nowTick: number, origin: { y: number; m: number; d: number } | null): string {
+    const full = formatTick(tick, origin).replace(/ \(D-?\d+\)$/, '');
+    if (!origin) return full;
+    const nowFull = formatTick(nowTick, origin).replace(/ \(D-?\d+\)$/, '');
+    const expYear = full.match(/^(-?\d+)-/)?.[1];
+    const nowYear = nowFull.match(/^(-?\d+)-/)?.[1];
+    if (expYear && nowYear && expYear === nowYear) {
+      return full.slice(expYear.length + 1);
+    }
+    return full;
+  }
+
+  private renderSpoilerMask(maskKey: string, text: string, revealLabelKey: string): string {
+    const revealed = this.revealedSpoilers.has(maskKey);
+    const label = revealed ? t('lwSpoilerHide') : t(revealLabelKey);
+    return `<div class="cg-spoiler-mask${revealed ? ' is-revealed' : ''}" role="button" tabindex="0" data-act="toggle-spoiler-mask" data-mask-key="${esc(maskKey)}" aria-expanded="${revealed}" aria-label="${esc(label)}"><span class="cg-spoiler-text">${esc(text)}</span>${revealed ? `<span class="cg-spoiler-rehide">${esc(t('lwSpoilerHide'))}</span>` : `<span class="cg-spoiler-veil">${esc(t(revealLabelKey))}</span>`}</div>`;
+  }
+
   /** 风闻 / Pulse: dual-track Living World feed with strict blind-mode anti-spoiler & zero hidden counts. */
   private pulsesHtml(spoilers: boolean, preloaded?: EngineLivingWorldView | null): string {
     if (!this.livingWorld) return `<div class="cg-empty">${t('graphNoData')}</div>`;
@@ -1884,7 +2318,7 @@ export class GraphPanel {
       return fields.some((s) => typeof s === 'string' && s.toLowerCase().includes(q));
     };
 
-    const renderPulseCard = (p: LivingWorldPulseView): string => {
+    const renderPulseCard = (p: LivingWorldPulseView, archived = false): string => {
       const unread = !p.read && !view!.nsfwMode;
       const isSilentSpoiler = spoilers && p.visibilityTier === 'silent';
       const hasUnmetCircle = spoilers && !!p.circleScoped && p.visibilityTier !== 'circle';
@@ -1892,18 +2326,40 @@ export class GraphPanel {
       const timeText = formatTick(p.updatedTick, view!.originDate).replace(/ \(D-?\d+\)$/, '');
       const stageLabel = t('lwStage_' + p.stage);
 
-      const tags: string[] = [];
+      const tagEls: string[] = [];
       if (p.scheduledTick != null && p.scheduledTick > view!.nowTick) {
         const schedText = formatTick(p.scheduledTick, view!.originDate).replace(/ \(D-?\d+\)$/, '');
-        tags.push(tf('lwScheduledAt', { t: schedText }));
+        tagEls.push(`<span class="cg-pulse-tag">${esc(tf('lwScheduledAt', { t: schedText }))}</span>`);
       }
-      if (p.anonymous) tags.push(t('lwAnonymous'));
-      if (p.unverified) tags.push(t('lwUnverified'));
-      if (p.visibilityTier === 'public' && p.publicBasis) tags.push(p.publicBasis);
-      if (spoilers && p.topicLabel && p.topicLabel !== p.headline) tags.push(p.topicLabel);
+      if (p.expiresTick != null) {
+        const rem = p.expiresTick - view!.nowTick;
+        let expiryText: string;
+        if (rem <= 0) {
+          expiryText = t('lwExpiryExpired');
+        } else {
+          const date = this.formatCompactExpiryDate(p.expiresTick, view!.nowTick, view!.originDate);
+          if (Math.floor(p.expiresTick / 1440) === Math.floor(view!.nowTick / 1440)) {
+            expiryText = tf('lwExpiryToday', { date });
+          } else {
+            const days = Math.max(1, Math.round(rem / 1440));
+            expiryText = tf('lwExpiryDays', { date, days });
+          }
+        }
+        tagEls.push(`<span class="cg-pulse-tag cg-pulse-expiry${rem <= 0 ? ' is-expired' : ''}">${esc(expiryText)}</span>`);
+      }
+      if (p.anonymous) tagEls.push(`<span class="cg-pulse-tag">${esc(t('lwAnonymous'))}</span>`);
+      if (p.unverified) tagEls.push(`<span class="cg-pulse-tag">${esc(t('lwUnverified'))}</span>`);
+      if (p.visibilityTier === 'public' && p.publicBasis) tagEls.push(`<span class="cg-pulse-tag">${esc(p.publicBasis)}</span>`);
 
-      const showSecret = (spoilers || !!p.discoveredByPlayer) && !!(p.secretTruth && p.secretTruth.trim());
+      const secretText = p.secretTruth ? p.secretTruth.trim() : '';
+      const showSecret = (spoilers || !!p.discoveredByPlayer) && !!secretText;
+      const secretHtml = showSecret
+        ? (p.discoveredByPlayer
+            ? `<div class="cg-pulse-secret"><span class="cg-pulse-secret-label">${esc(t('lwDiscoveredLabel'))}</span><span>${esc(secretText)}</span></div>`
+            : `<div class="cg-pulse-secret"><span class="cg-pulse-secret-label">${esc(t('lwSecretLabel'))}</span>${this.renderSpoilerMask('pulse:' + p.id, secretText, 'lwSpoilerRevealTruth')}</div>`)
+        : '';
       const canJump = p.scheduledTick != null && p.scheduledTick > view!.nowTick && !!this.livingWorld?.onJumpToTick;
+      const canDismiss = !archived && !p.dismissed && !!this.livingWorld?.dismiss;
 
       return `<article class="${cardCls}" data-pulse-id="${esc(p.id)}" data-visibility-tier="${esc(p.visibilityTier)}" data-stage="${esc(p.stage)}">
         <div class="cg-pulse-head">
@@ -1915,14 +2371,15 @@ export class GraphPanel {
           ${hasUnmetCircle ? `<span class="cg-pulse-badge-locked">${esc(this.unmetAccessLabel(p.circleScoped!))}</span>` : ''}
         </div>
         ${p.visibilityTier === 'circle' ? `<div class="cg-pulse-access">${esc(t('lwAccessPrefix'))}${esc(p.accessLabel || t('lwFilter_circle'))}</div>` : ''}
-        <h4 class="cg-pulse-title">${esc(p.headline || (spoilers ? p.topicLabel : ''))}</h4>
+        <h4 class="cg-pulse-title">${esc((p.headline || '').trim() || (spoilers ? p.topicLabel : ''))}</h4>
         <p class="cg-pulse-body">${esc(p.summary)}</p>
-        ${tags.length ? `<div class="cg-pulse-tags">${tags.map((tag) => `<span class="cg-pulse-tag">${esc(tag)}</span>`).join('')}</div>` : ''}
-        ${showSecret ? `<div class="cg-pulse-secret"><span class="cg-pulse-secret-label">${esc(t(p.discoveredByPlayer && !spoilers ? 'lwDiscoveredLabel' : 'lwSecretLabel'))}</span><span>${esc(p.secretTruth!.trim())}</span></div>` : ''}
+        ${tagEls.length ? `<div class="cg-pulse-tags">${tagEls.join('')}</div>` : ''}
+        ${secretHtml}
         <div class="cg-pulse-actions">
           <button type="button" class="cg-pulse-btn${p.followed ? ' is-on' : ''}" data-act="pulse-watch" data-pulse-id="${esc(p.id)}" aria-pressed="${p.followed}">${esc(t(p.followed ? 'lwWatched' : 'lwWatch'))}</button>
-          ${canJump ? `<button type="button" class="cg-pulse-btn" data-act="pulse-jump" data-pulse-id="${esc(p.id)}" data-tick="${p.scheduledTick}" data-title="${esc(p.headline || p.topicLabel)}">${esc(t('lwJump'))}</button>` : ''}
+          ${canJump ? `<button type="button" class="cg-pulse-btn" data-act="pulse-jump" data-pulse-id="${esc(p.id)}" data-tick="${p.scheduledTick}" data-title="${esc((p.headline || '').trim() || p.topicLabel)}">${esc(t('lwJump'))}</button>` : ''}
           ${!p.read ? `<button type="button" class="cg-pulse-btn" data-act="pulse-read" data-pulse-id="${esc(p.id)}">${esc(t('lwMarkRead'))}</button>` : ''}
+          ${canDismiss ? `<button type="button" class="cg-pulse-btn cg-pulse-dismiss" data-act="pulse-dismiss" data-pulse-id="${esc(p.id)}" title="${esc(t('lwDismissTip'))}">${esc(t('lwDismiss'))}</button>` : ''}
         </div>
       </article>`;
     };
@@ -1948,6 +2405,9 @@ export class GraphPanel {
         .map(([lblKey, val]) => `<div class="cg-agenda-row"><span class="cg-agenda-label">${esc(t(lblKey))}</span><span>${esc(val!.trim())}</span></div>`)
         .join('');
       const priv = (a.privatePlan || '').trim();
+      const privHtml = priv
+        ? `<div class="cg-agenda-private"><span class="cg-agenda-label">${esc(t('lwAgendaPrivatePlan'))}</span>${this.renderSpoilerMask('agenda:' + a.clusterKey, priv, 'lwSpoilerRevealPlan')}</div>`
+        : '';
       return `<article class="cg-agenda-card" data-cluster-key="${esc(a.clusterKey)}" data-entity-id="${esc(a.entityId)}" data-agenda-source="${esc(a.source)}">
         <div class="cg-agenda-head">
           <strong class="cg-agenda-name">${esc(a.entityName)}</strong>
@@ -1955,7 +2415,7 @@ export class GraphPanel {
         </div>
         ${pub ? `<p class="cg-agenda-public">${esc(pub)}</p>` : ''}
         ${gridRows ? `<div class="cg-agenda-grid">${gridRows}</div>` : ''}
-        ${priv ? `<div class="cg-agenda-private"><span class="cg-agenda-label">${esc(t('lwAgendaPrivatePlan'))}</span><span>${esc(priv)}</span></div>` : ''}
+        ${privHtml}
       </article>`;
     };
 
@@ -1984,13 +2444,13 @@ export class GraphPanel {
 
       const parts: string[] = [];
       if (activeList.length) {
-        parts.push(`<div class="cg-pulses-list">${activeList.map(renderPulseCard).join('')}</div>`);
+        parts.push(`<div class="cg-pulses-list">${activeList.map((p) => renderPulseCard(p, false)).join('')}</div>`);
       }
       if (agendaList.length) {
         parts.push(renderAgendasSection(agendaList, spoilers ? 'lwAgendasHead' : 'lwAcquaintancesHead'));
       }
       if (archivedList.length) {
-        parts.push(`<details class="cg-pulses-archived"><summary>${esc(t('lwArchivedHeading'))}</summary><div class="cg-pulses-list">${archivedList.map(renderPulseCard).join('')}</div></details>`);
+        parts.push(`<details class="cg-pulses-archived"><summary>${esc(t('lwArchivedHeading'))}</summary><div class="cg-pulses-list">${archivedList.map((p) => renderPulseCard(p, true)).join('')}</div></details>`);
       }
       if (!parts.length) {
         const emptyKey = q || this.pulseFilter !== 'all'
@@ -2234,6 +2694,15 @@ export class GraphPanel {
 
   private onInput(ev: Event) {
     const tg = ev.target as HTMLInputElement;
+    if (tg.classList.contains('cg-cluster-search')) {
+      if ((ev as InputEvent).isComposing || ev.type === 'change') return;
+      if (tg.value === (tg.dataset.lastQuery ?? '')) return;
+      tg.dataset.lastQuery = tg.value;
+      if (!this.selectedCluster) return;
+      const listEl = this.el.querySelector<HTMLElement>('.cg-cluster-list');
+      if (listEl) listEl.innerHTML = this.clusterItemsHtml(this.selectedCluster.members, tg.value);
+      return;
+    }
     if (tg.classList.contains('cg-q')) {
       if ((ev as InputEvent).isComposing || tg.value === this.filter.q) return;
       this.filter.q = tg.value;
@@ -2302,8 +2771,11 @@ export class GraphPanel {
       return;
     }
     if (tg.classList.contains('cg-spoil')) {
-      if (!tg.checked && (this.pulseFilter === 'underground' || this.pulseFilter === 'agendas')) {
-        this.pulseFilter = 'all';
+      if (!tg.checked) {
+        this.revealedSpoilers.clear();
+        if (this.pulseFilter === 'underground' || this.pulseFilter === 'agendas') {
+          this.pulseFilter = 'all';
+        }
       }
       this.setSpoilers(tg.checked);
       this.keepView = true;
@@ -2354,6 +2826,7 @@ export class GraphPanel {
     this.el.querySelectorAll('.cg-event[aria-pressed="true"]').forEach(x=> x.setAttribute('aria-pressed','false'));
     this.el.querySelectorAll('.cg-sel, .cg-hl').forEach(x=>x.classList.remove('cg-sel','cg-hl'));
     this.armed = this.selected = null;
+    this.selectedCluster = null;
     this.story?.focus();
     if (this.diagram) this.el.focus({preventScroll:true});
   }
@@ -2380,6 +2853,31 @@ export class GraphPanel {
 
   private onClick(ev: Event) {
     const tg = ev.target as HTMLElement;
+    const cmpBalance = tg.closest<HTMLElement>('[data-compare-balance]')?.dataset.compareBalance as CompareBalanceMode | undefined;
+    if (cmpBalance && (cmpBalance === 'union' || cmpBalance === 'canon' || cmpBalance === 'play')) {
+      if (this.compareBalance !== cmpBalance) {
+        this.compareBalance = cmpBalance;
+        this.clearCompareExpand();
+        this.selected = null;
+        this.renderPanel();
+      }
+      return;
+    }
+    const switchBalance = tg.closest<HTMLElement>('[data-switch-balance]')?.dataset.switchBalance as CompareBalanceMode | undefined;
+    if (switchBalance && (switchBalance === 'union' || switchBalance === 'canon' || switchBalance === 'play')) {
+      this.compareBalance = switchBalance;
+      this.clearCompareExpand();
+      this.selected = null;
+      this.renderPanel();
+      return;
+    }
+    const clusterMember = tg.closest<HTMLElement>('[data-cluster-member]')?.dataset.clusterMember;
+    if (clusterMember) {
+      this.selectedCluster = null;
+      this.select(clusterMember, true);
+      this.mapControl?.('selected');
+      return;
+    }
     const cmpView = tg.closest<HTMLElement>('[data-compare-view]')?.dataset.compareView as CompareMapView | undefined;
     if (cmpView && (cmpView === 'order-flow' || cmpView === 'calendar')) {
       if (this.resolvedCompareView !== cmpView || this.compareView !== cmpView) {
@@ -2477,6 +2975,26 @@ export class GraphPanel {
       if (!id || !this.livingWorld) return;
       if (b) (b as HTMLButtonElement).disabled = true;
       void this.livingWorld.toggleWatch(id)
+        .catch((e) => { this.pulseError = (e as Error)?.message || String(e); })
+        .finally(() => { this.keepView = true; this.refresh(); });
+      return;
+    }
+    if (act === 'toggle-spoiler-mask') {
+      const maskKey = b?.dataset.maskKey || '';
+      if (!maskKey) return;
+      const isRevealed = this.revealedSpoilers.has(maskKey);
+      const selText = typeof window !== 'undefined' && typeof window.getSelection === 'function'
+        ? (window.getSelection()?.toString() || '')
+        : '';
+      if (isRevealed && selText && !tg.closest('.cg-spoiler-rehide')) return;
+      this.toggleSpoilerMask(maskKey);
+      return;
+    }
+    if (act === 'pulse-dismiss') {
+      const id = b?.dataset.pulseId || b?.closest<HTMLElement>('[data-pulse-id]')?.dataset.pulseId || '';
+      if (!id || !this.livingWorld?.dismiss) return;
+      if (b) (b as HTMLButtonElement).disabled = true;
+      void this.livingWorld.dismiss(id)
         .catch((e) => { this.pulseError = (e as Error)?.message || String(e); })
         .finally(() => { this.keepView = true; this.refresh(); });
       return;
@@ -2650,7 +3168,30 @@ export class GraphPanel {
           this.openVertex(0);
         }
       } else {
-        this.select(id,true);
+        if (
+          this.comparing &&
+          this.panel === 'map' &&
+          this.resolvedCompareView !== 'order-flow' &&
+          this.compareBalance !== 'union' &&
+          !this.filter.q.trim() &&
+          this.compareSourceTracks &&
+          !this.filtered?.nodes.some((n) => n.id === id)
+        ) {
+          const basePlan = this.ensureCompareBasePlan();
+          const nextExpand = basePlan
+            ? computeExpandWindow(this.compareSourceTracks, this.compareBalance, id, basePlan)
+            : null;
+          if (nextExpand) {
+            this.compareExpand = nextExpand;
+            this.selectedCluster = null;
+            this.selected = id;
+            this.pendingCompareFocusId = id;
+            this.draw();
+            return;
+          }
+        }
+        this.selectedCluster = null;
+        this.select(id, true);
         this.mapControl?.('selected');
       }
       return;
@@ -2701,7 +3242,12 @@ export class GraphPanel {
     if (tg.closest('.cn-svg') && !this.dragged) { this.closeDetail(); return; }
     const node = tg.closest('.cg-node') as SVGGElement | null;
     if (node && !this.dragged) {
-      this.select(node.dataset.id!, true);
+      const id = node.dataset.id!;
+      if (this.comparing && this.panel === 'map' && this.resolvedCompareView !== 'order-flow') {
+        this.handleCompareNodeClick(id);
+        return;
+      }
+      this.select(id, true);
       if(this.comparing)this.mapControl?.(node.classList.contains('cg-paired')?'selected':'clear-pair');
       else if(this.orderFlowTop)this.mapControl?.('sync-focus');
       return;
@@ -2716,7 +3262,7 @@ export class GraphPanel {
     const r = svg.getBoundingClientRect();
     const px = this.vb.x + ((e.clientX - r.left) / r.width) * this.vb.w, py = this.vb.y + ((e.clientY - r.top) / r.height) * this.vb.h;
     const tol = (this.vb.w / r.width) * 3;
-    const hit = this.GL.L.placed.find((n) => px >= n.x - tol && px <= n.x + n.w + tol && py >= n.y && py <= n.y + NODE_H);
+    const hit = this.GL.L.placed.find((n) => px >= n.x - tol && px <= n.x + n.w + tol && py >= n.y && py <= n.y + (n.h ?? NODE_H));
     const cw = r.width, ch = r.height;
     this.vb = { x: Math.max(0, px - cw / 2), y: Math.max(0, py - ch / 2), w: cw, h: ch };
     svg.setAttribute('viewBox', `${this.vb.x} ${this.vb.y} ${this.vb.w} ${this.vb.h}`);

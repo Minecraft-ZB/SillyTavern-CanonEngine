@@ -2545,6 +2545,9 @@ export class CanonEngine {
                 presentIds: lwPresentIds,
                 playerId: lwPlayerId,
                 mode: 'tick',
+                startTick: c.binding.startTick,
+                lastTick: baseLwReduced.lastTick,
+                followedIds: c.livingWorld?.prefs?.followedIds,
               });
               stagedLivingBatches.push({
                 id: newId('lwb'),
@@ -2653,6 +2656,9 @@ export class CanonEngine {
                 presentIds: lwPresentIds,
                 playerId: lwPlayerId,
                 mode: 'catchup',
+                startTick: c.binding.startTick,
+                lastTick: midLwReduced.lastTick,
+                followedIds: c.livingWorld?.prefs?.followedIds,
               });
               for (const { target, cacheKey } of uncachedTargets) {
                 const targetOps = filtered.ops.filter(
@@ -5068,6 +5074,8 @@ export class CanonEngine {
             has_circle: !!p.circleScoped,
             has_public: !!p.publicOpen,
             public_headline: p.publicOpen?.headline ?? null,
+            scheduled: p.publicOpen?.scheduledTick != null ? formatTick(p.publicOpen.scheduledTick, origin) : null,
+            expires: p.expiresTick != null ? formatTick(p.expiresTick, origin) : null,
             updated: formatTick(p.updatedTick, origin),
             followed: followedSet.has(p.id),
           }))
@@ -5302,13 +5310,14 @@ export class CanonEngine {
     this.emit();
   }
 
-  /** Mark one pulse or all currently visible active pulses as read (0 LLM calls, never calls reconcile). */
+  /** Mark one pulse or all currently player-visible (blind-mode) active pulses as read (0 LLM calls, never calls reconcile). */
   async markPulseRead(pulseId: string | 'all'): Promise<void> {
     const c = this.campaign();
     if (!c) return;
     const lw = this.ensureLivingWorldState(c);
     if (pulseId === 'all') {
-      const view = this.livingWorldView(!!c.uiPreferences?.spoilers);
+      // Strictly use blind-mode view so locked silent/unmet pulses are NEVER prematurely marked read when Spoilers is ON.
+      const view = this.livingWorldView(false);
       const ids = view ? view.pulses.map((p) => p.id) : [];
       let changed = false;
       for (const id of ids) {
@@ -5413,6 +5422,9 @@ export class CanonEngine {
           presentIds,
           playerId,
           mode: 'tick',
+          startTick: c.binding.startTick,
+          lastTick: existingReduced.lastTick,
+          followedIds: c.livingWorld?.prefs?.followedIds,
         });
         const anchorId = this.manualAnchorMessageId();
         const manifestEntry = anchorId ? c.manifest.find((m) => m.messageId === anchorId) : undefined;

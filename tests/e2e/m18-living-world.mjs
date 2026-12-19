@@ -1,6 +1,11 @@
-// Offline Playwright multi-viewport & dark/light E2E + visual audit for WorldLoom M18:
+// Offline Playwright multi-viewport & dark/light E2E + visual audit for WorldLoom M18 + LW8 UX Refinements:
 // - Dual-Track Living World Engine (Track 1 World Pulses + Track 2 Acquaintance Personal Agendas)
 // - Blind vs Spoiler Isolation & USER REFINEMENT #3 (publicSummary-only blind Track 2, 0 hidden counts, 0 search-oracle leaks)
+// - LW8 UX Refinements:
+//   - .cg-pulse-expiry (today 「今日内有效」, multi-day 「剩约 X 天」, omitted when expiresTick === null)
+//   - Discord click-to-reveal .cg-spoiler-mask (blur veil -> click/Enter/Space reveal & re-mask, discoveredByPlayer plain-text exception, global .cg-spoil OFF->ON reset)
+//   - .cg-pulse-dismiss 「忽略」 button (0 native dialogs, immediate hide in blind mode, synced unread decrement across Worldline/Hub/Overview)
+//   - No duplicate topicLabel chip in .cg-pulse-tags
 // - Modes (auto/manual/off) sync across Worldline, Hub, Overview & Settings (campaign vs global default independence)
 // - NSFW Global Silence (disables evolve, shows NSFW banner, hides .cg-tab-dot & Overview .co-pulse-wrap, Hub quiet)
 // - Explicit 「立即演化一拍」 (success & inline error banner, 0 native dialogs)
@@ -30,11 +35,14 @@ function parseShotsDir() {
 const SHOTS_DIR = parseShotsDir();
 if (SHOTS_DIR) mkdirSync(SHOTS_DIR, { recursive: true });
 
-// Sanity-verify built dist/index.js includes M18 markers & style.css is present
+// Sanity-verify built dist/index.js includes M18 + LW8 UX markers & style.css is present
 const distText = readFileSync('dist/index.js', 'utf8');
 assert.ok(distText.includes('cg-pulses-wrap'), 'dist/index.js missing M18 cg-pulses-wrap (rebuild required)');
 assert.ok(distText.includes('co-pulse-wrap'), 'dist/index.js missing M18 co-pulse-wrap (rebuild required)');
 assert.ok(distText.includes('ch-pulse-hint'), 'dist/index.js missing M18 ch-pulse-hint (rebuild required)');
+assert.ok(distText.includes('cg-pulse-expiry'), 'dist/index.js missing LW8 cg-pulse-expiry (rebuild required)');
+assert.ok(distText.includes('cg-spoiler-mask'), 'dist/index.js missing LW8 cg-spoiler-mask (rebuild required)');
+assert.ok(distText.includes('cg-pulse-dismiss'), 'dist/index.js missing LW8 cg-pulse-dismiss (rebuild required)');
 
 const rawDemoPack = JSON.parse(readFileSync('examples/demo/demo.canon.json', 'utf8'));
 if (!rawDemoPack.predicates.some((p) => p.id === 'members')) {
@@ -196,7 +204,9 @@ async function makePage(browser, { width, height, theme }) {
             'header', 'footer', 'main', 'nav', 'section', 'article', 'aside',
             '.cg-bar', '.cg-pages', '.cg-pulses-wrap', '.cg-pulses-ctrl', '.cg-pulses-mode',
             '.cg-pulses-filters', '.cg-pulses-banner', '.cg-pulses-list', '.cg-pulse-card',
-            '.cg-pulse-head', '.cg-pulse-tags', '.cg-pulse-secret', '.cg-pulse-actions',
+            '.cg-pulse-head', '.cg-pulse-tags', '.cg-pulse-expiry', '.cg-pulse-secret',
+            '.cg-spoiler-mask', '.cg-spoiler-veil', '.cg-spoiler-rehide',
+            '.cg-pulse-actions', '.cg-pulse-dismiss',
             '.cg-agendas-sec', '.cg-agenda-card', '.cg-agenda-grid', '.cg-agenda-private',
             '.cg-pulses-archived', '.canon-modal', '.canon-dock-card',
             '.ch-pacing', '.ch-pulse-hint', '.ch-topic-hint',
@@ -507,6 +517,32 @@ async function seedM18Runtime(page) {
             {
               kind: 'upsert_pulse',
               pulse: {
+                id: 'pulse_discovered_lighthouse',
+                stage: 'foreshadowed',
+                topicLabel: '灯塔油库秘查',
+                entityIds: ['mira'],
+                placeIds: ['harbor'],
+                orgIds: [],
+                secretTruth: '灯塔看守人早已把备用航标油转移到南崖洞库，外面的缺货公告只是障眼法。',
+                discoveredByPlayer: true,
+                circleScoped: null,
+                publicOpen: {
+                  medium: '旧港晨报',
+                  publicBasis: '港务局已张贴灯塔油库核查通报',
+                  headline: '灯塔油库账目核查告一段落',
+                  summary: '港务局通报称南侧灯塔储油量核查完毕，夜航照明将按常例维持。',
+                  scheduledTick: null,
+                  anonymous: false,
+                  unverified: false,
+                },
+                createdTick: startTick - 105,
+                updatedTick: startTick - 5,
+                expiresTick: null,
+              },
+            },
+            {
+              kind: 'upsert_pulse',
+              pulse: {
                 id: 'pulse_circle_union',
                 stage: 'foreshadowed',
                 topicLabel: '工会货栈暗哨',
@@ -525,7 +561,7 @@ async function seedM18Runtime(page) {
                 publicOpen: null,
                 createdTick: startTick - 90,
                 updatedTick: startTick - 10,
-                expiresTick: startTick + 10 * 1440,
+                expiresTick: 1 * 1440 + 23 * 60, // Same day (Day 1 23:00) -> 今日内有效
               },
             },
             {
@@ -703,8 +739,8 @@ try {
       };
     });
     assert.equal(hubOrder.ok, true, `${vp.key}: Hub .ch-pulse-hint must sit strictly between .ch-pacing and .ch-topic-hint: ${JSON.stringify(hubOrder)}`);
-    assert.equal(hubOrder.isQuiet, false, `${vp.key}: Hub .ch-pulse-hint should be active (not .is-quiet) when unread=2`);
-    assert.match(hubOrder.text, /风闻\s*·\s*2\s*条新动态/, `${vp.key}: Hub .ch-pulse-hint text mismatch: ${hubOrder.text}`);
+    assert.equal(hubOrder.isQuiet, false, `${vp.key}: Hub .ch-pulse-hint should be active (not .is-quiet) when unread=3`);
+    assert.match(hubOrder.text, /风闻\s*·\s*3\s*条新动态/, `${vp.key}: Hub .ch-pulse-hint text mismatch: ${hubOrder.text}`);
 
     await shot(
       `${vp.key}-01-hub-pulse-hint`,
@@ -744,7 +780,7 @@ try {
       ['overview', 'list', 'map', 'pulses', 'relations', 'nature', 'members'],
       `${vp.key}: .cg-pages 7-tab order mismatch: ${JSON.stringify(tabAuditZh.acts)}`,
     );
-    assert.equal(tabAuditZh.dotHidden, false, `${vp.key}: .cg-tab-dot should be visible with unread=2`);
+    assert.equal(tabAuditZh.dotHidden, false, `${vp.key}: .cg-tab-dot should be visible with unread=3`);
     assert.ok(
       tabAuditZh.scrollWidth <= tabAuditZh.clientWidth + 1,
       `${vp.key} ZH: .cg-pages overflowed (${tabAuditZh.scrollWidth} > ${tabAuditZh.clientWidth})`,
@@ -754,22 +790,55 @@ try {
     }
 
     // =========================================================================
-    // 2. Blind Isolation & USER REFINEMENT #3 (spoilers=false)
+    // 2. Blind Isolation, .cg-pulse-expiry, .cg-pulse-dismiss, discoveredByPlayer & USER REFINEMENT #3 (spoilers=false)
     // =========================================================================
     const blindHtml = await graph.locator('.cg-pulses-wrap').innerHTML();
     const blindText = await graph.locator('.cg-pulses-wrap').innerText();
     assert.doesNotMatch(blindHtml, BLIND_FORBIDDEN_RE, `${vp.key}: blind DOM leaked secret/silent/locked/agenda-private text!`);
     assert.doesNotMatch(blindText, HIDDEN_COUNT_RE, `${vp.key}: blind DOM exposed hidden count!`);
-    assert.equal(await graph.locator('.cg-pulse-secret').count(), 0, `${vp.key}: blind rendered .cg-pulse-secret`);
+    // Undiscovered blind pulses must NEVER render .cg-pulse-secret; discoveredByPlayer renders plain-text with NO .cg-spoiler-mask
+    assert.equal(await graph.locator('.cg-pulse-card[data-pulse-id="pulse_public_auction"] .cg-pulse-secret').count(), 0, `${vp.key}: blind rendered secret on undiscovered auction pulse`);
+    assert.equal(await graph.locator('.cg-pulse-card[data-pulse-id="pulse_circle_union"] .cg-pulse-secret').count(), 0, `${vp.key}: blind rendered secret on undiscovered circle pulse`);
+    assert.equal(await graph.locator('.cg-spoiler-mask').count(), 0, `${vp.key}: blind mode should never render .cg-spoiler-mask`);
+    assert.equal(await graph.locator('.cg-pulse-card[data-pulse-id="pulse_discovered_lighthouse"] .cg-pulse-secret').count(), 1, `${vp.key}: discoveredByPlayer pulse missing plain-text secret in blind mode`);
+    assert.equal(await graph.locator('.cg-pulse-card[data-pulse-id="pulse_discovered_lighthouse"] .cg-pulse-secret-label').innerText(), '已查明真相', `${vp.key}: discoveredByPlayer secret label mismatch`);
+    assert.match(await graph.locator('.cg-pulse-card[data-pulse-id="pulse_discovered_lighthouse"] .cg-pulse-secret').innerText(), /南崖洞库/, `${vp.key}: discoveredByPlayer plain text missing`);
     assert.equal(await graph.locator('.cg-pulse-badge-silent').count(), 0, `${vp.key}: blind rendered .cg-pulse-badge-silent`);
     assert.equal(await graph.locator('.cg-pulse-badge-locked').count(), 0, `${vp.key}: blind rendered .cg-pulse-badge-locked`);
     assert.equal(await graph.locator('[data-pulse-filter="underground"]').count(), 0, `${vp.key}: blind exposed underground filter`);
     assert.equal(await graph.locator('[data-pulse-filter="agendas"]').count(), 0, `${vp.key}: blind exposed agendas filter`);
 
-    // Active visible pulses = 2 (public_auction + circle_union); archived = 1 inside <details>
-    assert.equal(await graph.locator('.cg-pulses-wrap > .cg-pulses-list .cg-pulse-card').count(), 2, `${vp.key}: blind active pulse count != 2`);
+    // Active visible pulses = 3 (public_auction + discovered_lighthouse + circle_union); archived = 1 inside <details>
+    assert.equal(await graph.locator('.cg-pulses-wrap > .cg-pulses-list .cg-pulse-card').count(), 3, `${vp.key}: blind active pulse count != 3`);
     assert.equal(await graph.locator('.cg-pulses-archived .cg-pulse-card').count(), 1, `${vp.key}: blind archived pulse count != 1`);
     assert.match(await graph.locator('.cg-pulse-card[data-pulse-id="pulse_circle_union"] .cg-pulse-access').innerText(), /The Union/, `${vp.key}: circle pulse missing access reason`);
+
+    // LW8 #4-UI: .cg-pulse-expiry tag (multi-day, today, and omitted when expiresTick === null) in blind mode
+    const blindExpiry = await graph.evaluate(() => {
+      const readExp = (id) => {
+        const el = document.querySelector(`#canon-graph-panel .cg-pulse-card[data-pulse-id="${id}"] .cg-pulse-expiry`);
+        return el ? { text: el.textContent?.trim() || '', isExpired: el.classList.contains('is-expired') } : null;
+      };
+      return {
+        auction: readExp('pulse_public_auction'),
+        union: readExp('pulse_circle_union'),
+        lighthouse: readExp('pulse_discovered_lighthouse'),
+        archived: readExp('pulse_archived_old'),
+      };
+    });
+    assert.ok(blindExpiry.auction, `${vp.key}: blind auction missing .cg-pulse-expiry`);
+    assert.match(blindExpiry.auction.text, /有效至\s+12-13\s+09:30（剩约\s*10\s*天）/, `${vp.key}: multi-day expiry text mismatch: ${blindExpiry.auction.text}`);
+    assert.equal(blindExpiry.auction.isExpired, false, `${vp.key}: multi-day expiry unexpectedly marked .is-expired`);
+    assert.ok(blindExpiry.union, `${vp.key}: blind union pulse missing today .cg-pulse-expiry`);
+    assert.match(blindExpiry.union.text, /有效至\s+12-03\s+23:00（今日内有效）/, `${vp.key}: today expiry text mismatch: ${blindExpiry.union.text}`);
+    assert.equal(blindExpiry.union.isExpired, false, `${vp.key}: today expiry unexpectedly marked .is-expired`);
+    assert.equal(blindExpiry.lighthouse, null, `${vp.key}: active pulse with expiresTick=null must omit .cg-pulse-expiry`);
+    assert.equal(blindExpiry.archived, null, `${vp.key}: archived pulse with expiresTick=null must omit .cg-pulse-expiry`);
+
+    // LW8 #6: .cg-pulse-dismiss 「忽略」 present on all active non-dismissed cards and absent on archived card
+    assert.equal(await graph.locator('.cg-pulses-wrap > .cg-pulses-list .cg-pulse-dismiss[data-act="pulse-dismiss"]').count(), 3, `${vp.key}: expected 3 active dismiss buttons`);
+    assert.equal(await graph.locator('.cg-pulse-card[data-pulse-id="pulse_public_auction"] .cg-pulse-dismiss').innerText(), '忽略', `${vp.key}: dismiss button label mismatch`);
+    assert.equal(await graph.locator('.cg-pulses-archived .cg-pulse-dismiss').count(), 0, `${vp.key}: archived pulse must not show dismiss button`);
 
     // USER REFINEMENT #3: Track 2 .cg-agendas-sec shows ONLY Mira (with publicSummary), ONLY name + publicSummary!
     const blindAgendas = await graph.evaluate(() => {
@@ -790,7 +859,7 @@ try {
     assert.equal(blindAgendas.privates, 0, `${vp.key}: blind Track 2 leaked .cg-agenda-private`);
     assert.equal(blindAgendas.catchups, 0, `${vp.key}: blind Track 2 leaked .cg-agenda-badge-catchup`);
 
-    await shot(`${vp.key}-02-pulses-blind`, '#canon-graph-panel', `${vp.key} Worldline 风闻 tab (blind mode, 7 tabs)`);
+    await shot(`${vp.key}-02-pulses-blind`, '#canon-graph-panel', `${vp.key} Worldline 风闻 blind mode (.cg-pulse-expiry, 「忽略」 dismiss, discoveredByPlayer plain text)`);
 
     // Search-oracle zero-leak checks in blind mode
     const searchInput = graph.locator('.cg-q');
@@ -806,30 +875,67 @@ try {
     assert.equal(await graph.locator('.cg-pulse-card[data-pulse-id="pulse_public_auction"]').count(), 1, `${vp.key}: positive search failed`);
     await searchInput.fill('');
     await page.waitForTimeout(220);
-    assert.equal(await graph.locator('.cg-pulses-wrap > .cg-pulses-list .cg-pulse-card').count(), 2, `${vp.key}: clearing search did not restore cards`);
+    assert.equal(await graph.locator('.cg-pulses-wrap > .cg-pulses-list .cg-pulse-card').count(), 3, `${vp.key}: clearing search did not restore cards`);
 
     // =========================================================================
-    // 3. Spoiler Mode (spoilers=true) & Filter Auto-Reset on OFF
+    // 3. Spoiler Mode (spoilers=true), Discord .cg-spoiler-mask, Expiry, No Duplicate topicLabel & Reset on OFF
     // =========================================================================
     await graph.locator('input.cg-spoil').check();
-    await page.waitForFunction(() => document.querySelectorAll('#canon-graph-panel .cg-pulse-secret').length > 0);
+    await page.waitForFunction(() => document.querySelectorAll('#canon-graph-panel .cg-spoiler-mask').length > 0);
 
-    const spoilerAudit = await graph.evaluate(() => ({
-      activePulses: document.querySelectorAll('#canon-graph-panel .cg-pulses-wrap > .cg-pulses-list .cg-pulse-card').length,
-      secrets: document.querySelectorAll('#canon-graph-panel .cg-pulse-secret').length,
-      silentBadges: document.querySelectorAll('#canon-graph-panel .cg-pulse-badge-silent').length,
-      lockedBadges: document.querySelectorAll('#canon-graph-panel .cg-pulse-badge-locked').length,
-      hasUndergroundFilter: !!document.querySelector('#canon-graph-panel [data-pulse-filter="underground"]'),
-      hasAgendasFilter: !!document.querySelector('#canon-graph-panel [data-pulse-filter="agendas"]'),
-      agendaCount: document.querySelectorAll('#canon-graph-panel .cg-agenda-card').length,
-      agendaGrids: document.querySelectorAll('#canon-graph-panel .cg-agenda-grid').length,
-      agendaRows: document.querySelectorAll('#canon-graph-panel .cg-agenda-row').length,
-      agendaPrivates: document.querySelectorAll('#canon-graph-panel .cg-agenda-private').length,
-      catchupBadges: document.querySelectorAll('#canon-graph-panel .cg-agenda-badge-catchup').length,
-      text: document.querySelector('#canon-graph-panel .cg-pulses-wrap')?.textContent || '',
-    }));
-    assert.equal(spoilerAudit.activePulses, 4, `${vp.key}: spoiler active pulses != 4`);
-    assert.ok(spoilerAudit.secrets >= 4, `${vp.key}: spoiler missing .cg-pulse-secret`);
+    const spoilerAudit = await graph.evaluate(() => {
+      const readExp = (id) => {
+        const el = document.querySelector(`#canon-graph-panel .cg-pulse-card[data-pulse-id="${id}"] .cg-pulse-expiry`);
+        return el ? { text: el.textContent?.trim() || '', isExpired: el.classList.contains('is-expired') } : null;
+      };
+      const tagTextsByPulse = {};
+      for (const card of document.querySelectorAll('#canon-graph-panel .cg-pulse-card')) {
+        const id = card.getAttribute('data-pulse-id') || '';
+        tagTextsByPulse[id] = [...card.querySelectorAll('.cg-pulse-tags .cg-pulse-tag')].map((el) => el.textContent?.trim() || '');
+      }
+      const inspectMasks = (selector) => [...document.querySelectorAll(selector)].map((m) => {
+        const txt = m.querySelector('.cg-spoiler-text');
+        const veil = m.querySelector('.cg-spoiler-veil');
+        const rehide = m.querySelector('.cg-spoiler-rehide');
+        const veilRect = veil ? veil.getBoundingClientRect() : null;
+        return {
+          key: m.getAttribute('data-mask-key') || '',
+          expanded: m.getAttribute('aria-expanded'),
+          revealed: m.classList.contains('is-revealed'),
+          filter: txt ? getComputedStyle(txt).filter : '',
+          veilVisible: !!veil && veilRect.width > 0 && veilRect.height > 0,
+          veilText: veil?.textContent?.trim() || '',
+          hasRehide: !!rehide,
+        };
+      });
+      return {
+        activePulses: document.querySelectorAll('#canon-graph-panel .cg-pulses-wrap > .cg-pulses-list .cg-pulse-card').length,
+        activeSecrets: document.querySelectorAll('#canon-graph-panel .cg-pulses-wrap > .cg-pulses-list .cg-pulse-secret').length,
+        discoveredMasks: document.querySelectorAll('#canon-graph-panel .cg-pulse-card[data-pulse-id="pulse_discovered_lighthouse"] .cg-spoiler-mask').length,
+        discoveredSecretText: document.querySelector('#canon-graph-panel .cg-pulse-card[data-pulse-id="pulse_discovered_lighthouse"] .cg-pulse-secret')?.textContent?.trim() || '',
+        activePulseMasks: inspectMasks('#canon-graph-panel .cg-pulses-wrap > .cg-pulses-list .cg-spoiler-mask'),
+        agendaMasks: inspectMasks('#canon-graph-panel .cg-agendas-sec .cg-spoiler-mask'),
+        silentBadges: document.querySelectorAll('#canon-graph-panel .cg-pulse-badge-silent').length,
+        lockedBadges: document.querySelectorAll('#canon-graph-panel .cg-pulse-badge-locked').length,
+        hasUndergroundFilter: !!document.querySelector('#canon-graph-panel [data-pulse-filter="underground"]'),
+        hasAgendasFilter: !!document.querySelector('#canon-graph-panel [data-pulse-filter="agendas"]'),
+        agendaCount: document.querySelectorAll('#canon-graph-panel .cg-agenda-card').length,
+        agendaGrids: document.querySelectorAll('#canon-graph-panel .cg-agenda-grid').length,
+        agendaRows: document.querySelectorAll('#canon-graph-panel .cg-agenda-row').length,
+        agendaPrivates: document.querySelectorAll('#canon-graph-panel .cg-agenda-private').length,
+        catchupBadges: document.querySelectorAll('#canon-graph-panel .cg-agenda-badge-catchup').length,
+        expiry: {
+          auction: readExp('pulse_public_auction'),
+          union: readExp('pulse_circle_union'),
+          lighthouse: readExp('pulse_discovered_lighthouse'),
+          archived: readExp('pulse_archived_old'),
+        },
+        tagTextsByPulse,
+        text: document.querySelector('#canon-graph-panel .cg-pulses-wrap')?.textContent || '',
+      };
+    });
+    assert.equal(spoilerAudit.activePulses, 5, `${vp.key}: spoiler active pulses != 5`);
+    assert.equal(spoilerAudit.activeSecrets, 5, `${vp.key}: spoiler active .cg-pulse-secret != 5`);
     assert.equal(spoilerAudit.silentBadges, 2, `${vp.key}: spoiler silent badges != 2`);
     assert.equal(spoilerAudit.lockedBadges, 1, `${vp.key}: spoiler locked badge != 1`);
     assert.equal(spoilerAudit.hasUndergroundFilter, true, `${vp.key}: spoiler missing underground filter`);
@@ -842,14 +948,125 @@ try {
     assert.match(spoilerAudit.text, /林森/, `${vp.key}: spoiler did not reveal 林森`);
     assert.match(spoilerAudit.text, /休眠追平/, `${vp.key}: spoiler did not reveal 休眠追平`);
 
+    // LW8 #4-UI: expiry chips in spoiler mode
+    assert.match(spoilerAudit.expiry.auction?.text || '', /有效至\s+12-13\s+09:30（剩约\s*10\s*天）/, `${vp.key}: spoiler multi-day expiry mismatch`);
+    assert.match(spoilerAudit.expiry.union?.text || '', /有效至\s+12-03\s+23:00（今日内有效）/, `${vp.key}: spoiler today expiry mismatch`);
+    assert.equal(spoilerAudit.expiry.lighthouse, null, `${vp.key}: spoiler expiresTick=null pulse must omit expiry chip`);
+    assert.equal(spoilerAudit.expiry.archived, null, `${vp.key}: spoiler archived expiresTick=null pulse must omit expiry chip`);
+
+    // LW8 #8-UI: NO duplicate topicLabel chip in .cg-pulse-tags in spoiler mode
+    const topicLabelsByPulse = {
+      pulse_public_auction: '码头夜航拍卖',
+      pulse_discovered_lighthouse: '灯塔油库秘查',
+      pulse_circle_union: '工会货栈暗哨',
+      pulse_circle_locked: '议会港税暗议',
+      pulse_silent_underground: '暗巷密谋',
+      pulse_archived_old: '防波堤修缮完工',
+    };
+    for (const [pid, topicLabel] of Object.entries(topicLabelsByPulse)) {
+      const tags = spoilerAudit.tagTextsByPulse[pid] || [];
+      assert.equal(
+        tags.includes(topicLabel),
+        false,
+        `${vp.key}: duplicate topicLabel chip "${topicLabel}" found inside .cg-pulse-tags of ${pid}: ${JSON.stringify(tags)}`,
+      );
+    }
+
+    // LW8 #5: discoveredByPlayer renders plain text with NO .cg-spoiler-mask; all other pulses & agendas start CONCEALED
+    assert.equal(spoilerAudit.discoveredMasks, 0, `${vp.key}: discoveredByPlayer pulse must NOT wrap secretTruth in .cg-spoiler-mask`);
+    assert.match(spoilerAudit.discoveredSecretText, /已查明真相.*南崖洞库/, `${vp.key}: discoveredByPlayer plain text missing in spoiler mode`);
+    assert.equal(spoilerAudit.activePulseMasks.length, 4, `${vp.key}: expected 4 concealed active pulse spoiler masks`);
+    for (const m of spoilerAudit.activePulseMasks) {
+      assert.equal(m.expanded, 'false', `${vp.key}: pulse mask ${m.key} must start aria-expanded="false"`);
+      assert.equal(m.revealed, false, `${vp.key}: pulse mask ${m.key} must not start .is-revealed`);
+      assert.equal(m.veilVisible, true, `${vp.key}: pulse mask ${m.key} veil must be visible`);
+      assert.equal(m.veilText, '点击查看幕后真相', `${vp.key}: pulse mask ${m.key} veil label mismatch: ${m.veilText}`);
+      assert.equal(m.hasRehide, false, `${vp.key}: concealed pulse mask ${m.key} must not show .cg-spoiler-rehide`);
+      assert.match(m.filter, /blur\(/, `${vp.key}: concealed pulse mask ${m.key} missing blur filter: ${m.filter}`);
+    }
+    assert.equal(spoilerAudit.agendaMasks.length, 2, `${vp.key}: expected 2 concealed agenda spoiler masks`);
+    for (const m of spoilerAudit.agendaMasks) {
+      assert.equal(m.expanded, 'false', `${vp.key}: agenda mask ${m.key} must start aria-expanded="false"`);
+      assert.equal(m.revealed, false, `${vp.key}: agenda mask ${m.key} must not start .is-revealed`);
+      assert.equal(m.veilVisible, true, `${vp.key}: agenda mask ${m.key} veil must be visible`);
+      assert.equal(m.veilText, '点击查看私密打算', `${vp.key}: agenda mask ${m.key} veil label mismatch: ${m.veilText}`);
+      assert.equal(m.hasRehide, false, `${vp.key}: concealed agenda mask ${m.key} must not show .cg-spoiler-rehide`);
+      assert.match(m.filter, /blur\(/, `${vp.key}: concealed agenda mask ${m.key} missing blur filter: ${m.filter}`);
+    }
+
     await shot(
-      `${vp.key}-03-pulses-spoilers`,
+      `${vp.key}-03-pulses-spoilers-concealed`,
       '#canon-graph-panel',
-      `${vp.key} Worldline 风闻 tab (spoiler mode: silent/locked/4-line agendas)`,
+      `${vp.key} Worldline 风闻 spoiler mode CONCEALED masks + discoveredByPlayer plain text + no duplicate topicLabel`,
       vp.key === '1440-dark' || vp.key === '1440-light' || vp.key === '390-mobile',
     );
 
-    // Select spoiler-only 'underground' filter, then 'agendas' filter, then uncheck .cg-spoil -> MUST reset to 'all'
+    const readMaskState = async (maskKey) => page.evaluate((key) => {
+      const m = document.querySelector(`#canon-graph-panel .cg-spoiler-mask[data-mask-key="${CSS.escape(key)}"]`);
+      if (!m) return null;
+      const txt = m.querySelector('.cg-spoiler-text');
+      const veil = m.querySelector('.cg-spoiler-veil');
+      const rehide = m.querySelector('.cg-spoiler-rehide');
+      const rRect = rehide ? rehide.getBoundingClientRect() : null;
+      const vRect = veil ? veil.getBoundingClientRect() : null;
+      return {
+        expanded: m.getAttribute('aria-expanded'),
+        revealed: m.classList.contains('is-revealed'),
+        filter: txt ? getComputedStyle(txt).filter : '',
+        veilVisible: !!veil && vRect.width > 0 && vRect.height > 0,
+        rehideVisible: !!rehide && rRect.width > 0 && rRect.height > 0,
+        rehideText: rehide?.textContent?.trim() || '',
+        focused: document.activeElement === m,
+      };
+    }, maskKey);
+
+    // Click pulse_public_auction mask -> revealed; pulse_circle_union remains concealed
+    const auctionMaskSel = '.cg-spoiler-mask[data-mask-key="pulse:pulse_public_auction"]';
+    const unionMaskSel = '.cg-spoiler-mask[data-mask-key="pulse:pulse_circle_union"]';
+    await graph.locator(auctionMaskSel).click();
+    const auctionRevealed = await readMaskState('pulse:pulse_public_auction');
+    assert.equal(auctionRevealed?.revealed, true, `${vp.key}: clicking auction mask did not set .is-revealed`);
+    assert.equal(auctionRevealed?.expanded, 'true', `${vp.key}: clicking auction mask did not set aria-expanded="true"`);
+    assert.equal(auctionRevealed?.filter, 'none', `${vp.key}: revealed auction mask filter !== 'none': ${auctionRevealed?.filter}`);
+    assert.equal(auctionRevealed?.veilVisible, false, `${vp.key}: revealed auction mask still shows veil`);
+    assert.equal(auctionRevealed?.rehideVisible, true, `${vp.key}: revealed auction mask missing visible .cg-spoiler-rehide`);
+    assert.equal(auctionRevealed?.rehideText, '点击重新遮住', `${vp.key}: rehide label mismatch`);
+    assert.equal((await readMaskState('pulse:pulse_circle_union'))?.revealed, false, `${vp.key}: revealing auction mask leaked to union mask`);
+
+    await shot(
+      `${vp.key}-03a-pulses-spoilers-revealed`,
+      '#canon-graph-panel',
+      `${vp.key} Worldline 风闻 spoiler mode CLICKED & REVEALED pulse mask + discoveredByPlayer plain text`,
+      vp.key === '1440-dark' || vp.key === '1440-light' || vp.key === '390-mobile',
+    );
+
+    // Click auction mask again -> re-masks cleanly, then click once more so it remains revealed for global .cg-spoil OFF->ON reset check
+    await graph.locator(auctionMaskSel).click();
+    const auctionRehidden = await readMaskState('pulse:pulse_public_auction');
+    assert.equal(auctionRehidden?.revealed, false, `${vp.key}: second click did not re-mask auction spoiler`);
+    assert.equal(auctionRehidden?.expanded, 'false', `${vp.key}: re-masked auction spoiler aria-expanded !== 'false'`);
+    assert.match(auctionRehidden?.filter || '', /blur\(/, `${vp.key}: re-masked auction spoiler missing blur`);
+    assert.equal(auctionRehidden?.veilVisible, true, `${vp.key}: re-masked auction spoiler veil not restored`);
+    await graph.locator(auctionMaskSel).click();
+    assert.equal((await readMaskState('pulse:pulse_public_auction'))?.revealed, true);
+
+    // Keyboard Enter / Space toggle + focus preservation on union pulse mask
+    await graph.locator(unionMaskSel).focus();
+    await page.keyboard.press('Enter');
+    const unionEnter = await readMaskState('pulse:pulse_circle_union');
+    assert.equal(unionEnter?.revealed, true, `${vp.key}: Enter key did not reveal union spoiler mask`);
+    assert.equal(unionEnter?.expanded, 'true', `${vp.key}: Enter key did not set aria-expanded="true"`);
+    assert.equal(unionEnter?.filter, 'none', `${vp.key}: Enter key revealed filter !== 'none'`);
+    assert.equal(unionEnter?.focused, true, `${vp.key}: Enter key did not preserve focus on spoiler mask`);
+
+    await page.keyboard.press('Space');
+    const unionSpace = await readMaskState('pulse:pulse_circle_union');
+    assert.equal(unionSpace?.revealed, false, `${vp.key}: Space key did not re-mask union spoiler mask`);
+    assert.equal(unionSpace?.expanded, 'false', `${vp.key}: Space key did not reset aria-expanded="false"`);
+    assert.match(unionSpace?.filter || '', /blur\(/, `${vp.key}: Space key re-masked filter missing blur`);
+    assert.equal(unionSpace?.focused, true, `${vp.key}: Space key did not preserve focus on spoiler mask`);
+
+    // Select spoiler-only 'underground' filter, then 'agendas' filter
     await graph.locator('[data-pulse-filter="underground"]').click();
     assert.equal(await graph.locator('[data-pulse-filter="underground"]').getAttribute('aria-pressed'), 'true');
     assert.equal(await graph.locator('.cg-pulse-card').count(), 2, `${vp.key}: underground filter count != 2`);
@@ -857,17 +1074,72 @@ try {
     await graph.locator('[data-pulse-filter="agendas"]').click();
     assert.equal(await graph.locator('[data-pulse-filter="agendas"]').getAttribute('aria-pressed'), 'true');
     assert.equal(await graph.locator('.cg-agenda-card').count(), 2, `${vp.key}: agendas filter count != 2`);
+
     await shot(
-      `${vp.key}-03b-spoilers-agendas`,
+      `${vp.key}-03b-spoilers-agendas-concealed`,
       '#canon-graph-panel',
-      `${vp.key} Worldline 风闻 spoiler agendas (4-line grid, privatePlan, 休眠追平 badge)`,
-      vp.key === '1440-dark' || vp.key === '1440-light',
+      `${vp.key} Worldline 风闻 spoiler 4-line agendas CONCEALED 私密打算 masks`,
+      vp.key === '1440-dark' || vp.key === '1440-light' || vp.key === '390-mobile',
     );
 
+    // Click agenda spoiler masks -> verify reveal, capture shot, test re-mask & Enter/Space
+    const agendaKeys = await graph.evaluate(() =>
+      [...document.querySelectorAll('#canon-graph-panel .cg-agendas-sec .cg-spoiler-mask')].map((m) => m.getAttribute('data-mask-key') || ''),
+    );
+    assert.equal(agendaKeys.length, 2, `${vp.key}: expected 2 agenda mask keys`);
+    const [miraAgendaKey, linSenAgendaKey] = agendaKeys;
+
+    await graph.locator(`.cg-spoiler-mask[data-mask-key="${miraAgendaKey}"]`).click();
+    const miraRevealed = await readMaskState(miraAgendaKey);
+    assert.equal(miraRevealed?.revealed, true, `${vp.key}: clicking Mira agenda mask did not reveal`);
+    assert.equal(miraRevealed?.expanded, 'true');
+    assert.equal(miraRevealed?.filter, 'none');
+    assert.equal(miraRevealed?.rehideVisible, true);
+    assert.equal((await readMaskState(linSenAgendaKey))?.revealed, false, `${vp.key}: revealing Mira leaked to 林森 mask`);
+
+    await graph.locator(`.cg-spoiler-mask[data-mask-key="${linSenAgendaKey}"]`).click();
+    const linSenRevealed = await readMaskState(linSenAgendaKey);
+    assert.equal(linSenRevealed?.revealed, true, `${vp.key}: clicking 林森 agenda mask did not reveal`);
+    assert.equal(linSenRevealed?.expanded, 'true');
+    assert.equal(linSenRevealed?.filter, 'none');
+
+    await shot(
+      `${vp.key}-03c-spoilers-agendas-revealed`,
+      '#canon-graph-panel',
+      `${vp.key} Worldline 风闻 spoiler 4-line agendas CLICKED & REVEALED 私密打算`,
+      vp.key === '1440-dark' || vp.key === '1440-light' || vp.key === '390-mobile',
+    );
+
+    // Click 林森 agenda mask again -> re-mask, then test Enter / Space keyboard toggle
+    await graph.locator(`.cg-spoiler-mask[data-mask-key="${linSenAgendaKey}"]`).click();
+    assert.equal((await readMaskState(linSenAgendaKey))?.revealed, false, `${vp.key}: clicking revealed 林森 agenda mask did not re-mask`);
+    await graph.locator(`.cg-spoiler-mask[data-mask-key="${linSenAgendaKey}"]`).focus();
+    await page.keyboard.press('Enter');
+    assert.equal((await readMaskState(linSenAgendaKey))?.revealed, true, `${vp.key}: Enter on agenda mask did not reveal`);
+    await page.keyboard.press('Space');
+    assert.equal((await readMaskState(linSenAgendaKey))?.revealed, false, `${vp.key}: Space on agenda mask did not re-mask`);
+
+    // Uncheck global .cg-spoil -> resets filter to 'all', re-blinds cleanly, AND clears revealedSpoilers!
     await graph.locator('input.cg-spoil').uncheck();
-    await page.waitForFunction(() => document.querySelectorAll('#canon-graph-panel .cg-pulse-secret').length === 0);
+    await page.waitForFunction(() => document.querySelectorAll('#canon-graph-panel .cg-spoiler-mask').length === 0);
     assert.equal(await graph.locator('[data-pulse-filter="all"]').getAttribute('aria-pressed'), 'true', `${vp.key}: turning spoilers OFF did not reset filter to 'all'`);
     assert.doesNotMatch(await graph.locator('.cg-pulses-wrap').innerHTML(), BLIND_FORBIDDEN_RE, `${vp.key}: re-blinding leaked secret text!`);
+
+    // Re-check global .cg-spoil ON -> verify previously revealed auction & Mira masks are back to CONCEALED!
+    await graph.locator('input.cg-spoil').check();
+    await page.waitForFunction(() => document.querySelectorAll('#canon-graph-panel .cg-spoiler-mask').length > 0);
+    const afterGlobalReset = await graph.evaluate(() => ({
+      totalMasks: document.querySelectorAll('#canon-graph-panel .cg-spoiler-mask').length,
+      revealedMasks: document.querySelectorAll('#canon-graph-panel .cg-spoiler-mask.is-revealed').length,
+      expandedTrue: document.querySelectorAll('#canon-graph-panel .cg-spoiler-mask[aria-expanded="true"]').length,
+    }));
+    assert.ok(afterGlobalReset.totalMasks >= 6, `${vp.key}: expected >=6 spoiler masks on re-enable`);
+    assert.equal(afterGlobalReset.revealedMasks, 0, `${vp.key}: toggling global .cg-spoil OFF->ON did not clear revealed masks!`);
+    assert.equal(afterGlobalReset.expandedTrue, 0, `${vp.key}: toggling global .cg-spoil OFF->ON left aria-expanded="true"!`);
+
+    // Return to blind mode for Section 4+
+    await graph.locator('input.cg-spoil').uncheck();
+    await page.waitForFunction(() => document.querySelectorAll('#canon-graph-panel .cg-spoiler-mask').length === 0);
 
     // =========================================================================
     // 4. 0-Cost Watch Toggle, Mark-Read (scroll preservation) & Leap Handoff
@@ -891,7 +1163,7 @@ try {
     });
     await graph.locator('.cg-pulse-card[data-pulse-id="pulse_circle_union"] [data-act="pulse-read"]').click();
     await page.waitForFunction(() => !document.querySelector('#canon-graph-panel .cg-pulse-card[data-pulse-id="pulse_circle_union"] [data-act="pulse-read"]'));
-    assert.equal(await page.evaluate(() => window.engine.livingWorldUnreadCount()), 1, `${vp.key}: mark-read did not decrement unread to 1`);
+    assert.equal(await page.evaluate(() => window.engine.livingWorldUnreadCount()), 2, `${vp.key}: mark-read did not decrement unread to 2`);
     assert.equal(await page.evaluate(() => window.modelCallCount), callsBeforeUi, `${vp.key}: mark-read fired model call!`);
     if (scrollBeforeRead.canScroll) {
       const scrollAfterRead = await graph.evaluate(() => document.querySelector('#canon-graph-panel .cg-pulses-wrap')?.scrollTop ?? 0);
@@ -943,7 +1215,7 @@ try {
 
     await graph.locator('.cg-pulses-evolve[data-act="pulse-evolve"]').click();
     await page.waitForFunction(() => !!document.querySelector('#canon-graph-panel .cg-pulse-card[data-pulse-id="pulse_evolved_bell"]'));
-    assert.equal(await page.evaluate(() => window.engine.livingWorldUnreadCount()), 2, `${vp.key}: evolve did not add 1 unread pulse`);
+    assert.equal(await page.evaluate(() => window.engine.livingWorldUnreadCount()), 3, `${vp.key}: evolve did not add 1 unread pulse`);
     assert.doesNotMatch(await graph.locator('.cg-pulses-wrap').innerHTML(), /SECRET_EVOLVED_BELL_TOKEN_999/, `${vp.key}: evolved pulse leaked secret_truth in blind mode!`);
 
     // Simulate failure -> inline error banner, 0 native dialogs
@@ -1012,7 +1284,7 @@ try {
     assert.equal(ovNsfwAudit.hidden, true, `${vp.key}: Overview .co-pulse-wrap not hidden in NSFW`);
     assert.equal(ovNsfwAudit.height, 0, `${vp.key}: Overview .co-pulse-wrap height != 0 in NSFW`);
 
-    // Turn NSFW OFF -> Overview .co-pulse-wrap becomes visible with '2 条新风闻'
+    // Turn NSFW OFF -> Overview .co-pulse-wrap becomes visible with '3 条新风闻'
     await page.evaluate(async () => {
       await window.engine.setNsfwMode(false);
       M18Harness.refreshUi();
@@ -1021,7 +1293,7 @@ try {
       const w = document.querySelector('#ce-overview .co-pulse-wrap');
       return !!w && !w.hidden && w.getBoundingClientRect().height > 0;
     });
-    assert.match(await ov.locator('.co-pulse-text').innerText(), /2\s*条新风闻/, `${vp.key}: Overview pill text mismatch`);
+    assert.match(await ov.locator('.co-pulse-text').innerText(), /3\s*条新风闻/, `${vp.key}: Overview pill text mismatch`);
 
     // Test @container (max-width: 226px) cleanliness on desktop & mobile
     await shot(
@@ -1041,6 +1313,33 @@ try {
     await ov.locator('.co-pulse-pill[data-act="open-pulses"]').click();
     await graph.waitFor({ state: 'visible' });
     assert.equal(await graph.locator('.cg-pulses-btn[data-act="pulses"]').getAttribute('aria-pressed'), 'true', `${vp.key}: Overview pill did not open pulses tab`);
+
+    // LW8 #6: Click .cg-pulse-dismiss 「忽略」 on unread pulse_evolved_bell (0 native dialogs, 0 LLM calls)
+    // -> disappears immediately in blind mode & unread count decrements cleanly 3 -> 2 across Worldline, Overview & Hub!
+    const callsBeforeDismiss = await page.evaluate(() => window.modelCallCount);
+    await graph.locator('.cg-pulse-card[data-pulse-id="pulse_evolved_bell"] .cg-pulse-dismiss[data-act="pulse-dismiss"]').click();
+    await page.waitForFunction(() => !document.querySelector('#canon-graph-panel .cg-pulse-card[data-pulse-id="pulse_evolved_bell"]'));
+    assert.equal(await page.evaluate(() => window.engine.livingWorldUnreadCount()), 2, `${vp.key}: dismiss did not decrement unread count 3 -> 2`);
+    assert.equal(await page.evaluate(() => window.modelCallCount), callsBeforeDismiss, `${vp.key}: dismiss fired unexpected model call`);
+    assert.deepEqual(await page.evaluate(() => window.__nativeDialogs), [], `${vp.key}: dismiss triggered native dialog`);
+    assert.equal(await graph.locator('.cg-pulses-btn .cg-tab-dot').evaluate((el) => el.hidden), false, `${vp.key}: .cg-tab-dot should remain visible with unread=2`);
+    await page.waitForFunction(() => /2\s*条新风闻/.test(document.querySelector('#ce-overview .co-pulse-text')?.textContent || ''));
+    assert.match(await ov.locator('.co-pulse-text').innerText(), /2\s*条新风闻/, `${vp.key}: Overview unread count did not decrement to 2 after dismiss`);
+
+    // Verify dismissed pulse stays visible in spoiler mode (without .cg-pulse-dismiss) and hidden in blind mode
+    await graph.locator('input.cg-spoil').check();
+    await page.waitForFunction(() => !!document.querySelector('#canon-graph-panel .cg-pulse-card[data-pulse-id="pulse_evolved_bell"]'));
+    assert.equal(await graph.locator('.cg-pulse-card[data-pulse-id="pulse_evolved_bell"] .cg-pulse-dismiss').count(), 0, `${vp.key}: dismissed pulse still showed dismiss button in spoiler mode`);
+    await graph.locator('input.cg-spoil').uncheck();
+    await page.waitForFunction(() => !document.querySelector('#canon-graph-panel .cg-pulse-card[data-pulse-id="pulse_evolved_bell"]'));
+
+    // Verify Hub #ce-hub .ch-pulse-hint also synced to 2 unread, then deep-link back to Worldline
+    await graph.locator('[data-act="close"]').click();
+    await page.locator('#canon-engine-top-button').click();
+    await hub.waitFor({ state: 'visible' });
+    assert.match(await hub.locator('.ch-pulse-hint').innerText(), /风闻\s*·\s*2\s*条新动态/, `${vp.key}: Hub unread count did not sync to 2 after dismiss`);
+    await hub.locator('.ch-pulse-hint[data-act="pulses"]').click();
+    await graph.waitFor({ state: 'visible' });
 
     // Switch mode to 'off' -> off banner + disabled evolve + hidden dot + hidden Overview pill
     await graph.locator('.cg-pulses-mode-btn[data-lw-mode="off"]').click();
@@ -1126,7 +1425,11 @@ try {
       for (const r of tabAuditEn.btnRects) {
         assert.ok(r.left >= -0.5 && r.right <= 320.5, `320px EN: tab ${r.act} (${r.label}) out of bounds [0, 320]: ${JSON.stringify(r)}`);
       }
-      await shot('320-narrow-07-pulses-en-7tabs', '#canon-graph-panel', '320px EN Worldline 7-tab Pulse pane');
+      // Verify EN expiry & dismiss copy wrap cleanly at 320px with zero overflow
+      assert.match(await graph.locator('.cg-pulse-card[data-pulse-id="pulse_public_auction"] .cg-pulse-expiry').innerText(), /Valid until 12-13 09:30 \(~10d left\)/);
+      assert.match(await graph.locator('.cg-pulse-card[data-pulse-id="pulse_circle_union"] .cg-pulse-expiry').innerText(), /Valid until 12-03 23:00 \(today\)/);
+      assert.equal(await graph.locator('.cg-pulse-card[data-pulse-id="pulse_public_auction"] .cg-pulse-dismiss').innerText(), 'Dismiss');
+      await shot('320-narrow-07-pulses-en-7tabs', '#canon-graph-panel', '320px EN Worldline 7-tab Pulse pane (.cg-pulse-expiry & Dismiss at 320px)');
     }
 
     // Final invariant check: #canon-engine-status buttons unchanged & 0 native dialogs

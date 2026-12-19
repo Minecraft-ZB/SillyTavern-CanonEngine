@@ -37386,7 +37386,36 @@ Also [OOC \u2026], \u3010OOC\uFF1A\u2026\u3011, or a line starting with "OOC:".
   lwEmpty: { zh: "\u5F53\u524D\u5C1A\u65E0\u53EF\u89C1\u98CE\u95FB\u3002\u5267\u60C5\u8DE8\u8FC7\u534A\u65E5\u6216\u8DE8\u5929\u65F6\u4F1A\u81EA\u52A8\u6F14\u5316\uFF0C\u4E5F\u53EF\u70B9\u51FB\u4E0A\u65B9\u300C\u7ACB\u5373\u6F14\u5316\u4E00\u62CD\u300D\u3002", en: 'No visible rumors yet. The world evolves across half-day or day boundaries, or click "Evolve 1 beat" above.' },
   lwEmptyManual: { zh: "\u5F53\u524D\u4E3A\u624B\u52A8\u6A21\u5F0F\uFF0C\u5C1A\u65E0\u53EF\u89C1\u98CE\u95FB\u3002\u9700\u8981\u65F6\u70B9\u51FB\u4E0A\u65B9\u300C\u7ACB\u5373\u6F14\u5316\u4E00\u62CD\u300D\u3002", en: 'Manual mode is active with no visible rumors yet. Click "Evolve 1 beat" above whenever you want.' },
   lwEmptyFilter: { zh: "\u5F53\u524D\u7B5B\u9009\u6761\u4EF6\u4E0B\u6CA1\u6709\u5339\u914D\u7684\u98CE\u95FB\u6216\u719F\u4EBA\u8FD1\u51B5\u3002", en: "No rumors or acquaintance updates match the current filter." },
-  lwEmptyAgendas: { zh: "\u5F53\u524D\u6CA1\u6709\u6D3B\u8DC3\u7684\u719F\u4EBA\u8BAE\u7A0B\u3002", en: "No active acquaintance agendas right now." }
+  lwEmptyAgendas: { zh: "\u5F53\u524D\u6CA1\u6709\u6D3B\u8DC3\u7684\u719F\u4EBA\u8BAE\u7A0B\u3002", en: "No active acquaintance agendas right now." },
+  lwExpiryExpired: { zh: "\u5DF2\u8FC7\u6709\u6548\u671F", en: "Expired" },
+  lwExpiryToday: { zh: "\u6709\u6548\u81F3 {date}\uFF08\u4ECA\u65E5\u5185\u6709\u6548\uFF09", en: "Valid until {date} (today)" },
+  lwExpiryDays: { zh: "\u6709\u6548\u81F3 {date}\uFF08\u5269\u7EA6 {days} \u5929\uFF09", en: "Valid until {date} (~{days}d left)" },
+  lwSpoilerRevealTruth: { zh: "\u70B9\u51FB\u67E5\u770B\u5E55\u540E\u771F\u76F8", en: "Click to reveal secret truth" },
+  lwSpoilerRevealPlan: { zh: "\u70B9\u51FB\u67E5\u770B\u79C1\u5BC6\u6253\u7B97", en: "Click to reveal private plan" },
+  lwSpoilerHide: { zh: "\u70B9\u51FB\u91CD\u65B0\u906E\u4F4F", en: "Click to hide" },
+  lwDismiss: { zh: "\u5FFD\u7565", en: "Dismiss" },
+  lwDismissTip: { zh: "\u4E0D\u518D\u5728\u98CE\u95FB\u5217\u8868\u5C55\u793A\u6B64\u6761\u52A8\u6001\uFF080 \u8D39\u7528\uFF1B\u5F00\u542F\u5267\u900F\u540E\u4ECD\u53EF\u67E5\u770B\uFF09", en: "Hide this rumor from the Pulse feed (0 cost; still visible with Spoilers on)" },
+  // Calendar comparison dual-side balance & focus+context accordion
+  cmpBalanceLabel: { zh: "\u6A2A\u8F74\u5747\u8861", en: "Axis balance" },
+  cmpBalanceUnion: { zh: "\u53CC\u7EBF\u8054\u5408", en: "Union" },
+  cmpBalanceCanon: { zh: "\u539F\u4F5C\u5747\u8861", en: "Canon balanced" },
+  cmpBalancePlay: { zh: "\u672C\u5C40\u5747\u8861", en: "Play balanced" },
+  cmpBalanceUnionTip: { zh: "\u6309\u539F\u4F5C\u4E0E\u672C\u5C40\u5168\u90E8\u65F6\u95F4\u70B9\u5E76\u96C6\u6392\u5E03", en: "Shared axis from union of canon and play dates" },
+  cmpBalanceCanonTip: { zh: "\u4EE5\u539F\u4F5C\u65F6\u95F4\u70B9\u5747\u8861\u6392\u5E03\uFF0C\u538B\u7F29\u672C\u5C40\u5BC6\u96C6\u533A\uFF1B\u70B9\u51FB\u4E8B\u4EF6\u53EF\u5C40\u90E8\u5C55\u5F00", en: "Balance axis by canon dates and cluster dense play bursts; click to expand locally" },
+  cmpBalancePlayTip: { zh: "\u4EE5\u672C\u5C40\u65F6\u95F4\u70B9\u5747\u8861\u6392\u5E03\uFF0C\u538B\u7F29\u8FDC\u671F\u539F\u4F5C\uFF1B\u70B9\u51FB\u4E8B\u4EF6\u53EF\u5C40\u90E8\u5C55\u5F00", en: "Balance axis by play dates and cluster distant canon eras; click to expand locally" },
+  cmpClusterCanon: { zh: "\u539F\u4F5C", en: "Canon" },
+  cmpClusterPlay: { zh: "\u672C\u5C40", en: "Play" },
+  cmpClusterCount: { zh: "{side} \xB7 {n} \u4EF6", en: "{side} \xB7 {n}" },
+  cmpClusterTitle: { zh: "\u65F6\u6BB5\u805A\u5408 \xB7 {side}\uFF08{n} \u4EF6\uFF09", en: "Time cluster \xB7 {side} ({n})" },
+  cmpClusterHint: { zh: "\u70B9\u51FB\u5C40\u90E8\u5C55\u5F00\uFF0C\u6216\u5728\u53F3\u4FA7\u68C0\u7D22\u5168\u90E8\u4E8B\u4EF6", en: "Click to expand locally or browse all events in details" },
+  cmpClusterSearch: { zh: "\u7B5B\u9009\u672C\u65F6\u6BB5\u4E8B\u4EF6\u2026", en: "Filter events in cluster\u2026" },
+  cmpClusterEmpty: { zh: "\u8BE5\u65F6\u6BB5\u5185\u6CA1\u6709\u5339\u914D\u7684\u4E8B\u4EF6", en: "No matching events in this cluster" },
+  cmpClusterSwitchCanon: { zh: "\u5207\u5230\u300C\u539F\u4F5C\u5747\u8861\u300D\u67E5\u770B\u5168\u90E8", en: "Switch to Canon balanced" },
+  cmpClusterSwitchPlay: { zh: "\u5207\u5230\u300C\u672C\u5C40\u5747\u8861\u300D\u67E5\u770B\u5168\u90E8", en: "Switch to Play balanced" },
+  cmpClusterPaired: { zh: "\u5DF2\u5BF9\u5E94", en: "Paired" },
+  cmpExpandPill: { zh: "\u5DF2\u5C40\u90E8\u5C55\u5F00 \xB7 {n} \u4EF6", en: "Expanded \xB7 {n}" },
+  cmpExpandCollapse: { zh: "\u6536\u8D77", en: "Collapse" },
+  cmpExpandCollapseTitle: { zh: "\u6536\u8D77\u5C40\u90E8\u5C55\u5F00\u533A\uFF08\u6216\u6309 Esc\uFF09", en: "Collapse expanded slice (or press Esc)" }
 };
 function t(key2) {
   const e = D[key2];
@@ -37627,6 +37656,7 @@ function filterComparison(tracks2, query) {
   }));
 }
 var escAttr = (s) => typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(s) : s.replace(/["\\]/g, "\\$&");
+var escHtml = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 function mountComparison(canvas, tracks2, draw, actions) {
   const isOrderFlow = actions.mode === "order-flow";
   const mapped = isOrderFlow ? tracks2[0].L.placed.filter((n) => n.paired?.length) : tracks2[0].L.placed.filter((n) => n.projection);
@@ -37702,6 +37732,7 @@ function mountComparison(canvas, tracks2, draw, actions) {
   const rowWidth = (row2) => isOrderFlow ? row2.track.L.width : sharedWidth;
   const rulerRow = isOrderFlow ? rows[1] : rows[0];
   const rulerAxis = rulerRow.track.L;
+  const activeBand = !isOrderFlow ? actions.expandBand ?? null : null;
   const selectedPoint = (id2) => tracks2[0].pos.get(id2) || tracks2[1].pos.get(id2);
   let pinned, centered = false;
   let hoveredId = null;
@@ -37741,15 +37772,43 @@ function mountComparison(canvas, tracks2, draw, actions) {
     return best;
   };
   const clamp = (v, max) => Math.max(0, Math.min(v, max));
+  const estRulerTextW = (s, px) => [...s].reduce((a, c) => a + (/[\u0000-\u00ff]/.test(c) ? px * 0.65 : px * 1.08), 0);
   const drawRuler = () => {
     const rx = rulerRow.x, rk = rulerRow.k;
     let end = -Infinity;
     const now = rulerAxis.nowX === null ? -Infinity : (rulerAxis.nowX - rx) / rk;
     const labels5 = [];
+    let pillMeta = null;
+    if (activeBand) {
+      const bx0 = (activeBand.x0 - rx) / rk;
+      const bx1 = (activeBand.x1 - rx) / rk;
+      const visLeft = Math.max(0, bx0);
+      const visRight = Math.min(cw, bx1);
+      const bandHtml = bx1 > 0 && bx0 < cw ? `<div class="cg-expand-ruler-band" style="left:${visLeft}px;width:${Math.max(2, visRight - visLeft)}px"></div>` : "";
+      const pillText = t("cmpExpandPill").replace("{n}", String(activeBand.count));
+      const closeLabel = `${t("cmpExpandCollapse")} \xD7`;
+      const pillW = Math.min(
+        Math.max(120, cw - 16),
+        Math.ceil(estRulerTextW(pillText, 11.5) + estRulerTextW(closeLabel, 11) + 48)
+      );
+      const maxPillLeft = Math.max(8, cw - pillW - 8);
+      const anchor = bx1 > 0 && bx0 < cw ? (visLeft + visRight - pillW) / 2 : bx1 <= 0 ? 8 : maxPillLeft;
+      const pillLeft = Math.max(8, Math.min(maxPillLeft, anchor));
+      pillMeta = {
+        left: pillLeft,
+        right: pillLeft + pillW,
+        bandHtml,
+        html: `<div class="cg-expand-pill" data-expand-pill="1" style="left:${pillLeft}px"><span>${escHtml(pillText)}</span><button type="button" class="cg-expand-close" data-act="collapse-expand" title="${escHtml(t("cmpExpandCollapseTitle"))}">${escHtml(closeLabel)}</button></div>`
+      };
+    }
+    const hitsPill = (l, r) => !!pillMeta && l < pillMeta.right + 8 && r > pillMeta.left - 8;
+    if (pillMeta?.bandHtml) labels5.push(pillMeta.bandHtml);
     if (rulerAxis.axisStart && (rulerAxis.axisStart - rx) / rk > 0 && (rulerAxis.axisStart - rx) / rk < cw + rulerAxis.axisStart) {
       const left = Math.max(0, (92 - rx) / rk);
-      labels5.push(`<span style="left:${left}px">\u65E5\u671F\u5F85\u5B9A</span>`);
-      end = left + 68;
+      if (!hitsPill(left, left + 68)) {
+        labels5.push(`<span style="left:${left}px">\u65E5\u671F\u5F85\u5B9A</span>`);
+        end = left + 68;
+      }
     }
     for (const tick2 of rulerAxis.ticks) {
       const left = (tick2.x - rx) / rk;
@@ -37757,14 +37816,67 @@ function mountComparison(canvas, tracks2, draw, actions) {
       if (left < 0 || left < end) continue;
       const full = tick2.major || end === -Infinity;
       const label4 = full ? tick2.label : tick2.label.split(" ")[1] || tick2.label;
-      const right = left + label4.length * 7.5 + 12;
+      const right = left + Math.max(label4.length * 7.5 + 12, estRulerTextW(label4, 11) + 12);
       if (right > cw) continue;
       if (now >= 0 && left < now + 46 && right > now) continue;
+      if (hitsPill(left, right)) continue;
       labels5.push(`<span style="left:${left}px" class="${full ? "cg-date-tick" : ""}">${label4}</span>`);
       end = right;
     }
-    if (now >= 0 && now < cw) labels5.push(`<b style="left:${now}px">\u73B0\u5728</b>`);
+    if (now >= 0 && now < cw && !hitsPill(now, now + 46)) labels5.push(`<b style="left:${now}px">\u73B0\u5728</b>`);
+    if (pillMeta) labels5.push(pillMeta.html);
     ruler.innerHTML = labels5.join("");
+    if (pillMeta) {
+      const pill = ruler.querySelector(".cg-expand-pill");
+      const closeBtn = ruler.querySelector(".cg-expand-close");
+      if (pill) {
+        const rRect = ruler.getBoundingClientRect();
+        let pRect = pill.getBoundingClientRect();
+        if (rRect.width > 0 && pRect.width > 0 && pRect.width < rRect.width) {
+          if (pRect.right > rRect.right - 6) {
+            const fixedLeft = Math.max(6, rRect.width - pRect.width - 6);
+            pill.style.left = `${fixedLeft}px`;
+            pRect = pill.getBoundingClientRect();
+          }
+          for (const child of [...ruler.children]) {
+            if (child.tagName !== "SPAN" && child.tagName !== "B") continue;
+            const cRect = child.getBoundingClientRect();
+            if (cRect.width > 0 && cRect.width < rRect.width && cRect.left < pRect.right + 4 && cRect.right > pRect.left - 4) {
+              child.remove();
+            }
+          }
+        }
+        pill.addEventListener("pointerdown", (e) => {
+          e.stopPropagation();
+        });
+        pill.addEventListener("dblclick", (e) => {
+          e.stopPropagation();
+        });
+        pill.addEventListener("click", (e) => {
+          e.stopPropagation();
+        });
+      }
+      if (closeBtn) {
+        closeBtn.addEventListener("pointerdown", (e) => {
+          e.stopPropagation();
+        });
+        closeBtn.addEventListener("dblclick", (e) => {
+          e.stopPropagation();
+        });
+        closeBtn.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            e.stopPropagation();
+            actions.onCollapseExpand?.();
+          }
+        });
+        closeBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          actions.onCollapseExpand?.();
+        });
+      }
+    }
   };
   const redrawRow = (row2, force = false) => {
     const { track, svg, drawn } = row2;
@@ -37779,11 +37891,11 @@ function mountComparison(canvas, tracks2, draw, actions) {
     const focusChanged = isOrderFlow && row2.i === 0 && (drawn?.focusId ?? null) !== wantFocus && (hasLongSpanEdge(drawn?.focusId ?? null) || hasLongSpanEdge(wantFocus));
     let redrawn = false;
     if (force || !drawn || drawn.detail !== detail || focusChanged || x < drawn.x0 || x + w > drawn.x1 || y < drawn.y0 || y + h > drawn.y1 || drawn.x1 - drawn.x0 > 5 * w) {
-      row2.drawn = { x0: x - w, x1: x + 2 * w, y0: y - h, y1: y + 2 * h, detail, vw: w, focusId: wantFocus };
+      row2.drawn = { x0: x - w, x1: x + 2 * w, y0: y - h, y1: y + 2 * h, detail, vw: w, focusId: wantFocus, expandBand: activeBand };
       svg.innerHTML = draw(track, row2.drawn, true);
       redrawn = true;
     }
-    if (row2.jump) row2.jump.hidden = track.L.placed.some((p) => p.x + p.w >= x && p.x < x + w && p.y + 46 >= y && p.y < y + h);
+    if (row2.jump) row2.jump.hidden = track.L.placed.some((p) => p.x + p.w >= x && p.x < x + w && p.y + (p.h ?? 46) >= y && p.y < y + h);
     return redrawn;
   };
   const apply2 = () => {
@@ -37802,7 +37914,7 @@ function mountComparison(canvas, tracks2, draw, actions) {
     const w = cw * row2.k, h = svgHeight(row2.svg) * row2.k;
     const at = p?.x ?? fallbackX;
     row2.x = at - (isPair ? Math.min(w * 0.38, Math.max(14, w - 250)) : w * 0.42);
-    row2.top = p ? p.y - Math.max(0, Math.min(h * 0.4, (h - 46) / 2)) : 0;
+    row2.top = p ? p.y - Math.max(0, Math.min(h * 0.4, (h - (p.h ?? 46)) / 2)) : 0;
   };
   const nextOrderNode = () => tracks2[0].L.placed.find((p) => p.orderPhase === "next") || tracks2[0].L.placed.find((p) => p.orderRank === orderMeta.nextRank) || tracks2[0].L.placed[tracks2[0].L.placed.length - 1];
   const center2 = (id2, keepZoom = false) => {
@@ -37854,7 +37966,7 @@ function mountComparison(canvas, tracks2, draw, actions) {
       const peer = target?.paired?.map((key2) => row2.track.pos.get(key2)).find(Boolean);
       const p = target && row2.track.pos.has(target.id) ? target : peer || nearest(row2.track, at);
       const h = svgHeight(row2.svg) * k;
-      row2.top = p ? p.y - Math.max(0, Math.min(h * 0.4, (h - 46) / 2)) : 0;
+      row2.top = p ? p.y - Math.max(0, Math.min(h * 0.4, (h - (p.h ?? 46)) / 2)) : 0;
     }
     apply2();
     lightPair(pinned);
@@ -38103,13 +38215,20 @@ function mountComparison(canvas, tracks2, draw, actions) {
       if (!svg.hasPointerCapture(e.pointerId)) release(e);
     });
     svg.addEventListener("click", (e) => {
-      if (dragged || !e.target.closest(".cg-far")) return;
-      const rect = svg.getBoundingClientRect();
-      const px = row2.x + (e.clientX - rect.left) * row2.k, py = row2.top + (e.clientY - rect.top) * row2.k;
-      const hit2 = track.L.placed.find((n) => px >= n.x - 3 * row2.k && px <= n.x + n.w + 3 * row2.k && py >= n.y && py <= n.y + 46);
-      if (hit2) {
-        center2(hit2.id);
-        actions.select(hit2.id);
+      if (dragged) return;
+      const targetEl = e.target;
+      if (targetEl?.closest(".cg-far")) {
+        const rect = svg.getBoundingClientRect();
+        const px = row2.x + (e.clientX - rect.left) * row2.k, py = row2.top + (e.clientY - rect.top) * row2.k;
+        const hit2 = track.L.placed.find((n) => px >= n.x - 3 * row2.k && px <= n.x + n.w + 3 * row2.k && py >= n.y && py <= n.y + (n.h ?? 46));
+        if (hit2) {
+          center2(hit2.id);
+          actions.select(hit2.id);
+        } else actions.onBlankClick?.();
+        return;
+      }
+      if (!targetEl?.closest(".cg-node")) {
+        actions.onBlankClick?.();
       }
     });
   }
@@ -38133,8 +38252,24 @@ function mountComparison(canvas, tracks2, draw, actions) {
       center2();
     }
   } else {
-    const first = mapped[0] || tracks2.map((t2) => t2.L.placed[0]).filter(Boolean).sort((a, b) => a.x - b.x)[0];
-    center2(actions.searching || rulerAxis.nowX === null ? first?.id : void 0);
+    if (actions.focusId && selectedPoint(actions.focusId)) {
+      center2(actions.focusId);
+    } else if (activeBand) {
+      const k = 1;
+      const x = activeBand.x0 - cw * k * 0.42;
+      for (const row2 of rows) {
+        row2.k = k;
+        row2.x = x;
+        const p = nearest(row2.track, activeBand.x0);
+        const h = svgHeight(row2.svg) * k;
+        row2.top = p ? p.y - Math.max(0, Math.min(h * 0.4, (h - (p.h ?? 46)) / 2)) : 0;
+      }
+      apply2();
+      lightPair(actions.selected() || void 0);
+    } else {
+      const first = mapped[0] || tracks2.map((t2) => t2.L.placed[0]).filter(Boolean).sort((a, b) => a.x - b.x)[0];
+      center2(actions.searching || rulerAxis.nowX === null ? first?.id : void 0);
+    }
   }
   return { resize, control };
 }
@@ -39503,7 +39638,7 @@ function projectPlayerIdentity(index, c) {
 
 // src/core/runtime/types.ts
 var STORAGE_VERSION = 1;
-var ENGINE_RELEASE = "1.98.0";
+var ENGINE_RELEASE = "1.99.0";
 
 // src/core/runtime/lore.ts
 var norm = (s) => s.normalize("NFKC").trim().toLowerCase();
@@ -43083,6 +43218,670 @@ function netDetails(net, node) {
   }).join("")}</div>`;
 }
 
+// src/core/ui/comparison-balance.ts
+var CLUSTER_THRESHOLD = 5;
+var CLUSTER_SPAN_PX = 160;
+var CLUSTER_ID_PREFIX = "cluster:";
+var LEFT = 92;
+var UNK_W = 168;
+var DEFAULT_SPACING = 48;
+var AXIS_PAD = 14;
+var ERA_SPLIT_MIN_SPAN_PX = 48;
+var MIN_EXPAND_BAND_WIDTH_PX = 120;
+var LANE_PRIORITY = ["HARD", "SOFT", "FREE", "RUNTIME"];
+function isClusterNodeId(id2) {
+  return typeof id2 === "string" && id2.startsWith(CLUSTER_ID_PREFIX);
+}
+function isNodeInExpandWindow(expand, nodeId) {
+  if (!expand || !nodeId) return false;
+  return expand.expandedNodeIds.includes(nodeId);
+}
+function gapPx(dt) {
+  return dt <= 0 ? 0 : 10 + 26 * Math.log2(1 + dt / 60);
+}
+function nodeHi(n) {
+  return n.tickHi !== void 0 && Number.isFinite(n.tickHi) && n.tickHi >= n.tick ? n.tickHi : n.tick;
+}
+function dedupeSortedTicks(ticks) {
+  const finite2 = [];
+  for (let i = 0; i < ticks.length; i++) {
+    const v = ticks[i];
+    if (Number.isFinite(v)) finite2.push(v === 0 ? 0 : v);
+  }
+  if (finite2.length <= 1) return finite2;
+  finite2.sort((a, b) => a - b);
+  const out = [finite2[0]];
+  for (let i = 1; i < finite2.length; i++) {
+    if (finite2[i] !== finite2[i - 1]) out.push(finite2[i]);
+  }
+  return out;
+}
+function collectNodeTicks(nodes) {
+  const raw2 = [];
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    if (!Number.isFinite(n.tick)) continue;
+    raw2.push(n.tick);
+    const hi = nodeHi(n);
+    if (hi !== n.tick) raw2.push(hi);
+  }
+  return dedupeSortedTicks(raw2);
+}
+function resolveNowTick(pack2, current) {
+  if (current.nowTick !== null && Number.isFinite(current.nowTick)) return current.nowTick;
+  if (pack2.nowTick !== null && Number.isFinite(pack2.nowTick)) return pack2.nowTick;
+  return null;
+}
+function resolveOrigin(pack2, current) {
+  return current.origin ?? pack2.origin ?? null;
+}
+function formatCompactTick(tick2, origin) {
+  const parts2 = formatTick(tick2, origin).split(" ");
+  return parts2.length >= 2 ? `${parts2[0]} ${parts2[1]}` : parts2[0];
+}
+function formatRangeLabel(tickLo, tickHi, origin) {
+  const start2 = formatCompactTick(tickLo, origin);
+  if (tickLo === tickHi) return start2;
+  const end = formatCompactTick(tickHi, origin);
+  const sParts = start2.split(" ");
+  const eParts = end.split(" ");
+  if (sParts[0] === eParts[0] && sParts[1] && eParts[1]) {
+    return `${sParts[0]} ${sParts[1]}\u2013${eParts[1]}`;
+  }
+  return `${start2} \u2013 ${end}`;
+}
+function isPairedNode(n) {
+  return Boolean(n.paired && n.paired.length > 0);
+}
+function dominantLane(track, members) {
+  if (track === "play") return "RUNTIME";
+  const counts = { HARD: 0, SOFT: 0, FREE: 0, RUNTIME: 0 };
+  for (let i = 0; i < members.length; i++) {
+    counts[members[i].lane] = (counts[members[i].lane] || 0) + 1;
+  }
+  let best = "FREE";
+  let bestCount = -1;
+  for (const lane2 of LANE_PRIORITY) {
+    if (counts[lane2] > bestCount) {
+      bestCount = counts[lane2];
+      best = lane2;
+    }
+  }
+  return best;
+}
+function balancedTimeScale(ticks, x0, spacing = DEFAULT_SPACING) {
+  const bps = dedupeSortedTicks(ticks);
+  const xs = [];
+  let x = x0;
+  for (let i = 0; i < bps.length; i++) {
+    if (i > 0) x += spacing + gapPx(bps[i] - bps[i - 1]);
+    xs.push(x);
+  }
+  const at = (t2) => {
+    if (!bps.length) return x0;
+    if (t2 <= bps[0]) return xs[0] - gapPx(bps[0] - t2);
+    if (t2 >= bps[bps.length - 1]) return xs[xs.length - 1] + gapPx(t2 - bps[bps.length - 1]);
+    let lo = 0;
+    let hi = bps.length - 1;
+    while (hi - lo > 1) {
+      const m = lo + hi >> 1;
+      if (bps[m] <= t2) lo = m;
+      else hi = m;
+    }
+    return xs[lo] + (t2 - bps[lo]) / (bps[hi] - bps[lo]) * (xs[hi] - xs[lo]);
+  };
+  return { x: at, end: xs.length ? xs[xs.length - 1] : x0 };
+}
+function buildTicks(breakpoints, sc, origin) {
+  let previousDay;
+  return breakpoints.map((tick2) => {
+    const day3 = Math.floor(tick2 / 1440);
+    const major = day3 !== previousDay;
+    previousDay = day3;
+    const label4 = formatCompactTick(tick2, origin);
+    return { x: sc.x(tick2), label: label4, major };
+  });
+}
+function buildBalancedAxis(input2) {
+  const { pack: pack2, current, mode, expand, searching = false } = input2;
+  const hasUndated = pack2.nodes.some((n) => !Number.isFinite(n.tick)) || current.nodes.some((n) => !Number.isFinite(n.tick));
+  const axisStart = input2.axisStart ?? (hasUndated ? LEFT + UNK_W + 40 : 0);
+  const spacing = input2.spacing ?? DEFAULT_SPACING;
+  const x0 = axisStart + AXIS_PAD;
+  const nowTick = resolveNowTick(pack2, current);
+  const origin = resolveOrigin(pack2, current);
+  const packNodeTicks = collectNodeTicks(pack2.nodes);
+  const playNodeTicks = collectNodeTicks(current.nodes);
+  let effectiveMode = mode;
+  if (mode === "canon" && packNodeTicks.length === 0) effectiveMode = "union";
+  else if (mode === "play" && playNodeTicks.length === 0) effectiveMode = "union";
+  if (effectiveMode === "union") {
+    const rawUnion = [...packNodeTicks, ...playNodeTicks];
+    if (nowTick !== null) rawUnion.push(nowTick);
+    const breakpoints2 = dedupeSortedTicks(rawUnion);
+    const sc2 = balancedTimeScale(breakpoints2, x0, spacing);
+    const ticks2 = buildTicks(breakpoints2, sc2, origin);
+    return {
+      mode,
+      effectiveMode,
+      axisStart,
+      primaryBps: breakpoints2,
+      breakpoints: breakpoints2,
+      sc: sc2,
+      baseSc: sc2,
+      ticks: ticks2,
+      expandBand: null
+    };
+  }
+  const compressedTrack = effectiveMode === "canon" ? "play" : "pack";
+  const primaryNodeTicks = effectiveMode === "canon" ? packNodeTicks : playNodeTicks;
+  const compressedGraph = compressedTrack === "play" ? current : pack2;
+  const primaryRaw = nowTick !== null ? [...primaryNodeTicks, nowTick] : [...primaryNodeTicks];
+  const primaryBps = dedupeSortedTicks(primaryRaw);
+  let minComp = Infinity;
+  let maxComp = -Infinity;
+  for (let i = 0; i < compressedGraph.nodes.length; i++) {
+    const n = compressedGraph.nodes[i];
+    if (!Number.isFinite(n.tick)) continue;
+    if (n.tick < minComp) minComp = n.tick;
+    const hi = nodeHi(n);
+    if (hi > maxComp) maxComp = hi;
+  }
+  const baseRaw = [...primaryBps];
+  if (Number.isFinite(minComp) && minComp < primaryBps[0]) baseRaw.push(minComp);
+  if (Number.isFinite(maxComp) && maxComp > primaryBps[primaryBps.length - 1]) baseRaw.push(maxComp);
+  const baseBps = dedupeSortedTicks(baseRaw);
+  const baseSc = balancedTimeScale(baseBps, x0, spacing);
+  let breakpoints = baseBps;
+  let sc = baseSc;
+  let expandBand = null;
+  if (!searching && expand && expand.compressedTrack === compressedTrack && expand.expandedNodeIds.length > 0) {
+    const expandedIdSet = new Set(expand.expandedNodeIds);
+    const sliceTicks = [];
+    let matchedCount = 0;
+    let sliceLo = Infinity;
+    let sliceHi = -Infinity;
+    for (let i = 0; i < compressedGraph.nodes.length; i++) {
+      const n = compressedGraph.nodes[i];
+      if (!expandedIdSet.has(n.id) || !Number.isFinite(n.tick)) continue;
+      const hi = nodeHi(n);
+      if (Number.isFinite(expand.winLo) && Number.isFinite(expand.winHi) && (hi < expand.winLo || n.tick > expand.winHi)) {
+        continue;
+      }
+      matchedCount++;
+      sliceTicks.push(n.tick);
+      if (hi !== n.tick) sliceTicks.push(hi);
+      if (n.tick < sliceLo) sliceLo = n.tick;
+      if (hi > sliceHi) sliceHi = hi;
+    }
+    if (matchedCount > 0) {
+      const winLo = Number.isFinite(expand.winLo) ? expand.winLo : sliceLo;
+      const winHi = Number.isFinite(expand.winHi) ? Math.max(winLo, expand.winHi) : sliceHi;
+      sliceTicks.push(winLo, winHi);
+      breakpoints = dedupeSortedTicks([...baseBps, ...sliceTicks]);
+      sc = balancedTimeScale(breakpoints, x0, spacing);
+      const bx0 = sc.x(winLo);
+      const bx1 = Math.max(sc.x(winHi), bx0 + MIN_EXPAND_BAND_WIDTH_PX);
+      expandBand = {
+        winLo,
+        winHi,
+        x0: bx0,
+        x1: bx1,
+        count: matchedCount,
+        sourceId: expand.sourceId,
+        compressedTrack
+      };
+    }
+  }
+  const ticks = buildTicks(breakpoints, sc, origin);
+  return {
+    mode,
+    effectiveMode,
+    axisStart,
+    primaryBps,
+    breakpoints,
+    sc,
+    baseSc,
+    ticks,
+    expandBand
+  };
+}
+function buildClusterEntry(id2, track, members, origin) {
+  let tickLo = Infinity;
+  let tickHi = -Infinity;
+  const pairedMembers = [];
+  const unpairedMembers = [];
+  const pairedSet = /* @__PURE__ */ new Set();
+  for (let i = 0; i < members.length; i++) {
+    const m = members[i];
+    if (m.tick < tickLo) tickLo = m.tick;
+    const hi = nodeHi(m);
+    if (hi > tickHi) tickHi = hi;
+    if (isPairedNode(m)) {
+      pairedMembers.push(m);
+      for (const pid of m.paired) pairedSet.add(pid);
+    } else {
+      unpairedMembers.push(m);
+    }
+  }
+  const rangeLabel = formatRangeLabel(tickLo, tickHi, origin);
+  const topMembers = [...pairedMembers, ...unpairedMembers].slice(0, 2);
+  const previews2 = topMembers.map((m) => ({
+    id: m.id,
+    title: m.title,
+    when: m.when || m.short || formatCompactTick(m.tick, origin),
+    paired: isPairedNode(m)
+  }));
+  const meta = {
+    id: id2,
+    track,
+    count: members.length,
+    tickLo,
+    tickHi,
+    rangeLabel,
+    previews: previews2,
+    memberIds: members.map((m) => m.id),
+    members,
+    pairedCount: pairedMembers.length
+  };
+  const sideLabel = track === "play" ? "\u672C\u5C40" : "\u539F\u4F5C";
+  const node = {
+    id: id2,
+    title: `${sideLabel} \xB7 ${members.length} \u4EF6`,
+    lane: dominantLane(track, members),
+    tick: tickLo,
+    tickHi,
+    when: rangeLabel,
+    short: rangeLabel,
+    sub: rangeLabel,
+    summary: previews2.map((p) => p.title).join(" \xB7 "),
+    ...pairedSet.size > 0 ? { paired: [...pairedSet] } : {}
+  };
+  return { node, meta };
+}
+function remapCompressedEdges(edges, memberToCluster, validNodeIds) {
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (let i = 0; i < edges.length; i++) {
+    const e = edges[i];
+    const from = memberToCluster.get(e.from) ?? e.from;
+    const to = memberToCluster.get(e.to) ?? e.to;
+    if (from === to) continue;
+    if (!validNodeIds.has(from) || !validNodeIds.has(to)) continue;
+    const key2 = `${from}\0${to}\0${e.kind}`;
+    if (seen.has(key2)) continue;
+    seen.add(key2);
+    out.push(from === e.from && to === e.to ? e : { ...e, from, to });
+  }
+  return out;
+}
+function clusterCompressedTrack(track, graph, opts) {
+  const { baseSc, eraAnchors, expandedIds, origin = graph.origin ?? null, baseClusters } = opts;
+  const clusters = /* @__PURE__ */ new Map();
+  const memberToCluster = /* @__PURE__ */ new Map();
+  const undated = [];
+  const outFinite = [];
+  const origIndex = /* @__PURE__ */ new Map();
+  for (let i = 0; i < graph.nodes.length; i++) {
+    origIndex.set(graph.nodes[i].id, i);
+  }
+  if (baseClusters && expandedIds && expandedIds.size > 0) {
+    const baseMemberClusterId = /* @__PURE__ */ new Map();
+    for (const [cid, meta] of baseClusters) {
+      for (const mid of meta.memberIds) baseMemberClusterId.set(mid, cid);
+    }
+    for (let i = 0; i < graph.nodes.length; i++) {
+      const n = graph.nodes[i];
+      if (!Number.isFinite(n.tick)) {
+        undated.push(n);
+        continue;
+      }
+      if (expandedIds.has(n.id) || !baseMemberClusterId.has(n.id)) {
+        outFinite.push({ node: n, sortTick: n.tick, sortHi: nodeHi(n), order: i });
+      }
+    }
+    for (const [cid, meta] of baseClusters) {
+      let expandedInCluster = 0;
+      for (const mid of meta.memberIds) {
+        if (expandedIds.has(mid)) expandedInCluster++;
+      }
+      if (expandedInCluster === meta.members.length) continue;
+      if (expandedInCluster === 0) {
+        const entry2 = buildClusterEntry(cid, track, meta.members, origin);
+        clusters.set(cid, entry2.meta);
+        for (const mid of entry2.meta.memberIds) memberToCluster.set(mid, cid);
+        const firstOrder = origIndex.get(meta.memberIds[0]) ?? 0;
+        outFinite.push({
+          node: entry2.node,
+          sortTick: entry2.meta.tickLo,
+          sortHi: entry2.meta.tickHi,
+          order: firstOrder
+        });
+        continue;
+      }
+      const runs = [];
+      let currentRun = [];
+      for (const m of meta.members) {
+        if (expandedIds.has(m.id)) {
+          if (currentRun.length > 0) {
+            runs.push(currentRun);
+            currentRun = [];
+          }
+        } else {
+          currentRun.push(m);
+        }
+      }
+      if (currentRun.length > 0) runs.push(currentRun);
+      const clusterableRuns = runs.filter((r) => r.length >= CLUSTER_THRESHOLD);
+      let subIdx = 0;
+      for (const run2 of runs) {
+        if (run2.length < CLUSTER_THRESHOLD) {
+          for (const m of run2) {
+            outFinite.push({
+              node: m,
+              sortTick: m.tick,
+              sortHi: nodeHi(m),
+              order: origIndex.get(m.id) ?? 0
+            });
+          }
+        } else {
+          const nextId2 = clusterableRuns.length === 1 ? cid : `${cid}:${subIdx++}`;
+          const entry2 = buildClusterEntry(nextId2, track, run2, origin);
+          clusters.set(nextId2, entry2.meta);
+          for (const mid of entry2.meta.memberIds) memberToCluster.set(mid, nextId2);
+          outFinite.push({
+            node: entry2.node,
+            sortTick: entry2.meta.tickLo,
+            sortHi: entry2.meta.tickHi,
+            order: origIndex.get(run2[0].id) ?? 0
+          });
+        }
+      }
+    }
+    outFinite.sort((a, b) => a.sortTick - b.sortTick || a.sortHi - b.sortHi || a.order - b.order);
+    const finalNodes2 = clusters.size === 0 ? graph.nodes : [...undated, ...outFinite.map((x) => x.node)];
+    if (clusters.size === 0) {
+      return { graph, clusters, memberToCluster };
+    }
+    const validIds2 = new Set(finalNodes2.map((n) => n.id));
+    const finalEdges2 = remapCompressedEdges(graph.edges, memberToCluster, validIds2);
+    return {
+      graph: { ...graph, nodes: finalNodes2, edges: finalEdges2 },
+      clusters,
+      memberToCluster
+    };
+  }
+  const candidates3 = [];
+  for (let i = 0; i < graph.nodes.length; i++) {
+    const n = graph.nodes[i];
+    if (!Number.isFinite(n.tick)) {
+      undated.push(n);
+      continue;
+    }
+    if (expandedIds?.has(n.id)) {
+      outFinite.push({ node: n, sortTick: n.tick, sortHi: nodeHi(n), order: i });
+      continue;
+    }
+    candidates3.push({
+      node: n,
+      rawX: baseSc.x(n.tick),
+      tick: n.tick,
+      hi: nodeHi(n),
+      order: i
+    });
+  }
+  candidates3.sort(
+    (a, b) => a.rawX - b.rawX || a.tick - b.tick || a.hi - b.hi || a.order - b.order
+  );
+  const buckets = [];
+  let anchorPtr = 0;
+  for (let i = 0; i < candidates3.length; i++) {
+    const item3 = candidates3[i];
+    if (buckets.length === 0) {
+      buckets.push([item3]);
+      continue;
+    }
+    const bucket = buckets[buckets.length - 1];
+    const bucketStartRawX = bucket[0].rawX;
+    const bucketStartTick = bucket[0].tick;
+    const spanPx = item3.rawX - bucketStartRawX;
+    while (anchorPtr < eraAnchors.length && eraAnchors[anchorPtr] <= bucketStartTick) {
+      anchorPtr++;
+    }
+    const crossesPrimaryEra = anchorPtr < eraAnchors.length && eraAnchors[anchorPtr] <= item3.tick;
+    if (spanPx > CLUSTER_SPAN_PX || crossesPrimaryEra && spanPx > ERA_SPLIT_MIN_SPAN_PX) {
+      buckets.push([item3]);
+    } else {
+      bucket.push(item3);
+    }
+  }
+  let clusterIdx = 0;
+  for (let i = 0; i < buckets.length; i++) {
+    const bucket = buckets[i];
+    if (bucket.length < CLUSTER_THRESHOLD) {
+      for (let j = 0; j < bucket.length; j++) {
+        const it = bucket[j];
+        outFinite.push({ node: it.node, sortTick: it.tick, sortHi: it.hi, order: it.order });
+      }
+      continue;
+    }
+    const members = [...bucket].sort((a, b) => a.tick - b.tick || a.hi - b.hi || a.order - b.order).map((it) => it.node);
+    const id2 = `${CLUSTER_ID_PREFIX}${track}:${clusterIdx++}`;
+    const entry2 = buildClusterEntry(id2, track, members, origin);
+    clusters.set(id2, entry2.meta);
+    for (const mid of entry2.meta.memberIds) memberToCluster.set(mid, id2);
+    outFinite.push({
+      node: entry2.node,
+      sortTick: entry2.meta.tickLo,
+      sortHi: entry2.meta.tickHi,
+      order: bucket[0].order
+    });
+  }
+  if (clusters.size === 0) {
+    return { graph, clusters, memberToCluster };
+  }
+  outFinite.sort((a, b) => a.sortTick - b.sortTick || a.sortHi - b.sortHi || a.order - b.order);
+  const finalNodes = [...undated, ...outFinite.map((x) => x.node)];
+  const validIds = new Set(finalNodes.map((n) => n.id));
+  const finalEdges = remapCompressedEdges(graph.edges, memberToCluster, validIds);
+  return {
+    graph: { ...graph, nodes: finalNodes, edges: finalEdges },
+    clusters,
+    memberToCluster
+  };
+}
+function findPrevAnchor(sorted, lo) {
+  if (!sorted.length || lo <= sorted[0]) return -Infinity;
+  let l = 0;
+  let r = sorted.length - 1;
+  let ans = -Infinity;
+  while (l <= r) {
+    const m = l + r >> 1;
+    if (sorted[m] < lo) {
+      ans = sorted[m];
+      l = m + 1;
+    } else {
+      r = m - 1;
+    }
+  }
+  return ans;
+}
+function findNextAnchor(sorted, hi) {
+  if (!sorted.length || hi >= sorted[sorted.length - 1]) return Infinity;
+  let l = 0;
+  let r = sorted.length - 1;
+  let ans = Infinity;
+  while (l <= r) {
+    const m = l + r >> 1;
+    if (sorted[m] > hi) {
+      ans = sorted[m];
+      r = m - 1;
+    } else {
+      l = m + 1;
+    }
+  }
+  return ans;
+}
+function computeExpandWindow(source, mode, clickedId, basePlan) {
+  if (!clickedId || mode === "union" || basePlan.axis.effectiveMode === "union") return null;
+  const compressedTrack = mode === "canon" ? "play" : "pack";
+  const primaryGraph = mode === "canon" ? source.pack : source.current;
+  const compressedGraph = mode === "canon" ? source.current : source.pack;
+  const directCluster = basePlan.baseClusters.get(clickedId) ?? basePlan.clusters.get(clickedId);
+  if (directCluster && directCluster.track === compressedTrack && directCluster.memberIds.length > 0) {
+    return {
+      sourceId: clickedId,
+      compressedTrack,
+      winLo: directCluster.tickLo,
+      winHi: directCluster.tickHi,
+      expandedNodeIds: [...directCluster.memberIds],
+      expandedCount: directCluster.memberIds.length
+    };
+  }
+  const baseClusterByMember = /* @__PURE__ */ new Map();
+  for (const meta of basePlan.baseClusters.values()) {
+    if (meta.track !== compressedTrack) continue;
+    for (const mid of meta.memberIds) baseClusterByMember.set(mid, meta);
+  }
+  const primaryNode = primaryGraph.nodes.find((n) => n.id === clickedId);
+  if (primaryNode) {
+    const ePaired = new Set(primaryNode.paired ?? []);
+    const hasFiniteE = Number.isFinite(primaryNode.tick);
+    const eLo = primaryNode.tick;
+    const eHi = hasFiniteE ? nodeHi(primaryNode) : NaN;
+    const primaryAnchors = collectNodeTicks(primaryGraph.nodes);
+    const anchorPool = primaryAnchors.length > 0 ? primaryAnchors : basePlan.axis.primaryBps;
+    const prevAnchor = hasFiniteE ? findPrevAnchor(anchorPool, eLo) : -Infinity;
+    const nextAnchor = hasFiniteE ? findNextAnchor(anchorPool, eHi) : Infinity;
+    const candidateIds = /* @__PURE__ */ new Set();
+    const compressedById = /* @__PURE__ */ new Map();
+    for (let i = 0; i < compressedGraph.nodes.length; i++) {
+      const c = compressedGraph.nodes[i];
+      compressedById.set(c.id, { node: c, order: i });
+      const pairedMatch = ePaired.has(c.id) || (c.paired?.includes(primaryNode.id) ?? false);
+      let windowMatch = false;
+      if (hasFiniteE && Number.isFinite(c.tick)) {
+        const cLo = c.tick;
+        const cHi = nodeHi(c);
+        const overlapsE = cLo <= eHi && cHi >= eLo;
+        const insideSlot = cLo > prevAnchor && cHi < nextAnchor;
+        windowMatch = overlapsE || insideSlot;
+      }
+      if (pairedMatch || windowMatch) candidateIds.add(c.id);
+    }
+    if (candidateIds.size === 0) return null;
+    let touchesCluster = false;
+    for (const cid of candidateIds) {
+      if (baseClusterByMember.has(cid)) {
+        touchesCluster = true;
+        break;
+      }
+    }
+    if (!touchesCluster && candidateIds.size < CLUSTER_THRESHOLD) return null;
+    const expandedIdSet = /* @__PURE__ */ new Set();
+    for (const cid of candidateIds) {
+      const cl = baseClusterByMember.get(cid);
+      if (cl) {
+        for (const mid of cl.memberIds) expandedIdSet.add(mid);
+      } else {
+        expandedIdSet.add(cid);
+      }
+    }
+    const expandedEntries = [];
+    let winLo = Infinity;
+    let winHi = -Infinity;
+    for (const id2 of expandedIdSet) {
+      const rec = compressedById.get(id2);
+      if (!rec || !Number.isFinite(rec.node.tick)) continue;
+      const hi = nodeHi(rec.node);
+      expandedEntries.push({ node: rec.node, hi, order: rec.order });
+      if (rec.node.tick < winLo) winLo = rec.node.tick;
+      if (hi > winHi) winHi = hi;
+    }
+    if (expandedEntries.length === 0) return null;
+    expandedEntries.sort(
+      (a, b) => a.node.tick - b.node.tick || a.hi - b.hi || a.order - b.order
+    );
+    const expandedNodeIds = expandedEntries.map((e) => e.node.id);
+    return {
+      sourceId: clickedId,
+      compressedTrack,
+      winLo,
+      winHi,
+      expandedNodeIds,
+      expandedCount: expandedNodeIds.length
+    };
+  }
+  const containingCluster = baseClusterByMember.get(clickedId);
+  if (containingCluster) {
+    return {
+      sourceId: containingCluster.id,
+      compressedTrack,
+      winLo: containingCluster.tickLo,
+      winHi: containingCluster.tickHi,
+      expandedNodeIds: [...containingCluster.memberIds],
+      expandedCount: containingCluster.memberIds.length
+    };
+  }
+  return null;
+}
+function buildBalancedComparison(input2) {
+  const axis = buildBalancedAxis(input2);
+  if (axis.effectiveMode === "union" || input2.searching) {
+    return {
+      axis,
+      pack: input2.pack,
+      current: input2.current,
+      clusters: /* @__PURE__ */ new Map(),
+      memberToCluster: /* @__PURE__ */ new Map(),
+      baseClusters: /* @__PURE__ */ new Map()
+    };
+  }
+  const compressedTrack = axis.effectiveMode === "canon" ? "play" : "pack";
+  const primaryGraph = axis.effectiveMode === "canon" ? input2.pack : input2.current;
+  const compressedGraph = axis.effectiveMode === "canon" ? input2.current : input2.pack;
+  const eraAnchors = collectNodeTicks(primaryGraph.nodes);
+  const origin = resolveOrigin(input2.pack, input2.current);
+  const baseResult = clusterCompressedTrack(compressedTrack, compressedGraph, {
+    baseSc: axis.baseSc,
+    eraAnchors,
+    origin
+  });
+  let finalCompressed = baseResult.graph;
+  let clusters = baseResult.clusters;
+  let memberToCluster = baseResult.memberToCluster;
+  if (axis.expandBand && input2.expand && input2.expand.expandedNodeIds.length > 0) {
+    const rawIds = new Set(input2.expand.expandedNodeIds);
+    const expandedIds = /* @__PURE__ */ new Set();
+    const { winLo, winHi } = axis.expandBand;
+    for (let i = 0; i < compressedGraph.nodes.length; i++) {
+      const n = compressedGraph.nodes[i];
+      if (!rawIds.has(n.id) || !Number.isFinite(n.tick)) continue;
+      const hi = nodeHi(n);
+      if (hi < winLo || n.tick > winHi) continue;
+      expandedIds.add(n.id);
+    }
+    const expandedResult = clusterCompressedTrack(compressedTrack, compressedGraph, {
+      baseSc: axis.baseSc,
+      eraAnchors,
+      expandedIds,
+      origin,
+      baseClusters: baseResult.clusters
+    });
+    finalCompressed = expandedResult.graph;
+    clusters = expandedResult.clusters;
+    memberToCluster = expandedResult.memberToCluster;
+  }
+  return {
+    axis,
+    pack: compressedTrack === "pack" ? finalCompressed : input2.pack,
+    current: compressedTrack === "play" ? finalCompressed : input2.current,
+    clusters,
+    memberToCluster,
+    baseClusters: baseResult.clusters
+  };
+}
+
 // src/core/ui/alignment-suggest.ts
 var uncertain = /并未|未曾|未能|尚未|仍未|还未|没有|没能|还没|不曾|不再|不会|不愿|拒绝|取消|放弃|作罢|计划|准备|打算|正要|将要|将会|将于|想要|预计|明天|明日|改天|如果|假如|是否|待定|[未没不](?:[出进去到见获交达取成找发开入能肯要会曾想救送收给带接离完做]|同意|成功)|\b(?:not|never|no|without|failed|fails?|refused?|plans?|planned|planning|intends?|going to|will|would|tomorrow|if|maybe|might|could|should|ready to|hopes? to)\b|n['’]t\b/i;
 var filler = /^(?:自己|他们|我们|你们|一个|这个|那个|这里|然后|之后|随后|已经|一起|继续|进行|表示|知道|发现|来到|对方|再次|有人|突然|前往|回到|开始|终于|the|and|but|for|with|from|that|this|then|they|their|them|she|her|his|him|you|our|was|were|has|had|are|into|after|before|about|there|when|have|through|while|where|later|back|again|said|who|some|out|all)$/;
@@ -45743,16 +46542,18 @@ function statusLabel(st) {
   return st ? known2.includes(st) ? t(`g_st_${st}`) : st : "";
 }
 var NODE_H = 46;
+var CLUSTER_H = 68;
+var CLUSTER_MIN_W = 224;
 var ROW_GAP2 = 10;
 var LANE_PAD = 28;
 var AXIS_H = 40;
-var LEFT = 92;
+var LEFT2 = 92;
 var MIN_BAR = 10;
-var UNK_W = 168;
+var UNK_W2 = 168;
 var laneLabel = (l) => t(`g_lane_${l}`);
 var MONTHS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 var monthLabel = (mo) => getLang() === "en" ? MONTHS_EN[mo - 1] : t("g_month").replace("{m}", String(mo));
-var gapPx = (dt) => dt <= 0 ? 0 : 10 + 26 * Math.log2(1 + dt / 60);
+var gapPx2 = (dt) => dt <= 0 ? 0 : 10 + 26 * Math.log2(1 + dt / 60);
 var textW2 = (s, px) => [...s].reduce((a, c) => a + (/[\u0000-ÿ]/.test(c) ? px * 0.56 : px), 0);
 var boxTextWidth = (n, title3, sub) => n.paired?.length ? Math.max(textW2(title3, 13.5), textW2(sub, 12)) : Math.max(textW2(title3, 12.5), textW2(sub, 10.5));
 function timeScale(ticks, x0, spacing = 0) {
@@ -45760,13 +46561,13 @@ function timeScale(ticks, x0, spacing = 0) {
   const xs = [];
   let x = x0;
   bps.forEach((t2, i) => {
-    if (i) x += spacing + gapPx(t2 - bps[i - 1]);
+    if (i) x += spacing + gapPx2(t2 - bps[i - 1]);
     xs.push(x);
   });
   const at = (t2) => {
     if (!bps.length) return x0;
-    if (t2 <= bps[0]) return xs[0] - gapPx(bps[0] - t2);
-    if (t2 >= bps[bps.length - 1]) return xs[xs.length - 1] + gapPx(t2 - bps[bps.length - 1]);
+    if (t2 <= bps[0]) return xs[0] - gapPx2(bps[0] - t2);
+    if (t2 >= bps[bps.length - 1]) return xs[xs.length - 1] + gapPx2(t2 - bps[bps.length - 1]);
     let lo = 0, hi = bps.length - 1;
     while (hi - lo > 1) {
       const m = lo + hi >> 1;
@@ -45777,26 +46578,46 @@ function timeScale(ticks, x0, spacing = 0) {
   };
   return { x: at, end: xs.length ? xs[xs.length - 1] : x0 };
 }
-function layout(g, shared2) {
+function layout(g, shared2, clusters) {
+  void clusters;
   const seq = new Map(g.nodes.map((n, i) => [n.id, i]));
   const sorted = [...g.nodes].sort((a, b) => a.tick - b.tick || (a.tickHi ?? a.tick) - (b.tickHi ?? b.tick) || allLanes.indexOf(a.lane) - allLanes.indexOf(b.lane) || seq.get(a.id) - seq.get(b.id));
   const unknown = sorted.filter((n) => !Number.isFinite(n.tick));
   const unkRows = Math.max(...allLanes.map((l) => unknown.filter((n) => n.lane === l).length), 0);
-  const axisStart = shared2?.axisStart ?? LEFT + (unknown.length ? UNK_W + 40 : 0);
+  const axisStart = shared2?.axisStart ?? LEFT2 + (unknown.length ? UNK_W2 + 40 : 0);
   const bounds = sorted.filter((n) => Number.isFinite(n.tick)).flatMap((n) => [n.tick, n.tickHi ?? n.tick]);
   if (g.nowTick !== null) bounds.push(g.nowTick);
   const sc = shared2?.sc ?? timeScale(bounds, axisStart + 10);
   const rowsByLane = { HARD: [], SOFT: [], FREE: [], RUNTIME: [] };
+  const rowMaxHByLane = { HARD: [], SOFT: [], FREE: [], RUNTIME: [] };
   const geo = /* @__PURE__ */ new Map();
   const unkIdx = { HARD: 0, SOFT: 0, FREE: 0, RUNTIME: 0 };
   for (const n of sorted) {
     const subRaw = n.sub || n.short || n.when.split(" \xB7 ")[0];
     if (!Number.isFinite(n.tick)) {
       const row2 = unkIdx[n.lane]++;
-      geo.set(n.id, { x: LEFT, w: UNK_W, row: row2, inside: true, title2: clip2(n.title, 13), sub2: clip2(subRaw, 26) });
+      rowMaxHByLane[n.lane][row2] = Math.max(rowMaxHByLane[n.lane][row2] || NODE_H, NODE_H);
+      geo.set(n.id, { x: LEFT2, w: UNK_W2, h: NODE_H, row: row2, inside: true, title2: clip2(n.title, 13), sub2: clip2(subRaw, 26) });
       continue;
     }
     const x = sc.x(n.tick);
+    const isCluster = isClusterNodeId(n.id);
+    if (isCluster) {
+      const w2 = Math.max(CLUSTER_MIN_W, sc.x(n.tickHi ?? n.tick) - x);
+      const h = CLUSTER_H;
+      const title23 = clip2(n.title, 20), sub22 = clip2(subRaw, 28);
+      const end2 = x + w2 + 4;
+      const rows2 = rowsByLane[n.lane];
+      let r2 = rows2.findIndex((e) => e + 8 <= x);
+      if (r2 < 0) {
+        rows2.push(0);
+        r2 = rows2.length - 1;
+      }
+      rows2[r2] = end2;
+      rowMaxHByLane[n.lane][r2] = Math.max(rowMaxHByLane[n.lane][r2] || NODE_H, h);
+      geo.set(n.id, { x, w: w2, h, row: r2, inside: true, title2: title23, sub2: sub22 });
+      continue;
+    }
     const w = Math.max(MIN_BAR, sc.x(n.tickHi ?? n.tick) - x);
     const title22 = clip2(n.title, 16), sub2 = clip2(subRaw, 28);
     const need = boxTextWidth(n, title22, sub2) + 16;
@@ -45809,27 +46630,38 @@ function layout(g, shared2) {
       r = rows.length - 1;
     }
     rows[r] = end;
-    geo.set(n.id, { x, w, row: r, inside, title2: title22, sub2 });
+    rowMaxHByLane[n.lane][r] = Math.max(rowMaxHByLane[n.lane][r] || NODE_H, NODE_H);
+    geo.set(n.id, { x, w, h: NODE_H, row: r, inside, title2: title22, sub2 });
   }
   const laneY = {};
+  const rowYByLane = {};
   let y = shared2 ? 0 : AXIS_H;
   for (const l of allLanes) {
     if (!g.nodes.some((n) => n.lane === l)) {
       laneY[l] = [y, y];
+      rowYByLane[l] = [];
       continue;
     }
     const rows = Math.max(1, rowsByLane[l].length, unknown.length ? unkIdx[l] : 0);
-    laneY[l] = [y, y + LANE_PAD + rows * (NODE_H + ROW_GAP2)];
+    const ys = [];
+    let curY = y + LANE_PAD / 2;
+    for (let r = 0; r < rows; r++) {
+      ys.push(curY);
+      curY += (rowMaxHByLane[l][r] ?? NODE_H) + ROW_GAP2;
+    }
+    rowYByLane[l] = ys;
+    laneY[l] = [y, curY + LANE_PAD / 2];
     y = laneY[l][1] + 6;
   }
   void unkRows;
   const placed2 = sorted.map((n) => {
     const p = geo.get(n.id);
-    return { ...n, x: p.x, w: p.w, inside: p.inside, title2: p.title2, sub2: p.sub2, y: laneY[n.lane][0] + LANE_PAD / 2 + p.row * (NODE_H + ROW_GAP2) };
+    const py = rowYByLane[n.lane][p.row] ?? laneY[n.lane][0] + LANE_PAD / 2 + p.row * (NODE_H + ROW_GAP2);
+    return { ...n, x: p.x, w: p.w, h: p.h, inside: p.inside, title2: p.title2, sub2: p.sub2, y: py };
   });
   const ticks = shared2?.ticks ?? axisTicks(g, sc, bounds);
   const nowX = g.nowTick !== null ? sc.x(g.nowTick) : null;
-  const width = Math.max(sc.end, ...placed2.map((p) => p.x + p.w + (p.inside ? 0 : 6 + boxTextWidth(p, p.title2, p.sub2) + 16))) + 60;
+  const width = Math.max(sc.end, ...placed2.map((p) => p.x + p.w + (p.inside ? isClusterNodeId(p.id) ? 4 : 0 : 6 + boxTextWidth(p, p.title2, p.sub2) + 16))) + 60;
   return { placed: placed2, width, height: y + 10, laneY, ticks, nowX, axisStart };
 }
 function axisTicks(g, sc, bounds) {
@@ -45884,35 +46716,52 @@ function nowLabel(g) {
   return f.main ? `${t("g_now")} \xB7 ${f.name}` : `${t("g_now")} \xB7 ${f.name} ${f.local || ""}`.trim();
 }
 var clip2 = (s, n) => [...s].length > n ? [...s].slice(0, n - 1).join("") + "\u2026" : s;
+var clipToPx = (s, px, maxPx) => {
+  if (maxPx <= 0 || !s) return "";
+  if (textW2(s, px) <= maxPx) return s;
+  const ellW = textW2("\u2026", px);
+  const chars = [...s];
+  let acc = 0;
+  let end = 0;
+  for (; end < chars.length; end++) {
+    const cw = textW2(chars[end], px);
+    if (acc + cw + ellW > maxPx) break;
+    acc += cw;
+  }
+  return end > 0 ? chars.slice(0, end).join("") + "\u2026" : "";
+};
 var esc4 = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-function graphLayout(g, mode, shared2) {
+function graphLayout(g, mode, shared2, clusters) {
   const timeText2 = (n) => n.frame ? n.frame.linked ? `${n.frame.name} ${n.frame.local.split(" ")[0]}` : n.frame.name : n.short || n.when.split(" \xB7 ")[0];
   const subOf = (n) => {
     const base2 = mode === "current" && n.status ? `${statusLabel(n.status)} \xB7 ${timeText2(n)}` : timeText2(n);
     return !n.masked && n.epistemicBadges?.length ? `${n.epistemicBadges.join("\xB7")} \xB7 ${base2}` : base2;
   };
   const g2 = { ...g, nodes: g.nodes.map((n) => ({ ...n, sub: subOf(n) })) };
-  const L = layout(g2, shared2);
-  return { g, mode, L, pos: new Map(L.placed.map((p) => [p.id, p])) };
+  const L = layout(g2, shared2, clusters);
+  return { g, mode, L, pos: new Map(L.placed.map((p) => [p.id, p])), ...clusters ? { clusters } : {} };
 }
 function graphContent(GL, view, split = false) {
   const { g, mode, L, pos } = GL;
   const v = view || { x0: -Infinity, x1: Infinity, y0: -Infinity, y1: Infinity, detail: true };
+  const activeBand = view?.expandBand !== void 0 ? view.expandBand : GL.expandBand ?? null;
+  const band = activeBand ? `<rect class="cg-expand-band" x="${activeBand.x0}" y="0" width="${Math.max(40, activeBand.x1 - activeBand.x0)}" height="${L.height}" />` : "";
   const isOrderFlow = mode === "pack" && L.placed.some((n) => n.orderRank !== void 0 || n.orderPhase !== void 0);
-  const boxEnd = (n) => n.x + n.w + (n.inside || !v.detail ? 0 : 6 + boxTextWidth(n, n.title2, n.sub2) + 12);
-  const shown = (n) => boxEnd(n) >= v.x0 && n.x <= v.x1 && n.y + NODE_H >= v.y0 && n.y <= v.y1;
+  const boxEnd = (n) => n.x + n.w + (n.inside || !v.detail ? isClusterNodeId(n.id) ? 4 : 0 : 6 + boxTextWidth(n, n.title2, n.sub2) + 12);
+  const shown = (n) => boxEnd(n) >= v.x0 && n.x <= v.x1 && n.y + (n.h ?? NODE_H) >= v.y0 && n.y <= v.y1;
   const lanes3 = allLanes.filter((l) => L.laneY[l][1] > L.laneY[l][0]).map((l, i) => `<rect x="0" y="${L.laneY[l][0]}" width="${L.width}" height="${L.laneY[l][1] - L.laneY[l][0]}" class="cg-lane cg-lane-${i % 2}"/><text x="${Math.max(8, Math.min(v.x0 + 8, L.width - 120))}" y="${L.laneY[l][0] + 18}" class="cg-lane-label">${laneLabel(l)}</text>`).join("");
   const ticks = isOrderFlow ? !v.detail ? "" : L.ticks.filter((tk) => tk.x >= v.x0 - 160 && tk.x <= v.x1 + 40).map(
     (tk) => `<line x1="${tk.x}" y1="24" x2="${tk.x}" y2="${L.height}" class="cg-tick${tk.major ? " cg-tick-major" : ""}"/><text x="${tk.x + 3}" y="15" class="cg-of-tick${tk.major ? " cg-of-tick-major" : ""}${tk.label.includes("\u4E0B\u4E00\u5E55") ? " cg-of-tick-next" : ""}">${esc4(tk.label)}</text>`
-  ).join("") : split ? !v.detail ? "" : L.ticks.filter((tk) => tk.x >= v.x0 && tk.x <= v.x1).map((tk) => `<line x1="${tk.x}" y1="0" x2="${tk.x}" y2="${L.height}" class="cg-tick${tk.major ? " cg-tick-major" : ""}"/>`).join("") : L.ticks.filter((tk) => tk.x >= v.x0 - 200 && tk.x <= v.x1).map((tk) => `<line x1="${tk.x}" y1="${AXIS_H - 6}" x2="${tk.x}" y2="${L.height}" class="cg-tick${tk.major ? " cg-tick-major" : ""}"/><text x="${tk.x + 3}" y="${AXIS_H - 12}" class="cg-tick-label${tk.major ? " cg-tick-major" : ""}">${esc4(tk.label)}</text>`).join("") + (L.axisStart > LEFT && v.x0 <= L.axisStart ? `<text x="${LEFT}" y="${AXIS_H - 12}" class="cg-tick-label">${t("g_timeUnknown")}</text><line x1="${L.axisStart - 20}" y1="${AXIS_H - 6}" x2="${L.axisStart - 20}" y2="${L.height}" class="cg-tick cg-tick-major"/>` : "");
+  ).join("") : split ? !v.detail ? "" : L.ticks.filter((tk) => tk.x >= v.x0 && tk.x <= v.x1).map((tk) => `<line x1="${tk.x}" y1="0" x2="${tk.x}" y2="${L.height}" class="cg-tick${tk.major ? " cg-tick-major" : ""}"/>`).join("") : L.ticks.filter((tk) => tk.x >= v.x0 - 200 && tk.x <= v.x1).map((tk) => `<line x1="${tk.x}" y1="${AXIS_H - 6}" x2="${tk.x}" y2="${L.height}" class="cg-tick${tk.major ? " cg-tick-major" : ""}"/><text x="${tk.x + 3}" y="${AXIS_H - 12}" class="cg-tick-label${tk.major ? " cg-tick-major" : ""}">${esc4(tk.label)}</text>`).join("") + (L.axisStart > LEFT2 && v.x0 <= L.axisStart ? `<text x="${LEFT2}" y="${AXIS_H - 12}" class="cg-tick-label">${t("g_timeUnknown")}</text><line x1="${L.axisStart - 20}" y1="${AXIS_H - 6}" x2="${L.axisStart - 20}" y2="${L.height}" class="cg-tick cg-tick-major"/>` : "");
   const vw = v.vw ?? (Number.isFinite(v.x0) && Number.isFinite(v.x1) ? (v.x1 - v.x0) / 3 : Infinity);
   const minNodeY = isOrderFlow && L.placed.length ? Math.min(...L.placed.map((p) => p.y)) : 30;
-  const maxNodeBottom = isOrderFlow && L.placed.length ? Math.max(...L.placed.map((p) => p.y + NODE_H)) : L.height - 24;
+  const maxNodeBottom = isOrderFlow && L.placed.length ? Math.max(...L.placed.map((p) => p.y + (p.h ?? NODE_H))) : L.height - 24;
   const edges = !v.detail ? "" : [...g.edges, ...GL.guides || []].map((e) => {
     const a = pos.get(e.from), b = pos.get(e.to);
     if (!a || !b) return "";
-    if (Math.max(a.x + a.w, b.x + b.w) < v.x0 || Math.min(a.x, b.x) > v.x1 || Math.max(a.y, b.y) + NODE_H + 60 < v.y0 || Math.min(a.y, b.y) > v.y1) return "";
-    const x1 = a.x + a.w, y1 = a.y + NODE_H / 2, x2 = b.x, y2 = b.y + NODE_H / 2;
+    const ah = a.h ?? NODE_H, bh = b.h ?? NODE_H;
+    if (Math.max(a.x + a.w, b.x + b.w) < v.x0 || Math.min(a.x, b.x) > v.x1 || Math.max(a.y + ah, b.y + bh) + 60 < v.y0 || Math.min(a.y, b.y) > v.y1) return "";
+    const x1 = a.x + a.w, y1 = a.y + ah / 2, x2 = b.x, y2 = b.y + bh / 2;
     const focused = !!v.focusId && (e.from === v.focusId || e.to === v.focusId);
     if (isOrderFlow && e.longSpan && !focused && Number.isFinite(vw) && Math.abs(x2 - x1) > vw * 2.5) return "";
     const dx = Math.max(40, Math.abs(x2 - x1) / 2);
@@ -45924,12 +46773,12 @@ function graphContent(GL, view, split = false) {
         d = `M${x1},${y1} C${x1 + 26},${y1} ${x1 + 10},${corridorY} ${x1 + 40},${corridorY} L${x2 - 40},${corridorY} C${x2 - 10},${corridorY} ${x2 - 26},${y2} ${x2},${y2}`;
       } else {
         const botY = Math.min(L.height - 4, maxNodeBottom + 16);
-        d = `M${a.x + a.w / 2},${a.y + NODE_H} C${a.x + a.w / 2},${botY} ${b.x + b.w / 2},${botY} ${b.x + b.w / 2},${b.y + NODE_H}`;
+        d = `M${a.x + a.w / 2},${a.y + ah} C${a.x + a.w / 2},${botY} ${b.x + b.w / 2},${botY} ${b.x + b.w / 2},${b.y + bh}`;
       }
     } else if (isOrderFlow && e.kind === "precedes" && a.x === b.x && b.y > a.y) {
-      d = `M${a.x + a.w / 2},${a.y + NODE_H} L${b.x + b.w / 2},${b.y}`;
+      d = `M${a.x + a.w / 2},${a.y + ah} L${b.x + b.w / 2},${b.y}`;
     } else {
-      d = split && mode === "pack" && a.x === b.x ? `M${a.x},${y1} C${a.x - 42},${y1} ${b.x - 42},${y2} ${b.x},${y2}` : x2 >= x1 ? `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}` : `M${a.x + a.w / 2},${a.y + NODE_H} C${a.x + a.w / 2},${a.y + NODE_H + 60} ${b.x + b.w / 2},${b.y + NODE_H + 60} ${b.x + b.w / 2},${b.y + NODE_H}`;
+      d = split && mode === "pack" && a.x === b.x ? `M${a.x},${y1} C${a.x - 42},${y1} ${b.x - 42},${y2} ${b.x},${y2}` : x2 >= x1 ? `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}` : `M${a.x + a.w / 2},${a.y + ah} C${a.x + a.w / 2},${a.y + ah + 60} ${b.x + b.w / 2},${b.y + bh + 60} ${b.x + b.w / 2},${b.y + bh}`;
     }
     const original = (split || isOrderFlow) && mode === "pack" && e.kind === "enables";
     const label4 = original ? causeLabel(e.note) : e.kind === "precedes" ? "\u987A\u4F4D\u5148\u540E\uFF0C\u4E0D\u4EE3\u8868\u56E0\u679C" : e.kind;
@@ -45941,12 +46790,38 @@ function graphContent(GL, view, split = false) {
     const groups3 = /* @__PURE__ */ new Map();
     for (const n of L.placed) if (shown(n)) {
       const cls = clsOf(n);
+      const nh = n.h ?? NODE_H;
       if (!groups3.has(cls)) groups3.set(cls, []);
-      groups3.get(cls).push(`M${n.x.toFixed(1)},${n.y}h${n.w.toFixed(1)}v${NODE_H}h${(-n.w).toFixed(1)}z`);
+      groups3.get(cls).push(`M${n.x.toFixed(1)},${n.y}h${n.w.toFixed(1)}v${nh}h${(-n.w).toFixed(1)}z`);
     }
     return [...groups3].map(([cls, ds]) => `<g class="cg-far ${cls}"><path class="cg-agg" d="${ds.join("")}"/></g>`).join("");
   };
   const nodes = !v.detail ? far() : L.placed.filter(shown).map((n) => {
+    if (isClusterNodeId(n.id)) {
+      const meta = GL.clusters?.get(n.id);
+      const h = n.h ?? CLUSTER_H;
+      const trackSide = meta?.track ?? (mode === "pack" ? "pack" : "play");
+      const side2 = t(trackSide === "pack" ? "cmpClusterCanon" : "cmpClusterPlay");
+      const badgeText = meta ? tf("cmpClusterCount", { side: side2, n: meta.count }) : n.title;
+      const rangeRaw = meta?.rangeLabel ?? n.when ?? n.short ?? "";
+      const badgeW = Math.min(n.w - 16, Math.max(54, Math.ceil(textW2(badgeText, 11)) + 14));
+      const rangeAvail = Math.max(0, n.w - 16 - badgeW - 8);
+      const rangeText = rangeAvail >= 28 ? clipToPx(rangeRaw, 10.5, rangeAvail) : "";
+      const ctaText = getLang() === "en" ? "Expand \u25B8" : "\u5C55\u5F00 \u25B8";
+      const ctaW = Math.ceil(textW2(ctaText, 10.5)) + 8;
+      const previews2 = meta?.previews?.length ? meta.previews.slice(0, 2) : n.summary ? [{ id: n.id, title: n.summary, when: "", paired: !!n.paired?.length }] : [];
+      const previewHtml = previews2.map((p, idx) => {
+        const avail = idx === 0 ? Math.max(40, n.w - 18) : Math.max(40, n.w - 18 - ctaW - 6);
+        const prefix3 = p.paired ? "\u2605 " : "\xB7 ";
+        const line2 = clipToPx(`${prefix3}${p.title}`, 11, avail);
+        const py = n.y + (idx === 0 ? 41 : 58);
+        return line2 ? `<text class="cg-cluster-preview" x="${n.x + 9}" y="${py}">${esc4(line2)}</text>` : "";
+      }).join("");
+      const ariaLabel = rangeRaw ? `${badgeText} \xB7 ${rangeRaw}` : badgeText;
+      const tipText = `${ariaLabel}${previews2.length ? " \xB7 " + previews2.map((p) => p.title).join(" / ") : ""}`;
+      const pairedCls = n.paired?.length ? " cg-paired" : "";
+      return `<g class="cg-node cg-cluster-card${pairedCls}" data-id="${esc4(n.id)}" data-cluster="1" tabindex="0" role="button" aria-label="${esc4(ariaLabel)}"><rect class="cg-cluster-stack" x="${n.x + 4}" y="${n.y - 4}" width="${n.w}" height="${h}" rx="8" /><rect class="cg-cluster-bg" x="${n.x}" y="${n.y}" width="${n.w}" height="${h}" rx="8" /><rect class="cg-cluster-badge-bg" x="${n.x + 8}" y="${n.y + 7}" width="${badgeW}" height="18" rx="5" /><text class="cg-cluster-badge" x="${n.x + 15}" y="${n.y + 19.5}">${esc4(badgeText)}</text>` + (rangeText ? `<text class="cg-cluster-range" x="${n.x + n.w - 8}" y="${n.y + 19.5}" text-anchor="end">${esc4(rangeText)}</text>` : "") + previewHtml + `<text class="cg-cluster-cta" x="${n.x + n.w - 8}" y="${n.y + h - 10}" text-anchor="end">${esc4(ctaText)}</text><title>${esc4(tipText)}</title></g>`;
+    }
     const cls = clsOf(n);
     const tx = n.inside ? 8 : n.w + 6;
     const tc = n.inside ? "" : " cg-out";
@@ -45957,7 +46832,7 @@ function graphContent(GL, view, split = false) {
   }).join("");
   const now = L.nowX !== null ? isOrderFlow ? `<line x1="${L.nowX}" y1="24" x2="${L.nowX}" y2="${L.height}" class="cg-now"/>` : `<line x1="${L.nowX}" y1="0" x2="${L.nowX}" y2="${L.height}" class="cg-now"/><text x="${L.nowX + 4}" y="12" class="cg-now-label">${esc4(nowLabel(g))}</text>` : "";
   const markers = ["enables", "motivates", "precedes", "related", "cause", "inferred"].map((k) => `<marker id="cg-arrow-${split ? mode + "-" : ""}${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="cg-arrow-${k}"/></marker>`).join("");
-  return `<defs>${markers}</defs>${lanes3}${ticks}${edges}${split ? now + nodes : nodes + now}`;
+  return `${band}<defs>${markers}</defs>${lanes3}${ticks}${edges}${split ? now + nodes : nodes + now}`;
 }
 function renderGraphSvg(g, mode, view, GL) {
   const lay = GL || graphLayout(g, mode);
@@ -45980,28 +46855,36 @@ function profileBody(b) {
 function addressText(list2) {
   return list2.map((f) => `\u300C${f.term}\u300D\uFF08${t("addrUse_" + f.use)}${f.when ? `\uFF1A${f.when}` : ""}\uFF09`).join("\uFF1B");
 }
-function comparisonAxis(g) {
-  const axisStart = g.nodes.some((n) => !Number.isFinite(n.tick)) ? LEFT + UNK_W + 40 : 0;
-  const bounds = g.nodes.flatMap((n) => [n.tick, n.tickHi ?? n.tick]).filter(Number.isFinite);
-  if (g.nowTick !== null) bounds.push(g.nowTick);
-  const sc = timeScale(bounds, axisStart + 14, 48);
-  let previousDay;
-  const ticks = [...new Set(bounds)].sort((a, b) => a - b).map((tick2) => {
-    const day3 = Math.floor(tick2 / 1440), major = day3 !== previousDay;
-    previousDay = day3;
-    const [date3, time] = formatTick(tick2, g.origin).split(" ");
-    return { x: sc.x(tick2), label: date3 + " " + time, major };
-  });
-  return { axisStart, sc, ticks };
-}
-function comparisonLayout(pack2, current, q, source = projectedTracks(pack2, current)) {
+function comparisonLayout(pack2, current, q, source = projectedTracks(pack2, current), opts) {
   const [above, below] = filterComparison(source, q);
   if (q.trim() && pack2.overview) originalLinks(above, pack2.overview);
-  const both = { ...below, nodes: [...above.nodes, ...below.nodes], edges: [...above.edges, ...below.edges] };
-  const shared2 = comparisonAxis(both);
-  const tracks2 = [graphLayout(above, "pack", shared2), graphLayout(below, "current", shared2)];
-  tracks2[0].guides = sequenceGuides(above);
-  return { both, tracks: tracks2 };
+  const searching = !!q.trim();
+  const mode = opts?.balanceMode ?? "union";
+  const plan3 = buildBalancedComparison({
+    pack: above,
+    current: below,
+    mode,
+    expand: opts?.expand ?? null,
+    searching
+  });
+  const both = {
+    ...plan3.current,
+    nodes: [...plan3.pack.nodes, ...plan3.current.nodes],
+    edges: [...plan3.pack.edges, ...plan3.current.edges]
+  };
+  const tracks2 = [
+    graphLayout(plan3.pack, "pack", plan3.axis, plan3.clusters),
+    graphLayout(plan3.current, "current", plan3.axis, plan3.clusters)
+  ];
+  tracks2[0].expandBand = plan3.axis.expandBand ?? null;
+  tracks2[1].expandBand = plan3.axis.expandBand ?? null;
+  tracks2[0].guides = sequenceGuides(plan3.pack);
+  return { both, tracks: tracks2, plan: plan3, sourceTracks: { pack: above, current: below } };
+}
+function expandWindowsEqual(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.sourceId === b.sourceId && a.compressedTrack === b.compressedTrack && a.winLo === b.winLo && a.winHi === b.winHi && a.expandedNodeIds.length === b.expandedNodeIds.length && a.expandedNodeIds.every((id2, i) => id2 === b.expandedNodeIds[i]);
 }
 function pairDetails(g, n) {
   if (!n.paired?.length) return "";
@@ -46135,17 +47018,33 @@ var GraphPanel = class {
       if (this.overview?.escape()) return;
       const open = this.el.querySelector(".cg-popup[open]");
       if (open) open.open = false;
-      else if (this.diagram && this.el.querySelector(".cg-detail:not([hidden])")) this.closeDetail();
+      else if (this.comparing && this.panel === "map" && this.resolvedCompareView !== "order-flow" && this.compareExpand) {
+        ev.preventDefault();
+        this.collapseCompareExpand();
+      } else if (this.diagram && this.el.querySelector(".cg-detail:not([hidden])")) this.closeDetail();
       else if (this.web && this.narrow() && !this.netSettings.fold) this.toggleLayers();
       else if (this.el.classList.contains("cg-focus-mode")) this.toggleFocus();
       else if (this.selected && this.narrow()) this.closeDetail();
       else this.toggle(false);
     });
     this.el.addEventListener("keydown", (ev) => {
+      if (ev.isComposing) return;
       const target = ev.target.closest(".cn-node");
       if (target && (ev.key === "Enter" || ev.key === " ")) {
         ev.preventDefault();
         this.openVertex(Number(target.dataset.vertex));
+        return;
+      }
+      const cluster = ev.target.closest(".cg-cluster-card");
+      if (cluster && (ev.key === "Enter" || ev.key === " ")) {
+        ev.preventDefault();
+        if (cluster.dataset.id) this.handleCompareNodeClick(cluster.dataset.id);
+        return;
+      }
+      const mask = ev.target.closest('[data-act="toggle-spoiler-mask"]');
+      if (mask && (ev.key === "Enter" || ev.key === " " || ev.key === "Spacebar")) {
+        ev.preventDefault();
+        if (mask.dataset.maskKey) this.toggleSpoilerMask(mask.dataset.maskKey, true);
       }
     });
     this.el.addEventListener("compositionend", (ev) => this.onInput(ev));
@@ -46194,6 +47093,13 @@ var GraphPanel = class {
   compareView = "auto";
   includeGuesses = false;
   resolvedCompareView = "calendar";
+  compareBalance = "union";
+  compareExpand = null;
+  comparePlan = null;
+  compareBasePlan = null;
+  compareSourceTracks = null;
+  selectedCluster = null;
+  pendingCompareFocusId = null;
   alignmentMarksCache;
   orderFlowBundle;
   orderFlowTop;
@@ -46204,6 +47110,7 @@ var GraphPanel = class {
   pulseFilter = "all";
   pulseBusy = false;
   pulseError = "";
+  revealedSpoilers = /* @__PURE__ */ new Set();
   overviewEditor;
   alignmentEditor;
   aligned = true;
@@ -46245,6 +47152,7 @@ var GraphPanel = class {
       this.pulseFilter = "all";
       this.pulseBusy = false;
       this.pulseError = "";
+      this.revealedSpoilers.clear();
       this.overview?.dispose();
       this.overview = void 0;
       this.filter = defaultFilter();
@@ -46264,6 +47172,10 @@ var GraphPanel = class {
       this.compareView = "auto";
       this.includeGuesses = false;
       this.resolvedCompareView = "calendar";
+      this.clearCompareExpand();
+      this.comparePlan = null;
+      this.compareBasePlan = null;
+      this.compareSourceTracks = null;
       this.alignmentMarksCache = void 0;
       this.orderFlowBundle = void 0;
       this.orderFlowTop = void 0;
@@ -46401,8 +47313,16 @@ var GraphPanel = class {
       const isOrderFlow = hasOrder && this.resolvedCompareView === "order-flow";
       const hint = isOrderFlow ? "\u4E0A\u8F68\u6309\u539F\u4F5C\u987A\u4F4D\u5C55\u5F00\u56E0\u679C\u7F51\uFF0C\u4E0B\u8F68\u6309\u672C\u5C40\u65F6\u95F4\u6392\u5217\uFF0C\u4E24\u8F68\u72EC\u7ACB\u62D6\u52A8\u7F29\u653E\uFF1B\u70B9\u914D\u5BF9\u5361\u7247\u540C\u6B65\u5B9A\u4F4D\u3002" : "\u6A2A\u5411\u540C\u6B65\u79FB\u52A8\uFF0C\u7EB5\u5411\u5404\u81EA\u6D4F\u89C8\u3002\u70B9\u4E8B\u4EF6\u67E5\u770B\u5BF9\u5E94\uFF0C\u4F4D\u7F6E\u63A5\u8FD1\u4E0D\u4EE3\u8868\u5B58\u5728\u56E0\u679C\u3002";
       const controls = hasOrder ? `<div class="cg-compare-seg" role="group" aria-label="\u5BF9\u7167\u89C6\u56FE"><button type="button" data-compare-view="order-flow" aria-pressed="${isOrderFlow}">\u987A\u4F4D\u56E0\u679C\u6D41</button><button type="button" data-compare-view="calendar" aria-pressed="${!isOrderFlow}">\u65E5\u5386\u5BF9\u7167</button></div><label class="cg-compare-guess" title="\u4EC5\u5728\u672C\u5730\u7528\u5173\u952E\u8BCD\u514D\u8D39\u63A8\u6D4B\u53EF\u80FD\u5BF9\u5E94\u7684\u5E55\u6B21\uFF080 \u8D39\u7528\uFF0C\u4E0D\u8C03\u7528 AI\uFF0C\u4E0D\u4FEE\u6539\u5B58\u6863\uFF0C\u4E5F\u4E0D\u8BA1\u5165\u56E0\u679C\u8FB9\uFF09"><input type="checkbox" data-compare-guess ${this.includeGuesses ? "checked" : ""}><em>\u542B\u672C\u5730\u63A8\u6D4B<i class="cg-guess-cost"> (0 \u8D39\u7528)</i></em></label>` : "";
+      const balanceModes = [
+        ["union", "cmpBalanceUnion", "cmpBalanceUnionTip"],
+        ["canon", "cmpBalanceCanon", "cmpBalanceCanonTip"],
+        ["play", "cmpBalancePlay", "cmpBalancePlayTip"]
+      ];
+      const balanceSeg = this.panel === "map" && !isOrderFlow ? `<div class="cg-balance-seg" role="group" aria-label="${esc4(t("cmpBalanceLabel"))}">` + balanceModes.map(
+        ([m, labelKey, tipKey]) => `<button type="button" class="cg-balance-btn${m === this.compareBalance ? " is-on" : ""}" data-compare-balance="${m}" aria-pressed="${m === this.compareBalance}" title="${esc4(t(tipKey))}">${esc4(t(labelKey))}</button>`
+      ).join("") + `</div>` : "";
       return `<div class="cn-bar cg-compare-bar">
-        <strong>\u4E0A\u4E0B\u5BF9\u7167</strong>${controls}<span class="cg-compare-hint">${hint}</span>
+        <strong>\u4E0A\u4E0B\u5BF9\u7167</strong>${controls}${balanceSeg}<span class="cg-compare-hint">${hint}</span>
         <button data-act="out" aria-label="${t("wlOut")}">\u2212</button><button data-act="in" aria-label="${t("wlIn")}">\uFF0B</button>
         <button data-act="fit">${t("graphFit")}</button><button data-act="net-focus">${t(focus2 ? "netExit" : "netFocus")}</button>
       </div>`;
@@ -46434,8 +47354,133 @@ var GraphPanel = class {
       <button data-act="net-focus">${t(focus2 ? "netExit" : "netFocus")}</button>
     </div>`;
   }
+  clearCompareExpand() {
+    this.compareExpand = null;
+    this.selectedCluster = null;
+    this.pendingCompareFocusId = null;
+  }
+  collapseCompareExpand() {
+    if (!this.compareExpand && !this.selectedCluster) return;
+    const prevSource = this.compareExpand?.sourceId ?? null;
+    this.clearCompareExpand();
+    this.selected = null;
+    if (prevSource && !isClusterNodeId(prevSource)) {
+      this.pendingCompareFocusId = prevSource;
+    }
+    this.draw();
+  }
+  ensureCompareBasePlan() {
+    if (!this.compareSourceTracks) return null;
+    if (!this.compareBasePlan || this.compareBasePlan.axis.mode !== this.compareBalance) {
+      this.compareBasePlan = buildBalancedComparison({
+        pack: this.compareSourceTracks.pack,
+        current: this.compareSourceTracks.current,
+        mode: this.compareBalance,
+        expand: null,
+        searching: false
+      });
+    }
+    return this.compareBasePlan;
+  }
+  clusterItemsHtml(members, query) {
+    const q = query.trim().toLowerCase();
+    const list2 = q ? members.filter(
+      (m) => [m.title, m.summary, m.account || "", m.when, m.short || "", ...(m.refs || []).map((r) => r.name)].join(" ").toLowerCase().includes(q)
+    ) : members;
+    if (!list2.length) {
+      return `<div class="cg-cluster-empty">${esc4(t("cmpClusterEmpty"))}</div>`;
+    }
+    const pairedLabel = esc4(t("cmpClusterPaired"));
+    return list2.map((m) => {
+      const isPaired = !!(m.paired && m.paired.length);
+      const whenText = m.short || m.when || "";
+      const sumText = m.account || m.summary || "";
+      return `<button type="button" class="cg-cluster-item" data-cluster-member="${esc4(m.id)}"><span class="cg-cluster-item-top"><span>${esc4(m.title)}</span>${whenText ? `<span class="cg-cluster-item-when">${esc4(whenText)}</span>` : ""}</span>` + (isPaired ? `<span class="cg-cluster-paired-tag">${pairedLabel}</span>` : "") + (sumText ? `<span class="cg-cluster-item-sum">${esc4(clip2(sumText, 90))}</span>` : "") + `</button>`;
+    }).join("");
+  }
+  renderClusterDetail(meta) {
+    const detail = this.el.querySelector(".cg-detail");
+    if (!detail) return;
+    const sideLabel = t(meta.track === "pack" ? "cmpClusterCanon" : "cmpClusterPlay");
+    const title3 = tf("cmpClusterTitle", { side: sideLabel, n: meta.count });
+    const targetBalance = meta.track === "pack" ? "canon" : "play";
+    const switchKey = meta.track === "pack" ? "cmpClusterSwitchCanon" : "cmpClusterSwitchPlay";
+    const searchPlaceholder = esc4(t("cmpClusterSearch"));
+    if (detail.hidden) this.lastScroll = this.el.querySelector(".cg-stream")?.scrollTop || 0;
+    detail.hidden = false;
+    detail.innerHTML = `<div class="cg-detailbar"><button type="button" data-act="back">\u2039 ${esc4(t("wlBack"))}</button><b>${esc4(sideLabel)} \xB7 ${esc4(t("wlDetail"))}</b></div><div class="cg-cluster-detail"><div class="cg-cluster-head"><h3>${esc4(title3)}</h3><div class="cg-cluster-range">${esc4(meta.rangeLabel)}</div><p>${esc4(t("cmpClusterHint"))}</p></div><div class="cg-cluster-actions"><button type="button" class="cg-cluster-switch" data-switch-balance="${targetBalance}">${esc4(t(switchKey))}</button></div><input type="search" class="text_pole cg-cluster-search" placeholder="${searchPlaceholder}" aria-label="${searchPlaceholder}"><div class="cg-cluster-list">${this.clusterItemsHtml(meta.members, "")}</div></div>`;
+    detail.scrollTop = 0;
+    if (this.narrow()) detail.querySelector("button")?.focus({ preventScroll: true });
+  }
+  handleCompareNodeClick(id2) {
+    if (!this.comparing || this.panel !== "map" || this.resolvedCompareView === "order-flow") {
+      this.select(id2, true);
+      const node2 = this.filtered?.nodes.find((x) => x.id === id2);
+      if (this.comparing) this.mapControl?.(node2?.paired?.length ? "selected" : "clear-pair");
+      return;
+    }
+    const searching = !!this.filter.q.trim();
+    if (this.compareBalance === "union" || searching || !this.compareSourceTracks || this.comparePlan?.axis.effectiveMode === "union") {
+      this.selectedCluster = null;
+      this.select(id2, true);
+      const node2 = this.filtered?.nodes.find((x) => x.id === id2);
+      this.mapControl?.(node2?.paired?.length ? "selected" : "clear-pair");
+      return;
+    }
+    const basePlan = this.ensureCompareBasePlan();
+    if (!basePlan) return;
+    if (isClusterNodeId(id2)) {
+      const meta = this.comparePlan?.clusters.get(id2) ?? basePlan.baseClusters.get(id2) ?? null;
+      if (!meta) return;
+      const compressedTrack = this.compareBalance === "canon" ? "play" : "pack";
+      const nextExpand = computeExpandWindow(this.compareSourceTracks, this.compareBalance, id2, basePlan) ?? (meta.memberIds.length > 0 ? {
+        sourceId: meta.id,
+        compressedTrack,
+        winLo: meta.tickLo,
+        winHi: meta.tickHi,
+        expandedNodeIds: [...meta.memberIds],
+        expandedCount: meta.memberIds.length
+      } : null);
+      this.compareExpand = nextExpand;
+      this.selectedCluster = meta;
+      this.selected = null;
+      this.pendingCompareFocusId = nextExpand?.expandedNodeIds[0] ?? null;
+      this.draw();
+      return;
+    }
+    if (isNodeInExpandWindow(this.compareExpand, id2)) {
+      this.selectedCluster = null;
+      this.select(id2, true);
+      const node2 = this.filtered?.nodes.find((x) => x.id === id2);
+      this.mapControl?.(node2?.paired?.length ? "selected" : "clear-pair");
+      return;
+    }
+    const primaryGraph = this.compareBalance === "canon" ? this.compareSourceTracks.pack : this.compareSourceTracks.current;
+    if (primaryGraph.nodes.some((n) => n.id === id2)) {
+      const prevExpand = this.compareExpand;
+      const nextExpand = computeExpandWindow(this.compareSourceTracks, this.compareBalance, id2, basePlan);
+      const changed2 = !expandWindowsEqual(prevExpand, nextExpand);
+      this.compareExpand = nextExpand;
+      this.selectedCluster = null;
+      this.selected = id2;
+      if (changed2) {
+        this.pendingCompareFocusId = id2;
+        this.draw();
+      } else {
+        this.select(id2, true);
+        const node2 = this.filtered?.nodes.find((x) => x.id === id2);
+        this.mapControl?.(node2?.paired?.length ? "selected" : "clear-pair");
+      }
+      return;
+    }
+    this.selectedCluster = null;
+    this.select(id2, true);
+    const node = this.filtered?.nodes.find((x) => x.id === id2);
+    this.mapControl?.(node?.paired?.length ? "selected" : "clear-pair");
+  }
   resetView() {
     this.resetNetwork();
+    this.clearCompareExpand();
     this.keepView = false;
     this.selected = null;
     this.armed = null;
@@ -46473,9 +47518,11 @@ var GraphPanel = class {
       this.panel = this.lastEvents = "overview";
       this.pulseFilter = "all";
       this.pulseError = "";
+      this.revealedSpoilers.clear();
       this.filter = defaultFilter();
       this.resetView();
     }
+    if (!d.spoilers && this.revealedSpoilers.size) this.revealedSpoilers.clear();
     this.loaded = d;
     this.data = { pack: d.pack, current: d.current };
     this.preview = !!d.preview;
@@ -46491,6 +47538,9 @@ var GraphPanel = class {
     }
     this.relations = void 0;
     this.projectionTracks = void 0;
+    this.comparePlan = null;
+    this.compareBasePlan = null;
+    this.compareSourceTracks = null;
     this.alignmentMarksCache = void 0;
     this.orderFlowBundle = void 0;
     this.orderFlowTop = void 0;
@@ -46612,7 +47662,7 @@ var GraphPanel = class {
     if (!this.diagram) this.el.classList.remove("cg-focus-mode");
     detail.hidden = true;
     detail.replaceChildren();
-    if (!view?.nodes.some((n) => n.id === this.selected)) this.selected = null;
+    if (!this.comparing && !view?.nodes.some((n) => n.id === this.selected)) this.selected = null;
     if (this.panel === "overview") {
       const data = buildOverview(d.pack, d.current, this.comparing ? "compare" : this.mode);
       const clear = () => {
@@ -46649,7 +47699,11 @@ var GraphPanel = class {
           this.orderFlowBundle ??= orderFlowTracks(d.pack, d.current, (data) => this.readAlignmentMarks(data), this.includeGuesses);
           const filteredBundle = filterOrderFlow(this.orderFlowBundle, this.filter.q);
           const { both: both2, tracks: tracks3 } = orderFlowLayout(filteredBundle, true);
+          this.comparePlan = null;
+          this.compareBasePlan = null;
+          this.compareSourceTracks = null;
           this.filtered = both2;
+          if (this.selected && !both2.nodes.some((n) => n.id === this.selected)) this.selected = null;
           this.orderFlowTop = tracks3[0].g;
           this.dragged = false;
           const viewer2 = mountComparison(canvas, tracks3, graphContent, {
@@ -46672,8 +47726,33 @@ var GraphPanel = class {
           return;
         }
         this.projectionTracks ??= projectedTracks(d.pack, d.current, (data) => this.readAlignmentMarks(data), this.includeGuesses);
-        const { both, tracks: tracks2 } = comparisonLayout(d.pack, d.current, this.filter.q, this.projectionTracks);
+        const activeExpand = searching ? null : this.compareExpand;
+        const { both, tracks: tracks2, plan: plan3, sourceTracks } = comparisonLayout(
+          d.pack,
+          d.current,
+          this.filter.q,
+          this.projectionTracks,
+          { balanceMode: this.compareBalance, expand: activeExpand }
+        );
+        this.comparePlan = plan3;
+        this.compareSourceTracks = sourceTracks;
+        if (!activeExpand || searching || plan3.axis.effectiveMode === "union") {
+          this.compareBasePlan = plan3;
+        } else if (!this.compareBasePlan || this.compareBasePlan.axis.mode !== this.compareBalance || this.compareBasePlan.axis.effectiveMode !== plan3.axis.effectiveMode) {
+          this.compareBasePlan = buildBalancedComparison({
+            pack: sourceTracks.pack,
+            current: sourceTracks.current,
+            mode: this.compareBalance,
+            expand: null,
+            searching: false
+          });
+        }
+        if (this.compareExpand && !searching && !plan3.axis.expandBand) {
+          this.compareExpand = null;
+          this.selectedCluster = null;
+        }
         this.filtered = both;
+        if (this.selected && !both.nodes.some((n) => n.id === this.selected)) this.selected = null;
         this.dragged = false;
         if (strip && order) {
           this.story = mountStory(strip, d.pack, tracks2[0].g, this.filter.q, (rank) => this.openStory(rank));
@@ -46685,8 +47764,8 @@ var GraphPanel = class {
             this.storyObserver.observe(strip, { childList: true });
           }
         }
-        const mappedCount = tracks2[0].L.placed.filter((n) => n.projection).length;
-        const fixedCount = tracks2[0].g.nodes.filter((n) => !n.projection && Number.isFinite(n.tick)).length;
+        const mappedCount = sourceTracks.pack.nodes.filter((n) => n.projection).length;
+        const fixedCount = sourceTracks.pack.nodes.filter((n) => !n.projection && Number.isFinite(n.tick)).length;
         const ordered = !!tracks2[0].g.order || hasOrderFlow(d.pack);
         const totalScenes = d.pack.order?.scenes.length ?? d.pack.overview?.lanes.find((l) => l.side === "pack" && l.id === "order")?.nodes.length ?? 0;
         let sparseGuide;
@@ -46700,13 +47779,21 @@ var GraphPanel = class {
             canOrderFlow: hasOrderFlow(d.pack)
           };
         }
+        const focusId = this.pendingCompareFocusId;
+        this.pendingCompareFocusId = null;
         const viewer = mountComparison(canvas, tracks2, graphContent, {
           mode: "calendar",
           searching,
           selected: () => this.selected,
           highlight: (id2) => this.highlight(id2),
           drag: (flag) => this.dragged = flag,
-          select: (id2) => this.select(id2, true),
+          select: (id2) => this.handleCompareNodeClick(id2),
+          expandBand: searching ? null : plan3.axis.expandBand ?? null,
+          focusId,
+          onCollapseExpand: () => this.collapseCompareExpand(),
+          onBlankClick: () => {
+            if (this.compareExpand) this.collapseCompareExpand();
+          },
           sparseGuide,
           onAction: (op) => {
             if (op === "order-flow") {
@@ -46727,6 +47814,8 @@ var GraphPanel = class {
         });
         this.resize = viewer.resize;
         this.mapControl = viewer.control;
+        if (this.selectedCluster) this.renderClusterDetail(this.selectedCluster);
+        else if (this.selected) this.select(this.selected, true);
         return;
       }
       canvas.innerHTML = compareLines(d.pack, d.current, this.filter.q, this.compareLimit);
@@ -46987,6 +48076,34 @@ var GraphPanel = class {
     if (a.roleKeywords?.length) parts2.push(a.roleKeywords.join(" / "));
     return parts2.length ? tf("lwBadgeLockedDetail", { need: parts2.join(" \xB7 ") }) : t("lwBadgeLocked");
   }
+  toggleSpoilerMask(maskKey, restoreFocus = false) {
+    if (!maskKey) return;
+    if (this.revealedSpoilers.has(maskKey)) this.revealedSpoilers.delete(maskKey);
+    else this.revealedSpoilers.add(maskKey);
+    this.keepView = true;
+    const prevTop = this.el.querySelector(".cg-pulses-wrap")?.scrollTop;
+    this.draw(prevTop);
+    if (restoreFocus) {
+      const safe4 = typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(maskKey) : maskKey.replace(/["\\]/g, "\\$&");
+      this.el.querySelector(`[data-act="toggle-spoiler-mask"][data-mask-key="${safe4}"]`)?.focus({ preventScroll: true });
+    }
+  }
+  formatCompactExpiryDate(tick2, nowTick, origin) {
+    const full = formatTick(tick2, origin).replace(/ \(D-?\d+\)$/, "");
+    if (!origin) return full;
+    const nowFull = formatTick(nowTick, origin).replace(/ \(D-?\d+\)$/, "");
+    const expYear = full.match(/^(-?\d+)-/)?.[1];
+    const nowYear = nowFull.match(/^(-?\d+)-/)?.[1];
+    if (expYear && nowYear && expYear === nowYear) {
+      return full.slice(expYear.length + 1);
+    }
+    return full;
+  }
+  renderSpoilerMask(maskKey, text2, revealLabelKey) {
+    const revealed = this.revealedSpoilers.has(maskKey);
+    const label4 = revealed ? t("lwSpoilerHide") : t(revealLabelKey);
+    return `<div class="cg-spoiler-mask${revealed ? " is-revealed" : ""}" role="button" tabindex="0" data-act="toggle-spoiler-mask" data-mask-key="${esc4(maskKey)}" aria-expanded="${revealed}" aria-label="${esc4(label4)}"><span class="cg-spoiler-text">${esc4(text2)}</span>${revealed ? `<span class="cg-spoiler-rehide">${esc4(t("lwSpoilerHide"))}</span>` : `<span class="cg-spoiler-veil">${esc4(t(revealLabelKey))}</span>`}</div>`;
+  }
   /** 风闻 / Pulse: dual-track Living World feed with strict blind-mode anti-spoiler & zero hidden counts. */
   pulsesHtml(spoilers, preloaded) {
     if (!this.livingWorld) return `<div class="cg-empty">${t("graphNoData")}</div>`;
@@ -47076,24 +48193,42 @@ var GraphPanel = class {
       if (spoilers) fields2.push(a.goal, a.progress, a.nextMove, a.expectedBeat, a.privatePlan, a.locationName);
       return fields2.some((s) => typeof s === "string" && s.toLowerCase().includes(q));
     };
-    const renderPulseCard = (p) => {
+    const renderPulseCard = (p, archived = false) => {
       const unread = !p.read && !view.nsfwMode;
       const isSilentSpoiler = spoilers && p.visibilityTier === "silent";
       const hasUnmetCircle = spoilers && !!p.circleScoped && p.visibilityTier !== "circle";
       const cardCls = `cg-pulse-card${unread ? " is-unread" : ""}${p.followed ? " is-followed" : ""}${isSilentSpoiler ? " is-silent" : ""}`;
       const timeText2 = formatTick(p.updatedTick, view.originDate).replace(/ \(D-?\d+\)$/, "");
       const stageLabel = t("lwStage_" + p.stage);
-      const tags = [];
+      const tagEls = [];
       if (p.scheduledTick != null && p.scheduledTick > view.nowTick) {
         const schedText = formatTick(p.scheduledTick, view.originDate).replace(/ \(D-?\d+\)$/, "");
-        tags.push(tf("lwScheduledAt", { t: schedText }));
+        tagEls.push(`<span class="cg-pulse-tag">${esc4(tf("lwScheduledAt", { t: schedText }))}</span>`);
       }
-      if (p.anonymous) tags.push(t("lwAnonymous"));
-      if (p.unverified) tags.push(t("lwUnverified"));
-      if (p.visibilityTier === "public" && p.publicBasis) tags.push(p.publicBasis);
-      if (spoilers && p.topicLabel && p.topicLabel !== p.headline) tags.push(p.topicLabel);
-      const showSecret = (spoilers || !!p.discoveredByPlayer) && !!(p.secretTruth && p.secretTruth.trim());
+      if (p.expiresTick != null) {
+        const rem = p.expiresTick - view.nowTick;
+        let expiryText;
+        if (rem <= 0) {
+          expiryText = t("lwExpiryExpired");
+        } else {
+          const date3 = this.formatCompactExpiryDate(p.expiresTick, view.nowTick, view.originDate);
+          if (Math.floor(p.expiresTick / 1440) === Math.floor(view.nowTick / 1440)) {
+            expiryText = tf("lwExpiryToday", { date: date3 });
+          } else {
+            const days = Math.max(1, Math.round(rem / 1440));
+            expiryText = tf("lwExpiryDays", { date: date3, days });
+          }
+        }
+        tagEls.push(`<span class="cg-pulse-tag cg-pulse-expiry${rem <= 0 ? " is-expired" : ""}">${esc4(expiryText)}</span>`);
+      }
+      if (p.anonymous) tagEls.push(`<span class="cg-pulse-tag">${esc4(t("lwAnonymous"))}</span>`);
+      if (p.unverified) tagEls.push(`<span class="cg-pulse-tag">${esc4(t("lwUnverified"))}</span>`);
+      if (p.visibilityTier === "public" && p.publicBasis) tagEls.push(`<span class="cg-pulse-tag">${esc4(p.publicBasis)}</span>`);
+      const secretText = p.secretTruth ? p.secretTruth.trim() : "";
+      const showSecret = (spoilers || !!p.discoveredByPlayer) && !!secretText;
+      const secretHtml = showSecret ? p.discoveredByPlayer ? `<div class="cg-pulse-secret"><span class="cg-pulse-secret-label">${esc4(t("lwDiscoveredLabel"))}</span><span>${esc4(secretText)}</span></div>` : `<div class="cg-pulse-secret"><span class="cg-pulse-secret-label">${esc4(t("lwSecretLabel"))}</span>${this.renderSpoilerMask("pulse:" + p.id, secretText, "lwSpoilerRevealTruth")}</div>` : "";
       const canJump = p.scheduledTick != null && p.scheduledTick > view.nowTick && !!this.livingWorld?.onJumpToTick;
+      const canDismiss = !archived && !p.dismissed && !!this.livingWorld?.dismiss;
       return `<article class="${cardCls}" data-pulse-id="${esc4(p.id)}" data-visibility-tier="${esc4(p.visibilityTier)}" data-stage="${esc4(p.stage)}">
         <div class="cg-pulse-head">
           ${p.medium ? `<span class="cg-pulse-medium">${esc4(p.medium)}</span>` : ""}
@@ -47104,14 +48239,15 @@ var GraphPanel = class {
           ${hasUnmetCircle ? `<span class="cg-pulse-badge-locked">${esc4(this.unmetAccessLabel(p.circleScoped))}</span>` : ""}
         </div>
         ${p.visibilityTier === "circle" ? `<div class="cg-pulse-access">${esc4(t("lwAccessPrefix"))}${esc4(p.accessLabel || t("lwFilter_circle"))}</div>` : ""}
-        <h4 class="cg-pulse-title">${esc4(p.headline || (spoilers ? p.topicLabel : ""))}</h4>
+        <h4 class="cg-pulse-title">${esc4((p.headline || "").trim() || (spoilers ? p.topicLabel : ""))}</h4>
         <p class="cg-pulse-body">${esc4(p.summary)}</p>
-        ${tags.length ? `<div class="cg-pulse-tags">${tags.map((tag3) => `<span class="cg-pulse-tag">${esc4(tag3)}</span>`).join("")}</div>` : ""}
-        ${showSecret ? `<div class="cg-pulse-secret"><span class="cg-pulse-secret-label">${esc4(t(p.discoveredByPlayer && !spoilers ? "lwDiscoveredLabel" : "lwSecretLabel"))}</span><span>${esc4(p.secretTruth.trim())}</span></div>` : ""}
+        ${tagEls.length ? `<div class="cg-pulse-tags">${tagEls.join("")}</div>` : ""}
+        ${secretHtml}
         <div class="cg-pulse-actions">
           <button type="button" class="cg-pulse-btn${p.followed ? " is-on" : ""}" data-act="pulse-watch" data-pulse-id="${esc4(p.id)}" aria-pressed="${p.followed}">${esc4(t(p.followed ? "lwWatched" : "lwWatch"))}</button>
-          ${canJump ? `<button type="button" class="cg-pulse-btn" data-act="pulse-jump" data-pulse-id="${esc4(p.id)}" data-tick="${p.scheduledTick}" data-title="${esc4(p.headline || p.topicLabel)}">${esc4(t("lwJump"))}</button>` : ""}
+          ${canJump ? `<button type="button" class="cg-pulse-btn" data-act="pulse-jump" data-pulse-id="${esc4(p.id)}" data-tick="${p.scheduledTick}" data-title="${esc4((p.headline || "").trim() || p.topicLabel)}">${esc4(t("lwJump"))}</button>` : ""}
           ${!p.read ? `<button type="button" class="cg-pulse-btn" data-act="pulse-read" data-pulse-id="${esc4(p.id)}">${esc4(t("lwMarkRead"))}</button>` : ""}
+          ${canDismiss ? `<button type="button" class="cg-pulse-btn cg-pulse-dismiss" data-act="pulse-dismiss" data-pulse-id="${esc4(p.id)}" title="${esc4(t("lwDismissTip"))}">${esc4(t("lwDismiss"))}</button>` : ""}
         </div>
       </article>`;
     };
@@ -47133,6 +48269,7 @@ var GraphPanel = class {
       ];
       const gridRows = rows.filter(([, val]) => !!(val && val.trim())).map(([lblKey, val]) => `<div class="cg-agenda-row"><span class="cg-agenda-label">${esc4(t(lblKey))}</span><span>${esc4(val.trim())}</span></div>`).join("");
       const priv = (a.privatePlan || "").trim();
+      const privHtml = priv ? `<div class="cg-agenda-private"><span class="cg-agenda-label">${esc4(t("lwAgendaPrivatePlan"))}</span>${this.renderSpoilerMask("agenda:" + a.clusterKey, priv, "lwSpoilerRevealPlan")}</div>` : "";
       return `<article class="cg-agenda-card" data-cluster-key="${esc4(a.clusterKey)}" data-entity-id="${esc4(a.entityId)}" data-agenda-source="${esc4(a.source)}">
         <div class="cg-agenda-head">
           <strong class="cg-agenda-name">${esc4(a.entityName)}</strong>
@@ -47140,7 +48277,7 @@ var GraphPanel = class {
         </div>
         ${pub ? `<p class="cg-agenda-public">${esc4(pub)}</p>` : ""}
         ${gridRows ? `<div class="cg-agenda-grid">${gridRows}</div>` : ""}
-        ${priv ? `<div class="cg-agenda-private"><span class="cg-agenda-label">${esc4(t("lwAgendaPrivatePlan"))}</span><span>${esc4(priv)}</span></div>` : ""}
+        ${privHtml}
       </article>`;
     };
     const renderAgendasSection = (list2, headKey) => {
@@ -47161,13 +48298,13 @@ var GraphPanel = class {
       const agendaList = this.pulseFilter === "all" ? baseAgendas.filter(matchAgendaQuery) : [];
       const parts2 = [];
       if (activeList.length) {
-        parts2.push(`<div class="cg-pulses-list">${activeList.map(renderPulseCard).join("")}</div>`);
+        parts2.push(`<div class="cg-pulses-list">${activeList.map((p) => renderPulseCard(p, false)).join("")}</div>`);
       }
       if (agendaList.length) {
         parts2.push(renderAgendasSection(agendaList, spoilers ? "lwAgendasHead" : "lwAcquaintancesHead"));
       }
       if (archivedList.length) {
-        parts2.push(`<details class="cg-pulses-archived"><summary>${esc4(t("lwArchivedHeading"))}</summary><div class="cg-pulses-list">${archivedList.map(renderPulseCard).join("")}</div></details>`);
+        parts2.push(`<details class="cg-pulses-archived"><summary>${esc4(t("lwArchivedHeading"))}</summary><div class="cg-pulses-list">${archivedList.map((p) => renderPulseCard(p, true)).join("")}</div></details>`);
       }
       if (!parts2.length) {
         const emptyKey = q || this.pulseFilter !== "all" ? "lwEmptyFilter" : view.mode === "manual" ? "lwEmptyManual" : "lwEmpty";
@@ -47420,6 +48557,15 @@ var GraphPanel = class {
   }
   onInput(ev) {
     const tg = ev.target;
+    if (tg.classList.contains("cg-cluster-search")) {
+      if (ev.isComposing || ev.type === "change") return;
+      if (tg.value === (tg.dataset.lastQuery ?? "")) return;
+      tg.dataset.lastQuery = tg.value;
+      if (!this.selectedCluster) return;
+      const listEl = this.el.querySelector(".cg-cluster-list");
+      if (listEl) listEl.innerHTML = this.clusterItemsHtml(this.selectedCluster.members, tg.value);
+      return;
+    }
     if (tg.classList.contains("cg-q")) {
       if (ev.isComposing || tg.value === this.filter.q) return;
       this.filter.q = tg.value;
@@ -47492,8 +48638,11 @@ var GraphPanel = class {
       return;
     }
     if (tg.classList.contains("cg-spoil")) {
-      if (!tg.checked && (this.pulseFilter === "underground" || this.pulseFilter === "agendas")) {
-        this.pulseFilter = "all";
+      if (!tg.checked) {
+        this.revealedSpoilers.clear();
+        if (this.pulseFilter === "underground" || this.pulseFilter === "agendas") {
+          this.pulseFilter = "all";
+        }
       }
       this.setSpoilers(tg.checked);
       this.keepView = true;
@@ -47549,6 +48698,7 @@ var GraphPanel = class {
     this.el.querySelectorAll('.cg-event[aria-pressed="true"]').forEach((x) => x.setAttribute("aria-pressed", "false"));
     this.el.querySelectorAll(".cg-sel, .cg-hl").forEach((x) => x.classList.remove("cg-sel", "cg-hl"));
     this.armed = this.selected = null;
+    this.selectedCluster = null;
     this.story?.focus();
     if (this.diagram) this.el.focus({ preventScroll: true });
   }
@@ -47572,6 +48722,31 @@ var GraphPanel = class {
   }
   onClick(ev) {
     const tg = ev.target;
+    const cmpBalance = tg.closest("[data-compare-balance]")?.dataset.compareBalance;
+    if (cmpBalance && (cmpBalance === "union" || cmpBalance === "canon" || cmpBalance === "play")) {
+      if (this.compareBalance !== cmpBalance) {
+        this.compareBalance = cmpBalance;
+        this.clearCompareExpand();
+        this.selected = null;
+        this.renderPanel();
+      }
+      return;
+    }
+    const switchBalance = tg.closest("[data-switch-balance]")?.dataset.switchBalance;
+    if (switchBalance && (switchBalance === "union" || switchBalance === "canon" || switchBalance === "play")) {
+      this.compareBalance = switchBalance;
+      this.clearCompareExpand();
+      this.selected = null;
+      this.renderPanel();
+      return;
+    }
+    const clusterMember = tg.closest("[data-cluster-member]")?.dataset.clusterMember;
+    if (clusterMember) {
+      this.selectedCluster = null;
+      this.select(clusterMember, true);
+      this.mapControl?.("selected");
+      return;
+    }
     const cmpView = tg.closest("[data-compare-view]")?.dataset.compareView;
     if (cmpView && (cmpView === "order-flow" || cmpView === "calendar")) {
       if (this.resolvedCompareView !== cmpView || this.compareView !== cmpView) {
@@ -47687,6 +48862,27 @@ var GraphPanel = class {
       if (!id2 || !this.livingWorld) return;
       if (b) b.disabled = true;
       void this.livingWorld.toggleWatch(id2).catch((e) => {
+        this.pulseError = e?.message || String(e);
+      }).finally(() => {
+        this.keepView = true;
+        this.refresh();
+      });
+      return;
+    }
+    if (act === "toggle-spoiler-mask") {
+      const maskKey = b?.dataset.maskKey || "";
+      if (!maskKey) return;
+      const isRevealed = this.revealedSpoilers.has(maskKey);
+      const selText = typeof window !== "undefined" && typeof window.getSelection === "function" ? window.getSelection()?.toString() || "" : "";
+      if (isRevealed && selText && !tg.closest(".cg-spoiler-rehide")) return;
+      this.toggleSpoilerMask(maskKey);
+      return;
+    }
+    if (act === "pulse-dismiss") {
+      const id2 = b?.dataset.pulseId || b?.closest("[data-pulse-id]")?.dataset.pulseId || "";
+      if (!id2 || !this.livingWorld?.dismiss) return;
+      if (b) b.disabled = true;
+      void this.livingWorld.dismiss(id2).catch((e) => {
         this.pulseError = e?.message || String(e);
       }).finally(() => {
         this.keepView = true;
@@ -47903,6 +49099,19 @@ var GraphPanel = class {
           this.openVertex(0);
         }
       } else {
+        if (this.comparing && this.panel === "map" && this.resolvedCompareView !== "order-flow" && this.compareBalance !== "union" && !this.filter.q.trim() && this.compareSourceTracks && !this.filtered?.nodes.some((n) => n.id === id2)) {
+          const basePlan = this.ensureCompareBasePlan();
+          const nextExpand = basePlan ? computeExpandWindow(this.compareSourceTracks, this.compareBalance, id2, basePlan) : null;
+          if (nextExpand) {
+            this.compareExpand = nextExpand;
+            this.selectedCluster = null;
+            this.selected = id2;
+            this.pendingCompareFocusId = id2;
+            this.draw();
+            return;
+          }
+        }
+        this.selectedCluster = null;
         this.select(id2, true);
         this.mapControl?.("selected");
       }
@@ -47979,7 +49188,12 @@ var GraphPanel = class {
     }
     const node = tg.closest(".cg-node");
     if (node && !this.dragged) {
-      this.select(node.dataset.id, true);
+      const id2 = node.dataset.id;
+      if (this.comparing && this.panel === "map" && this.resolvedCompareView !== "order-flow") {
+        this.handleCompareNodeClick(id2);
+        return;
+      }
+      this.select(id2, true);
       if (this.comparing) this.mapControl?.(node.classList.contains("cg-paired") ? "selected" : "clear-pair");
       else if (this.orderFlowTop) this.mapControl?.("sync-focus");
       return;
@@ -47993,7 +49207,7 @@ var GraphPanel = class {
     const r = svg.getBoundingClientRect();
     const px = this.vb.x + (e.clientX - r.left) / r.width * this.vb.w, py = this.vb.y + (e.clientY - r.top) / r.height * this.vb.h;
     const tol = this.vb.w / r.width * 3;
-    const hit2 = this.GL.L.placed.find((n) => px >= n.x - tol && px <= n.x + n.w + tol && py >= n.y && py <= n.y + NODE_H);
+    const hit2 = this.GL.L.placed.find((n) => px >= n.x - tol && px <= n.x + n.w + tol && py >= n.y && py <= n.y + (n.h ?? NODE_H));
     const cw = r.width, ch = r.height;
     this.vb = { x: Math.max(0, px - cw / 2), y: Math.max(0, py - ch / 2), w: cw, h: ch };
     svg.setAttribute("viewBox", `${this.vb.x} ${this.vb.y} ${this.vb.w} ${this.vb.h}`);
@@ -54378,14 +55592,20 @@ SHAPE: {"events":[{"event_id":"","decision":"occurred","player_part":"","account
   living_world: `${COMMON}
 TASK: Evolve the offscreen living world in ONE compact JSON object across two tracks: Track 1 world pulses ("pulses") and Track 2 active acquaintances ("agendas"). Write all human-readable text in world.language; keep every text concise and within schema limits; never emit template macros ("{{...}}") or internal "[CANON_ENGINE...]" tags.
 MODES:
-- mode="tick": evolve BOTH "pulses" (advance, resolve or expire existing active_pulses; spawn new setting-consistent threads only while staying within pulse_slot_budget.min..max and when spawn_allowed permits; echo recent_player_ripples naturally when fitting) AND "agendas" (update offscreen life for active_acquaintances, max 5).
+- mode="tick": evolve BOTH "pulses" (advance, resolve or expire existing active_pulses; spawn new setting-consistent threads only while staying within pulse_slot_budget.min..max and when spawn_allowed permits; keep pulses centered on independent offscreen world currents, adding at most 1 indirect public ripple from recent_player_ripples only when warranted) AND "agendas" (update offscreen life for active_acquaintances, max 5).
 - mode="catchup": dormant acquaintance lazy catch-up ONLY \u2014 return "pulses": [] (empty array) and update ONLY the listed active_acquaintances in "agendas" based on their absent_hours and world state since last seen.
+DE-PROTAGONIZED WORLD CURRENTS (TRACK 1):
+- Track 1 pulses MUST primarily depict independent world currents unfolding elsewhere without depending on the player (independent power players, faction maneuvers, district/economic/social shifts, institutional moves).
+- ONLY occasionally derive at most 1 indirect ripple when the player's past actions in recent_player_ripples caused genuine public consequences reaching the wider world.
+- STRICTLY FORBID recapping the player's current or just-discussed conversation, ongoing scene, or private agreements as a pulse.
+- STRICTLY FORBID thinly veiled or disguised quest-giving addressed to the player (e.g., "a certain mysterious guest / outsider / newcomer is sought or invited to handle X").
 GENRE-AGNOSTIC MEDIA RULE:
-- Infer every "medium" label strictly from world.flavor_cues and the story's established era, technology and culture (for example, local broadsheet, guild notice, tavern talk, local BBS, encrypted channel, or courier dispatch \u2014 always matching this setting). NEVER hardcode or borrow franchises, media names or genre clich\xE9s foreign to world.
+- Infer every "medium" label strictly from world.flavor_cues and the story's established era, technology and culture (for example, company memo, industry news, campus forum, neighborhood notice, local broadsheet, guild notice, tavern talk, local BBS, encrypted channel, or courier dispatch \u2014 always matching this setting). NEVER hardcode or borrow franchises, media names or genre clich\xE9s foreign to world.
 STRICT 3-LAYER SEPARATION & public_basis DOUBLE-LOCK:
 - secret_truth: the hidden real motive, underground conspiracy, covert scheme or offscreen truth behind the pulse. Never treat unexposed secret_truth as public news.
-- circle_scoped: null when no bounded in-world circle would hear of it. When non-null, provide concrete non-empty "access" gates (org_ids, place_ids, contact_ids, role_keywords) defining WHO could plausibly hear it through that medium, and write headline/summary strictly from what that circle could know \u2014 never omniscient truth. Set anonymous/unverified accurately when anonymous or hearsay.
-- public_open: MUST be null whenever an underground plot, covert deal, backroom scheme or quiet buildup has NOT yet produced a street-visible public sign or open announcement! Never fabricate public news just to fill slots \u2014 silent threads (public_open: null) are expected and healthy. Whenever public_open is non-null, "public_basis" is REQUIRED: a short, concrete public medium or observable street phenomenon explaining how an ordinary passerby could legitimately know it (e.g., posted bulletin, roadblock and morning paper, public calling card, street fire and crowd commotion, open proclamation \u2014 never "only insiders know"). headline and summary MUST describe ONLY the publicly observable surface \u2014 NEVER raw unexposed secret plotting, hidden motives or backroom deals, and NEVER linking or hinting at non-public identity_secrecy_guard pairs. Set scheduled_time to {"day":int,"minute":0..1439} ONLY when the public notice fixes a concrete upcoming time within 30 days after time, else null; expires_time is {"day":int,"minute":0..1439} or null.
+- circle_scoped: null when no bounded in-world circle would hear of it. When non-null, provide concrete non-empty "access" gates (org_ids, place_ids, contact_ids, role_keywords) defining WHO could plausibly hear it through that medium, and write headline/summary strictly from what that circle could know \u2014 never omniscient truth. Use contact_ids (known acquaintances) ONLY for casual word-of-mouth, personal tips, or favors an acquaintance would willingly share; org-internal memos, bulletins, confidential briefs, or internal files MUST require org_ids (never unlocked merely by knowing one employee or member). Set anonymous/unverified accurately when anonymous or hearsay.
+- public_open: MUST be null whenever an underground plot, covert deal, backroom scheme or quiet buildup has NOT yet produced a street-visible public sign or open announcement! Never fabricate public news just to fill slots \u2014 silent threads (public_open: null) are expected and healthy. Whenever public_open is non-null, "public_basis" is REQUIRED: a short, concrete public medium or observable street phenomenon explaining how an ordinary passerby could legitimately know it (e.g., posted bulletin, roadblock and morning paper, public calling card, street fire and crowd commotion, open proclamation \u2014 never "only insiders know"). headline and summary MUST describe ONLY the publicly observable surface \u2014 NEVER raw unexposed secret plotting, hidden motives or backroom deals, and NEVER linking or hinting at non-public identity_secrecy_guard pairs. Set scheduled_time to {"day":int,"minute":0..1439} ONLY when the public notice fixes a concrete upcoming time within 30 days after time, else null.
+- expires_time & FOLLOWED PULSE PROTECTION: set realistic expires_time ({"day":int,"minute":0..1439} or null) for time-sensitive leads \u2014 typically 2\u20137 days for short-term rumors, notices, or commissions, and longer or null for slow macro arcs. For any pulse with followed=true OR where recent_player_ripples indicates the player is preparing or heading to engage with it, STRICTLY FORBID arbitrarily expiring (op="expire") it or casually having offscreen NPCs hijack or resolve it before its explicit public deadline / scheduled_time.
 HARD PROHIBITIONS:
 - HARD anchors: NEVER settle, cancel, alter, contradict or prematurely reveal/spoil any unsettled anchor in hard_register.
 - Unavailable actors: NEVER use any entity in unavailable_entities (dead or unavailable) as an active actor in pulses or agendas; use only valid registry ids from input.
@@ -61340,6 +62560,7 @@ var IDENTITY_REVEAL_RE = /真实身份|马甲|分身|同一人|同体|化身|真
 var SECRET_BASIS_RE = /只有当事人才知道|仅有当事人知情|无人知晓|绝对保密|秘而不宣|外人无从得知|仅内部绝密|\bnobody\s+knows\b|\btop\s*secret\s+only\b|\bonly\s+the\s+parties\s+know\b|\bstrictly\s+confidential\s+only\b/i;
 var COVERT_TONE_RE = /秘密交易|暗中勾结|地下交易内幕|绝密计划|私下密谋|秘密协议|暗中密谋|地下密会|秘密密谈|黑箱密谋|\bsecretly\s+plotting\b|\bcovert\s+deal\b|\bsecret\s+deal\b|\bclandestine\s+meeting\b|\bbackroom\s+plot\b|\btop-secret\s+plan\b|\bsecret\s+conspiracy\b/i;
 var PUBLIC_EXPOSURE_RE = /曝光|公开|告示|公告|通告|报纸|热帖|新闻|报案|封路|封锁|戒严|失火|火灾|爆炸|骚乱|围观|通缉|悬赏|传闻|风声|传言|流传|目击|喧哗|告发|举报|搜查|查封|\b(?:noticed|exposed|leaked|public\s+notice|bulletin|newspaper|headline|rumor|rumour|witnessed|lockdown|curfew|fire|explosion|riot|proclamation|wanted|bounty|raid)\b/i;
+var ORG_INTERNAL_DOC_RE = /内部便笺|内部通告|内部通函|内部通知|内部文件|内部通报|内部简报|内部纪要|内部备忘|内部公文|内部邮件|机密备忘|机密文件|机密简报|机密通告|密电|\b(?:internal\s+(?:memo|bulletin|notice|file|brief|circular|document|report)|confidential\s+(?:memo|brief|file|bulletin|notice)|staff\s+memo|classified\s+(?:brief|memo|file|document))\b/i;
 var TOPIC_FILLER_ZH_RE2 = /(?:关于|有关|这个|那个|这件事|那件事|此事|话题|事情|问题|计划|委托|请求|提议|邀请|任务|事件|剧情|主线|支线|方面|相关|一下|一点|这里|那里)/g;
 var TOPIC_STOP_22 = /* @__PURE__ */ new Set(["\u8FD9\u4E2A", "\u90A3\u4E2A", "\u4E8B\u60C5", "\u95EE\u9898", "\u76F8\u5173", "\u65B9\u9762", "\u4E00\u4E0B", "\u5DF2\u7ECF", "\u6B63\u5728", "\u76EE\u524D", "\u53EF\u80FD", "\u4F3C\u4E4E", "\u5927\u5BB6", "\u4EBA\u4EEC", "\u6700\u8FD1", "\u4ECA\u5929", "\u660E\u5929", "\u6628\u5929"]);
 var TOPIC_STOP_EN2 = /* @__PURE__ */ new Set(["the", "and", "for", "with", "about", "from", "that", "this", "have", "been", "will", "into", "over", "after", "before", "their", "there", "they", "them", "some", "more", "other", "event", "story", "plan", "topic", "issue", "rumor"]);
@@ -61436,6 +62657,17 @@ function dormantCatchupCacheKey(clusterKey, repId, anchor, targetTick) {
     contentHash: anchor.contentHash,
     dayBucket: Math.floor(targetTick / DAY)
   }));
+}
+function staggeredPulseTick(pulseId, batchTick, op, opts) {
+  const startTick = opts.startTick;
+  const hi = opts.targetTick;
+  const baseLo = opts.lastTick != null && opts.lastTick < hi ? Math.max(startTick, opts.lastTick) : Math.max(startTick, hi - 360);
+  const lo = Math.min(hi, Math.max(baseLo, opts.minTick ?? startTick));
+  if (hi <= lo) return hi;
+  const digest4 = sha256(`${pulseId}|${batchTick}|${op}`);
+  const hashUint32 = parseInt(digest4.slice(0, 8), 16) >>> 0;
+  const span = hi - lo;
+  return lo + hashUint32 % (span + 1);
 }
 function basisHashForAnchor(manifest, replay2, anchorMessageId) {
   if (anchorMessageId === null) return replay2.stateHashes[0] ?? "";
@@ -62032,6 +63264,9 @@ function filterLivingWorldOutput(raw2, index, pack2, state3, targetTick, existin
   const playerId = opts.playerId ? mapEntityId(index, opts.playerId) : index.playerId ? mapEntityId(index, index.playerId) : null;
   const playerMindSet = new Set(playerId ? index.mindClusterOf(playerId).map((x) => mapEntityId(index, x)) : []);
   const presentSet = new Set((opts.presentIds || []).map((x) => mapEntityId(index, x)));
+  const startTick = opts.startTick ?? 0;
+  const lastTick = opts.lastTick !== void 0 ? opts.lastTick : existingReduced?.lastTick ?? null;
+  const followedSet = opts.followedIds ? new Set(opts.followedIds) : /* @__PURE__ */ new Set();
   const isTopicBlocked = buildTopicBlocker(state3, pack2, targetTick, opts.sideLines, opts.avoidedScopes);
   const hitsHardAnchor = buildHardGuard(pack2, state3);
   const existingById = /* @__PURE__ */ new Map();
@@ -62072,8 +63307,14 @@ function filterLivingWorldOutput(raw2, index, pack2, state3, targetTick, existin
       const prev = existingById.get(id2);
       if (rp.op === "expire" || rp.stage === "archived") {
         if (prev && !archivedInThisBatch.has(id2)) {
-          ops.push({ kind: "archive_pulse", pulseId: id2, reason: "expired" });
-          archivedInThisBatch.add(id2);
+          const isFollowed = followedSet.has(id2);
+          const deadlinePassed = prev.expiresTick != null && prev.expiresTick <= targetTick || prev.publicOpen?.scheduledTick != null && prev.publicOpen.scheduledTick <= targetTick;
+          if (isFollowed && !deadlinePassed) {
+            dropped.push(`followed_expire_blocked:${id2}`);
+          } else {
+            ops.push({ kind: "archive_pulse", pulseId: id2, reason: "expired" });
+            archivedInThisBatch.add(id2);
+          }
         }
         continue;
       }
@@ -62185,6 +63426,22 @@ function filterLivingWorldOutput(raw2, index, pack2, state3, targetTick, existin
             ...rp.circle_scoped.anonymous ? { anonymous: true } : {},
             ...rp.circle_scoped.unverified ? { unverified: true } : {}
           };
+          if (ORG_INTERNAL_DOC_RE.test(`${cMedium} ${cHeadline}`) && accOrgIds.length === 0 && accContactIds.length > 0) {
+            if (orgIds.length > 0) {
+              circleScoped = {
+                ...circleScoped,
+                access: {
+                  ...circleScoped.access,
+                  orgIds: [...orgIds],
+                  contactIds: []
+                }
+              };
+              dropped.push(`pulse:${id2}:circle_org_internal_rebound`);
+            } else {
+              circleScoped = null;
+              dropped.push(`pulse:${id2}:circle_org_internal_dropped`);
+            }
+          }
         }
       }
       let publicOpen = null;
@@ -62220,6 +63477,7 @@ function filterLivingWorldOutput(raw2, index, pack2, state3, targetTick, existin
         if (et > targetTick) expiresTick = et;
       }
       const stage = rp.op === "resolve" ? "resolved" : rp.stage;
+      const pulseTick = prev ? staggeredPulseTick(id2, targetTick, rp.op, { startTick, lastTick, targetTick, minTick: prev.updatedTick }) : staggeredPulseTick(id2, targetTick, rp.op, { startTick, lastTick, targetTick });
       ops.push({
         kind: "upsert_pulse",
         pulse: {
@@ -62233,8 +63491,8 @@ function filterLivingWorldOutput(raw2, index, pack2, state3, targetTick, existin
           ...prev?.discoveredByPlayer ? { discoveredByPlayer: true, discoveredAtTick: prev.discoveredAtTick } : {},
           circleScoped,
           publicOpen,
-          createdTick: prev ? prev.createdTick : targetTick,
-          updatedTick: targetTick,
+          createdTick: prev ? prev.createdTick : pulseTick,
+          updatedTick: pulseTick,
           expiresTick
         }
       });
@@ -65379,7 +66637,10 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
                 avoidedScopes: c.avoidedScopes,
                 presentIds: lwPresentIds,
                 playerId: lwPlayerId,
-                mode: "tick"
+                mode: "tick",
+                startTick: c.binding.startTick,
+                lastTick: baseLwReduced.lastTick,
+                followedIds: c.livingWorld?.prefs?.followedIds
               });
               stagedLivingBatches.push({
                 id: newId("lwb"),
@@ -65477,7 +66738,10 @@ ${EXTRACT_GROUPS_NOTE}` : analysisPrompt(this.host.promptPolicy?.(), "extract_us
                 avoidedScopes: c.avoidedScopes,
                 presentIds: lwPresentIds,
                 playerId: lwPlayerId,
-                mode: "catchup"
+                mode: "catchup",
+                startTick: c.binding.startTick,
+                lastTick: midLwReduced.lastTick,
+                followedIds: c.livingWorld?.prefs?.followedIds
               });
               for (const { target, cacheKey } of uncachedTargets) {
                 const targetOps = filtered.ops.filter(
@@ -68022,6 +69286,8 @@ ${lines2.join("\n")}`;
         has_circle: !!p.circleScoped,
         has_public: !!p.publicOpen,
         public_headline: p.publicOpen?.headline ?? null,
+        scheduled: p.publicOpen?.scheduledTick != null ? formatTick(p.publicOpen.scheduledTick, origin) : null,
+        expires: p.expiresTick != null ? formatTick(p.expiresTick, origin) : null,
         updated: formatTick(p.updatedTick, origin),
         followed: followedSet.has(p.id)
       })) : [],
@@ -68230,13 +69496,13 @@ ${lines2.join("\n")}`;
     await this.host.save();
     this.emit();
   }
-  /** Mark one pulse or all currently visible active pulses as read (0 LLM calls, never calls reconcile). */
+  /** Mark one pulse or all currently player-visible (blind-mode) active pulses as read (0 LLM calls, never calls reconcile). */
   async markPulseRead(pulseId) {
     const c = this.campaign();
     if (!c) return;
     const lw = this.ensureLivingWorldState(c);
     if (pulseId === "all") {
-      const view = this.livingWorldView(!!c.uiPreferences?.spoilers);
+      const view = this.livingWorldView(false);
       const ids = view ? view.pulses.map((p) => p.id) : [];
       let changed2 = false;
       for (const id2 of ids) {
@@ -68336,7 +69602,10 @@ ${lines2.join("\n")}`;
           avoidedScopes: c.avoidedScopes,
           presentIds,
           playerId,
-          mode: "tick"
+          mode: "tick",
+          startTick: c.binding.startTick,
+          lastTick: existingReduced.lastTick,
+          followedIds: c.livingWorld?.prefs?.followedIds
         });
         const anchorId = this.manualAnchorMessageId();
         const manifestEntry = anchorId ? c.manifest.find((m) => m.messageId === anchorId) : void 0;

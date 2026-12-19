@@ -140,7 +140,14 @@ graph.livingWorld = {
     try { await engine.markPulseRead(pulseId); } catch (e) { toast('error', (e as Error).message); }
   },
   dismiss: async (pulseId) => {
-    try { await engine.dismissPulse(pulseId); } catch (e) { toast('error', (e as Error).message); }
+    try {
+      await engine.dismissPulse(pulseId);
+    } catch (e) {
+      toast('error', (e as Error).message);
+    } finally {
+      render();
+      graph.refreshIfChanged(`${engine.campaign()?.revision}|${host.game?.chat.length}|${engine.status.phase}|${engine.livingWorldRevision()}`);
+    }
   },
   onJumpToTick: (tick, description, title) => {
     const origin = engine.campaign()?.binding.originDate || null;

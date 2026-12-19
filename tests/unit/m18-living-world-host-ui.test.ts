@@ -829,6 +829,50 @@ describe('M18 Host UI: openLeapDialog custom title & GraphPanel Living World con
     expect(sig2).toContain(engine.livingWorldRevision());
     expect(sig2).not.toBe(sig1);
   });
+
+  it('syncs Hub & Overview unread badges when dismissing a pulse via mounted GraphPanel with ZERO native dialogs', async () => {
+    const { body, flushRaf, confirmSpy, promptSpy, alertSpy } = installMiniDom();
+    makeMockStContext();
+    const getPanel = captureMountedGraphPanel();
+    const { engine, host, settings, dismissPulse } = createHarness({ livingWorldMode: 'auto', unread: 2 });
+
+    mountUi(engine, host, () => settings, () => null);
+    const panel = getPanel()!;
+
+    // Open Hub so live refresh during dismiss is verified
+    body.querySelector('#canon-engine-status [data-act="hub"]')!.click();
+    const hub = body.querySelector('#ce-hub')!;
+    expect(hub.querySelector('.ch-pulse-hint')!.textContent).toContain('风闻 · 2 条新动态');
+
+    // Also mount Overview HUD observing the same engine
+    const hud = mountOverview(engine, vi.fn(), undefined, undefined, undefined, { graph: vi.fn() });
+    const monitor: any = { latest: null, needsAttention: false, liveLabel: () => '', stages: () => '', observe: () => () => {}, show: vi.fn() };
+    hud.update(monitor);
+    hud.open();
+    flushRaf();
+    expect(body.querySelector('#ce-overview .co-pulse-text')!.textContent).toBe('2 条新风闻');
+
+    // Dismiss 1st pulse -> unread 2 -> 1
+    await panel.livingWorld!.dismiss!('pulse-a');
+    expect(dismissPulse).toHaveBeenCalledWith('pulse-a');
+    expect(hub.querySelector('.ch-pulse-hint')!.textContent).toContain('风闻 · 1 条新动态');
+    hud.update(monitor);
+    flushRaf();
+    expect(body.querySelector('#ce-overview .co-pulse-text')!.textContent).toBe('1 条新风闻');
+
+    // Dismiss 2nd pulse -> unread 1 -> 0 (Hub switches to quiet, Overview pill hides)
+    await panel.livingWorld!.dismiss!('pulse-b');
+    expect(dismissPulse).toHaveBeenCalledWith('pulse-b');
+    expect(hub.querySelector('.ch-pulse-hint')!.classList.contains('is-quiet')).toBe(true);
+    hud.update(monitor);
+    flushRaf();
+    expect(body.querySelector('#ce-overview [data-pulses-pill]')!.hidden).toBe(true);
+
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(promptSpy).not.toHaveBeenCalled();
+    expect(alertSpy).not.toHaveBeenCalled();
+    hud.destroy();
+  });
 });
 
 // ===========================================================================
@@ -1072,8 +1116,10 @@ describe('M18 Host UI: style.css selectors, token discipline & 320px 7-tab casca
       '.cg-pulse-head', '.cg-pulse-medium', '.cg-pulse-stage',
       '[data-stage="brewing"]', '[data-stage="foreshadowed"]', '[data-stage="escalating"]', '[data-stage="resolved"]', '[data-stage="archived"]',
       '.cg-pulse-time', '.cg-pulse-unread-dot', '.cg-pulse-access', '.cg-pulse-badge-silent', '.cg-pulse-badge-locked',
-      '.cg-pulse-title', '.cg-pulse-body', '.cg-pulse-tags', '.cg-pulse-tag',
-      '.cg-pulse-secret', '.cg-pulse-secret-label', '.cg-pulse-actions', '.cg-pulse-btn', '.cg-pulse-btn.is-on',
+      '.cg-pulse-title', '.cg-pulse-body', '.cg-pulse-tags', '.cg-pulse-tag', '.cg-pulse-expiry',
+      '.cg-pulse-secret', '.cg-pulse-secret-label',
+      '.cg-spoiler-mask', '.cg-spoiler-mask.is-revealed', '.cg-spoiler-text', '.cg-spoiler-veil', '.cg-spoiler-rehide',
+      '.cg-pulse-actions', '.cg-pulse-btn', '.cg-pulse-btn.is-on', '.cg-pulse-dismiss',
       '.cg-pulses-empty', '.cg-pulses-archived', '[data-banner="error"]',
       '.cg-agendas-sec', '.cg-agendas-head', '.cg-agendas-list', '.cg-agenda-card', '.cg-agenda-head',
       '.cg-agenda-name', '.cg-agenda-badge-catchup', '.cg-agenda-public',

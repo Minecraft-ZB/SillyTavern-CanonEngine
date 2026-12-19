@@ -655,11 +655,17 @@ function makeHarness(opts: {
   archivedPulses?: LivingWorldPulseView[];
   agendas?: LivingWorldAgendaView[];
   withJump?: boolean;
+  withDismiss?: boolean;
+  nowTick?: number;
+  origin?: { y: number; m: number; d: number } | null;
   evolveImpl?: () => Promise<{ ok: boolean; reason?: string; addedOps?: number }>;
   passLeakedBlindFields?: boolean;
 } = {}) {
   installMiniDom();
-  const g = makeGraphData();
+  const baseG = makeGraphData();
+  const nowTick = opts.nowTick ?? baseG.nowTick ?? 600;
+  const origin = opts.origin !== undefined ? opts.origin : (baseG.origin ?? null);
+  const g: GraphData = { ...baseG, nowTick, origin };
   const rich = makeRichPulses();
   const ags = makeRichAgendas();
 
@@ -675,6 +681,7 @@ function makeHarness(opts: {
   const modeCalls: LivingWorldMode[] = [];
   const watchCalls: string[] = [];
   const readMarkCalls: Array<string | 'all'> = [];
+  const dismissCalls: string[] = [];
   const jumpCalls: Array<{ tick: number; description: string; title?: string }> = [];
   let evolveCalls = 0;
 
@@ -691,8 +698,8 @@ function makeHarness(opts: {
         agendas: [],
         nsfwMode: nsfwState,
         busy: busyState,
-        nowTick: 600,
-        originDate: g.origin ?? null,
+        nowTick,
+        originDate: origin,
       };
     }
 
@@ -742,8 +749,8 @@ function makeHarness(opts: {
       agendas: visAgendas,
       nsfwMode: nsfwState,
       busy: busyState,
-      nowTick: 600,
-      originDate: g.origin ?? null,
+      nowTick,
+      originDate: origin,
     };
   };
 
@@ -774,6 +781,15 @@ function makeHarness(opts: {
         if (hit) hit.read = true;
       }
     },
+    ...(opts.withDismiss !== false
+      ? {
+          dismiss: async (id: string) => {
+            dismissCalls.push(id);
+            const hit = pulses.find((p) => p.id === id);
+            if (hit) hit.dismissed = true;
+          },
+        }
+      : {}),
     ...(opts.withJump !== false
       ? {
           onJumpToTick: (tick, description, title) => {
@@ -809,6 +825,7 @@ function makeHarness(opts: {
     modeCalls,
     watchCalls,
     readMarkCalls,
+    dismissCalls,
     jumpCalls,
     getEvolveCalls: () => evolveCalls,
     setNsfw: (v: boolean) => { nsfwState = v; },
@@ -1350,7 +1367,250 @@ describe('M18 Worldline Pulses Tab — Controls, Evolve, Jump & Navigation', () 
     expect(webApp).toContain('engine.evolveLivingWorld()');
     expect(webApp).toContain('engine.toggleWatchPulse(pulseId)');
     expect(webApp).toContain('engine.markPulseRead(pulseId)');
+    expect(webApp).toContain('engine.dismissPulse(pulseId)');
     expect(webApp).toContain('{{time_leap:');
     expect(webApp).toContain('graph.toggle(false)');
+  });
+});
+
+// ===========================================================================
+// 5. LW8 Polish Refinements: Expiry Tags (#4-UI), Discord Spoiler Mask (#5),
+//    0-Cost Dismiss Button (#6), & Duplicate topicLabel Removal (#8-UI)
+// ===========================================================================
+describe('M18 LW8 Polish — Expiry Tag, Discord Spoiler Mask, Dismiss & Duplicate topicLabel Removal', () => {
+  it('renders .cg-pulse-expiry cleanly (today / ~N days / cross-year / expired / omitted when null) in blind & spoiler modes, ZH & EN', () => {
+    const rich = makeRichPulses();
+    const todayPulse: LivingWorldPulseView = {
+      ...rich.publicPulse,
+      id: 'p_today',
+      expiresTick: 1080, // 2026-04-01 18:00 (same calendar day as nowTick=600)
+    };
+    const multiDayPulse: LivingWorldPulseView = {
+      ...rich.circlePulse,
+      id: 'p_days',
+      expiresTick: 600 + 3 * 1440, // 2026-04-04 10:00 (~3 days)
+    };
+    const expiredPulse: LivingWorldPulseView = {
+      ...rich.discoveredPulse,
+      id: 'p_expired',
+      expiresTick: 500, // <= nowTick (600)
+    };
+    const noExpiryPulse: LivingWorldPulseView = {
+      ...rich.publicPulse,
+      id: 'p_null_exp',
+      expiresTick: null,
+    };
+
+    const h = makeHarness({
+      spoilers: false,
+      nowTick: 600,
+      origin: { y: 2026, m: 4, d: 1 },
+      pulses: [todayPulse, multiDayPulse, expiredPulse, noExpiryPulse],
+      archivedPulses: [],
+    });
+    h.panel.openAt({ mode: 'current', panel: 'pulses' });
+
+    // ZH blind mode
+    expect(h.root.querySelector('[data-pulse-id="p_today"] .cg-pulse-tag.cg-pulse-expiry')!.textContent).toBe('有效至 04-01 18:00（今日内有效）');
+    expect(h.root.querySelector('[data-pulse-id="p_days"] .cg-pulse-tag.cg-pulse-expiry')!.textContent).toBe('有效至 04-04 10:00（剩约 3 天）');
+    const expChip = h.root.querySelector('[data-pulse-id="p_expired"] .cg-pulse-tag.cg-pulse-expiry')!;
+    expect(expChip.textContent).toBe('已过有效期');
+    expect(expChip.classList.contains('is-expired')).toBe(true);
+    expect(h.root.querySelector('[data-pulse-id="p_null_exp"] .cg-pulse-expiry')).toBeNull();
+
+    // Spoiler mode still shows expiry tags
+    const spoilChk = h.root.querySelector('.cg-spoil')!;
+    spoilChk.checked = true;
+    spoilChk.dispatchEvent({ type: 'change', target: spoilChk, bubbles: true });
+    expect(h.root.querySelector('[data-pulse-id="p_today"] .cg-pulse-tag.cg-pulse-expiry')!.textContent).toBe('有效至 04-01 18:00（今日内有效）');
+    expect(h.root.querySelector('[data-pulse-id="p_null_exp"] .cg-pulse-expiry')).toBeNull();
+
+    // EN formatting
+    setLang('en');
+    h.panel.refresh();
+    expect(h.root.querySelector('[data-pulse-id="p_today"] .cg-pulse-tag.cg-pulse-expiry')!.textContent).toBe('Valid until 04-01 18:00 (today)');
+    expect(h.root.querySelector('[data-pulse-id="p_days"] .cg-pulse-tag.cg-pulse-expiry')!.textContent).toBe('Valid until 04-04 10:00 (~3d left)');
+    expect(h.root.querySelector('[data-pulse-id="p_expired"] .cg-pulse-tag.cg-pulse-expiry')!.textContent).toBe('Expired');
+
+    // Cross-year keeps YYYY-MM-DD HH:mm
+    setLang('zh');
+    const hYear = makeHarness({
+      spoilers: false,
+      nowTick: 600, // 2026-12-30 10:00
+      origin: { y: 2026, m: 12, d: 30 },
+      pulses: [{ ...rich.publicPulse, id: 'p_cross_year', expiresTick: 3 * 1440 + 1080 }], // 2027-01-02 18:00
+      archivedPulses: [],
+    });
+    hYear.panel.openAt({ mode: 'current', panel: 'pulses' });
+    expect(hYear.root.querySelector('[data-pulse-id="p_cross_year"] .cg-pulse-tag.cg-pulse-expiry')!.textContent)
+      .toBe('有效至 2027-01-02 18:00（剩约 3 天）');
+  });
+
+  it('implements Discord-style click/keyboard spoiler mask on secretTruth & privatePlan, preserves session memory & scroll, clears on spoilers OFF or toggle(false), and exempts discoveredByPlayer', async () => {
+    const h = makeHarness({ spoilers: true });
+    h.panel.openAt({ mode: 'current', panel: 'pulses' });
+
+    // 1) Discovered pulse renders plain text with NO .cg-spoiler-mask (even with global spoilers ON!)
+    const discCard = h.root.querySelector('[data-pulse-id="p_discovered"]')!;
+    expect(discCard.querySelector('.cg-pulse-secret')!.textContent).toContain('PLAYER_DISCOVERED_LEDGER_TRUTH');
+    expect(discCard.querySelector('.cg-spoiler-mask')).toBeNull();
+
+    // 2) Undiscovered pulse secretTruth & acquaintance privatePlan are concealed by default
+    const pubMask = h.root.querySelector('[data-pulse-id="p_public"] .cg-spoiler-mask')!;
+    expect(pubMask).not.toBeNull();
+    expect(pubMask.getAttribute('role')).toBe('button');
+    expect(pubMask.getAttribute('tabindex')).toBe('0');
+    expect(pubMask.dataset.act).toBe('toggle-spoiler-mask');
+    expect(pubMask.dataset.maskKey).toBe('pulse:p_public');
+    expect(pubMask.getAttribute('aria-expanded')).toBe('false');
+    expect(pubMask.classList.contains('is-revealed')).toBe(false);
+    expect(pubMask.querySelector('.cg-spoiler-veil')!.textContent).toBe('点击查看幕后真相');
+    expect(pubMask.querySelector('.cg-spoiler-rehide')).toBeNull();
+    expect(pubMask.querySelector('.cg-spoiler-text')!.textContent).toBe('SECRET_AUCTION_SMUGGLING_TRUTH');
+
+    const linMask = h.root.querySelector('[data-entity-id="npc_lin"] .cg-agenda-private .cg-spoiler-mask')!;
+    expect(linMask).not.toBeNull();
+    expect(linMask.dataset.maskKey).toBe('agenda:npc_lin');
+    expect(linMask.getAttribute('aria-expanded')).toBe('false');
+    expect(linMask.classList.contains('is-revealed')).toBe(false);
+    expect(linMask.querySelector('.cg-spoiler-veil')!.textContent).toBe('点击查看私密打算');
+
+    // 3) Click reveals without jumping scroll
+    h.root.querySelector('.cg-pulses-wrap')!.scrollTop = 260;
+    pubMask.click();
+    expect(h.root.querySelector('.cg-pulses-wrap')!.scrollTop).toBe(260);
+    const pubRevealed = h.root.querySelector('[data-pulse-id="p_public"] .cg-spoiler-mask')!;
+    expect(pubRevealed.classList.contains('is-revealed')).toBe(true);
+    expect(pubRevealed.getAttribute('aria-expanded')).toBe('true');
+    expect(pubRevealed.querySelector('.cg-spoiler-veil')).toBeNull();
+    expect(pubRevealed.querySelector('.cg-spoiler-rehide')!.textContent).toBe('点击重新遮住');
+
+    // 4) Re-click re-masks cleanly
+    pubRevealed.click();
+    const pubRemasked = h.root.querySelector('[data-pulse-id="p_public"] .cg-spoiler-mask')!;
+    expect(pubRemasked.classList.contains('is-revealed')).toBe(false);
+    expect(pubRemasked.getAttribute('aria-expanded')).toBe('false');
+    expect(pubRemasked.querySelector('.cg-spoiler-veil')!.textContent).toBe('点击查看幕后真相');
+
+    // 5) Keyboard Enter reveals & Space re-masks (for both pulse secretTruth & agenda privatePlan)
+    pubRemasked.dispatchEvent({ type: 'keydown', key: 'Enter', target: pubRemasked, bubbles: true });
+    expect(h.root.querySelector('[data-pulse-id="p_public"] .cg-spoiler-mask')!.getAttribute('aria-expanded')).toBe('true');
+
+    const linBeforeKey = h.root.querySelector('[data-entity-id="npc_lin"] .cg-spoiler-mask')!;
+    linBeforeKey.dispatchEvent({ type: 'keydown', key: ' ', target: linBeforeKey, bubbles: true });
+    const linAfterSpace = h.root.querySelector('[data-entity-id="npc_lin"] .cg-spoiler-mask')!;
+    expect(linAfterSpace.classList.contains('is-revealed')).toBe(true);
+    expect(linAfterSpace.getAttribute('aria-expanded')).toBe('true');
+
+    // 6) Session memory survives re-renders while global spoilers stays ON
+    h.root.querySelector('[data-pulse-id="p_public"] [data-act="pulse-watch"]')!.click();
+    await flushMicrotasks();
+    expect(h.root.querySelector('[data-pulse-id="p_public"] .cg-spoiler-mask')!.classList.contains('is-revealed')).toBe(true);
+    expect(h.root.querySelector('[data-entity-id="npc_lin"] .cg-spoiler-mask')!.classList.contains('is-revealed')).toBe(true);
+
+    // Space again re-masks agenda privatePlan
+    const linNow = h.root.querySelector('[data-entity-id="npc_lin"] .cg-spoiler-mask')!;
+    linNow.dispatchEvent({ type: 'keydown', key: ' ', target: linNow, bubbles: true });
+    expect(h.root.querySelector('[data-entity-id="npc_lin"] .cg-spoiler-mask')!.getAttribute('aria-expanded')).toBe('false');
+
+    // 7) Toggling global .cg-spoil OFF clears revealedSpoilers (re-enabling starts concealed)
+    const spoilChk = h.root.querySelector('.cg-spoil')!;
+    spoilChk.checked = false;
+    spoilChk.dispatchEvent({ type: 'change', target: spoilChk, bubbles: true });
+    expect(h.root.querySelector('.cg-spoiler-mask')).toBeNull();
+    // Discovered pulse STILL renders plain text in blind mode with NO mask
+    expect(h.root.querySelector('[data-pulse-id="p_discovered"] .cg-pulse-secret')!.textContent).toContain('PLAYER_DISCOVERED_LEDGER_TRUTH');
+    expect(h.root.querySelector('[data-pulse-id="p_discovered"] .cg-spoiler-mask')).toBeNull();
+
+    const spoilChk2 = h.root.querySelector('.cg-spoil')!;
+    spoilChk2.checked = true;
+    spoilChk2.dispatchEvent({ type: 'change', target: spoilChk2, bubbles: true });
+    expect(h.root.querySelector('[data-pulse-id="p_public"] .cg-spoiler-mask')!.getAttribute('aria-expanded')).toBe('false');
+
+    // 8) Closing Worldline via toggle(false) clears revealedSpoilers
+    h.root.querySelector('[data-pulse-id="p_public"] .cg-spoiler-mask')!.click();
+    expect(h.root.querySelector('[data-pulse-id="p_public"] .cg-spoiler-mask')!.getAttribute('aria-expanded')).toBe('true');
+    h.panel.toggle(false);
+    h.panel.openAt({ mode: 'current', panel: 'pulses' });
+    expect(h.root.querySelector('[data-pulse-id="p_public"] .cg-spoiler-mask')!.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('renders 0-cost .cg-pulse-dismiss on active cards only, hides dismissed pulse & syncs unread with 0 native dialogs', async () => {
+    const alertSpy = vi.fn();
+    const confirmSpy = vi.fn();
+    const promptSpy = vi.fn();
+    vi.stubGlobal('alert', alertSpy);
+    vi.stubGlobal('confirm', confirmSpy);
+    vi.stubGlobal('prompt', promptSpy);
+
+    const h = makeHarness({ spoilers: false, withDismiss: true });
+    h.panel.openAt({ mode: 'current', panel: 'pulses' });
+
+    // Active cards have .cg-pulse-dismiss; archived cards do NOT
+    const dismissBtn = h.root.querySelector('[data-pulse-id="p_public"] .cg-pulse-dismiss')!;
+    expect(dismissBtn).not.toBeNull();
+    expect(dismissBtn.dataset.act).toBe('pulse-dismiss');
+    expect(dismissBtn.textContent).toBe('忽略');
+    expect(h.root.querySelector('.cg-pulses-archived [data-act="pulse-dismiss"]')).toBeNull();
+    // Unread starts at 2 (p_public + p_circle) -> read-all shown & tab dot visible
+    expect(h.root.querySelector('.cg-pulses-readall')).not.toBeNull();
+    expect(h.root.querySelector('.cg-tab-dot')!.hasAttribute('hidden')).toBe(false);
+
+    h.root.querySelector('.cg-pulses-wrap')!.scrollTop = 180;
+    dismissBtn.click();
+    await flushMicrotasks();
+
+    expect(h.dismissCalls).toEqual(['p_public']);
+    expect(h.getEvolveCalls()).toBe(0);
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(promptSpy).not.toHaveBeenCalled();
+    // Dismissed pulse immediately disappears in blind mode, scroll stays preserved, unread drops 2 -> 1 (read-all hides)
+    expect(h.root.querySelector('[data-pulse-id="p_public"]')).toBeNull();
+    expect(h.root.querySelector('.cg-pulses-wrap')!.scrollTop).toBe(180);
+    expect(h.root.querySelector('.cg-pulses-readall')).toBeNull();
+
+    // Dismiss remaining unread pulse -> tab dot hides
+    h.root.querySelector('[data-pulse-id="p_circle"] .cg-pulse-dismiss')!.click();
+    await flushMicrotasks();
+    expect(h.dismissCalls).toEqual(['p_public', 'p_circle']);
+    expect(h.root.querySelector('[data-pulse-id="p_circle"]')).toBeNull();
+    expect(h.root.querySelector('.cg-tab-dot')!.hasAttribute('hidden')).toBe(true);
+
+    // EN label check & omission when dismiss hook is absent
+    setLang('en');
+    const hEn = makeHarness({ spoilers: false, withDismiss: true });
+    hEn.panel.openAt({ mode: 'current', panel: 'pulses' });
+    expect(hEn.root.querySelector('[data-pulse-id="p_public"] .cg-pulse-dismiss')!.textContent).toBe('Dismiss');
+
+    const hNoDismiss = makeHarness({ spoilers: false, withDismiss: false });
+    hNoDismiss.panel.openAt({ mode: 'current', panel: 'pulses' });
+    expect(hNoDismiss.root.querySelector('[data-act="pulse-dismiss"]')).toBeNull();
+  });
+
+  it('removes duplicate topicLabel gray tag chip in spoiler mode while keeping topicLabel as fallback title when headline is empty', () => {
+    const rich = makeRichPulses();
+    const emptyHeadlinePulse: LivingWorldPulseView = {
+      ...rich.silentPulse,
+      id: 'p_empty_headline',
+      topicLabel: '备选主题兜底标题',
+      headline: '',
+    };
+    const h = makeHarness({
+      spoilers: true,
+      pulses: [rich.publicPulse, emptyHeadlinePulse],
+      archivedPulses: [],
+    });
+    h.panel.openAt({ mode: 'current', panel: 'pulses' });
+
+    // p_public has headline !== topicLabel -> topicLabel MUST NOT be duplicated inside .cg-pulse-tags
+    const pubTags = h.root.querySelectorAll('[data-pulse-id="p_public"] .cg-pulse-tag').map((el) => el.textContent);
+    expect(pubTags).not.toContain(rich.publicPulse.topicLabel);
+
+    // p_empty_headline has headline === '' -> title falls back to topicLabel, and tags still do not duplicate it
+    const fallbackCard = h.root.querySelector('[data-pulse-id="p_empty_headline"]')!;
+    expect(fallbackCard.querySelector('.cg-pulse-title')!.textContent).toBe('备选主题兜底标题');
+    const fallbackTags = fallbackCard.querySelectorAll('.cg-pulse-tag').map((el) => el.textContent);
+    expect(fallbackTags).not.toContain('备选主题兜底标题');
   });
 });

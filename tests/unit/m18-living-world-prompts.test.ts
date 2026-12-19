@@ -297,6 +297,32 @@ describe('M18 PROMPTS.living_world contract', () => {
     // Zero hardcoded franchise names
     expect(p).not.toMatch(/Academy City|Hogwarts|Night City|Gotham|Konoha|Toaru|Cyberpunk|学园都市|霍格沃茨|木叶|哥谭|夜之城/i);
   });
+
+  it('enforces Living World polish prompt rules (Items #2, #3, #4, #8): de-protagonize, no recap/quest-giving, contact_ids vs org_ids memo rule, followed protection, and modern media examples', () => {
+    const p = PROMPTS.living_world;
+    // Item #2: De-protagonize + ban recapping current scene or disguised quest-giving
+    expect(p).toMatch(/independent world currents/i);
+    expect(p).toMatch(/at most 1 indirect/i);
+    expect(p).toMatch(/FORBID recapping.*ongoing scene.*private agreements/i);
+    expect(p).toMatch(/quest-giving/i);
+    expect(p).toMatch(/mysterious guest|outsider|newcomer/i);
+
+    // Item #3: contact_ids word-of-mouth only; org-internal memos/files MUST require org_ids
+    expect(p).toMatch(/contact_ids.*word-of-mouth/i);
+    expect(p).toMatch(/org-internal memos.*MUST require org_ids/i);
+
+    // Item #4: Realistic expires_time & protect followed pulses from premature expire / hijack
+    expect(p).toMatch(/expires_time.*2–7 days|expires_time.*2-7 days/i);
+    expect(p).toMatch(/followed=true/i);
+    expect(p).toMatch(/FORBID arbitrarily expiring/i);
+    expect(p).toMatch(/hijack or resolve/i);
+
+    // Item #8: Expanded genre-agnostic media examples including modern urban / workplace / campus
+    expect(p).toContain('company memo');
+    expect(p).toContain('industry news');
+    expect(p).toContain('campus forum');
+    expect(p).toContain('neighborhood notice');
+  });
 });
 
 describe('M18 buildPacket context injection & review anti-unsupported guard', () => {

@@ -13,6 +13,7 @@ import {
   DORMANT_ABSENCE_MIN,
   DORMANT_CATCHUP_MAX,
   LIVING_WORLD_AUTO_DELTA_MIN,
+  ORG_INTERNAL_DOC_RE,
   PULSE_ACTIVE_MAX,
   basisHashForAnchor,
   computePlayerAccess,
@@ -33,6 +34,7 @@ import {
   selectSceneAgendasForContext,
   selectVisibleRumorsForContext,
   shouldTriggerLivingWorldTick,
+  staggeredPulseTick,
   type LivingWorldBatch,
   type LivingWorldState,
   type ManifestEntry,
@@ -1368,5 +1370,351 @@ describe('M18 + M17 suggestNextDock Step 3d (readable public beats & 60m gap & t
     });
     expect(dockCommit.primary.tick).toBe(ambushTick);
     expect(dockCommit.primary.kind).toBe('commitment');
+  });
+});
+
+// -------------------------------------------------------------------------------------------------
+// 9. Living World 8 Polish Refinements — Staggered Timestamps, Org-Memo Guardrail & Followed Protection
+
+describe('M18 Polish Refinements — Staggered Timestamps, Org-Internal Memo Guardrail & Followed Expire Protection', () => {
+  it('Item #1: staggeredPulseTick is deterministic, strictly clamped to [startTick, targetTick], spread across batch, and monotonic on advance', () => {
+    const startTick = T(1, 8, 0);
+    const firstTarget = T(1, 20, 0);
+
+    // First evolution (lastTick = null): window is [max(startTick, targetTick - 360), targetTick] = [14:00, 20:00]
+    const ids = ['pulse_alpha', 'pulse_beta', 'pulse_gamma', 'pulse_delta', 'pulse_epsilon'];
+    const ticksRun1 = ids.map((id) =>
+      staggeredPulseTick(id, firstTarget, 'spawn', { startTick, lastTick: null, targetTick: firstTarget }),
+    );
+    const ticksRun2 = ids.map((id) =>
+      staggeredPulseTick(id, firstTarget, 'spawn', { startTick, lastTick: null, targetTick: firstTarget }),
+    );
+    // 100% deterministic across repeated runs
+    expect(ticksRun1).toEqual(ticksRun2);
+    // Every tick strictly within [max(startTick, targetTick - 360), targetTick]
+    for (const tk of ticksRun1) {
+      expect(tk).toBeGreaterThanOrEqual(firstTarget - 360);
+      expect(tk).toBeGreaterThanOrEqual(startTick);
+      expect(tk).toBeLessThanOrEqual(firstTarget);
+    }
+    // Realistic spread across distinct pulses (not all identical to targetTick)
+    expect(new Set(ticksRun1).size).toBeGreaterThan(1);
+    expect(ticksRun1.some((tk) => tk < firstTarget)).toBe(true);
+
+    // Clamped to startTick when targetTick - 360 < startTick
+    const earlyTarget = T(1, 9, 0);
+    const earlyTick = staggeredPulseTick('pulse_early', earlyTarget, 'spawn', { startTick, lastTick: null, targetTick: earlyTarget });
+    expect(earlyTick).toBeGreaterThanOrEqual(startTick);
+    expect(earlyTick).toBeLessThanOrEqual(earlyTarget);
+
+    // Degenerate window (startTick === targetTick) -> returns targetTick
+    expect(staggeredPulseTick('pulse_zero', startTick, 'spawn', { startTick, lastTick: null, targetTick: startTick })).toBe(startTick);
+
+    // Subsequent evolution (lastTick < targetTick) + monotonic minTick on advance/resolve
+    const secondTarget = T(2, 8, 0);
+    const advTick = staggeredPulseTick('pulse_alpha', secondTarget, 'advance', {
+      startTick,
+      lastTick: firstTarget,
+      targetTick: secondTarget,
+      minTick: ticksRun1[0],
+    });
+    expect(advTick).toBeGreaterThanOrEqual(firstTarget);
+    expect(advTick).toBeGreaterThanOrEqual(ticksRun1[0]);
+    expect(advTick).toBeLessThanOrEqual(secondTarget);
+
+    // Same-tick manual re-evolve (lastTick === targetTick) still respects minTick & <= targetTick
+    const prevUpdated = firstTarget - 45;
+    const sameTickAdv = staggeredPulseTick('pulse_alpha', firstTarget, 'advance', {
+      startTick,
+      lastTick: firstTarget,
+      targetTick: firstTarget,
+      minTick: prevUpdated,
+    });
+    expect(sameTickAdv).toBeGreaterThanOrEqual(prevUpdated);
+    expect(sameTickAdv).toBeLessThanOrEqual(firstTarget);
+
+    // End-to-end inside filterLivingWorldOutput: spawn sets createdTick===updatedTick staggered, advance preserves createdTick & monotonic updatedTick
+    const pack = buildM18Pack();
+    const { state, index } = makeWorld(pack);
+    const spawnRaw: RawLivingWorldOutput = {
+      pulses: ids.slice(0, 3).map((id, i) => ({
+        op: 'spawn',
+        id,
+        stage: 'brewing',
+        topic_label: `事件_${i}`,
+        entity_ids: ['mira'],
+        place_ids: ['harbor'],
+        secret_truth: `真相_${i}`,
+        circle_scoped: null,
+        public_open: null,
+        expires_time: null,
+      })),
+      agendas: [],
+    };
+    const r1 = filterLivingWorldOutput(spawnRaw, index, pack, state, firstTarget, null, {
+      mode: 'tick',
+      startTick,
+      lastTick: null,
+    });
+    const r1Repeat = filterLivingWorldOutput(spawnRaw, index, pack, state, firstTarget, null, {
+      mode: 'tick',
+      startTick,
+      lastTick: null,
+    });
+    expect(r1.ops).toEqual(r1Repeat.ops);
+    const spawned = r1.ops.filter((o) => o.kind === 'upsert_pulse').map((o) => o.pulse);
+    expect(spawned).toHaveLength(3);
+    for (const p of spawned) {
+      expect(p.createdTick).toBe(p.updatedTick);
+      expect(p.createdTick).toBeGreaterThanOrEqual(firstTarget - 360);
+      expect(p.createdTick).toBeLessThanOrEqual(firstTarget);
+    }
+    expect(new Set(spawned.map((p) => p.updatedTick)).size).toBeGreaterThan(1);
+
+    // Advance pulse_alpha at secondTarget -> preserves createdTick, updatedTick monotonically >= previous and <= secondTarget
+    const existingAfterSpawn = {
+      pulses: spawned,
+      archivedPulses: [],
+      agendas: [],
+      lastTick: firstTarget,
+      activeBatchIds: new Set(['b1']),
+      revision: 'rev_spawn',
+    };
+    const advRaw: RawLivingWorldOutput = {
+      pulses: [
+        {
+          op: 'advance',
+          id: 'pulse_alpha',
+          stage: 'escalating',
+          topic_label: '事件_0',
+          entity_ids: ['mira'],
+          place_ids: ['harbor'],
+          secret_truth: '真相推进',
+          circle_scoped: null,
+          public_open: null,
+          expires_time: null,
+        },
+      ],
+      agendas: [],
+    };
+    const r2 = filterLivingWorldOutput(advRaw, index, pack, state, secondTarget, existingAfterSpawn, {
+      mode: 'tick',
+      startTick,
+      lastTick: firstTarget,
+    });
+    const advPulse = r2.ops.find((o) => o.kind === 'upsert_pulse')!.pulse;
+    expect(advPulse.createdTick).toBe(spawned[0].createdTick);
+    expect(advPulse.updatedTick).toBeGreaterThanOrEqual(spawned[0].updatedTick);
+    expect(advPulse.updatedTick).toBeGreaterThanOrEqual(firstTarget);
+    expect(advPulse.updatedTick).toBeLessThanOrEqual(secondTarget);
+  });
+
+  it('Item #3: blocks org-internal memo access escalation via pure contact_ids (rebinds to pulse org_ids or drops circle_scoped while preserving secret_truth & public_open)', () => {
+    expect(ORG_INTERNAL_DOC_RE.test('议会内部便笺 季度预算')).toBe(true);
+    expect(ORG_INTERNAL_DOC_RE.test('Company Internal Memo: Q3 Audit')).toBe(true);
+    expect(ORG_INTERNAL_DOC_RE.test('Classified Brief')).toBe(true);
+    expect(ORG_INTERNAL_DOC_RE.test('茶馆私语 港口风声')).toBe(false);
+
+    const pack = buildM18Pack({
+      extraEntities: [
+        { id: 'rt.player.lin', name: '林白', aliases: [], kind: 'person', static_description: '玩家', source_refs: ['example-source'] },
+        { id: 'npc_clerk', name: '陈文书', aliases: [], kind: 'person', static_description: '议会职员', source_refs: ['example-source'] },
+        { id: 'org_council', name: '港务议会', aliases: [], kind: 'organization', static_description: '议会', source_refs: ['example-source'] },
+      ],
+    });
+    const { state, index } = makeWorld(pack, [
+      // Player knows npc_clerk personally, but is NOT a member of org_council!
+      makeRec({
+        kind: 'relation',
+        relations: [{ people: ['rt.player.lin', 'npc_clerk'], bond: '熟人', views: [], source: 'play', quote: '认识的职员' }],
+      }),
+    ]);
+    state.clock = { lo: T(1, 10, 0), hi: T(1, 10, 0), precision: 'minute' };
+
+    const raw: RawLivingWorldOutput = {
+      pulses: [
+        // Case A: internal memo with pure contact_ids AND valid pulse org_ids -> rebound to orgIds: ['org_council'], contactIds: []
+        {
+          op: 'spawn',
+          id: 'p_memo_rebind',
+          stage: 'foreshadowed',
+          topic_label: '港务审计风波',
+          entity_ids: ['npc_clerk'],
+          place_ids: ['harbor'],
+          org_ids: ['org_council'],
+          secret_truth: '议会财务官私下挪用港口修缮款。',
+          circle_scoped: {
+            medium: '内部便笺',
+            headline: '三号泊位经费核查通知',
+            summary: '要求各科室于周五前封存修缮账本备查。',
+            access: { contact_ids: ['npc_clerk'] },
+          },
+          public_open: null,
+          expires_time: null,
+        },
+        // Case B: internal brief with pure contact_ids AND NO pulse org_ids -> circleScoped dropped to null, preserving secretTruth & valid publicOpen!
+        {
+          op: 'spawn',
+          id: 'p_memo_drop',
+          stage: 'escalating',
+          topic_label: '码头仓库封锁',
+          entity_ids: ['npc_clerk'],
+          place_ids: ['harbor'],
+          org_ids: [],
+          secret_truth: '某神秘财团暗中收购港区货栈。',
+          circle_scoped: {
+            medium: 'Staff Memo',
+            headline: 'Confidential Brief on Dock Takeover',
+            summary: 'Internal directive freezing transfers at Pier 4.',
+            access: { contact_ids: ['npc_clerk'] },
+          },
+          public_open: {
+            medium: '港城晚报',
+            public_basis: '码头四号仓门口张贴停运告示并拉起警戒线',
+            headline: '四号货栈暂停对外装卸',
+            summary: '港务公告栏贴出停运通告，四号货栈即日起暂停收货。',
+            scheduled_time: null,
+          },
+          expires_time: null,
+        },
+        // Case C: casual personal word-of-mouth with contact_ids -> untouched!
+        {
+          op: 'spawn',
+          id: 'p_casual_tip',
+          stage: 'brewing',
+          topic_label: '茶馆闲聊风声',
+          entity_ids: ['npc_clerk'],
+          place_ids: ['harbor'],
+          org_ids: ['org_council'],
+          secret_truth: '陈文书顺口提醒码头最近加班严重。',
+          circle_scoped: {
+            medium: '熟人口信',
+            headline: '码头这周夜班排得很满',
+            summary: '陈文书私下抱怨这几天单据核对到深夜。',
+            access: { contact_ids: ['npc_clerk'] },
+          },
+          public_open: null,
+          expires_time: null,
+        },
+      ],
+      agendas: [],
+    };
+
+    const res = filterLivingWorldOutput(raw, index, pack, state, T(1, 18, 0), null, {
+      playerId: 'rt.player.lin',
+      mode: 'tick',
+      startTick: T(1, 8, 0),
+    });
+    const byId = new Map(res.ops.filter((o) => o.kind === 'upsert_pulse').map((o) => [o.pulse.id, o.pulse]));
+
+    // Case A rebound to orgIds, contactIds cleared -> player who only knows npc_clerk CANNOT read it!
+    const pRebind = byId.get('p_memo_rebind')!;
+    expect(pRebind.circleScoped).not.toBeNull();
+    expect(pRebind.circleScoped!.access.orgIds).toEqual(['org_council']);
+    expect(pRebind.circleScoped!.access.contactIds).toEqual([]);
+    const nonMemberAccess = computePlayerAccess(index, 'rt.player.lin', makeProfile(), 'rt.player.lin', state);
+    expect(evaluateCircleAccess(pRebind.circleScoped, nonMemberAccess, index, 'rt.player.lin').allowed).toBe(false);
+
+    // Once player actually joins org_council, access IS granted via org!
+    applyRecord(state, makeRec({
+      kind: 'world_event',
+      factsSetOrUnset: [{ op: 'set', entity_id: 'org_council', predicate: 'members', value: ['rt.player.lin'] }],
+    }));
+    const memberIdx = new WorldIndex(pack, state);
+    const memberAccess = computePlayerAccess(memberIdx, 'rt.player.lin', makeProfile(), 'rt.player.lin', state);
+    const memberRes = evaluateCircleAccess(pRebind.circleScoped, memberAccess, memberIdx, 'rt.player.lin');
+    expect(memberRes.allowed).toBe(true);
+    expect(memberRes.reasonKind).toBe('org');
+
+    // Case B dropped circleScoped while preserving secretTruth & publicOpen
+    const pDrop = byId.get('p_memo_drop')!;
+    expect(pDrop.circleScoped).toBeNull();
+    expect(pDrop.secretTruth).toBe('某神秘财团暗中收购港区货栈。');
+    expect(pDrop.publicOpen).not.toBeNull();
+    expect(pDrop.publicOpen!.headline).toBe('四号货栈暂停对外装卸');
+
+    // Case C casual tip stays contact-accessible
+    const pCasual = byId.get('p_casual_tip')!;
+    expect(pCasual.circleScoped).not.toBeNull();
+    expect(pCasual.circleScoped!.access.contactIds).toEqual(['npc_clerk']);
+    expect(evaluateCircleAccess(pCasual.circleScoped, nonMemberAccess, index, 'rt.player.lin').allowed).toBe(true);
+  });
+
+  it('Item #4-core: intercepts premature expire on followed pulses while allowing expiry after deadline or M17 block', () => {
+    const pack = buildM18Pack();
+    const { state, index } = makeWorld(pack);
+    const nowTick = T(2, 12, 0);
+
+    const existingReduced = {
+      pulses: [
+        // Followed, future expiresTick -> MUST be protected!
+        makePulse({ id: 'p_followed_alive', topicLabel: '港务招标线索', expiresTick: T(5, 12, 0) }),
+        // Followed, past expiresTick -> allowed to expire!
+        makePulse({ id: 'p_followed_past_exp', topicLabel: '已过期招标', expiresTick: T(2, 10, 0) }),
+        // Followed, past publicOpen.scheduledTick -> allowed to expire!
+        makePulse({
+          id: 'p_followed_past_sched',
+          topicLabel: '已过时拍卖会',
+          expiresTick: T(5, 12, 0),
+          publicOpen: {
+            medium: '码头告示',
+            publicBasis: '告示栏张贴',
+            headline: '码头拍卖会',
+            summary: '上午十点开拍',
+            scheduledTick: T(2, 10, 0),
+          },
+        }),
+        // Followed, but blocked by avoidedScopes -> M17 block archives it anyway!
+        makePulse({ id: 'p_followed_m17_blocked', topicLabel: '地下赌局邀约', expiresTick: T(6, 12, 0) }),
+        // Unfollowed, future expiresTick -> normal expire allowed!
+        makePulse({ id: 'p_unfollowed', topicLabel: '普通街巷传闻', expiresTick: T(5, 12, 0) }),
+      ],
+      archivedPulses: [],
+      agendas: [],
+      lastTick: T(1, 20, 0),
+      activeBatchIds: new Set(['b1']),
+      revision: 'rev_follow',
+    };
+
+    const makeExpireRaw = (id: string) => ({
+      op: 'expire' as const,
+      id,
+      stage: 'archived' as const,
+      topic_label: id,
+      entity_ids: [],
+      place_ids: [],
+      secret_truth: 'expire attempt',
+      circle_scoped: null,
+      public_open: null,
+      expires_time: null,
+    });
+
+    const raw: RawLivingWorldOutput = {
+      pulses: [
+        makeExpireRaw('p_followed_alive'),
+        makeExpireRaw('p_followed_past_exp'),
+        makeExpireRaw('p_followed_past_sched'),
+        makeExpireRaw('p_followed_m17_blocked'),
+        makeExpireRaw('p_unfollowed'),
+      ],
+      agendas: [],
+    };
+
+    const res = filterLivingWorldOutput(raw, index, pack, state, nowTick, existingReduced, {
+      mode: 'tick',
+      startTick: T(1, 8, 0),
+      avoidedScopes: ['storyline:p_followed_m17_blocked'],
+      followedIds: new Set(['p_followed_alive', 'p_followed_past_exp', 'p_followed_past_sched', 'p_followed_m17_blocked']),
+    });
+
+    const archivedIds = res.ops.filter((o) => o.kind === 'archive_pulse').map((o) => o.pulseId);
+    expect(archivedIds).not.toContain('p_followed_alive');
+    expect(res.dropped).toContain('followed_expire_blocked:p_followed_alive');
+
+    expect(archivedIds).toContain('p_followed_past_exp');
+    expect(archivedIds).toContain('p_followed_past_sched');
+    expect(archivedIds).toContain('p_followed_m17_blocked');
+    expect(archivedIds).toContain('p_unfollowed');
+    expect(res.dropped).not.toContain('followed_expire_blocked:p_followed_m17_blocked');
   });
 });

@@ -992,3 +992,299 @@ describe('M18 Wave 2 — Pure-Frontend In-Memory Recall & Dynamic Retroactive Ci
     expect(engine.livingWorldRecallInput()).toBeUndefined();
   });
 });
+
+describe('M18 Polish Refinements — Engine Integration (Items #1, #4-core, #7)', () => {
+  it('Item #1 & #4-core: engine passes startTick, lastTick, and followedIds into filterLivingWorldOutput across auto-tick & manual evolve, staggering timestamps deterministically and protecting followed pulses from premature expire', async () => {
+    const { text } = makeRichPack({ calm: true });
+    const { engine, host, model } = makeEngine();
+    const start = tick(1, 8, 0);
+    await engine.bind(text, { startTick: start, mode: 'new' });
+    await engine.reconcile('init');
+
+    // Advance story clock to Day 1 20:00 (12h later) so first auto-tick triggers with a 6h stagger window [14:00, 20:00]
+    model.on('evaluate', (inp) => inp.candidate?.includes('Dusk settles'), { scene_end: at(1, 20, 0) });
+    model.draft('Dusk settles over the harbor.');
+    host.addUser('I spend the afternoon charting harbor tides.');
+    expect(await engine.runOperation('normal')).toBe(true);
+
+    let tickCall = 0;
+    model.on('living_world', null, () => {
+      tickCall++;
+      if (tickCall === 1) {
+        return {
+          pulses: [
+            {
+              op: 'spawn',
+              id: 'pulse_stagger_a',
+              stage: 'foreshadowed',
+              topic_label: '南码头灯塔检修',
+              entity_ids: ['harbor-clerk'],
+              place_ids: ['harbor'],
+              org_ids: [],
+              secret_truth: '灯塔技师发现了旧电缆裂痕。',
+              circle_scoped: null,
+              public_open: {
+                medium: '码头告示板',
+                public_basis: '港务处在告示板贴出灯塔检修公告',
+                headline: '南码头灯塔本周例行检修',
+                summary: '夜间航标灯将短暂切换为备用灯组。',
+                scheduled_time: D(5, 18, 0),
+              },
+              expires_time: D(6, 18, 0),
+            },
+            {
+              op: 'spawn',
+              id: 'pulse_stagger_b',
+              stage: 'brewing',
+              topic_label: '鱼市早市摊位调整',
+              entity_ids: ['harbor-clerk'],
+              place_ids: ['harbor'],
+              org_ids: [],
+              secret_truth: '鱼市管事准备将东侧摊位外租。',
+              circle_scoped: null,
+              public_open: {
+                medium: '港口早报',
+                public_basis: '早报刊登了鱼市摊位抽签消息',
+                headline: '鱼市东侧摊位重新抽签',
+                summary: '本周内完成商贩登记与抽签。',
+                scheduled_time: null,
+              },
+              expires_time: D(6, 12, 0),
+            },
+          ],
+          agendas: [],
+        };
+      }
+      // Second call (manual evolve at Day 1 20:20): LLM tries to prematurely expire BOTH pulses before Day 5/6 deadline!
+      return {
+        pulses: [
+          {
+            op: 'expire',
+            id: 'pulse_stagger_a',
+            stage: 'archived',
+            topic_label: '南码头灯塔检修',
+            entity_ids: [],
+            place_ids: [],
+            secret_truth: '模型试图提前过期已关注线索',
+            circle_scoped: null,
+            public_open: null,
+            expires_time: null,
+          },
+          {
+            op: 'expire',
+            id: 'pulse_stagger_b',
+            stage: 'archived',
+            topic_label: '鱼市早市摊位调整',
+            entity_ids: [],
+            place_ids: [],
+            secret_truth: '模型过期未关注线索',
+            circle_scoped: null,
+            public_open: null,
+            expires_time: null,
+          },
+        ],
+        agendas: [],
+      };
+    });
+
+    // Turn 2 triggers auto-tick at Day 1 20:00
+    model.on('evaluate', (inp) => inp.candidate?.includes('Lanterns flicker'), { scene_end: at(1, 20, 20) });
+    model.draft('Lanterns flicker along the breakwater.');
+    host.addUser('I stroll past the lighthouse.');
+    expect(await engine.runOperation('normal')).toBe(true);
+
+    const view1 = engine.livingWorldView(false)!;
+    expect(view1.pulses).toHaveLength(2);
+    const pA = view1.pulses.find((p) => p.id === 'pulse_stagger_a')!;
+    const pB = view1.pulses.find((p) => p.id === 'pulse_stagger_b')!;
+    // Both staggered deterministically inside [max(start, target - 360), target] = [Day 1 14:00, Day 1 20:00]
+    expect(pA.createdTick).toBe(pA.updatedTick);
+    expect(pB.createdTick).toBe(pB.updatedTick);
+    expect(pA.createdTick).toBeGreaterThanOrEqual(tick(1, 14, 0));
+    expect(pA.createdTick).toBeLessThanOrEqual(tick(1, 20, 0));
+    expect(pB.createdTick).toBeGreaterThanOrEqual(tick(1, 14, 0));
+    expect(pB.createdTick).toBeLessThanOrEqual(tick(1, 20, 0));
+    expect(pA.createdTick).not.toBe(pB.createdTick);
+
+    // Reload parity: exact same staggered timestamps preserved after reload
+    host.reload();
+    const reloaded = new CanonEngine(host, { taskTimeoutMs: 5000, draftTimeoutMs: 5000 });
+    await reloaded.onChatLoaded();
+    const viewReload = reloaded.livingWorldView(false)!;
+    expect(viewReload.pulses.find((p) => p.id === 'pulse_stagger_a')!.createdTick).toBe(pA.createdTick);
+    expect(viewReload.pulses.find((p) => p.id === 'pulse_stagger_b')!.createdTick).toBe(pB.createdTick);
+
+    // Follow pulse_stagger_a, leave pulse_stagger_b unfollowed, then run manual evolveLivingWorld() where LLM emits op='expire' for BOTH!
+    await reloaded.toggleWatchPulse('pulse_stagger_a');
+    const manRes = await reloaded.evolveLivingWorld();
+    expect(manRes.ok).toBe(true);
+
+    const viewAfter = reloaded.livingWorldView(false)!;
+    // Followed pulse_stagger_a MUST survive premature expire; unfollowed pulse_stagger_b archives!
+    expect(viewAfter.pulses.map((p) => p.id)).toEqual(['pulse_stagger_a']);
+    expect(viewAfter.archivedPulses.map((p) => p.id)).toEqual(['pulse_stagger_b']);
+
+    // Also verify auto-tick (`runOperation('normal')` crossing midnight) protects followed pulse_stagger_a from premature expire!
+    model.on('evaluate', (inp) => inp.candidate?.includes('Midnight bell'), { scene_end: at(2, 1, 0) });
+    model.draft('Midnight bell tolls across the bay.');
+    host.addUser('I stay up past midnight at the inn.');
+    expect(await reloaded.runOperation('normal')).toBe(true);
+
+    model.on('evaluate', (inp) => inp.candidate?.includes('Early mist'), { scene_end: at(2, 1, 15) });
+    model.draft('Early mist rolls in from the harbor.');
+    host.addUser('I step onto the balcony.');
+    expect(await reloaded.runOperation('normal')).toBe(true);
+
+    const viewAfterAuto = reloaded.livingWorldView(false)!;
+    expect(viewAfterAuto.pulses.map((p) => p.id)).toEqual(['pulse_stagger_a']);
+  });
+
+  it('Item #7: markPulseRead("all") strictly uses blind-mode livingWorldView(false) so Spoilers ON never contaminates locked silent or unmet circle pulses', async () => {
+    const { text } = makeRichPack({
+      calm: true,
+      orgs: [{ id: 'org_guild', name: '海商行会' }],
+    });
+    const { engine, host, model } = makeEngine();
+    await engine.bind(text, { startTick: tick(1, 8, 0), mode: 'new' });
+    await engine.reconcile('init');
+
+    // Seed a player profile so playerId is established (not yet a member of org_guild)
+    model.on('profile', null, {
+      player: { name: '林白', aliases: [], summary: '港城茶馆老板', public_identity: '茶馆老板' },
+      affiliations: [],
+      places: [],
+      resources: [],
+      goals: [],
+      relationships: [],
+      knowers: [],
+      uncertain: [],
+    });
+    model.on('evaluate', (inp) => inp.candidate?.includes('Tea steams'), { scene_end: at(1, 8, 10) });
+    model.draft('Tea steams quietly on the counter.');
+    host.addUser('I open the teahouse.');
+    expect(await engine.runOperation('normal')).toBe(true);
+    const playerId = engine.playerProfile()!.profile.playerId;
+
+    // Seed 3 pulses: 1 public visible, 1 silent underground, 1 unmet org_guild circle_scoped!
+    model.on('living_world', null, () => ({
+      pulses: [
+        {
+          op: 'spawn',
+          id: 'p_visible_pub',
+          stage: 'escalating',
+          topic_label: '码头公开拍卖',
+          entity_ids: ['harbor-clerk'],
+          place_ids: ['harbor'],
+          org_ids: [],
+          secret_truth: '公开拍卖真相',
+          circle_scoped: null,
+          public_open: {
+            medium: '码头告示板',
+            public_basis: '码头告示板公开张贴拍卖通知',
+            headline: '码头物资公开拍卖',
+            summary: '今日下午公开竞拍补给箱。',
+            scheduled_time: null,
+          },
+          expires_time: D(10, 0, 0),
+        },
+        {
+          op: 'spawn',
+          id: 'p_locked_silent',
+          stage: 'brewing',
+          topic_label: '暗线走私密谋',
+          entity_ids: ['harbor-clerk'],
+          place_ids: ['harbor'],
+          org_ids: [],
+          secret_truth: '暗线走私尚未有任何公开迹象',
+          circle_scoped: null,
+          public_open: null,
+          expires_time: D(10, 0, 0),
+        },
+        {
+          op: 'spawn',
+          id: 'p_locked_circle',
+          stage: 'foreshadowed',
+          topic_label: '海商行会内线调度',
+          entity_ids: ['harbor-clerk'],
+          place_ids: ['harbor'],
+          org_ids: ['org_guild'],
+          secret_truth: '行会准备更换东区货栈守卫',
+          circle_scoped: {
+            medium: '海商行会内刊',
+            headline: '东区货栈换防通告',
+            summary: '行会成员凭牌照入库核对货箱。',
+            access: { org_ids: ['org_guild'] },
+          },
+          public_open: null,
+          expires_time: D(10, 0, 0),
+        },
+      ],
+      agendas: [],
+    }));
+    expect((await engine.evolveLivingWorld()).ok).toBe(true);
+
+    // Turn Spoilers ON in campaign uiPreferences!
+    const c = engine.campaign()!;
+    c.uiPreferences = { ...(c.uiPreferences || {}), spoilers: true };
+
+    // Confirm spoilers view sees ALL 3 pulses, while blind view sees ONLY p_visible_pub!
+    expect(engine.livingWorldView(true)!.pulses.map((p) => p.id).sort()).toEqual([
+      'p_locked_circle',
+      'p_locked_silent',
+      'p_visible_pub',
+    ]);
+    expect(engine.livingWorldView(false)!.pulses.map((p) => p.id)).toEqual(['p_visible_pub']);
+    expect(engine.livingWorldUnreadCount()).toBe(1);
+
+    // Click "Mark all read" while Spoilers is ON!
+    await engine.markPulseRead('all');
+
+    // ONLY p_visible_pub may be marked read; locked silent & unmet circle threads MUST stay UNREAD!
+    expect(c.livingWorld!.prefs.readIds).toEqual(['p_visible_pub']);
+    expect(engine.livingWorldUnreadCount()).toBe(0);
+
+    // Later in story:
+    // 1) Player joins org_guild in play -> unlocks p_locked_circle via real circle_scoped org access!
+    model.on('evaluate', (inp) => inp.candidate?.includes('welcomes you into 海商行会'), {
+      scene_end: at(1, 8, 30),
+      transitions: [
+        {
+          entity_id: 'org_guild',
+          predicate: 'members',
+          op: 'add',
+          value: [playerId],
+          until: 'lasting',
+          quote: 'welcomes you into 海商行会',
+        },
+      ],
+    });
+    model.draft('The guild steward welcomes you into 海商行会 and hands you a brass seal.');
+    host.addUser('I sign the guild registry to join 海商行会.');
+    expect(await engine.runOperation('normal')).toBe(true);
+
+    // 2) p_locked_silent is discovered in story -> unlocks p_locked_silent!
+    const lw = c.livingWorld!;
+    lw.batches.push({
+      id: 'b_unlock_silent',
+      at: Date.now(),
+      kind: 'evolve',
+      tick: tick(1, 8, 30),
+      anchor: lw.batches[0].anchor,
+      basisStateHash: lw.batches[0].basisStateHash,
+      ops: [
+        { kind: 'discover_pulse', pulseId: 'p_locked_silent', tick: tick(1, 8, 30) },
+      ],
+    });
+
+    const blindAfterUnlock = engine.livingWorldView(false)!;
+    const vPub = blindAfterUnlock.pulses.find((p) => p.id === 'p_visible_pub')!;
+    const vCircle = blindAfterUnlock.pulses.find((p) => p.id === 'p_locked_circle')!;
+    const vSilent = blindAfterUnlock.pulses.find((p) => p.id === 'p_locked_silent')!;
+    expect(vPub.read).toBe(true);
+    expect(vCircle.visibilityTier).toBe('circle');
+    expect(vCircle.read).toBe(false);
+    expect(vSilent.discoveredByPlayer).toBe(true);
+    expect(vSilent.read).toBe(false);
+    expect(engine.livingWorldUnreadCount()).toBe(2);
+  });
+});

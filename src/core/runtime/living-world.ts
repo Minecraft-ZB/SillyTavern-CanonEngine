@@ -372,6 +372,9 @@ export interface FilterLivingWorldOpts {
   presentIds?: readonly Id[];
   playerId?: Id | null;
   mode: 'tick' | 'catchup';
+  startTick?: number;
+  lastTick?: number | null;
+  followedIds?: readonly string[] | ReadonlySet<string>;
 }
 
 export interface FilterLivingWorldResult {
@@ -402,6 +405,8 @@ const SECRET_BASIS_RE = /只有当事人才知道|仅有当事人知情|无人�
 const COVERT_TONE_RE = /秘密交易|暗中勾结|地下交易内幕|绝密计划|私下密谋|秘密协议|暗中密谋|地下密会|秘密密谈|黑箱密谋|\bsecretly\s+plotting\b|\bcovert\s+deal\b|\bsecret\s+deal\b|\bclandestine\s+meeting\b|\bbackroom\s+plot\b|\btop-secret\s+plan\b|\bsecret\s+conspiracy\b/i;
 
 const PUBLIC_EXPOSURE_RE = /曝光|公开|告示|公告|通告|报纸|热帖|新闻|报案|封路|封锁|戒严|失火|火灾|爆炸|骚乱|围观|通缉|悬赏|传闻|风声|传言|流传|目击|喧哗|告发|举报|搜查|查封|\b(?:noticed|exposed|leaked|public\s+notice|bulletin|newspaper|headline|rumor|rumour|witnessed|lockdown|curfew|fire|explosion|riot|proclamation|wanted|bounty|raid)\b/i;
+
+export const ORG_INTERNAL_DOC_RE = /内部便笺|内部通告|内部通函|内部通知|内部文件|内部通报|内部简报|内部纪要|内部备忘|内部公文|内部邮件|机密备忘|机密文件|机密简报|机密通告|密电|\b(?:internal\s+(?:memo|bulletin|notice|file|brief|circular|document|report)|confidential\s+(?:memo|brief|file|bulletin|notice)|staff\s+memo|classified\s+(?:brief|memo|file|document))\b/i;
 
 const TOPIC_FILLER_ZH_RE = /(?:关于|有关|这个|那个|这件事|那件事|此事|话题|事情|问题|计划|委托|请求|提议|邀请|任务|事件|剧情|主线|支线|方面|相关|一下|一点|这里|那里)/g;
 const TOPIC_STOP_2 = new Set(['这个', '那个', '事情', '问题', '相关', '方面', '一下', '已经', '正在', '目前', '可能', '似乎', '大家', '人们', '最近', '今天', '明天', '昨天']);
@@ -551,6 +556,30 @@ export function dormantCatchupCacheKey(
     contentHash: anchor.contentHash,
     dayBucket: Math.floor(targetTick / DAY),
   }));
+}
+
+/**
+ * Deterministic staggered past timestamp for a pulse within `[startTick, targetTick]`
+ * (and monotonically non-decreasing with respect to `minTick`).
+ * Pure SHA-256 based — no RNG, 100% reproducible across reload/re-run.
+ */
+export function staggeredPulseTick(
+  pulseId: string,
+  batchTick: number,
+  op: string,
+  opts: { startTick: number; lastTick: number | null; targetTick: number; minTick?: number },
+): number {
+  const startTick = opts.startTick;
+  const hi = opts.targetTick;
+  const baseLo = opts.lastTick != null && opts.lastTick < hi
+    ? Math.max(startTick, opts.lastTick)
+    : Math.max(startTick, hi - 360);
+  const lo = Math.min(hi, Math.max(baseLo, opts.minTick ?? startTick));
+  if (hi <= lo) return hi;
+  const digest = sha256(`${pulseId}|${batchTick}|${op}`);
+  const hashUint32 = parseInt(digest.slice(0, 8), 16) >>> 0;
+  const span = hi - lo;
+  return lo + (hashUint32 % (span + 1));
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -1364,6 +1393,9 @@ export function filterLivingWorldOutput(
     : (index.playerId ? mapEntityId(index, index.playerId) : null);
   const playerMindSet = new Set<Id>(playerId ? index.mindClusterOf(playerId).map((x) => mapEntityId(index, x)) : []);
   const presentSet = new Set<Id>((opts.presentIds || []).map((x) => mapEntityId(index, x)));
+  const startTick = opts.startTick ?? 0;
+  const lastTick = opts.lastTick !== undefined ? opts.lastTick : (existingReduced?.lastTick ?? null);
+  const followedSet = opts.followedIds ? new Set(opts.followedIds) : new Set<string>();
 
   const isTopicBlocked = buildTopicBlocker(state, pack, targetTick, opts.sideLines, opts.avoidedScopes);
   const hitsHardAnchor = buildHardGuard(pack, state);
@@ -1414,8 +1446,16 @@ export function filterLivingWorldOutput(
 
       if (rp.op === 'expire' || rp.stage === 'archived') {
         if (prev && !archivedInThisBatch.has(id)) {
-          ops.push({ kind: 'archive_pulse', pulseId: id, reason: 'expired' });
-          archivedInThisBatch.add(id);
+          const isFollowed = followedSet.has(id);
+          const deadlinePassed =
+            (prev.expiresTick != null && prev.expiresTick <= targetTick)
+            || (prev.publicOpen?.scheduledTick != null && prev.publicOpen.scheduledTick <= targetTick);
+          if (isFollowed && !deadlinePassed) {
+            dropped.push(`followed_expire_blocked:${id}`);
+          } else {
+            ops.push({ kind: 'archive_pulse', pulseId: id, reason: 'expired' });
+            archivedInThisBatch.add(id);
+          }
         }
         continue;
       }
@@ -1539,6 +1579,27 @@ export function filterLivingWorldOutput(
             ...(rp.circle_scoped.anonymous ? { anonymous: true } : {}),
             ...(rp.circle_scoped.unverified ? { unverified: true } : {}),
           };
+          // Guardrail: org-internal memos/bulletins/briefs/files MUST require orgIds, never pure contactIds escalation.
+          if (
+            ORG_INTERNAL_DOC_RE.test(`${cMedium} ${cHeadline}`)
+            && accOrgIds.length === 0
+            && accContactIds.length > 0
+          ) {
+            if (orgIds.length > 0) {
+              circleScoped = {
+                ...circleScoped,
+                access: {
+                  ...circleScoped.access,
+                  orgIds: [...orgIds],
+                  contactIds: [],
+                },
+              };
+              dropped.push(`pulse:${id}:circle_org_internal_rebound`);
+            } else {
+              circleScoped = null;
+              dropped.push(`pulse:${id}:circle_org_internal_dropped`);
+            }
+          }
         }
       }
 
@@ -1579,6 +1640,9 @@ export function filterLivingWorldOutput(
       }
 
       const stage: PulseStage = rp.op === 'resolve' ? 'resolved' : rp.stage;
+      const pulseTick = prev
+        ? staggeredPulseTick(id, targetTick, rp.op, { startTick, lastTick, targetTick, minTick: prev.updatedTick })
+        : staggeredPulseTick(id, targetTick, rp.op, { startTick, lastTick, targetTick });
       ops.push({
         kind: 'upsert_pulse',
         pulse: {
@@ -1592,8 +1656,8 @@ export function filterLivingWorldOutput(
           ...(prev?.discoveredByPlayer ? { discoveredByPlayer: true, discoveredAtTick: prev.discoveredAtTick } : {}),
           circleScoped,
           publicOpen,
-          createdTick: prev ? prev.createdTick : targetTick,
-          updatedTick: targetTick,
+          createdTick: prev ? prev.createdTick : pulseTick,
+          updatedTick: pulseTick,
           expiresTick,
         },
       });

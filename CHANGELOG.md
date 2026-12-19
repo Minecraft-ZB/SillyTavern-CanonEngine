@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.99.0 — 2026-12-19
+
+- **日历对照「双侧均衡分布 + Focus+Context 局部手风琴展开」+ 风闻（Living World）8 项体验精修（100% 纯前端更新，`__CANON_ASSET_RULES__` 与 `__CANON_SERVER_RULES__` 均与 `1.96.0`–`1.98.0` 比特级一致，免重打 `--server`、免重启 Luker 容器、零 PG DDL、0 模型调用新增）**：
+  - **日历对照 3 档横轴均衡与时段聚合卡（新建 [comparison-balance.ts](src/core/ui/comparison-balance.ts)，更新 [comparison.ts](src/core/ui/comparison.ts)、[graph.ts](src/core/ui/graph.ts)、[i18n.ts](src/core/ui/i18n.ts)、[style.css](style.css)）**：
+    - 日历对照工具栏（仅 `calendar` 模式显示，记住会话选择）新增 3 档横轴均衡切换：**`双线联合`**（`Union`，保持既有并集轴向后兼容）、**`原作均衡`**（`Canon balanced`，仅按原作时间点均衡铺开，彻底消除本局密集区撑出的黑洞）、**`本局均衡`**（`Play balanced`，仅按本局时间点均衡铺开，彻底消除远期原作撑出的黑洞，外侧单点对数哨兵消除远古事件负 X 越界）；
+    - 压缩侧自动执行确定性区间聚合：`<= 4` 条事件照常绘制小卡，`>= 5` 条合并为堆叠式虚线**「时段聚合卡」**（展示 `[原作 / 本局] · N 件`、时间范围、`paired` 优先前 2 条预览与 `展开 ▸`，彻底杜绝 241 条本局或 1,428 条远期原作摞出竖向摩天大楼；搜索命中自动跳过聚合，永不藏匿匹配项）；
+    - **Focus+Context 局部手风琴展开与聚合明细搜索**：点击均衡主轴事件 `E` 或直接单击聚合卡，将对应压缩区间 `[winLo, winHi]`（涵盖全部 `paired` 对应与同格聚合块）临时并入共享横轴断点，仅局部展开该区段、其余年代维持压缩；上下轨底层渲染半透明高亮展开带，中间标尺绘制自动避让日期刻度与分隔手柄的胶囊 **`已局部展开 · N 件 [收起 ×]`** 并平滑居中视野；单击聚合卡同步在右侧打开可实时搜索、点击跳转且不收起展开区的明细清单（附一键「切到原作均衡 / 本局均衡查看全部」）；支持切换点击另一事件自动收起旧区、`[收起 ×]`、空白画布、`Esc`（优先收起展开区而不误关世界线）及切换模式 4 种收起路径；同步修复亮色主题高亮对应标题对比度与 `320×568` 矮窄屏 2 行紧凑排布。
+  - **风闻（Living World）8 项实机体验精修（[living-world.ts](src/core/runtime/living-world.ts)、[prompts.ts](src/core/runtime/prompts.ts)、[engine.ts](src/core/runtime/engine.ts)、[graph.ts](src/core/ui/graph.ts)、[i18n.ts](src/core/ui/i18n.ts)、[app.ts](src/hosts/web/app.ts)、[style.css](style.css)）**：
+    - ① **确定性错落过去时间戳**：新增纯确定性 SHA-256 `staggeredPulseTick()`（零 `Math.random()`、零 `node:crypto`），在 `[max(startTick, lastTick), targetTick]`（首拍回看 360 分钟）内严格钳位并保持 `advance`/`resolve` 单调非递减，同批风闻自然错落且重载/翻页 100% 一致；
+    - ② **去主角中心化 + 严禁复述或变相派活**：强化轨道 1 聚焦世界他处独立运转，仅在玩家过往行动产生公共后果时偶发 ≤1 条间接涟漪，严禁复述当场刚聊剧情或借“神秘贵客/外客”变相给主角派任务；
+    - ③ **修复组织内部便笺 `contact_ids` 越权门路**：提示词界定 `contact_ids` 仅限口头闲谈与熟人自愿分享；代码层新增 `ORG_INTERNAL_DOC_RE` 护栏，对内部便笺/通告/文件/机密备忘仅凭 `contactIds` 放行时自动改绑为 `pulse.orgIds`（无明确归属组织则丢弃该越权 `circle_scoped` 并保留 `secret_truth`）；
+    - ④ **合理有效期展示 + 已关注防半路刷没**：提示词引导填写 2–7 天等合理 `expires_time` 并禁半路作废/离屏截胡；代码层拦截模型对 `followed` 且未撞 M17 屏蔽话题、未过明确截止/预告时刻的脉搏发出的无故 `expire`；卡面清晰展示 `.cg-pulse-expiry`（`有效至 MM-DD HH:mm（今日内有效 / 剩约 X 天）`，无期限自动省略）；
+    - ⑤ **Discord 式点击防剧透遮罩**：全局开启「剧透」后，风闻 `幕后真相` 与熟人 `私密打算` 默认呈模糊防剧透遮罩（`点击查看幕后真相` / `点击查看私密打算`），点击或键盘 `Enter`/`Space` 单独揭开与再遮住（会话记忆、关闭剧透自动清空）；玩家已在剧情中查明（`discoveredByPlayer === true`）默认直接明文展示；
+    - ⑥ **补挂卡片 0 费用「忽略」按钮**：正式接入 `dismissPulse`（0 原生弹窗、0 模型调用），盲玩态即刻隐藏且不再注入 GM 背景，并同步更新 Worldline / Hub / 悬浮速览未读数；
+    - ⑦ **修复剧透态「全部标为已读」误标静默暗线**：`markPulseRead('all')` 严格只按 `livingWorldView(false)` 标记当前盲玩可见风闻，不提前污染未解锁静默暗线与圈层风声；
+    - ⑧ **视觉去重与全题材现代媒介补完**：移除剧透态卡面与标题重复的灰色 `topicLabel` 标签（保留空标题回退），并补入现代都市/职场/校园媒介示例（`company memo, industry news, campus forum, neighborhood notice`）。
+
 ## 1.98.0 — 2026-12-19
 
 - **双轨活世界引擎（M18 · Living World Engine · 备忘 E · 全题材通用；100% 纯前端更新，`__CANON_ASSET_RULES__` 与 `__CANON_SERVER_RULES__` 均与 `1.96.0`/`1.97.0` 比特级一致，免重打 `--server`、免重启 Luker、零 PG DDL、旧存档 `stateHash` 零漂移）**：
