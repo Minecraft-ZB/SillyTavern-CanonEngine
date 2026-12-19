@@ -59,7 +59,18 @@ export interface HostPort {
   recallForTurn?(input: {
     index: import('../domain/world-query').WorldIndex; query: string; scene: string[];
     player?: string; signal: AbortSignal; operationId: string;
+    excludeOccurrenceIds?: ReadonlySet<string>;
+    excludePulseIds?: ReadonlySet<string>;
   }): Promise<string>;
+  /** Fire-and-forget post-commit hook for async non-blocking sidecars (e.g. incremental semantic vector indexing). Must never throw or mutate state. */
+  onTurnCommitted?(input: {
+    chatId: string;
+    branchId: string;
+    index: import('../domain/world-query').WorldIndex;
+    newOccurrenceIds: string[];
+    newPulseIds: string[];
+    player?: string;
+  }): void;
   /** The conversation's id; null when none is open. */
   chatId(): string | null;
   /** A conversation with several characters at once (not supported: the engine stays off there). */

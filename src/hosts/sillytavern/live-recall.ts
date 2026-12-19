@@ -7,6 +7,7 @@ import {
   playerIdentityId,
   playerIdentitySource,
   applyPrompt,
+  rrfFuseScores,
   type LivingWorldPrefs,
   type PlayerAccess,
   type PromptPolicy,
@@ -36,7 +37,7 @@ export interface Result {
 export interface Run {
   phase:string; mode:'probe'|'live'; lanes:Result[]; elapsed:number;
   overlap:number; note:string; error?:string; revision:number; delivered?:boolean;
-  database?:string; savings?:Map<string,{before:number;after:number;folded:number;total:number;dedup:number;linked:number}>;
+  database?:string; vectorNote?:string; savings?:Map<string,{before:number;after:number;folded:number;total:number;dedup:number;linked:number}>;
   excerpts?:Map<string,{tag:string;line:string}>;
   follow?:string; deferred?:string[]; calls?:number; cap?:number; parents?:Row[];
 }
@@ -130,6 +131,7 @@ export function recallLivingWorldRumors(
   text: string,
   scene: string[],
   lw: LivingWorldRecallInput,
+  semanticPulses?: ReadonlyMap<string, SemanticRecallHint>,
 ): Row[] {
   const limit = Math.min(2, Math.max(0, lw.limit ?? 2));
   if (limit === 0 || !String(text || '').trim()) return [];
@@ -153,8 +155,9 @@ export function recallLivingWorldRumors(
       .filter((n) => n.length >= 2),
   )];
 
+  const activeSem = semanticPulses && semanticPulses.size > 0 ? semanticPulses : undefined;
   const seen = new Set<string>();
-  const matched: Row[] = [];
+  const matched: { row: Row; lexOk: boolean; semRank: number | null }[] = [];
   for (const p of allPulses) {
     if (seen.has(p.id) || dismissedSet.has(p.id)) continue;
     seen.add(p.id);
@@ -187,11 +190,13 @@ export function recallLivingWorldRumors(
     const namedHits = mentionedNames.filter((n) => visText.includes(n)).length;
     const sceneHits = sceneNames.filter((n) => visText.includes(n)).length;
 
-    const ok = titleHits.length > 0
+    const lexOk = titleHits.length > 0
       || bodyHits.length >= 2
       || namedHits > 0
       || (bodyHits.length >= 1 && sceneHits > 0);
-    if (!ok) continue;
+    const rawSem = activeSem?.get(p.id);
+    const semRank = rawSem && Number.isInteger(rawSem.rank) && rawSem.rank >= 1 ? rawSem.rank : null;
+    if (!lexOk && semRank === null) continue;
 
     const age = Math.max(0, now - p.updatedTick);
     const score = titleHits.length * 6
@@ -203,20 +208,48 @@ export function recallLivingWorldRumors(
       + 4 / (1 + age / 360);
 
     matched.push({
-      id: `lw:${p.id}`,
-      title: clean(`[风闻·${medium}] ${headline}`, 72),
-      detail: clean(summary, 148),
-      original: clean(`[风闻·${medium}] ${headline} — ${summary}`, 240),
-      seq: 0,
-      age,
-      score,
-      cue: titleHits.length ? '风闻标题 ' + titleHits.slice(0, 4).join('、') : '风闻关键词',
+      lexOk,
+      semRank,
+      row: {
+        id: `lw:${p.id}`,
+        title: clean(`[风闻·${medium}] ${headline}`, 72),
+        detail: clean(summary, 148),
+        original: clean(`[风闻·${medium}] ${headline} — ${summary}`, 240),
+        seq: 0,
+        age,
+        score,
+        cue: !lexOk ? '语义关联风闻' : titleHits.length ? '风闻标题 ' + titleHits.slice(0, 4).join('、') : '风闻关键词',
+      },
     });
   }
 
+  const cmpLex = (a: { row: Row }, b: { row: Row }) =>
+    b.row.score - a.row.score || a.row.age - b.row.age || a.row.id.localeCompare(b.row.id);
+
+  if (!activeSem || !matched.some((m) => m.semRank !== null)) {
+    return matched.sort(cmpLex).slice(0, limit).map((m) => m.row);
+  }
+
+  const lexOrder = matched.filter((m) => m.lexOk).sort(cmpLex);
+  const lexRanks = new Map<(typeof matched)[number], number>();
+  lexOrder.forEach((m, idx) => lexRanks.set(m, idx + 1));
+  const rrfScores = new Map<(typeof matched)[number], number>(
+    matched.map((m) => [m, rrfFuseScores(lexRanks.get(m) ?? null, m.semRank, 60)]),
+  );
+
   return matched
-    .sort((a, b) => b.score - a.score || a.age - b.age || a.id.localeCompare(b.id))
-    .slice(0, limit);
+    .sort((a, b) => (rrfScores.get(b)! - rrfScores.get(a)!) || cmpLex(a, b))
+    .slice(0, limit)
+    .map((m) => m.row);
+}
+
+export interface SemanticRecallHint {
+  sim: number;
+  rank: number;
+}
+export interface SemanticRecallHints {
+  occurrences: ReadonlyMap<string, SemanticRecallHint>;
+  pulses: ReadonlyMap<string, SemanticRecallHint>;
 }
 
 export function planLanes(
@@ -226,6 +259,7 @@ export function planLanes(
   player?:string,
   db?:ReturnType<typeof verifyIndex>,
   livingWorld?:LivingWorldRecallInput,
+  semantic?:SemanticRecallHints,
 ):Lane[] {
   const q=norm(text);
   const now=index.state.clock.lo;
@@ -279,10 +313,17 @@ export function planLanes(
   // Keep boundaries, including when falling back to the local copy without a
   // verified database index.
   const searchable=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ');
+  const activeSemOcc = semantic && semantic.occurrences.size > 0 ? semantic.occurrences : undefined;
+  const activeSemPulses = semantic && semantic.pulses.size > 0 ? semantic.pulses : undefined;
+  const semMeta = new WeakMap<Row, { semRank: number; hasLex: boolean }>();
   for(const e of events) {
     const isSecret=e.visibility.mode==='secret';
     const dk=directKnowers(index,e);
     if(isSecret&&!isSecretShared(dk))continue;
+    const parentVis=index.state.recordById?.get(e.recordId)?.visibility?.mode;
+    const isStrictlyPublic=e.visibility.mode==='public'&&(!parentVis||parentVis==='public');
+    const rawSem=isStrictlyPublic?activeSemOcc?.get(e.occurrenceId):undefined;
+    const semHit=rawSem&&Number.isInteger(rawSem.rank)&&rawSem.rank>=1?rawSem:undefined;
     const refs=[...new Set([...e.actors,...e.affected,...e.locations])];
     const age=Math.max(0,now-e.time.hi);
     const title=searchable(e.title), body=searchable(e.account);
@@ -306,15 +347,26 @@ export function planLanes(
       row.original=clean(e.title+' — '+e.account,e.title.length+e.account.length+4);
       for(const lane of specialists){
         if(!lane.signal.test(e.title+' '+e.account))continue;
-        if(!phrase&&!relevant&&!named&&!nearby&&!(player&&refs.includes(player)))continue;
+        const specHasLex=phrase||relevant||named||nearby||!!(player&&refs.includes(player));
+        if(!specHasLex&&!semHit)continue;
         if(db&&!db.indexed.has(e.occurrenceId))continue;
-        lane.rows.push({...row,cue:'专项匹配',score:score+Number(lane.signal.test(e.title))*3});
+        const specRow:Row={...row,cue:specHasLex?'专项匹配':'语义关联',score:score+Number(lane.signal.test(e.title))*3};
+        if(semHit)semMeta.set(specRow,{semRank:semHit.rank,hasLex:specHasLex});
+        lane.rows.push(specRow);
       }
     }
-    if(db && db.indexed.has(e.occurrenceId) && !db.hits.has(e.occurrenceId)) continue;
+    const dbMissed=!!(db && db.indexed.has(e.occurrenceId) && !db.hits.has(e.occurrenceId));
+    if(dbMissed && !semHit) continue;
     const direct=hits.length>0||overlap>=2||matching.some(specific)||recent||important.test(body);
-    if(!phrase&&(!relevant||!direct))continue;
-    if(e.visibility.mode==='public') world.push(row);
+    const hasLex=!dbMissed && (phrase || (relevant && direct));
+    if(!hasLex && !semHit)continue;
+    if(e.visibility.mode==='public'){
+      const worldRow:Row=hasLex?row:{...row,cue:'语义关联'};
+      if(semHit)semMeta.set(worldRow,{semRank:semHit.rank,hasLex});
+      world.push(worldRow);
+    }
+    // Keep perActor 100% isolated: strictly lexical/epistemic-gated, never relaxed by semHit.
+    if(!hasLex)continue;
     if(!hits.length||!strong(hits,title)||
       (action.length>=4 && hits.length===1 && !action.includes(hits[0]))) continue;
     // Knowing an occurrence is not evidence of knowing every detail of the narrator's account.
@@ -348,7 +400,8 @@ export function planLanes(
       const content=searchable(r.original||r.title+' '+r.detail);
       return r.cue==='短语'||important.test(content)||keywords.some(t=>content.includes(t));
     });
-    let pool=direct.length>=2?direct:rows;
+    const directSet=new Set(direct);
+    let pool=direct.length>=2?rows.filter(r=>directSet.has(r)||semMeta.has(r)):[...rows];
     // A routine action repeated across several old scenes is a weak cue when
     // the current scene also has matching objects. Never apply this to a look-back.
     if(!/之前|以前|上次|还记得|记得|回忆|当时|那次|曾经|昨天|过去|最早|答应|约定|承诺|原来|remember|before|last time/i.test(text)){
@@ -359,15 +412,29 @@ export function planLanes(
       const fresh=pool.filter(r=>r.age<=120&&matched(r).length>=3);
       if(fresh.length>=2){
         const counts=new Map<string,number>();
-        for(const r of pool)if(r.age>120)for(const k of matched(r))counts.set(k,(counts.get(k)||0)+1);
+        for(const r of pool)if(r.age>120&&(semMeta.get(r)?.hasLex??true))for(const k of matched(r))counts.set(k,(counts.get(k)||0)+1);
         pool=pool.filter(r=>{
+          if(semMeta.has(r))return true;
           const clues=matched(r);
           return r.age<=120||r.cue==='短语'||important.test(r.title+' '+r.detail)||clues.length>3||
             clues.some(k=>specific(k)||(counts.get(k)||0)<2);
         });
       }
     }
-    return pool.sort((a,b)=>b.score-a.score||b.seq-a.seq).slice(0,limit);
+    if(!pool.some(r=>semMeta.has(r))){
+      return pool.sort((a,b)=>b.score-a.score||b.seq-a.seq).slice(0,limit);
+    }
+    const lexOrder=pool
+      .filter(r=>semMeta.get(r)?.hasLex??true)
+      .sort((a,b)=>b.score-a.score||b.seq-a.seq);
+    const lexRanks=new Map<Row,number>();
+    lexOrder.forEach((r,idx)=>lexRanks.set(r,idx+1));
+    const rrfScores=new Map<Row,number>(
+      pool.map(r=>[r,rrfFuseScores(lexRanks.get(r)??null,semMeta.get(r)?.semRank??null,60)]),
+    );
+    return pool
+      .sort((a,b)=>(rrfScores.get(b)!-rrfScores.get(a)!)||(b.score-a.score)||(b.seq-a.seq))
+      .slice(0,limit);
   };
   const used=new Set<string>();
   const special:Lane[]=[];
@@ -379,7 +446,7 @@ export function planLanes(
   const pool=ranked(world.filter(r=>!used.has(r.id)),18);
   const memories:Lane[]=actors.filter(id=>perActor.get(id)!.length)
     .map(id=>({role:'memory',actor:index.entityName(id),rows:ranked(perActor.get(id)!,8)}));
-  const lwRows = livingWorld ? recallLivingWorldRumors(index, text, scene, livingWorld) : [];
+  const lwRows = livingWorld ? recallLivingWorldRumors(index, text, scene, livingWorld, activeSemPulses) : [];
   const worldCap = Math.max(0, 10 - lwRows.length);
   const primary:Lane={role:'world',rows:lwRows.length ? [...pool.slice(0,worldCap),...lwRows] : pool.slice(0,10)};
   const archive:Lane={role:'memory',rows:pool.slice(worldCap)};

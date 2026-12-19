@@ -30,12 +30,13 @@ const labels:Record<string,string>={
   recall:'记忆协作', probe:'专项试跑',local:'仅查数据库', skip:'专项模型召回', input:'读取本轮输入', operation:'执行回合',
   gate:'检查正文与剧情规则',stream_retry:'流式请求回退',review_lookup:'复查事件与因果',reconcile_save:'保存整理后的消息',
   empty_retry:'空回复重试',backup:'切换备用连接',verify_save:'酒馆写入与读回校验',
+  vector_recall:'语义向量召回',vector_index:'语义向量索引',
 };
 export function label(k:string){const text=t('step_'+k);return labels[k]||(text==='step_'+k?k:text);}
 export const states:Record<State,string>={ok:'通过',retry:'重试',fixed:'已修正',failed:'失败',blocked:'未通过',pending:'进行中',skipped:'已跳过',fallback:'已回退',cancelled:'已中止'};
 export const opName=(op:string)=>({normal:'剧情回合',continue:'续写',regenerate:'重新生成',swipe:'切换回复',local:'本地查库',probe:'协作试跑',rebuild:'存档核对',save:'重试保存',ui:'界面操作'} as Record<string,string>)[op]||label(op);
 export const duration=(ms:number)=>ms<1000?Math.max(0,Math.floor(ms))+' ms':ms<60000?(ms/1000).toFixed(1)+' 秒':Math.floor(ms/60000)+' 分 '+Math.floor(ms/1000)%60+' 秒';
-export const clean=(s:string)=>redactDiagnostic(String(s)).replace(/(?:["']?(?:secret_id|proxy_password|x-api-key|apiKey|client_secret|session_token|access_token|cookie)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;}]+)/gi,'[凭据已隐藏]').replace(/\b[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{12,}\b/g,'[凭据已隐藏]');
+export const clean=(s:string)=>redactDiagnostic(String(s)).replace(/(?:["']?(?:secret_id|proxy_password|x-api-key|apiKey|client_secret|session_token|access_token|cookie)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;}]+)/gi,'[凭据已隐藏]').replace(/\b[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{12,}\b/g,'[凭据已隐藏]').replace(/\bpk[-_][a-z0-9_-]{12,}\b/gi,'[凭据已隐藏]');
 export const issue=(s:Step)=>['retry','failed','blocked','fallback'].includes(s.state);
 export type ProgressOrder='focus'|'start'|'duration';
 export function progressGroup(s:Step){
@@ -69,7 +70,7 @@ export function generationStage(e?:Entry){
   if(/^(db_sync|post_commit|world_update|save|publish|phase_commit|verify_save)$/.test(key))return 4;
   if(/^(gate|evaluate|review_|phase_adjudicate|adjudicate)/.test(key))return 3;
   if(/^(draft|repair|delivery|reduce)$/.test(key))return 2;
-  if(/^(phase_context|retrieve|assemble|recall|lane_|db_read|db_parents|terms|select|assets|card_bridge|protect|credential)/.test(key))return 1;
+  if(/^(phase_context|retrieve|assemble|recall|vector_recall|lane_|db_read|db_parents|terms|select|assets|card_bridge|protect|credential)/.test(key))return 1;
   return 0;
 }
 export function firstIssue(e:Entry){
@@ -114,6 +115,21 @@ export function humanizeDetail(detail?:string){
 }
 export function reasonHelp(s:Step){
   const d=s.detail||'';
+  if(s.key.startsWith('vector_')||/\bvector_(?:timeout|rate_limit|auth|cors|mixed_content)\b/i.test(d)){
+    if(/vector_mixed_content|mixed_content|混合内容|https[^\n]*http(?!s)|http(?!s)[^\n]*https/i.test(d))
+      return '当前页面是 HTTPS，浏览器会拦截直接访问局域网 HTTP 向量接口。请改用 HTTPS 向量地址或本机 127.0.0.1 / localhost；本轮已自动回退常规检索，不会卡住对话。';
+    if(/vector_auth|\bauth\b|401|403|密钥|鉴权|无权限|未配置/i.test(d))
+      return '语义向量接口密钥无效、未填写或无权限，请到「世界织机 → 语义向量召回」核对本机密钥与通道权限（请勿分享密钥）；本轮已自动回退常规检索，不会卡住对话。';
+    if(/vector_rate_limit|rate[_ -]?limit|429|限流|频控|配额/i.test(d))
+      return '语义向量接口触发 429 限流或配额不足。建议稍后重试，或改用付费稳态通道；本轮已自动回退常规检索，不会卡住对话。';
+    if(/vector_timeout|timeout|timed out|超时|504|aborted/i.test(d))
+      return '语义向量请求超时。为避免拖慢生成，本轮已自动回退常规检索，不会卡住对话；如频繁超时请检查网络或服务商状态。';
+    if(/vector_cors|cors_or_network|cors|跨域|ollama_origins|failed to fetch|network/i.test(d))
+      return '向量接口被浏览器跨域（CORS）拦截或网络不可达。本地 Ollama 请先设置 OLLAMA_ORIGINS=* 后重启，远程接口请检查跨域或反代配置；本轮已自动回退常规检索，不会卡住对话。';
+    if(/bad_request|400|422|dimensions|维度|config/i.test(d))
+      return '语义向量接口参数不兼容或配置不完整（例如部分模型不支持自定义 dimensions 维度）。请核对模型名与维度设置并先测试连接；本轮已自动回退常规检索，不会卡住对话。';
+    return '语义向量步骤已自动回退常规检索，不会卡住对话。可到「世界织机 → 语义向量召回」检查接口配置并测试连接。';
+  }
   if(s.key.startsWith('alignment')&&/超时|请求失败|取消/.test(d))
     return '已发出的请求可能计费，插件不会自动重发。请先核对服务商记录。';
   if(s.key==='db_sync'&&/存档已保存/.test(d))return '本批已经保存。请在工作台点「仅重试同步」，无需再次提交提案。';

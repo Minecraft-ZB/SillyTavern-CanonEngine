@@ -97,6 +97,7 @@ import {
   type ReducedLivingWorld,
 } from './living-world';
 import { ENGINE_RELEASE, STORAGE_VERSION } from './types';
+import type { VectorLivingWorldSource } from './vector-whitelist';
 import { hasSensitiveCredentialInBaseline, sanitizeWorldbookBaseline, type WorldbookBaseline } from './world-baseline';
 import { oocNote, splitOoc } from './ooc';
 import { memoKey, PackMemo } from './memo';
@@ -2361,7 +2362,16 @@ export class CanonEngine {
     if (this.traces.length > 10) this.traces.shift();
     const excludeLast = op === 'swipe';
     const turn = this.copilotTurn; // a copilot proposal is being tried in this turn
+    const preOpOccIds = new Set<string>(this.current?.replay.state.occurrences.keys() ?? []);
+    const preOpPulseIds = new Set<string>();
+    if (this.current && c0.livingWorld) {
+      const preLwTick = this.storyNow() ?? this.current.replay.state.clock.lo;
+      const preLw = reduceLivingWorld(c0.livingWorld, c0.manifest, this.current.replay, preLwTick);
+      for (const p of [...preLw.pulses, ...preLw.archivedPulses]) preOpPulseIds.add(p.id);
+    }
     let committed = false;
+    let saved = false;
+    let committedPlayerId: Id | undefined;
     try {
       this.setStatus('reconciling', 'Reconciling the selected transcript…');
       const settled=log.watch('settle');
@@ -2889,11 +2899,17 @@ export class CanonEngine {
         let recallNote = '';
         if (this.host.recallForTurn && (op === 'normal' || op === 'swipe' || op === 'regenerate') && fresh && lastIsUser && userEntry && !jumpTo && !leapTo && !continuing) {
           this.turnLivingWorldRecall = turnLwRecallInput;
+          const excludeOccurrenceIds = new Set<string>(retrieval.occurrences.keys());
+          const excludePulseIds = new Set<string>([
+            ...(turnWorldRumors || []).map((r) => r.pulseId),
+            ...turnLwRecallLines.map((r) => r.pulseId),
+          ]);
           try {
             recallNote = await this.host.recallForTurn({
               index: rIndex, query: this.ooc(userEntry.text).story,
               scene: uniq([...(userInterp?.sceneEntities || []), ...(prevGmInterp?.present || []), ...sceneSeeds]),
               player: prof?.profile.playerId, signal: abort.signal, operationId,
+              excludeOccurrenceIds, excludePulseIds,
             });
           } finally {
             this.turnLivingWorldRecall = null;
@@ -3208,6 +3224,8 @@ export class CanonEngine {
         });
         // from here the reply is in the conversation and the world state includes it
         committed = true;
+        saved = done.saved;
+        committedPlayerId = prof?.profile.playerId || this.current?.index.playerId || undefined;
         if (!done.saved) {
           // never reported as a success: the reply is there, but a reload would not have it (Retry saves again)
           const msg = `The reply is in the chat, but saving it failed (${c.recoveryState.reason || 'unknown error'}). Use Retry to save again.`;
@@ -3284,6 +3302,38 @@ export class CanonEngine {
       if (this.settings.debug) this.debugLog('timing', this.lastTimings);
       this.opActive = null;
       this.emit();
+      if (committed && saved && this.host.onTurnCommitted && this.host.isWriter?.() !== false) {
+        const cPost = this.campaign();
+        const postChatId = this.host.chatId();
+        if (cPost && postChatId && postChatId === opChat && this.current) {
+          const newOccurrenceIds: string[] = [];
+          for (const id of this.current.replay.state.occurrences.keys()) {
+            if (!preOpOccIds.has(id)) newOccurrenceIds.push(id);
+          }
+          const newPulseIds: string[] = [];
+          if (cPost.livingWorld) {
+            const postLwTick = this.storyNow() ?? this.current.replay.state.clock.lo;
+            const postLw = reduceLivingWorld(cPost.livingWorld, cPost.manifest, this.current.replay, postLwTick);
+            const seenPostPulses = new Set<string>();
+            for (const p of [...postLw.pulses, ...postLw.archivedPulses]) {
+              if (!preOpPulseIds.has(p.id) && !seenPostPulses.has(p.id)) {
+                seenPostPulses.add(p.id);
+                newPulseIds.push(p.id);
+              }
+            }
+          }
+          try {
+            this.host.onTurnCommitted({
+              chatId: postChatId,
+              branchId: cPost.branchId,
+              index: this.current.index,
+              newOccurrenceIds,
+              newPulseIds,
+              player: committedPlayerId,
+            });
+          } catch { /* never break runOperation */ }
+        }
+      }
       // Rebuild once more in case the source changed while we were busy (deterministic, no model).
       if (!committed) void this.reconcile('post_operation', { allowModel: false }).catch(() => undefined);
     }
@@ -5377,6 +5427,24 @@ export class CanonEngine {
       access,
       prefs: c.livingWorld?.prefs ?? null,
       playerId,
+    };
+  }
+
+  /** Read-only Living World source for M20 vector whitelist collection, or `null` when unbound, off, or nsfwMode. */
+  vectorLivingWorldSource(): VectorLivingWorldSource | null {
+    const c = this.campaign();
+    if (!c || !c.enabled || !this.current) return null;
+    const mode = this.livingWorldMode();
+    const nsfwMode = !!c.nsfwMode;
+    if (mode === 'off' || nsfwMode) return null;
+    const reduced = this.turnLivingWorldRecall?.reduced
+      ?? reduceLivingWorld(c.livingWorld, c.manifest, this.current.replay, this.storyNow() ?? this.current.replay.state.clock.lo);
+    return {
+      pulses: reduced.pulses,
+      archivedPulses: reduced.archivedPulses,
+      dismissedIds: new Set(c.livingWorld?.prefs?.dismissedIds || []),
+      mode,
+      nsfwMode,
     };
   }
 

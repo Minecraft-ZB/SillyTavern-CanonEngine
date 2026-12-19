@@ -24,7 +24,10 @@ import type { WriterLock } from '../browser/lock';
 import { primeNotifications, systemNotificationsAvailable } from './notify';
 import { listLibrary, saveToLibrary, loadFromLibrary, removeFromLibrary, type LibraryEntry } from './library';
 
-import { memoryBinding, recallLabel, showRecall, monitorCenter } from './checkpoint';
+import { memoryBinding, recallLabel, showRecall, monitorCenter, setVectorRecallOpener } from './checkpoint';
+import { openVectorRecallDialog } from './vector-recall-ui';
+import { getVectorPreset, normalizeVectorSettings } from './vector-config';
+import { getLastVectorTelemetry, subscribeVectorTelemetry } from './vector-recall';
 import {symbol} from './symbol';
 import {openWorkshop} from './workshop';
 import {openAtlas} from './atlas-ui';
@@ -73,6 +76,7 @@ export function suggestGuide(){guide?.schedule();}
 export function stopSuggestion(){guide?.stop();}
 let inspector: ReturnType<typeof createInspector> | null = null;
 let graphPanel: GraphPanel | null = null;
+let unsubVectorTelemetry: (() => void) | undefined;
 let resumeStudio: (()=>void) | undefined;
 /** A library pack opened for viewing (历史包库 → 查看): shown in the graph without binding it to a chat. */
 let packPreview: { label: string; pack: LoadedPack; origin: { y: number; m: number; d: number } | null } | null = null;
@@ -299,6 +303,9 @@ export function mountUi(engine: CanonEngine, host: StHost, settings: typeof getS
   mountSettings();
   mountStatus();
   mountTopButton();
+  setVectorRecallOpener(openVectorPanel);
+  unsubVectorTelemetry?.();
+  unsubVectorTelemetry = subscribeVectorTelemetry(() => refreshUi());
   overview?.destroy();
   overview=memoryBinding()?mountOverview(E,(target?:{account?:boolean;item?:string;tab?:number;holds?:boolean})=>openWorkshop(H,E,getSettings,true,target,()=>openGraph(),workshopOpts()),()=>host.cardBridge?.(),()=>openCardBridge(H,E,getSettings,refreshUi),
     ()=>{const saved=E.campaign();return saved?readAssetReference(ctx(),saved):undefined;},
@@ -497,6 +504,19 @@ function openCheckupPanel(){
 function openLorePanel(){
   void openLoreManager(H,E,{onChanged:refreshUi}).catch(e=>reportError('lore-manager',e));
 }
+function openVectorPanel(){
+  void openVectorRecallDialog({
+    host:H,
+    engine:E,
+    settings:getSettings,
+    saveSettings:()=>ctx().saveSettingsDebounced?.(),
+    onChanged:()=>{
+      const hub=document.querySelector<HTMLDialogElement>('#ce-hub');
+      if(hub?.open)renderHubContent(hub);
+      refreshUi();
+    },
+  }).catch(e=>reportError('vector-recall',e));
+}
 function workshopOpts(){
   return {
     openCheckup:openCheckupPanel,
@@ -581,8 +601,10 @@ function renderHubContent(dialog: HTMLDialogElement){
       +act('recall',isEn?recallLabel():'配置记忆召回','recall',`${recallLabel()} · 测试查库与专项召回`):''}
     ${act('inspect',isEn?t('inspect'):'检查本局状态','inspect',blockedTopics>0?`玩家档案、事实、敌对 · 已屏蔽 ${blockedTopics} 个话题`:'玩家档案、事实、敌对与调试')}
     ${!E.isBusy()&&camp.enabled&&(getLock()?.isOwner()??true)?(E.pendingLeap()?act('leap',isEn?t('leapNext'):'继续时间跳跃','leap-next','继续下一段故事跳跃'):'')+act('leap',isEn?t('leap'):'发起时间跳跃','leap',isEn?'Auto-dock next beat or pick time':'一键停靠下一事件，或手动选时刻'):''}`:'';
+  const vecCfg=normalizeVectorSettings(getSettings().vectorRecall);
   const prefsButtons=`${act('prompts','管理提示词与标签','prompts','叙事方案与预设正文/状态标签')}
     ${act('graph','配置变量桥接','bridge','读取原卡状态栏与 MVU 变量')}
+    ${act('recall',isEn?'Semantic Vector Recall':'语义向量召回','vector-recall',vecCfg.enabled?(isEn?'Enabled · presets, backfill & cache':`已开启 · ${vecCfg.model||'向量召回与缓存'}`):(isEn?'Optional · SiliconFlow / Ollama semantic recall':'可选 · 硅基流动 / Ollama 语义召回'))}
     ${monitor?act('overview','展开本局速览','overview','查看时间、在场人物与随身背包')
       +act('power',overview?.enabled?'关闭悬浮速览窗':'开启悬浮速览窗','overview-switch',overview?.enabled?'当前已常驻显示在屏幕侧边':'打开常驻侧边悬浮速览'):''}`;
   dialog.innerHTML=`<header><b>世界织机</b><span>${camp?.enabled?'已启用 · 本局':'未启用'}</span><button type="button" data-act="close" aria-label="关闭">${symbol('close')}</button></header>
@@ -658,6 +680,7 @@ function mountStatus() {
     if (act === 'checkup') openCheckupPanel();
     if (act === 'lore-manager') openLorePanel();
     if (act === 'bridge') openCardBridge(H,E,getSettings,refreshUi);
+    if (act === 'vector-recall') openVectorPanel();
     if (act === 'pulses') { openGraph({ mode: 'current', panel: 'pulses' }); return; }
     if (act === 'graph') openGraph();
     if (act === 'recall') showRecall(H, E);
@@ -858,10 +881,15 @@ function renderStatus() {
   // answers a game before got for the same question (the pack's memo): not asked again, not paid for
   const memoPart = (tm?.memo ? ` · <span class="canon-memo" title="${esc(t('memoNote'))}">${t('memoUsed').replace('{n}', String(tm.memo))}</span>` : '')
     + (tm?.memoStale?.length ? ` · <span class="canon-memo" title="${esc(t('memoStaleNote'))}">${t('memoStale').replace('{steps}', tm.memoStale.map((s) => t('step_' + s)).join('、'))}</span>` : '');
+  const vecEnabled = normalizeVectorSettings(getSettings?.()?.vectorRecall).enabled;
+  const vt = vecEnabled ? getLastVectorTelemetry() : null;
+  const vecPart = vt
+    ? ` · <span class="canon-vector${vt.state === 'fallback' ? ' is-warn' : ''}" title="${esc(vt.detail || vt.summary)}">${esc(vt.summary)}</span>`
+    : '';
   const monitor=monitorCenter(H);
   if(monitor)monitor.onOpenPrompts=()=>openPrompts(H,E,getSettings);
   const timing = !busy && !conflict && tm && tm.steps.length
-    ? `<span class="canon-timing" title="${esc([...tm.steps.map((s) => `${t('step_' + s.step)}: ${dur(s.ms)}${s.count > 1 ? ` ×${s.count}` : ''}${s.retries ? ` (${t('resent')} ${s.retries})` : ''}`), ...(E.settings.debug && tm.repairs?.length ? tm.repairs.flatMap((v, i) => ['', `${t('repairWhy').replace('{n}', String(i + 1))}:`, ...v.map((x) => `- ${x}`)]) : []), ...(tm.rejects?.length ? ['', `${t('resentWhy')}:`, ...tm.rejects] : []), ...(tm.fixes?.length ? ['', `${t('fixedWhy')}:`, ...tm.fixes] : [])].join('\n'))}"><span class="canon-timing-title">${getLang()==='en'?'By first start · repeated steps combined':'按首次开始排序 · 同一步骤合并显示'}</span>${tm.steps.map((s,i)=>`<span class="canon-time-row"><small>${String(i+1).padStart(2,'0')}</small><span>${esc(t('step_'+s.step))}${s.count>1?' ×'+s.count:''}${s.retries?' · '+esc(t('resent'))+' '+s.retries:''}</span><b>${dur(s.ms)}</b></span>`).join('')}${replyPart}${tokenPart}${memoPart}${monitor?`<div class="canon-timing-foot"><button type="button" class="canon-btn" data-act="monitor">${symbol('monitor')}<span>${monitor.needsAttention?'查看运行监控（有异常）':'查看运行监控详情'}</span></button></div>`:''}</span>`
+    ? `<span class="canon-timing" title="${esc([...tm.steps.map((s) => `${t('step_' + s.step)}: ${dur(s.ms)}${s.count > 1 ? ` ×${s.count}` : ''}${s.retries ? ` (${t('resent')} ${s.retries})` : ''}`), ...(E.settings.debug && tm.repairs?.length ? tm.repairs.flatMap((v, i) => ['', `${t('repairWhy').replace('{n}', String(i + 1))}:`, ...v.map((x) => `- ${x}`)]) : []), ...(tm.rejects?.length ? ['', `${t('resentWhy')}:`, ...tm.rejects] : []), ...(tm.fixes?.length ? ['', `${t('fixedWhy')}:`, ...tm.fixes] : [])].join('\n'))}"><span class="canon-timing-title">${getLang()==='en'?'By first start · repeated steps combined':'按首次开始排序 · 同一步骤合并显示'}</span>${tm.steps.map((s,i)=>`<span class="canon-time-row"><small>${String(i+1).padStart(2,'0')}</small><span>${esc(t('step_'+s.step))}${s.count>1?' ×'+s.count:''}${s.retries?' · '+esc(t('resent'))+' '+s.retries:''}</span><b>${dur(s.ms)}</b></span>`).join('')}${replyPart}${tokenPart}${memoPart}${vecPart}${monitor?`<div class="canon-timing-foot"><button type="button" class="canon-btn" data-act="monitor">${symbol('monitor')}<span>${monitor.needsAttention?'查看运行监控（有异常）':'查看运行监控详情'}</span></button></div>`:''}</span>`
     : '';
   el.dataset.phase = conflict ? 'conflict' : phase;
   overview?.update(monitor);
@@ -1004,7 +1032,12 @@ function renderSettings() {
   const defPacing = normalizePacing(s.narrativePacing);
   const defLwMode = normalizeLivingWorldMode(s.livingWorldMode);
   const settingsEn = getLang() === 'en';
-  out.push(sectionCard('secModel', '', '<div class="canon-btns"><button class="menu_button canon-btn" type="button" data-act="prompts">提示词管理中心</button></div>'+profileField(s.taskProfileId || '') +
+  const vecCfg = normalizeVectorSettings(s.vectorRecall);
+  const vecModelLabel = vecCfg.model || getVectorPreset(vecCfg.presetId).label;
+  const vecRow = `<div class="canon-frow canon-vec-row${vecCfg.enabled ? ' is-on' : ''}"><span class="canon-lbl">${vecCfg.enabled
+    ? `语义向量辅助召回：<b class="canon-vec-model">${esc(vecModelLabel)}</b>`
+    : '语义向量辅助召回（可选）：<b>已关闭</b>'}</span><button type="button" class="menu_button canon-btn canon-vec-btn" data-act="vector-recall">配置</button></div>`;
+  out.push(sectionCard('secModel', '', '<div class="canon-btns"><button class="menu_button canon-btn" type="button" data-act="prompts">提示词管理中心</button></div>' + vecRow + profileField(s.taskProfileId || '') +
     field(
       settingsEn ? 'Default narrative pacing (new chats)' : '新局默认叙事节奏',
       '',
@@ -1203,6 +1236,7 @@ async function onSettingsClick(ev: Event) {
     if (act === 'studio') { studio(); return; }
     if (act === 'guide') { guide?.open(); return; }
     if (act === 'bridge') { openCardBridge(H,E,getSettings,refreshUi); return; }
+    if (act === 'vector-recall') { openVectorPanel(); return; }
     if (act === 'copyValue') { if (await copyText(b.dataset.value || '')) b.textContent = t('copied'); return; }
     if (act === 'copilot-open') { showCopilot(); return; }
     if (act === 'enable' || act === 'import' || act === 'update') {

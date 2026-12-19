@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.101.0 — 2026-12-19
+
+- **硅基流动（付费优先）等 OpenAI 兼容向量异步混合召回（M20 · Async Semantic Vector Hybrid Recall · 全题材通用 · 100% 纯前端更新，`__CANON_ASSET_RULES__` 与 `__CANON_SERVER_RULES__` 均与 `1.96.0`–`1.100.0` 比特级一致，免重打 `--server`、免重启 Luker 容器、零 PG DDL，通吃原版 SillyTavern 与 Luker，默认关闭零打扰）**：
+  - **纯前端直连客户端、本机独立密钥与 `pk-` 全链路脱敏（新建 [vector-config.ts](src/hosts/sillytavern/vector-config.ts)、[vector-client.ts](src/hosts/sillytavern/vector-client.ts)，更新 [diagnostics.ts](src/core/runtime/diagnostics.ts)、[settings.ts](src/hosts/sillytavern/settings.ts)）**：
+    - 采用浏览器直连 `/v1/embeddings`（`mode: 'cors'`、`credentials: 'omit'`、`cache: 'no-store'`，空密钥不发 `Authorization`），内置 6 项付费稳态优先预设（硅基流动 `Qwen/Qwen3-Embedding-8B` 1024 维推荐、`Qwen/Qwen3-Embedding-4B` 1024 维、`Pro/BAAI/bge-m3` 省略 `dimensions`、`BAAI/bge-m3` 免费通道限速提示、本地 Ollama、OpenAI/自定义兼容接口；文案绝不宣称第三方“永久免费”）；
+    - 实现 `Qwen3-Embedding` 不对称 Query 规范（仅单次查询附加 `Instruct:` 前缀，历史文档入库与连通探测一律保持纯净文本）、分模型相似度阈值校准（`Qwen3`/`text-embedding-3` `0.39`、`bge-m3` `0.45`）与 `dimensions` 条件省略（不支持或未填时绝不传参防 HTTP 400）；
+    - API 密钥完全放行 `pk-`/`sk-`/任意非空令牌，**仅存于当前浏览器独立 `localStorage` 命名空间 `canon-embed-secret.v1.<owner>`**（物理脱离 `sync-store` 的 `canon-panel.v1.*`、`extensionSettings`、`CampaignData` 存档 JSONL、`.canon.json` 与 PostgreSQL）；在 [diagnostics.ts](src/core/runtime/diagnostics.ts) 补齐 `\bpk[-_][a-z0-9_-]{12,}\b` 脱敏（保留 `PK_A` 等短词），并附主动 HTTPS→HTTP 混合内容与 CORS/`OLLAMA_ORIGINS=*`/401/429 精准报错引导。
+  - **后置异步增量索引与独立 IndexedDB `Int8` 防 `NaN` 量化缓存（新建 [vector-store.ts](src/hosts/sillytavern/vector-store.ts)、[vector-recall.ts](src/hosts/sillytavern/vector-recall.ts)，更新 [host.ts](src/core/runtime/host.ts)、[engine.ts](src/core/runtime/engine.ts)、[index.ts](src/hosts/sillytavern/index.ts)）**：
+    - 独立 IndexedDB `canon-semantic-vectors-v1`（与 `canon-world-studio-v1` 完全隔离，不可用或满盘时优雅降级为有界内存 LRU），主键严格采用内容寻址 `sha256(normalizedText)|endpointKey|model|actualDim`（脱离易变楼层号，删楼/翻页/编辑/切分支 0 脏数据且跨分支复用）；
+    - 采用单位向量对称 `Int8Array` + 单 `float32 scale` 量化（1,028 B/条、4× 压缩、8,000 条惰性 LRU 上限、4× 展开内积扫描将得分钳位至 `[-1, 1]`），并在归一化前严检有限数与 `norm > 1e-12` 拒绝 `NaN`/零向量污染；
+    - 回合 `commit` 落盘后经 `HostPort.onTurnCommitted` 触发非阻塞异步微批（1–3 条/回合，绝不向 `runOperation` 抛错），与手动「补建本局语义索引」共用 `inflightHashes` 在途去重，支持小批量限速、进度条、断点保留与 `chatId` / `branchId` 变化立即 `AbortController` 中止；打开开关 0 自动冷启动补算。
+  - **严格「先防剧透过滤、再向量排序」与双模式 RRF 混合召回（新建 [vector-whitelist.ts](src/core/runtime/vector-whitelist.ts)，更新 [core/index.ts](src/core/index.ts)、[live-recall.ts](src/hosts/sillytavern/live-recall.ts)、[checkpoint.ts](src/hosts/sillytavern/checkpoint.ts)）**：
+    - 绝不全表扫描 IDB：每轮先按实时回放态 `WorldIndex` 与活世界状态执行 5 道防剧透闸门（排除全部 `secret` 含玩家知情项、双重检查父记录可见性、`restricted` 仅放行显式玩家 `knower_ids` 且禁匿名、匿名不拼 `o.actors`、双端 M15 `leaksSecretIdentity` 扫除；风闻仅放行 `publicOpen` 与非表身份穿帮的已解锁 `circleScoped`，严禁 `secretTruth` 与全部熟人 `PersonalAgenda`），再仅对合法集合算余弦相似度；
+    - **模式 1（独立轻量，无 PG 原版 ST 与未开协作均可用）**：2.5s 硬超时静默 fail-open，自动剔除 `excludeOccurrenceIds` 与 `excludePulseIds`（杜绝重复注入同条风闻），Top 2–4 条 `<= 1,100` 字安全注入；
+    - **模式 2（PG + DeepSeek 协作增强）**：与 PG `lookup()` 并行执行，打通 `live-recall.ts:planLanes` 4 处纯词法早筛门并以 RRF（`k = 60`）融合零重合词远古伏笔与风闻，同时保持 `perActor` 100% 物理隔离；保持 `occurrenceCatalogue` 同步不变。
+  - **极简零噪点配置弹窗、双通道监控遥测与全端暗/亮适配（新建 [vector-recall-ui.ts](src/hosts/sillytavern/vector-recall-ui.ts)，更新 [ui.ts](src/hosts/sillytavern/ui.ts)、[monitor-model.ts](src/hosts/sillytavern/monitor-model.ts)、[monitor-ui.ts](src/hosts/sillytavern/monitor-ui.ts)、[style.css](style.css)）**：
+    - 新增居中模态 `<dialog id="ce-vector-recall">`（总开关默认关闭折叠 0 请求、6 预设、密码显隐与清除、显式「测试连通」、手动「补建本局语义索引」进度条与取消、两步内联 `role="alertdialog"`「清空本地向量缓存」、最近遥测卡，0 原生弹窗）；
+    - 提供设置页 `.canon-vec-row`、Hub 偏好栏与 `#ce-recall` 跨链按钮（重构为显式 `data-rc` 且严格维持单复选框）3 处无 PG / 有 PG 全通入口；PG ON 遥测接入 `#ce-monitor`（Tab 0 & Tab 2）与 `#ce-recall`，PG OFF 接入 `.canon-timing` 非按钮 `<span>`（严守 `#canon-engine-status` 单按钮与 `.canon-time-row b` 契约），全视口覆盖暗/亮 `1440×900` / `390×844` / `320×568` 零溢出。
+
 ## 1.100.0 — 2026-12-19
 
 - **多世界观档案槽位（World Profile）+ 动态世界书基线差分热增量同步 + 防串台恢复 + EJS 静态引用与通用分组（M19 · 全题材通用 · 100% 纯前端更新，`__CANON_ASSET_RULES__` 与 `__CANON_SERVER_RULES__` 均与 `1.96.0`–`1.99.0` 比特级一致，免重打 `--server`、免重启 Luker 容器、零 PG DDL、普通单世界卡零打扰、旧缓存与旧 SQL 资料零迁移）**：

@@ -1,5 +1,5 @@
 /* Canon Engine • shared palette, scoped to the extension. */
-:where(.canon-status,#canon-engine-settings,.canon-graph-panel,.canon-inspector,.ci-big,.canon-report,.canon-modal-backdrop,.canon-tip,#ce-guide,#ce-bridge,#ce-workshop,#ce-monitor,#ce-recall,#ce-overview,#ce-prompts,#ce-lore-manager,#ce-checkup,:is(#ce-studio,#ce-atlas),#ce-atlas,#ce-world-profiles){
+:where(.canon-status,#canon-engine-settings,.canon-graph-panel,.canon-inspector,.ci-big,.canon-report,.canon-modal-backdrop,.canon-tip,#ce-guide,#ce-bridge,#ce-workshop,#ce-monitor,#ce-recall,#ce-overview,#ce-prompts,#ce-lore-manager,#ce-checkup,:is(#ce-studio,#ce-atlas),#ce-atlas,#ce-world-profiles,#ce-vector-recall){
   --ce-bg:#101116; --ce-panel:#181a22; --ce-card:#1d202b; --ce-raised:#282b39;
   --ce-line:#353947; --ce-border:#484c60; --ce-ink:#f4f5fa; --ce-muted:#b0b5c9;
   --ce-accent:#b8b5ff; --ce-on:#201b46; --ce-selected:#333251; --ce-control:#13151d;
@@ -7,10 +7,10 @@
   --ce-font:system-ui,"Segoe UI","Microsoft YaHei",sans-serif;
   font-family:var(--ce-font); color-scheme:dark; text-shadow:none; accent-color:var(--ce-accent);
 }
-:is(.canon-status,#canon-engine-settings,.canon-graph-panel,.canon-inspector,.canon-report,.canon-modal-backdrop,#ce-workshop,#ce-monitor,#ce-recall,#ce-overview,#ce-prompts,:is(#ce-studio,#ce-atlas),#ce-atlas,#ce-world-profiles) :is(button,summary,select,input,textarea,[tabindex]):focus-visible{
+:is(.canon-status,#canon-engine-settings,.canon-graph-panel,.canon-inspector,.canon-report,.canon-modal-backdrop,#ce-workshop,#ce-monitor,#ce-recall,#ce-overview,#ce-prompts,:is(#ce-studio,#ce-atlas),#ce-atlas,#ce-world-profiles,#ce-vector-recall) :is(button,summary,select,input,textarea,[tabindex]):focus-visible{
   outline:2px solid var(--ce-accent);outline-offset:-2px;
 }
-:is(.canon-status,#canon-engine-settings,.canon-inspector,.canon-report,.canon-modal-backdrop,#ce-workshop,#ce-monitor,#ce-recall,#ce-overview,#ce-prompts,:is(#ce-studio,#ce-atlas),#ce-atlas,#ce-world-profiles) :is(button,summary,select){
+:is(.canon-status,#canon-engine-settings,.canon-inspector,.canon-report,.canon-modal-backdrop,#ce-workshop,#ce-monitor,#ce-recall,#ce-overview,#ce-prompts,:is(#ce-studio,#ce-atlas),#ce-atlas,#ce-world-profiles,#ce-vector-recall) :is(button,summary,select){
   touch-action:manipulation;cursor:pointer;
 }
 .ce-symbol{display:block;flex:none;width:18px;height:18px;pointer-events:none}
@@ -2598,7 +2598,7 @@ button.ce-lm-primary,button.ce-ck-primary{background:var(--ce-accent)!important;
 #canon-report .canon-report-raw .canon-report-text{border-top:1px solid var(--ce-line);border-radius:0 0 10px 10px;flex:1;min-height:140px}
 
 /* Unified disabled primary-button contrast across all centers */
-:is(#ce-atlas button.ws-primary,#ce-studio button.ws-primary,#ce-original-order button.oo-primary,#ce-prompts button.cp-primary,#ce-lore-manager button.ce-lm-primary,#ce-checkup button.ce-ck-primary,#ce-bridge button.cb-primary,#ce-player-identity button.pi-primary,#ce-world-profiles button.wp-primary):disabled{
+:is(#ce-atlas button.ws-primary,#ce-studio button.ws-primary,#ce-original-order button.oo-primary,#ce-prompts button.cp-primary,#ce-lore-manager button.ce-lm-primary,#ce-checkup button.ce-ck-primary,#ce-bridge button.cb-primary,#ce-player-identity button.pi-primary,#ce-world-profiles button.wp-primary,#ce-vector-recall button.vr-primary):disabled{
   background:var(--ce-raised)!important;color:var(--ce-muted)!important;border-color:var(--ce-line)!important;opacity:.85;
 }
 
@@ -6161,5 +6161,715 @@ dialog#ce-world-profiles {
   }
   #ce-world-profiles footer {
     padding-block: 6px;
+  }
+}
+
+/* ============================================================================
+ * M20 Semantic Vector Recall (#ce-vector-recall, Settings Row, Timing Telemetry & #ce-recall)
+ * 100% --ce-* CSS tokens + color-mix(in srgb, ...) for Dark & Light themes
+ * ============================================================================ */
+
+dialog#ce-vector-recall {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(560px, calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+  max-width: none;
+  height: fit-content;
+  max-height: min(88dvh, 840px, calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--ce-border);
+  border-radius: 16px;
+  background: var(--ce-panel);
+  box-shadow: 0 24px 80px color-mix(in srgb, var(--ce-bg) 72%, transparent);
+  color: var(--ce-ink);
+  font: 14px/1.55 var(--ce-font);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+#ce-vector-recall::backdrop {
+  background: color-mix(in srgb, var(--ce-bg) 74%, transparent);
+  backdrop-filter: blur(4px);
+}
+#ce-vector-recall[open] {
+  display: flex;
+  flex-direction: column;
+}
+#ce-vector-recall,
+#ce-vector-recall * {
+  box-sizing: border-box;
+  min-width: 0;
+  text-shadow: none;
+}
+#ce-vector-recall [hidden] {
+  display: none !important;
+}
+#ce-vector-recall header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px 12px 18px;
+  border-bottom: 1px solid var(--ce-line);
+  background: var(--ce-panel);
+  flex: none;
+}
+#ce-vector-recall header :is(strong, b) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  line-height: 1.35;
+  font-weight: 700;
+  color: var(--ce-ink);
+  min-width: 0;
+}
+#ce-vector-recall header svg {
+  color: var(--ce-accent);
+  flex: none;
+}
+#ce-vector-recall header button[data-vr="close"] {
+  margin-left: auto;
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  margin-block: 0;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ce-ink);
+  flex: none;
+}
+#ce-vector-recall header button[data-vr="close"] svg {
+  color: inherit;
+}
+#ce-vector-recall header button[data-vr="close"]:hover:not(:disabled) {
+  border-color: var(--ce-accent);
+  background: var(--ce-raised);
+}
+#ce-vector-recall > :is(main, .vr-main, .vr-content, .vr-scroll) {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 14px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  scrollbar-width: thin;
+}
+dialog#ce-vector-recall:not(:has(> :is(main, .vr-main, .vr-content, .vr-scroll))) {
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}
+dialog#ce-vector-recall:not(:has(> :is(main, .vr-main, .vr-content, .vr-scroll))) > header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+dialog#ce-vector-recall:not(:has(> :is(main, .vr-main, .vr-content, .vr-scroll))) > :is(.vr-master, .vr-card) {
+  margin: 14px 18px 0;
+  flex: none;
+}
+dialog#ce-vector-recall:not(:has(> :is(main, .vr-main, .vr-content, .vr-scroll))) > .vr-body {
+  padding: 12px 18px 18px;
+}
+#ce-vector-recall footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 18px;
+  border-top: 1px solid var(--ce-line);
+  background: var(--ce-panel);
+  flex: none;
+}
+#ce-vector-recall .vr-master {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--ce-line);
+  background: var(--ce-card);
+  cursor: pointer;
+  user-select: none;
+  transition: border-color .15s ease, background-color .15s ease;
+}
+#ce-vector-recall .vr-master:has(input:checked) {
+  border-color: color-mix(in srgb, var(--ce-accent) 58%, var(--ce-line));
+  background: color-mix(in srgb, var(--ce-selected) 56%, var(--ce-card));
+}
+#ce-vector-recall .vr-master input[type="checkbox"] {
+  flex: none;
+  width: 19px;
+  height: 19px;
+  margin: 2px 0 0;
+  accent-color: var(--ce-accent);
+  cursor: pointer;
+}
+#ce-vector-recall .vr-master > span {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+#ce-vector-recall .vr-master b {
+  font-size: 14.5px;
+  line-height: 1.4;
+  color: var(--ce-ink);
+}
+#ce-vector-recall .vr-master small {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ce-muted);
+}
+#ce-vector-recall .vr-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+#ce-vector-recall .vr-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--ce-line);
+  background: var(--ce-card);
+}
+#ce-vector-recall .vr-card :is(h3, h4) {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 700;
+  color: var(--ce-ink);
+}
+#ce-vector-recall .vr-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+#ce-vector-recall .vr-grid > .vr-span-2,
+#ce-vector-recall .vr-grid > :is(.vr-note, .vr-secret-note, .vr-key-row) {
+  grid-column: 1 / -1;
+}
+#ce-vector-recall .vr-field,
+#ce-vector-recall .vr-card label:not(.vr-master) {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ce-muted);
+}
+#ce-vector-recall :is(input[type="text"], input[type="url"], input[type="password"], input[type="number"], select) {
+  width: 100%;
+  max-width: 100%;
+  min-height: 38px;
+  padding: 7px 10px;
+  margin: 0;
+  border-radius: 9px;
+  border: 1px solid var(--ce-border);
+  background: var(--ce-control);
+  color: var(--ce-ink);
+  font: 400 13.5px/1.4 var(--ce-font);
+}
+#ce-vector-recall :is(input[type="text"], input[type="url"], input[type="password"], input[type="number"], select):focus {
+  border-color: var(--ce-accent);
+}
+#ce-vector-recall :is(input, select):disabled {
+  opacity: .62;
+  cursor: not-allowed;
+  background: color-mix(in srgb, var(--ce-raised) 70%, var(--ce-control));
+}
+#ce-vector-recall select option {
+  background: var(--ce-panel);
+  color: var(--ce-ink);
+}
+#ce-vector-recall small {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ce-muted);
+}
+#ce-vector-recall .vr-key-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
+}
+#ce-vector-recall .vr-key-row input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+#ce-vector-recall .vr-key-row button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+#ce-vector-recall .vr-note {
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--ce-accent) 36%, var(--ce-line));
+  border-left: 3px solid var(--ce-accent);
+  background: color-mix(in srgb, var(--ce-selected) 42%, var(--ce-panel));
+  color: var(--ce-ink);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+#ce-vector-recall .vr-secret-note {
+  display: block;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--ce-good) 32%, var(--ce-line));
+  background: color-mix(in srgb, var(--ce-ok) 48%, var(--ce-panel));
+  color: var(--ce-good);
+  font-size: 12px;
+  line-height: 1.5;
+}
+#ce-vector-recall button:not([data-vr="close"]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--ce-border);
+  background: var(--ce-raised);
+  color: var(--ce-ink);
+  font: 600 13px/1.35 var(--ce-font);
+  white-space: normal;
+  max-width: 100%;
+  transition: border-color .14s ease, background-color .14s ease, color .14s ease;
+}
+#ce-vector-recall button:not([data-vr="close"]):hover:not(:disabled) {
+  border-color: var(--ce-accent);
+  background: var(--ce-selected);
+}
+#ce-vector-recall button:disabled {
+  opacity: .55;
+  cursor: default;
+}
+#ce-vector-recall button.vr-primary {
+  background: var(--ce-accent);
+  border-color: var(--ce-accent);
+  color: var(--ce-on);
+  font-weight: 700;
+}
+#ce-vector-recall button.vr-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ce-accent) 88%, var(--ce-ink));
+  border-color: var(--ce-accent);
+  color: var(--ce-on);
+}
+#ce-vector-recall button.vr-danger {
+  color: var(--ce-bad);
+  background: color-mix(in srgb, var(--ce-error) 76%, var(--ce-raised));
+  border-color: color-mix(in srgb, var(--ce-bad) 46%, var(--ce-border));
+}
+#ce-vector-recall button.vr-danger:hover:not(:disabled) {
+  border-color: var(--ce-bad);
+  background: var(--ce-error);
+}
+#ce-vector-recall .vr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+#ce-vector-recall .vr-ok-box {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--ce-good) 48%, var(--ce-line));
+  border-left: 3.5px solid var(--ce-good);
+  background: color-mix(in srgb, var(--ce-ok) 72%, var(--ce-panel));
+  color: var(--ce-good);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+#ce-vector-recall .vr-err-card {
+  display: grid;
+  gap: 6px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--ce-bad) 48%, var(--ce-line));
+  border-left: 3.5px solid var(--ce-bad);
+  background: color-mix(in srgb, var(--ce-error) 76%, var(--ce-panel));
+  color: var(--ce-ink);
+  font-size: 13px;
+  line-height: 1.55;
+}
+#ce-vector-recall .vr-err-card :is(strong, b, .vr-err-title) {
+  color: var(--ce-bad);
+  font-weight: 700;
+}
+#ce-vector-recall .vr-err-card p {
+  margin: 0;
+  color: var(--ce-ink);
+}
+#ce-vector-recall .vr-err-card :is(small, .vr-err-hint) {
+  color: var(--ce-muted);
+}
+#ce-vector-recall .vr-err-card details {
+  margin-top: 2px;
+  border: 1px solid var(--ce-line);
+  border-radius: 8px;
+  background: var(--ce-control);
+  overflow: hidden;
+}
+#ce-vector-recall .vr-err-card details > summary {
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ce-muted);
+  cursor: pointer;
+}
+#ce-vector-recall .vr-err-card details[open] > summary {
+  border-bottom: 1px solid var(--ce-line);
+  color: var(--ce-ink);
+}
+#ce-vector-recall .vr-err-card pre {
+  margin: 0;
+  padding: 8px 10px;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--ce-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 180px;
+  overflow: auto;
+  user-select: text;
+}
+#ce-vector-recall .ce-field-invalid {
+  border-color: var(--ce-bad) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ce-bad) 24%, transparent) !important;
+  background-color: color-mix(in srgb, var(--ce-error) 44%, var(--ce-control)) !important;
+}
+#ce-vector-recall .ce-field-err {
+  border-left-color: var(--ce-bad);
+  background: color-mix(in srgb, var(--ce-error) 76%, var(--ce-panel));
+  color: var(--ce-bad);
+}
+#ce-vector-recall .vr-stats {
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--ce-line);
+  background: var(--ce-control);
+  color: var(--ce-ink);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+#ce-vector-recall .vr-progress {
+  display: grid;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--ce-accent) 44%, var(--ce-line));
+  background: color-mix(in srgb, var(--ce-selected) 40%, var(--ce-panel));
+}
+#ce-vector-recall #vr-progress-bar {
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--ce-line);
+  accent-color: var(--ce-accent);
+}
+#ce-vector-recall #vr-progress-bar::-webkit-progress-bar {
+  background: var(--ce-line);
+  border-radius: 999px;
+}
+#ce-vector-recall #vr-progress-bar::-webkit-progress-value {
+  background: var(--ce-accent);
+  border-radius: 999px;
+}
+#ce-vector-recall #vr-progress-bar::-moz-progress-bar {
+  background: var(--ce-accent);
+  border-radius: 999px;
+}
+#ce-vector-recall #vr-progress-text {
+  font-size: 12.5px;
+  color: var(--ce-ink);
+  font-variant-numeric: tabular-nums;
+}
+#ce-vector-recall .vr-progress button {
+  justify-self: start;
+}
+#ce-vector-recall .vr-confirm {
+  display: grid;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--ce-bad) 52%, var(--ce-line));
+  border-left: 3.5px solid var(--ce-bad);
+  background: color-mix(in srgb, var(--ce-error) 64%, var(--ce-panel));
+  color: var(--ce-ink);
+  font-size: 13px;
+  line-height: 1.5;
+}
+#ce-vector-recall .vr-confirm p {
+  margin: 0;
+  color: var(--ce-ink);
+}
+#ce-vector-recall .vr-confirm > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+#ce-vector-recall .vr-telemetry {
+  display: grid;
+  gap: 4px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--ce-line);
+  background: var(--ce-control);
+  color: var(--ce-muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+#ce-vector-recall .vr-telemetry.is-ok {
+  border-color: color-mix(in srgb, var(--ce-good) 40%, var(--ce-line));
+  color: var(--ce-good);
+}
+#ce-vector-recall .vr-telemetry.is-warn,
+#ce-vector-recall .vr-telemetry.is-fallback {
+  border-color: color-mix(in srgb, var(--ce-caution) 48%, var(--ce-line));
+  color: var(--ce-caution);
+}
+#ce-vector-recall .vr-telemetry-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+#ce-vector-recall .vr-telemetry-head strong {
+  color: var(--ce-ink);
+  font-weight: 700;
+}
+#ce-vector-recall .vr-telemetry-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.45;
+  border: 1px solid var(--ce-line);
+  background: var(--ce-raised);
+  color: var(--ce-muted);
+}
+#ce-vector-recall .vr-telemetry-badge.is-ok {
+  border-color: color-mix(in srgb, var(--ce-good) 45%, var(--ce-line));
+  background: color-mix(in srgb, var(--ce-ok) 72%, var(--ce-panel));
+  color: var(--ce-good);
+}
+#ce-vector-recall .vr-telemetry-badge.is-warn {
+  border-color: color-mix(in srgb, var(--ce-caution) 50%, var(--ce-line));
+  background: color-mix(in srgb, var(--ce-caution) 16%, var(--ce-panel));
+  color: var(--ce-caution);
+}
+#ce-vector-recall .vr-telemetry-meta {
+  font-size: 12px;
+  color: var(--ce-muted);
+}
+#ce-vector-recall .vr-telemetry-detail {
+  display: block;
+  font-size: 11.5px;
+  color: var(--ce-muted);
+  overflow-wrap: anywhere;
+}
+
+/* Host surface entries: Settings compact row, .canon-timing telemetry, and #ce-recall cross-link */
+#canon-engine-settings .canon-vec-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 6px 9px;
+  margin: 6px 0;
+  border-radius: 9px;
+  border: 1px solid var(--ce-line);
+  background: var(--ce-card);
+}
+#canon-engine-settings .canon-vec-row .canon-lbl {
+  display: block;
+  flex: 1 1 160px;
+  color: var(--ce-muted);
+  font-size: 13px;
+  line-height: 1.45;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#canon-engine-settings .canon-vec-row .canon-lbl b {
+  color: var(--ce-ink);
+}
+#canon-engine-settings .canon-vec-row.is-on {
+  border-color: color-mix(in srgb, var(--ce-accent) 52%, var(--ce-line));
+  background: color-mix(in srgb, var(--ce-selected) 52%, var(--ce-card));
+}
+#canon-engine-settings .canon-vec-row.is-on .canon-lbl {
+  color: var(--ce-ink);
+}
+#canon-engine-settings .canon-vec-row.is-on .canon-vec-model {
+  color: var(--ce-accent);
+}
+#canon-engine-settings .canon-vec-row .canon-vec-btn {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 12.5px;
+  flex: none;
+}
+
+#canon-engine-status .canon-timing .canon-vector {
+  color: var(--ce-accent);
+  font-weight: 500;
+}
+#canon-engine-status .canon-timing .canon-vector.is-warn {
+  color: var(--ce-caution);
+  font-weight: 600;
+}
+
+#ce-recall .ce-recall-vector-card {
+  border-color: color-mix(in srgb, var(--ce-accent) 34%, var(--ce-line));
+  background: color-mix(in srgb, var(--ce-selected) 24%, var(--ce-panel));
+}
+#ce-recall .ce-recall-vector-card [data-rc-vector-status] {
+  margin-top: 2px;
+  color: var(--ce-ink);
+  font-size: 13px;
+  line-height: 1.5;
+}
+#ce-recall .ce-recall-vector-card .ce-recall-actions {
+  grid-template-columns: minmax(0, 1fr);
+}
+#ce-recall .ce-recall-vector-card [data-rc="vector-config"],
+#ce-recall .ce-recall-vector-row [data-rc="vector-config"] {
+  width: 100%;
+  background: color-mix(in srgb, var(--ce-selected) 68%, var(--ce-raised));
+  border-color: color-mix(in srgb, var(--ce-accent) 50%, var(--ce-border));
+  color: var(--ce-ink);
+  font-weight: 600;
+  white-space: normal;
+}
+#ce-recall .ce-recall-vector-card [data-rc="vector-config"]:hover:not(:disabled),
+#ce-recall .ce-recall-vector-row [data-rc="vector-config"]:hover:not(:disabled) {
+  background: var(--ce-selected);
+  border-color: var(--ce-accent);
+  color: var(--ce-accent);
+}
+#ce-recall .ce-recall-vector-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 10px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--ce-accent) 34%, var(--ce-line));
+  background: color-mix(in srgb, var(--ce-selected) 24%, var(--ce-card));
+  color: var(--ce-ink);
+  font-size: 13px;
+}
+
+/* M20 Responsive Breakpoints (600px, 450px, 320x568 & short landscape 844x390) */
+@media (max-width: 600px) {
+  dialog#ce-vector-recall {
+    width: calc(100vw - 12px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+    max-height: calc(100dvh - 12px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    border-radius: 14px;
+  }
+  #ce-vector-recall header {
+    padding: 9px 10px 9px 12px;
+    gap: 8px;
+  }
+  #ce-vector-recall > :is(main, .vr-main, .vr-content, .vr-scroll) {
+    padding: 10px 12px 14px;
+    gap: 10px;
+  }
+  dialog#ce-vector-recall:not(:has(> :is(main, .vr-main, .vr-content, .vr-scroll))) > :is(.vr-master, .vr-card) {
+    margin: 10px 12px 0;
+  }
+  dialog#ce-vector-recall:not(:has(> :is(main, .vr-main, .vr-content, .vr-scroll))) > .vr-body {
+    padding: 10px 12px 14px;
+  }
+  #ce-vector-recall .vr-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #ce-vector-recall :is(input[type="text"], input[type="url"], input[type="password"], input[type="number"], select) {
+    font-size: 16px;
+    min-height: 44px;
+  }
+  #ce-vector-recall button:not([data-vr="close"]) {
+    min-height: 44px;
+  }
+  #ce-vector-recall footer {
+    padding: 8px 12px;
+  }
+}
+@media (max-width: 450px) {
+  #ce-vector-recall .vr-card {
+    padding: 11px;
+  }
+  #ce-vector-recall .vr-master {
+    padding: 10px 11px;
+  }
+  #ce-vector-recall .vr-key-row input {
+    flex: 1 1 100%;
+  }
+  #ce-vector-recall .vr-key-row button {
+    flex: 1 1 calc(50% - 4px);
+  }
+  #ce-vector-recall .vr-actions {
+    width: 100%;
+  }
+  #ce-vector-recall .vr-actions > button,
+  #ce-vector-recall .vr-progress button {
+    flex: 1 1 100%;
+    width: 100%;
+    justify-self: stretch;
+  }
+  #ce-vector-recall .vr-confirm .vr-actions > button,
+  #ce-vector-recall .vr-confirm > div > button {
+    flex: 1 1 calc(50% - 4px);
+    width: auto;
+  }
+  #ce-recall .ce-recall-vector-row [data-rc="vector-config"] {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+}
+@media (max-height: 450px) {
+  dialog#ce-vector-recall {
+    max-height: calc(100dvh - 10px);
+    border-radius: 12px;
+  }
+  #ce-vector-recall header {
+    padding: 7px 12px;
+  }
+  #ce-vector-recall > :is(main, .vr-main, .vr-content, .vr-scroll) {
+    padding: 10px 14px;
+    gap: 8px;
+  }
+  #ce-vector-recall .vr-card {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  #ce-vector-recall .vr-master {
+    padding: 9px 12px;
+  }
+  #ce-vector-recall footer {
+    padding: 7px 14px;
   }
 }

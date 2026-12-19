@@ -2,7 +2,7 @@ import {bootSync} from './atlas-sync';
 import { forgetPrompts } from './prompt-samples';
 import { inheritCopy, rememberCopy, type NativeCopy, type PromptBook } from './prompt-book';
 // Canon Engine — SillyTavern extension entry point.
-import { CanonEngine, ENGINE_RELEASE, deepClone, storyOnly, type OpType } from '../../core';
+import { CanonEngine, ENGINE_RELEASE, deepClone, storyOnly, type HostPort, type OpType } from '../../core';
 import { accountSettings, type StSettings } from './settings';
 import { StHost, StModel, ctx, gen, promptReadyFirst, promptReadyLast, loadStModule, NS } from './st';
 import { publicClock, installClockEvents } from './api';
@@ -13,7 +13,9 @@ import { notifyDone, primeNotifications } from './notify';
 import { listLibrary, loadFromLibrary, libraryMemoStore, libraryPackStore } from './library';
 import { applyLoreScan } from './lorescan';
 import { warnIfMain } from './channel';
-import { installCheckpoint, leaveCheckpoint, matches, prepareCheckpoint, sourceMoved, discoverMemory, memoryBinding, liveBuild, checkpointScope, loadLocalBinding } from './checkpoint';
+import { installCheckpoint, isCollabRecallActive, leaveCheckpoint, matches, monitorCenter, prepareCheckpoint, runCollabRecall, sourceMoved, discoverMemory, memoryBinding, liveBuild, checkpointScope, loadLocalBinding } from './checkpoint';
+import { normalizeVectorSettings, readEmbedApiKey } from './vector-config';
+import { abortBackfillIfFenceChanged, cancelVectorRecallActivity, getLastVectorTelemetry, runStandaloneSemanticRecall, schedulePostCommitVectorIndex } from './vector-recall';
 import { leaveWorkshop } from './workshop';
 import { applyLocal } from './workshop-session';
 import { leaveCheckup } from './checkup-ui';
@@ -64,19 +66,28 @@ export function closeChatDialogs() {
   const playerIdentity = document.querySelector<HTMLDialogElement>('#ce-player-identity');
   playerIdentity?.close?.();
   playerIdentity?.remove();
+  cancelVectorRecallActivity();
+  const vectorRecall = document.querySelector<HTMLDialogElement>('#ce-vector-recall');
+  vectorRecall?.dispatchEvent(new Event('ce-leave'));
+  vectorRecall?.close?.();
+  vectorRecall?.remove();
   leaveWorkshop();
   leaveCheckpoint();
 }
 
 function scheduleReconcile(reason: string) {
   if (!engine) return;
+  abortBackfillIfFenceChanged(host?.chatId() ?? null, engine.campaign()?.branchId ?? null);
   if(host&&matches(host)&&!engine.isBusy())sourceMoved();
   engine.sourceChanged(reason);
   if (reconcileTimer) clearTimeout(reconcileTimer);
   reconcileTimer = setTimeout(() => {
     reconcileTimer = null;
     if (!engine?.isActive()) { refreshUi(); return; }
-    engine.reconcile(reason).catch((e) => console.warn('[CanonEngine] reconcile failed', e)).finally(() => refreshUi());
+    engine.reconcile(reason).catch((e) => console.warn('[CanonEngine] reconcile failed', e)).finally(() => {
+      abortBackfillIfFenceChanged(host?.chatId() ?? null, engine?.campaign()?.branchId ?? null);
+      refreshUi();
+    });
   }, 400);
 }
 
@@ -231,6 +242,55 @@ async function init() {
   model.taskTemperature = () => { const t = Number(globalSettings().taskTemperature); return Number.isFinite(t) ? t : 0.2; };
   engine = new CanonEngine(host, globalSettings());
   installCheckpoint(host, engine);
+  host.recallForTurn = async (input) => {
+    if (isCollabRecallActive(host!)) {
+      return runCollabRecall(host!, engine!, input);
+    }
+    const vecCfg = normalizeVectorSettings(globalSettings().vectorRecall);
+    if (!vecCfg.enabled) {
+      return matches(host!) ? runCollabRecall(host!, engine!, input) : '';
+    }
+    const rec = matches(host!) ? monitorCenter(host!)?.current : undefined;
+    const vecDone = rec?.entry.id === input.operationId ? rec.begin('vector_recall') : undefined;
+    try {
+      const note = await runStandaloneSemanticRecall({
+        engine: engine!,
+        host: host!,
+        input,
+        settings: vecCfg,
+        apiKey: readEmbedApiKey(),
+      });
+      if (vecDone) {
+        const vt = getLastVectorTelemetry();
+        if (vt) vecDone(vt.state, vt.detail ? `${vt.summary} · ${vt.detail}` : vt.summary);
+        else vecDone('skipped', '向量召回未命中');
+      }
+      return note;
+    } catch {
+      vecDone?.('fallback', '向量降级：内部异常（已自动退回常规召回）');
+      return '';
+    }
+  };
+  (host as HostPort).onTurnCommitted = (ev) => {
+    try {
+      const vecCfg = normalizeVectorSettings(globalSettings().vectorRecall);
+      if (!vecCfg.enabled) return;
+      void schedulePostCommitVectorIndex({
+        engine: engine!,
+        host: host!,
+        chatId: ev.chatId,
+        branchId: ev.branchId,
+        index: ev.index,
+        newOccurrenceIds: ev.newOccurrenceIds,
+        newPulseIds: ev.newPulseIds,
+        player: ev.player,
+        settings: vecCfg,
+        apiKey: readEmbedApiKey(),
+      });
+    } catch {
+      /* post-commit vector indexing must never throw */
+    }
+  };
   lock = new WriterLock(engine.instanceId);
   host.writerCheck = () => lock!.isOwner();
   (globalThis as any).canonEngineGenerateInterceptor = interceptor;
@@ -306,6 +366,7 @@ async function init() {
     if(ticket!==loading)return;
     try { await engine.onChatLoaded(); } catch (e) { console.warn('[CanonEngine] chat load reconcile failed', e); }
     if(ticket!==loading)return;
+    abortBackfillIfFenceChanged(host?.chatId() ?? null, engine.campaign()?.branchId ?? null);
     refreshUi();
     suggestGuide();
   };
@@ -325,7 +386,10 @@ async function init() {
   for (const ev of [et.CHARACTER_MESSAGE_RENDERED, et.USER_MESSAGE_RENDERED, et.MORE_MESSAGES_LOADED, et.MESSAGE_SWIPED]) {
     if (ev) es.on(ev, () => setTimeout(renderMessageDecorations, 50));
   }
-  engine.onChange(() => refreshUi());
+  engine.onChange(() => {
+    abortBackfillIfFenceChanged(host?.chatId() ?? null, engine?.campaign()?.branchId ?? null);
+    refreshUi();
+  });
   installUiGuards();
   mountUi(engine, host, () => globalSettings(), () => lock);
   if (c.getCurrentChatId?.()) void loadChat();

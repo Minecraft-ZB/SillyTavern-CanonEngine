@@ -6,7 +6,8 @@ import { style } from './monitor-style';
 
 const esc=(s:unknown)=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 const stamp=(ms:number)=>new Date(ms).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
-const memory=/^(db_|lane_|assets|reduce|review_reduce|delivery|protect|select|terms|retrieve|review_lookup|assemble|recall|skip)/;
+const memory=/^(db_|lane_|vector_|assets|reduce|review_reduce|delivery|protect|select|terms|retrieve|review_lookup|assemble|recall|skip)/;
+export const isMemoryStep=(key:string)=>memory.test(key);
 const pending=(e:Entry)=>e.steps.filter(s=>s.state==='pending');
 const headings=['执行进度','模型调用','记忆检索','历史记录'];
 function stepRow(s:Step,i:number,e:Entry,opened:boolean){

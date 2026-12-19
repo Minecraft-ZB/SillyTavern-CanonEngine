@@ -35,6 +35,8 @@ export interface StSettings extends EngineSettings {
   mindProfileId: string;
   /** Connection profile for the copilot ('' = the analysis connection). */
   copilotProfileId: string;
+  /** Optional semantic vector recall settings (non-secret; API keys stay local-only). */
+  vectorRecall?: import('./vector-config').VectorRecallSettings;
 }
 
 export const ST_DEFAULTS: StSettings = {

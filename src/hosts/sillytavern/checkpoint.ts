@@ -4,6 +4,9 @@ import { observePrompt } from './prompt-samples';
 import { hasPromptEvidence } from './prompt-evidence';
 import { assetRows, sha256, type CanonEngine, type CampaignData } from '../../core';
 import { ctx, gen, costOf, deepseekCost, type StHost } from './st';
+import { accountSettings } from './settings';
+import { normalizeVectorSettings, readEmbedApiKey } from './vector-config';
+import { getLastVectorTelemetry, runCollabSemanticLookup, subscribeVectorTelemetry } from './vector-recall';
 import { abortable, binding, flashCredentialLabel, parallel, planLanes, termsFor, verifyIndex, laneKey, laneName, shortlist, QUESTION_MS, type LiveInput, type Run, type Lane, type Row } from './live-recall';
 import {symbol} from './symbol';
 import { MonitorCenter } from './monitor-ui';
@@ -130,10 +133,20 @@ function restoreRecall(scope:string,host:StHost){
   connection=typeof p?.connection==='string'?p.connection:'';
   maxCalls=p?.maxCalls===4?4:2;
 }
-let latest: Run | undefined;
+type CheckpointRun = Run & { vectorNote?: string; operationId?: string };
+let latest: CheckpointRun | undefined;
 let inflight: AbortController | undefined;
 let popup: HTMLDialogElement | undefined;
 let paint: (() => void) | undefined;
+let unsubVectorTelemetry: (() => void) | undefined;
+let openVectorRecallCallback: (() => void) | undefined;
+export function setVectorRecallOpener(fn: (() => void) | undefined) {
+  openVectorRecallCallback = fn;
+}
+function readVectorSettings() {
+  const es = ctx()?.extensionSettings;
+  return normalizeVectorSettings(es ? accountSettings(es).vectorRecall : undefined);
+}
 let activePlan: {operation:string; plan:NonNullable<ReturnType<NonNullable<StHost['historyPlan']>>>}|undefined;
 let dbStatus='等待核对本局索引';
 let syncTimer:ReturnType<typeof setTimeout>|undefined;
@@ -224,6 +237,8 @@ export function leaveCheckpoint() {
   inflight?.abort();
   inflight = undefined;
   latest = undefined;
+  unsubVectorTelemetry?.();
+  unsubVectorTelemetry = undefined;
   popup?.close();
   popup?.remove();
   popup = undefined;
@@ -362,7 +377,7 @@ async function recall(host:StHost, engine:CanonEngine, input:LiveInput, mode:Run
   const c = host.getCampaign()!;
   const record=mode==='probe'?manual(host,'probe'):center?.current?.entry.id===input.operationId?center.current:undefined;
   let pending:ReturnType<Recording['begin']>|undefined;
-  const run:Run = latest = {mode, phase:'筛选本局记忆', lanes:[], elapsed:0, overlap:0, note:'', revision:c.revision};
+  const run:CheckpointRun = latest = {mode, phase:'筛选本局记忆', lanes:[], elapsed:0, overlap:0, note:'', revision:c.revision, operationId:input.operationId};
   try {
     paint?.();
     const snapshot = fingerprint();
@@ -372,17 +387,48 @@ async function recall(host:StHost, engine:CanonEngine, input:LiveInput, mode:Run
     pending=record?.begin('terms');
     const terms=termsFor(input.index,input.query);
     pending?.('ok',terms.length+' 个检索词 · 已排除单独的人名和常见虚词');
-    pending=record?.begin('db_read');
+    const vecSettings = readVectorSettings();
+    const dbDone = record?.begin('db_read');
+    const vecDone = vecSettings.enabled ? record?.begin('vector_recall') : undefined;
+    pending = dbDone;
     let problem='';
-    const db=await lookup(host,terms,ac.signal).catch(e=>{problem=dbError(e);return undefined;});
-    pending?.(db?'ok':'fallback',db?dbStatus+' · 命中 '+db.hits.size+' 条':problem+'，已切换到本地检索，本轮不精简');
+    const dbTask = lookup(host,terms,ac.signal)
+      .then(res=>{
+        dbDone?.('ok',dbStatus+' · 命中 '+res.hits.size+' 条');
+        return res;
+      })
+      .catch(e=>{
+        problem=dbError(e);
+        dbDone?.('fallback',problem+'，已切换到本地检索，本轮不精简');
+        return undefined;
+      });
+    const vecTask = vecSettings.enabled
+      ? runCollabSemanticLookup({
+          engine,
+          index: input.index,
+          query: input.query,
+          player: input.player,
+          excludeOccurrenceIds: input.excludeOccurrenceIds,
+          excludePulseIds: input.excludePulseIds,
+          settings: vecSettings,
+          apiKey: readEmbedApiKey(),
+          signal: ac.signal,
+        }).then(res=>{
+          const vt = res.telemetry;
+          const detail = vt.detail ? `${vt.summary} · ${vt.detail}` : vt.summary;
+          vecDone?.(vt.state, detail);
+          return res;
+        })
+      : Promise.resolve(undefined);
+    const [db, semanticResult] = await Promise.all([dbTask, vecTask]);
     pending=undefined;
     if(!valid())throw Error('stale');
     run.database=db?'本轮数据库命中 '+db.hits.size+' 条候选记录':'本轮索引未对齐 · 本地检索，保留原上下文';
+    if(semanticResult) run.vectorNote = semanticResult.telemetry.summary;
     if(!db)dbStatus='数据库暂未对齐 · 自动保留原上下文';
     pending=record?.begin('select');
     const spoilers=host.getCampaign()?.uiPreferences?.spoilers===true;
-    const lanes = planLanes(input.index,input.query,input.scene,input.player,db,engine.livingWorldRecallInput?.());
+    const lanes = planLanes(input.index,input.query,input.scene,input.player,db,engine.livingWorldRecallInput?.(),semanticResult?.hints);
     record?.showLocally('select',titles(lanes,spoilers));
     pending?.('ok',candidates(lanes));
     run.phase = '查找协作专用密钥';
@@ -461,6 +507,16 @@ async function recall(host:StHost, engine:CanonEngine, input:LiveInput, mode:Run
   }
 }
 
+export function isCollabRecallActive(host:StHost):boolean {
+  const scope=checkpointScope(host);
+  if(!scope)return false;
+  restoreRecall(scope,host);
+  return enabled&&host.getCampaign()?.workshopPanel?.autoRecall!==false;
+}
+export function runCollabRecall(host:StHost,engine:CanonEngine,input:LiveInput):Promise<string> {
+  return recall(host,engine,input,'live');
+}
+
 export function installCheckpoint(host:StHost,engine:CanonEngine) {
   if (!memoryBinding()) return;
   boundHost=host;
@@ -498,13 +554,14 @@ export function installCheckpoint(host:StHost,engine:CanonEngine) {
     if(center?.current&&!center.current.entry.ended&&matches(host))
       center.current.add(backup?'backup':'empty_retry',backup?'fallback':'retry',task+' · '+detail);
   };
-  host.recallForTurn = input => recall(host,engine,input,'live');
+  host.recallForTurn = input => runCollabRecall(host,engine,input);
   host.historyPlan=op=>enabled && matches(host) && activePlan?.operation===op?activePlan.plan:undefined;
   engine.onChange(()=>scheduleSync(host,engine));
   gen.checkRecall = messages => {
     if(!matches(host))return;
     const rec=center?.current;
-    if (latest?.mode==='live' && latest.note && rec?.entry.steps.some(s=>s.key==='recall')) {
+    const sameOp=!latest?.operationId||!rec?.entry.id||latest.operationId===rec.entry.id;
+    if (latest?.mode==='live' && latest.note && sameOp && rec?.entry.steps.some(s=>s.key==='recall')) {
       const found=hasPromptEvidence(messages,latest.note);
       latest.delivered=found;
       rec.add('delivery',found?'ok':'fallback',found?'已核对正文请求中的完整补充记忆':'正文请求中的补充记忆缺失或发生改动，请检查上下文长度及预设。');
@@ -528,7 +585,7 @@ export function showRecall(host:StHost,engine:CanonEngine) {
   const box=popup=document.createElement('dialog');
   box.id='ce-recall';
   box.setAttribute('aria-label','2.0 记忆协作');
-  box.innerHTML=`<header><strong>${symbol('recall')}记忆协作</strong><button aria-label="关闭" title="关闭">${symbol('close')}</button></header>
+  box.innerHTML=`<header><strong>${symbol('recall')}记忆协作</strong><button type="button" data-rc="close" aria-label="关闭" title="关闭">${symbol('close')}</button></header>
     <div class="ce-recall-content">
       <div class="ce-recall-state" role="status"></div>
       <div class="ce-recall-card">
@@ -547,21 +604,32 @@ export function showRecall(host:StHost,engine:CanonEngine) {
           按用量计费，正文与审核另计。自动检索开关和调用上限按当前账户、当前聊天保存，已接通同步的设备可以沿用。
         </details>
       </div>
+      <div class="ce-recall-card ce-recall-vector-card">
+        <h3>语义向量召回</h3>
+        <small data-rc-vector-status role="status"></small>
+        <div class="ce-recall-actions">
+          <button type="button" data-rc="vector-config">配置语义向量召回 ›</button>
+        </div>
+      </div>
       <div class="ce-recall-card">
         <h3>试查本局记忆</h3>
         <input type="text" aria-label="试跑问题" maxlength="480" placeholder="输入人物和想查的往事">
         <div class="ce-recall-actions">
-          <button class="ce-lookup">仅查数据库</button>
-          <button>试跑专项召回</button>
-          <button class="ce-stop" hidden>停止试跑</button>
+          <button type="button" class="ce-lookup" data-rc="local">仅查数据库</button>
+          <button type="button" data-rc="probe">试跑专项召回</button>
+          <button type="button" class="ce-stop" data-rc="stop" hidden>停止试跑</button>
         </div>
         <small>查库只检索已绑定到当前聊天的事件与历史包（不含世界解析中心里尚未同步的草稿），不调用模型。专项召回会按量计费，两者都不会发送剧情。</small>
         <div data-preview aria-live="polite"></div>
       </div>
       <h3>最近一次检索</h3><section aria-live="polite"></section>
     </div>`;
-  const [close,local,probe,stopProbe]=box.querySelectorAll('button');
-  const limit=box.querySelector('select')!;
+  const close=box.querySelector<HTMLButtonElement>('[data-rc="close"]')!;
+  const local=box.querySelector<HTMLButtonElement>('[data-rc="local"]')!;
+  const probe=box.querySelector<HTMLButtonElement>('[data-rc="probe"]')!;
+  const stopProbe=box.querySelector<HTMLButtonElement>('[data-rc="stop"]')!;
+  const vecConfig=box.querySelector<HTMLButtonElement>('[data-rc="vector-config"]')!;
+  const limit=box.querySelector<HTMLSelectElement>('select[aria-label="每轮专项调用上限"]')!;
   function persist(){
     if(scope!==checkpointScope(host)||recallScope!==scope)return;
     const warning=box.querySelector<HTMLElement>('[data-prefs]')!;
@@ -583,7 +651,9 @@ export function showRecall(host:StHost,engine:CanonEngine) {
   limit.value=String(maxCalls);
   limit.onchange=()=>{if(!inflight){maxCalls=limit.value==='4'?4:2;persist();preview.textContent='';paint?.();}};
   stopProbe.onclick=()=>{if(latest?.mode==='probe')inflight?.abort();};
-  const [toggle,query]=box.querySelectorAll('input');
+  vecConfig.onclick=()=>{box.close();openVectorRecallCallback?.();};
+  const toggle=box.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  const query=box.querySelector<HTMLInputElement>('input[type="text"]')!;
   const results=box.querySelector('section')!;
   toggle.checked=enabled;
   close.onclick=()=>box.close();
@@ -658,10 +728,21 @@ export function showRecall(host:StHost,engine:CanonEngine) {
     const status=box.querySelector<HTMLElement>('.ce-recall-state')!;
     status.textContent=dbStatus;
     status.dataset.aligned=syncedRevision===host.getCampaign()?.revision?'yes':'no';
+    const vecStatus=box.querySelector<HTMLElement>('[data-rc-vector-status]');
+    if(vecStatus){
+      const vs=readVectorSettings();
+      const lastVec=getLastVectorTelemetry();
+      vecStatus.textContent=!vs.enabled
+        ?'未开启（默认关闭 · 可与记忆协作并行 RRF 融合）'
+        :lastVec
+          ?`已开启 · ${vs.model||'未选模型'} · ${lastVec.summary}`
+          :`已开启 · ${vs.model||'未选模型'} · 并行 RRF 融合就绪`;
+    }
     if(blocked)line('本局已在 AI 工作台关闭自动检索。可在工作台的「设置」中重新允许。');
     if (!run) {line(!engine.current?'等待本局记忆加载':engine.isBusy()?'请等当前回合结束':'本页还没有模型检索记录');return;}
     line((run.mode==='probe'?'试跑':'剧情回合')+' · '+(run.error||run.phase),'color:var(--ce-accent);font-weight:bold');
     if(run.database)line(run.database);
+    if(run.vectorNote)line(run.vectorNote);
     for(const [role,m] of run.savings||[]){
       line(role+'基础记忆包 '+m.before+' → '+m.after+' 字符 · 节省 '+(m.before-m.after)+' 字符 · 精简 '+m.folded+'/'+m.total+' 组'+(m.linked?' · '+m.linked+' 条与补充检索共用原文':'')+(m.dedup?' · 规则去重 '+m.dedup+' 字符':''));
     }
@@ -681,7 +762,9 @@ export function showRecall(host:StHost,engine:CanonEngine) {
     }
     if (run.mode==='live' && !inflight) line(run.delivered?'已在正文请求中核对到补充记忆':run.note?'尚未确认正文请求包含补充记忆':'本轮没有额外追加记忆','color:var(--ce-good)');
   };
-  box.onclose=()=>{box.remove();if(popup===box){if(latest?.mode==='probe')inflight?.abort();popup=undefined;paint=undefined;}};
+  unsubVectorTelemetry?.();
+  unsubVectorTelemetry=subscribeVectorTelemetry(()=>paint?.());
+  box.onclose=()=>{unsubVectorTelemetry?.();unsubVectorTelemetry=undefined;box.remove();if(popup===box){if(latest?.mode==='probe')inflight?.abort();popup=undefined;paint=undefined;}};
   document.body.append(box);
   paint();
   box.showModal();
