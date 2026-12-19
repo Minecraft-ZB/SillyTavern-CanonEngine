@@ -80,234 +80,6 @@ var require_equal = __commonJS({
   }
 });
 
-// src/hosts/sillytavern/atlas-run.ts
-var stageName = { extract: "\u63D0\u53D6", review: "\u7EC8\u5BA1", scout: "\u7C97\u8BFB" };
-var truncated = (s) => /答复被截断|输出被截断|finish_reason.{0,5}length/i.test(s);
-var limited = (s) => /(?:^|HTTP\s*|status[:\s]+)429\b|限流|rate.limit|too many requests/i.test(s);
-var transient = (s) => limited(s) || /超时|timeout|HTTP 5\d\d|failed to fetch|network error/i.test(s);
-var Pause = class extends Error {
-};
-function positive(n) {
-  if (!Number.isSafeInteger(n) || n < 1) throw Error("\u540C\u65F6\u5904\u7406\u7684\u7EC4\u6570\u5FC5\u987B\u662F\u6B63\u6574\u6570\u3002");
-  return n;
-}
-function allowance(base2, limit2, extra) {
-  return limit2 || base2 + (extra ? Math.max(6, Math.ceil(base2 / 2)) : 0);
-}
-var AtlasRun = class {
-  constructor(policy, signal, counts, change = () => {
-  }) {
-    this.policy = policy;
-    this.signal = signal;
-    this.change = change;
-    const lane2 = (n) => ({ max: positive(n), limit: n, active: 0, good: 0, last: "", consecutive: 0, cool: 0 });
-    this.lanes = { extract: lane2(counts.extract), review: lane2(counts.review), scout: lane2(counts.scout) };
-    positive(policy.calls);
-    if (!Number.isSafeInteger(policy.rpm) || policy.rpm < 0 || !Number.isFinite(policy.usd) || policy.usd < 0 || !Number.isSafeInteger(policy.retries) || policy.retries < 0 || policy.retries > 5 || !Number.isInteger(policy.timeout) || policy.timeout < 1 || policy.timeout > 86400)
-      throw Error("\u8BF7\u68C0\u67E5\u8BF7\u6C42\u6B21\u6570\u3001\u8D39\u7528\u3001\u7B49\u5F85\u65F6\u95F4\u6216\u91CD\u8BD5\u8BBE\u7F6E\u3002");
-  }
-  policy;
-  signal;
-  change;
-  lanes;
-  stamps = [];
-  wake = /* @__PURE__ */ new Set();
-  wakeAll = () => {
-    for (const done of this.wake) done();
-  };
-  attempted = 0;
-  errors = 0;
-  splits = 0;
-  retries = 0;
-  spent = 0;
-  unknown = 0;
-  reason = "";
-  // Only the server's world-book reader opts into format corrections. The
-  // returned instruction is generated locally, never taken from a reply.
-  retryFormat;
-  log = [];
-  audits = [];
-  receipts = [];
-  active = /* @__PURE__ */ new Map();
-  checkTotal = 0;
-  checkDone = 0;
-  checkFailed = 0;
-  merging = "";
-  partial = 0;
-  plain = 0;
-  structured = 0;
-  activity() {
-    const now = Date.now();
-    return [...this.active].map(([id2, x]) => "#" + id2 + " \xB7 " + x.label + " \xB7 " + x.phase + " \xB7 " + Math.floor((now - x.start) / 1e3) + " \u79D2");
-  }
-  toolReplies = 0;
-  textReplies = 0;
-  emptyReplies = 0;
-  input = 0;
-  out = 0;
-  thinking = 0;
-  visible = 0;
-  usageCount = 0;
-  details = 0;
-  estimated = 0;
-  ignored = 0;
-  cached = 0;
-  checks = 0;
-  added = 0;
-  record = (r) => {
-    const { stage, model, route, ms, chars, limit: limit2, finish, input: input2, out, reasoning, visible, cached, usd } = r;
-    if (r.format === "\u5DE5\u5177\u53C2\u6570") this.toolReplies++;
-    else if (r.format === "\u666E\u901A\u6587\u5B57" || r.format === "\u7ED3\u6784\u5316\u6587\u5B57" || r.format === "\u6587\u5B57\u7B54\u590D") {
-      this.textReplies++;
-      if (r.format === "\u666E\u901A\u6587\u5B57") this.plain++;
-      if (r.format === "\u7ED3\u6784\u5316\u6587\u5B57") this.structured++;
-    } else if (r.format) this.emptyReplies++;
-    if (input2 != null || out != null) this.usageCount++;
-    if (visible != null && reasoning != null) this.details++;
-    this.input += input2 ?? 0;
-    this.out += out ?? 0;
-    this.thinking += reasoning ?? 0;
-    this.visible += visible ?? 0;
-    this.cached += cached ?? 0;
-    if (r.estimated) this.estimated++;
-    if (r.off && reasoning) this.ignored++;
-    this.receipts.push([
-      r.request ? "\u8BF7\u6C42 #" + r.request + " \xB7 " + stageName[stage] + " \xB7 " + r.group : stageName[stage],
-      model,
-      route,
-      ms + "ms",
-      "\u53D1\u9001\u524D " + chars + " \u5B57\u7B26",
-      "\u4E0A\u9650 " + (limit2 || "\u968F\u8FDE\u63A5"),
-      "\u8F93\u5165 " + (input2 ?? "?") + " \xB7 \u8F93\u51FA " + (out ?? "?") + "\uFF08\u63A8\u7406 " + (reasoning ?? "?") + " \xB7 \u7B54\u590D " + (visible ?? "?") + "\uFF09",
-      r.format ? finish + " \xB7 " + r.format : finish,
-      usd == null ? "\u65E0\u62A5\u4EF7" : (r.estimated ? "\u4F30\u7B97 " : "") + "$" + usd.toFixed(6)
-    ].join(" \xB7 "));
-    this.change();
-  };
-  usage() {
-    return (this.receipts.length ? "\u6536\u5230\u5DE5\u5177\u53C2\u6570 " + this.toolReplies + " \u6B21 \xB7 \u6587\u5B57\u7B54\u590D " + this.textReplies + " \u6B21 \xB7 \u672A\u8BC6\u522B\u5230\u5185\u5BB9 " + this.emptyReplies + " \u6B21\n\u5176\u4E2D\u7ED3\u6784\u5316\u6587\u5B57 " + this.structured + " \u6B21 \xB7 \u666E\u901A\u6587\u5B57 " + this.plain + " \u6B21\n" : "") + "\u5DF2\u62A5 Token \xB7 \u8F93\u5165 " + this.input + " \xB7 \u8F93\u51FA " + this.out + " \xB7 \u5DF2\u62A5\u7F13\u5B58\u547D\u4E2D " + this.cached + "\uFF08" + this.usageCount + " \u6B21\u6709\u7528\u91CF\uFF09\n\u5176\u4E2D " + this.details + " \u6B21\u6709\u660E\u7EC6 \xB7 \u63A8\u7406 " + this.thinking + " \xB7 \u7B54\u590D " + this.visible + (this.estimated ? " \xB7 " + this.estimated + " \u6B21\u6309\u5185\u7F6E\u4EF7\u683C\u4F30\u7B97" : "") + (this.ignored ? "\n\u6CE8\u610F \xB7 \u8BF7\u6C42\u5173\u95ED\u63A8\u7406\u540E\u4ECD\u6709 " + this.ignored + " \u6B21\u62A5\u544A\u63A8\u7406\u7528\u91CF\uFF0C\u8BF7\u68C0\u67E5\u6A21\u578B\u548C\u8FDE\u63A5\u3002" : "") + (this.checks ? "\n\u8865\u67E5 " + this.checks + " \u7EC4 \xB7 \u65B0\u589E " + this.added + " \u9879" : "");
-  }
-  pause(reason) {
-    if (!this.reason) this.reason = reason;
-    this.wakeAll();
-    this.change();
-  }
-  check() {
-    this.signal.throwIfAborted();
-    if (this.reason) throw new Pause("\u5DF2\u6682\u505C \xB7 " + this.reason + "\u3002\u5DF2\u4FDD\u5B58\u7684\u7ED3\u679C\u53EF\u590D\u7528\uFF0C\u8C03\u6574\u8BBE\u7F6E\u540E\u518D\u6B21\u5F00\u59CB\u3002");
-  }
-  charge = (amount4) => {
-    if (amount4 == null || !Number.isFinite(amount4) || amount4 < 0) {
-      this.unknown++;
-      if (this.policy.usd) this.pause("\u6A21\u578B\u6CA1\u6709\u8FD4\u56DE\u53EF\u6838\u5BF9\u7684\u91D1\u989D\uFF0C\u5DF2\u505C\u6B62\u6D3E\u53D1");
-    } else {
-      this.spent += amount4;
-      if (this.policy.usd && this.spent >= this.policy.usd) this.pause("\u7D2F\u8BA1\u91D1\u989D\u5DF2\u5230\u63D0\u9192\u7EBF");
-    }
-    this.change();
-  };
-  wait(ms) {
-    return new Promise((resolve) => {
-      const done = () => {
-        clearTimeout(timer);
-        this.wake.delete(done);
-        if (!this.wake.size) this.signal.removeEventListener("abort", this.wakeAll);
-        resolve();
-      };
-      const timer = setTimeout(done, ms);
-      this.wake.add(done);
-      if (this.wake.size === 1) this.signal.addEventListener("abort", this.wakeAll, { once: true });
-      if (this.signal.aborted || this.reason) done();
-    });
-  }
-  enter(lane2) {
-    this.check();
-    if (this.attempted >= this.policy.calls) {
-      this.pause("\u5DF2\u5230\u672C\u8F6E\u8BF7\u6C42\u6B21\u6570\u4E0A\u9650");
-      this.check();
-    }
-    const now = Date.now(), rpm = this.policy.rpm;
-    while (this.stamps.length && now - this.stamps[0] >= 6e4) this.stamps.shift();
-    const delay2 = Math.max(lane2.cool - now, rpm && this.stamps.length >= rpm ? this.stamps[0] + 6e4 - now : 0);
-    if (delay2 > 0 || lane2.active >= lane2.limit) return this.wait(delay2 || 250);
-    if (rpm) this.stamps.push(now);
-    lane2.active++;
-    this.attempted++;
-    this.change();
-    return;
-  }
-  split() {
-    this.splits++;
-    this.change();
-  }
-  async call(stage, group, fn) {
-    const lane2 = this.lanes[stage];
-    let repair;
-    for (let attempt = 0; ; attempt++) {
-      for (let wait = this.enter(lane2); wait; wait = this.enter(lane2)) await wait;
-      const number3 = this.attempted;
-      const item3 = { label: stageName[stage] + " \xB7 " + group, start: Date.now(), phase: "\u7B49\u5F85\u8FD4\u56DE" };
-      this.active.set(number3, item3);
-      const status2 = (phase) => {
-        if (this.active.has(number3) && item3.phase !== phase) {
-          item3.phase = phase;
-          this.change();
-        }
-      };
-      status2.request = number3;
-      status2.group = group;
-      if (repair) status2.repair = repair;
-      this.change();
-      if (stage === "review") {
-        this.audits.push("\u8BF7\u6C42 #" + number3 + " \xB7 " + group);
-        this.change();
-      }
-      try {
-        this.check();
-        const result = await fn(status2);
-        this.signal.throwIfAborted();
-        lane2.last = "";
-        lane2.consecutive = 0;
-        if (++lane2.good >= 4) {
-          lane2.limit = Math.min(lane2.limit + 1, lane2.max);
-          lane2.good = 0;
-        }
-        return result;
-      } catch (e) {
-        this.signal.throwIfAborted();
-        if (e instanceof Pause) throw e;
-        const msg = String(e?.message || "\u8BF7\u6C42\u5931\u8D25");
-        const kind = truncated(msg) ? "\u8F93\u51FA\u622A\u65AD" : limited(msg) ? "\u63A5\u53E3\u9650\u6D41" : msg.replace(/\d+/g, "#").slice(0, 80);
-        const canRetry = !this.reason && attempt < this.policy.retries && this.attempted < this.policy.calls;
-        const correction = canRetry ? this.retryFormat?.(status2, msg) : void 0;
-        this.errors++;
-        lane2.good = 0;
-        const newFault = !correction && (!limited(msg) || Date.now() >= lane2.cool);
-        if (newFault) {
-          lane2.consecutive = lane2.last === kind ? lane2.consecutive + 1 : 1;
-          lane2.last = kind;
-        }
-        this.log.push("\u8BF7\u6C42 #" + number3 + " \xB7 " + stageName[stage] + " \xB7 " + group + (attempt ? " \xB7 \u91CD\u8BD5 " + attempt : "") + " \xB7 " + (/解析|验证/.test(item3.phase) ? "\u9A8C\u8BC1\u5931\u8D25" : item3.phase) + " \xB7 " + msg.slice(0, 500));
-        if (limited(msg) && newFault) {
-          lane2.limit = Math.max(1, Math.floor(lane2.limit / 2));
-          lane2.cool = Date.now() + Math.min(3e4, 1e3 * 2 ** attempt);
-        }
-        if (/Luker 实时通道未就绪|仅收到 Luker 任务回执/.test(msg)) this.pause(msg);
-        if (lane2.consecutive >= 5) this.pause(stageName[stage] + "\u8FDE\u7EED 5 \u6B21\u51FA\u73B0\u540C\u7C7B\u9519\u8BEF \xB7 " + kind);
-        if (this.reason || !canRetry || !correction && !transient(msg)) throw e;
-        if (correction) repair = correction;
-        this.retries++;
-        if (correction) continue;
-      } finally {
-        this.active.delete(number3);
-        lane2.active--;
-        this.change();
-      }
-      await this.wait(Math.min(15e3, 1e3 * 2 ** attempt));
-    }
-  }
-};
-
 // src/core/domain/util.ts
 function stableStringify(value) {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
@@ -39638,7 +39410,7 @@ function projectPlayerIdentity(index, c) {
 
 // src/core/runtime/types.ts
 var STORAGE_VERSION = 1;
-var ENGINE_RELEASE = "1.99.0";
+var ENGINE_RELEASE = "1.100.0";
 
 // src/core/runtime/lore.ts
 var norm = (s) => s.normalize("NFKC").trim().toLowerCase();
@@ -64045,6 +63817,658 @@ function selectDormantCatchupTargets(index, profile3, existingReduced, opts) {
   }));
 }
 
+// src/core/runtime/world-baseline.ts
+var MAX_BASELINE_TITLE_LEN = 80;
+var MAX_BASELINE_ENTRIES = 4e3;
+var OMIT_PER_ENTRY_UNIT_HASHES_OVER = 1e3;
+var MAX_BASELINE_SYNC_BYTES = 15e5;
+var COMPACT_BASELINE_TITLE_LEN = 40;
+var ULTRA_COMPACT_TITLE_LEN = 16;
+var MAX_BOOK_NAME_LEN = 256;
+var MAX_UID_LEN = 256;
+var MAX_PROFILE_ID_LEN = 128;
+var REDACTED_TITLE = "[redacted-title]";
+var HEX64_RE = /^[a-f0-9]{64}$/;
+var CTRL_RE = /[\r\n\x00-\x1f]/;
+var CTRL_GLOBAL_RE = /[\r\n\x00-\x1f]+/g;
+var CREDENTIAL_RE_1 = /(?:\b(?:sk-|xai-)[a-z0-9_-]{16,}|\b(?:gsk_|ghp_)[a-z0-9_-]{16,}|\bxoxb-[a-z0-9-]{6,}|\bbearer\s+[^\s"]{10,}|"(?:api_?key|secret_id|access_token|authorization|proxy_password|password)"\s*:)/i;
+var CREDENTIAL_RE_2 = /(?:\bAIza[0-9A-Za-z_-]{20,}|\bAKIA[0-9A-Z]{16}|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/;
+var UTF8_ENCODER = new TextEncoder();
+function utf8ByteLength(str3) {
+  return UTF8_ENCODER.encode(str3).length;
+}
+function safeSlice(s, maxLen) {
+  if (s.length <= maxLen) return s;
+  let end = maxLen;
+  if (end > 0) {
+    const code = s.charCodeAt(end - 1);
+    if (code >= 55296 && code <= 56319) end -= 1;
+  }
+  return s.slice(0, end);
+}
+function hasSensitiveCredentialInBaseline(raw2) {
+  if (typeof raw2 !== "string" || !raw2) return false;
+  return CREDENTIAL_RE_1.test(raw2) || CREDENTIAL_RE_2.test(raw2);
+}
+function sanitizeTitle(raw2, maxLen) {
+  const source = String(raw2 ?? "");
+  if (hasSensitiveCredentialInBaseline(source)) return REDACTED_TITLE;
+  const cleaned = source.replace(CTRL_GLOBAL_RE, " ").trim();
+  if (hasSensitiveCredentialInBaseline(cleaned)) return REDACTED_TITLE;
+  const sliced = safeSlice(cleaned, maxLen);
+  if (hasSensitiveCredentialInBaseline(sliced)) return REDACTED_TITLE;
+  return sliced;
+}
+function collectValidHashes(hashes, into) {
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  if (!hashes) return out;
+  for (const h of hashes) {
+    if (typeof h !== "string" || !HEX64_RE.test(h)) continue;
+    if (into) into.add(h);
+    if (!seen.has(h)) {
+      seen.add(h);
+      out.push(h);
+    }
+  }
+  return out;
+}
+function entryCompositeKey(book, uid) {
+  return `${book}\0${String(uid)}`;
+}
+function computeEntryContentHash(entry2) {
+  const normTitle2 = String(entry2.title ?? "").trim().replace(/\s+/g, " ");
+  const keySet = /* @__PURE__ */ new Set();
+  if (Array.isArray(entry2.keys)) {
+    for (const k of entry2.keys) {
+      const trimmed = String(k ?? "").trim();
+      if (trimmed) keySet.add(trimmed);
+    }
+  }
+  const normKeys = [...keySet].sort();
+  const normContent = String(entry2.content ?? "").replace(/\r\n?/g, "\n");
+  return sha256(JSON.stringify([normTitle2, normKeys, normContent]));
+}
+function stripPerEntryUnitHashes(entries) {
+  return entries.map((e) => ({
+    book: e.book,
+    uid: e.uid,
+    title: e.title,
+    enabled: e.enabled,
+    contentHash: e.contentHash
+  }));
+}
+function trimEntryTitles(entries, maxLen) {
+  return entries.map((e) => ({
+    ...e,
+    title: sanitizeTitle(e.title, maxLen)
+  }));
+}
+function fitToSyncBudget(baseline) {
+  let current = baseline;
+  if (utf8ByteLength(JSON.stringify(current)) <= MAX_BASELINE_SYNC_BYTES) return current;
+  if (current.entries.some((e) => e.unitHashes !== void 0)) {
+    current = { ...current, entries: stripPerEntryUnitHashes(current.entries) };
+    if (utf8ByteLength(JSON.stringify(current)) <= MAX_BASELINE_SYNC_BYTES) return current;
+  }
+  current = { ...current, entries: trimEntryTitles(current.entries, COMPACT_BASELINE_TITLE_LEN) };
+  if (utf8ByteLength(JSON.stringify(current)) <= MAX_BASELINE_SYNC_BYTES) return current;
+  if (current.unitHashes.length > 0) {
+    const withoutHashes = { ...current, unitHashes: [] };
+    const baseBytes = utf8ByteLength(JSON.stringify(withoutHashes));
+    if (baseBytes >= MAX_BASELINE_SYNC_BYTES) {
+      current = withoutHashes;
+    } else {
+      const maxCount = Math.min(
+        current.unitHashes.length,
+        Math.max(0, Math.floor((MAX_BASELINE_SYNC_BYTES - baseBytes + 1) / 67))
+      );
+      let kept = current.unitHashes.slice(0, maxCount);
+      current = { ...current, unitHashes: kept };
+      while (kept.length > 0 && utf8ByteLength(JSON.stringify(current)) > MAX_BASELINE_SYNC_BYTES) {
+        kept = kept.slice(0, Math.max(0, kept.length - 16));
+        current = { ...current, unitHashes: kept };
+      }
+      if (utf8ByteLength(JSON.stringify(current)) <= MAX_BASELINE_SYNC_BYTES) return current;
+    }
+  }
+  current = { ...current, entries: trimEntryTitles(current.entries, ULTRA_COMPACT_TITLE_LEN) };
+  if (utf8ByteLength(JSON.stringify(current)) <= MAX_BASELINE_SYNC_BYTES) return current;
+  current = { ...current, entries: trimEntryTitles(current.entries, 0) };
+  if (utf8ByteLength(JSON.stringify(current)) <= MAX_BASELINE_SYNC_BYTES) return current;
+  let lo = 0;
+  let hi = current.entries.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    const probe = { ...current, entries: current.entries.slice(0, mid) };
+    if (utf8ByteLength(JSON.stringify(probe)) <= MAX_BASELINE_SYNC_BYTES) lo = mid;
+    else hi = mid - 1;
+  }
+  return { ...current, entries: current.entries.slice(0, lo) };
+}
+function sanitizeWorldbookBaseline(raw2) {
+  if (!raw2 || typeof raw2 !== "object" || Array.isArray(raw2)) return void 0;
+  const obj = raw2;
+  if (obj.version !== 1) return void 0;
+  if (typeof obj.capturedAt !== "number" || !Number.isFinite(obj.capturedAt) || obj.capturedAt < 0) return void 0;
+  if (typeof obj.profileId !== "string") return void 0;
+  const rawProfileId = obj.profileId.replace(CTRL_GLOBAL_RE, "").trim();
+  if (!rawProfileId) return void 0;
+  const profileId = hasSensitiveCredentialInBaseline(rawProfileId) ? "default" : safeSlice(rawProfileId, MAX_PROFILE_ID_LEN);
+  if (typeof obj.includeDisabled !== "boolean") return void 0;
+  if (typeof obj.extractInitVar !== "boolean") return void 0;
+  if (obj.ejsIncludeReferenced !== void 0 && typeof obj.ejsIncludeReferenced !== "boolean") return void 0;
+  if (!Array.isArray(obj.books)) return void 0;
+  const books = [];
+  const bookSeen = /* @__PURE__ */ new Set();
+  for (const b of obj.books) {
+    if (typeof b !== "string") return void 0;
+    if (!b || b.length > MAX_BOOK_NAME_LEN || CTRL_RE.test(b)) continue;
+    if (hasSensitiveCredentialInBaseline(b)) continue;
+    if (!bookSeen.has(b)) {
+      bookSeen.add(b);
+      books.push(b);
+    }
+  }
+  if (!Array.isArray(obj.entries)) return void 0;
+  if (!Array.isArray(obj.unitHashes)) return void 0;
+  const topHashSet = /* @__PURE__ */ new Set();
+  for (const h of obj.unitHashes) {
+    if (typeof h !== "string") return void 0;
+    if (HEX64_RE.test(h)) topHashSet.add(h);
+  }
+  let entries = [];
+  const entrySeen = /* @__PURE__ */ new Set();
+  for (const item3 of obj.entries) {
+    if (!item3 || typeof item3 !== "object" || Array.isArray(item3)) return void 0;
+    const e = item3;
+    if (typeof e.book !== "string" || !e.book || e.book.length > MAX_BOOK_NAME_LEN) return void 0;
+    if (typeof e.uid !== "string" || !e.uid || e.uid.length > MAX_UID_LEN) return void 0;
+    if (typeof e.title !== "string") return void 0;
+    if (typeof e.enabled !== "boolean") return void 0;
+    if (typeof e.contentHash !== "string" || !HEX64_RE.test(e.contentHash)) return void 0;
+    if (e.unitHashes !== void 0 && !Array.isArray(e.unitHashes)) return void 0;
+    if (CTRL_RE.test(e.book) || CTRL_RE.test(e.uid)) continue;
+    if (hasSensitiveCredentialInBaseline(e.book) || hasSensitiveCredentialInBaseline(e.uid)) continue;
+    const compKey = entryCompositeKey(e.book, e.uid);
+    if (entrySeen.has(compKey)) continue;
+    entrySeen.add(compKey);
+    let entryHashes;
+    if (Array.isArray(e.unitHashes)) {
+      for (const h of e.unitHashes) {
+        if (typeof h !== "string") return void 0;
+      }
+      const cleanedHashes = collectValidHashes(e.unitHashes, topHashSet);
+      if (cleanedHashes.length > 0) entryHashes = cleanedHashes;
+    }
+    const sanitizedEntry = {
+      book: e.book,
+      uid: e.uid,
+      title: sanitizeTitle(e.title, MAX_BASELINE_TITLE_LEN),
+      enabled: e.enabled,
+      contentHash: e.contentHash,
+      ...entryHashes ? { unitHashes: entryHashes } : {}
+    };
+    entries.push(sanitizedEntry);
+  }
+  if (entries.length > MAX_BASELINE_ENTRIES) {
+    const enabledFirst = [];
+    const disabledRest = [];
+    for (const e of entries) {
+      if (e.enabled) enabledFirst.push(e);
+      else disabledRest.push(e);
+    }
+    entries = enabledFirst.concat(disabledRest).slice(0, MAX_BASELINE_ENTRIES);
+  }
+  if (entries.length > OMIT_PER_ENTRY_UNIT_HASHES_OVER) {
+    entries = stripPerEntryUnitHashes(entries);
+  }
+  const candidate2 = {
+    version: 1,
+    capturedAt: Math.floor(obj.capturedAt),
+    profileId,
+    books,
+    includeDisabled: obj.includeDisabled,
+    extractInitVar: obj.extractInitVar,
+    ...obj.ejsIncludeReferenced !== void 0 ? { ejsIncludeReferenced: obj.ejsIncludeReferenced } : {},
+    entries,
+    unitHashes: [...topHashSet]
+  };
+  const fitted = fitToSyncBudget(candidate2);
+  if (hasSensitiveCredentialInBaseline(JSON.stringify(fitted))) return void 0;
+  return fitted;
+}
+function buildWorldbookBaseline(opts) {
+  const capturedAt = typeof opts.capturedAt === "number" && Number.isFinite(opts.capturedAt) && opts.capturedAt >= 0 ? Math.floor(opts.capturedAt) : Date.now();
+  const rawProfile = typeof opts.profileId === "string" ? opts.profileId.replace(CTRL_GLOBAL_RE, "").trim() : "";
+  const profileId = rawProfile && !hasSensitiveCredentialInBaseline(rawProfile) ? safeSlice(rawProfile, MAX_PROFILE_ID_LEN) : "default";
+  const books = [];
+  const bookSet = /* @__PURE__ */ new Set();
+  for (const b of opts.books || []) {
+    if (typeof b !== "string" || !b || b.length > MAX_BOOK_NAME_LEN || CTRL_RE.test(b)) continue;
+    if (hasSensitiveCredentialInBaseline(b)) continue;
+    if (!bookSet.has(b)) {
+      bookSet.add(b);
+      books.push(b);
+    }
+  }
+  const topHashes = /* @__PURE__ */ new Set();
+  collectValidHashes(opts.unitHashes, topHashes);
+  const entries = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const raw2 of opts.entries || []) {
+    if (!raw2 || typeof raw2.book !== "string" || !bookSet.has(raw2.book)) continue;
+    const uid = String(raw2.uid);
+    if (!uid || uid.length > MAX_UID_LEN || CTRL_RE.test(uid)) continue;
+    if (hasSensitiveCredentialInBaseline(uid)) continue;
+    const compKey = entryCompositeKey(raw2.book, uid);
+    if (seen.has(compKey)) continue;
+    seen.add(compKey);
+    const entryHashes = collectValidHashes(raw2.unitHashes, topHashes);
+    const entry2 = {
+      book: raw2.book,
+      uid,
+      title: sanitizeTitle(raw2.title, MAX_BASELINE_TITLE_LEN),
+      enabled: Boolean(raw2.enabled),
+      contentHash: computeEntryContentHash(raw2),
+      ...entryHashes.length > 0 ? { unitHashes: entryHashes } : {}
+    };
+    entries.push(entry2);
+  }
+  const draft = {
+    version: 1,
+    capturedAt,
+    profileId,
+    books,
+    includeDisabled: Boolean(opts.includeDisabled),
+    extractInitVar: Boolean(opts.extractInitVar),
+    ...opts.ejsIncludeReferenced !== void 0 ? { ejsIncludeReferenced: Boolean(opts.ejsIncludeReferenced) } : {},
+    entries,
+    unitHashes: [...topHashes]
+  };
+  return sanitizeWorldbookBaseline(draft) ?? {
+    version: 1,
+    capturedAt,
+    profileId: "default",
+    books: [],
+    includeDisabled: Boolean(opts.includeDisabled),
+    extractInitVar: Boolean(opts.extractInitVar),
+    ...opts.ejsIncludeReferenced !== void 0 ? { ejsIncludeReferenced: Boolean(opts.ejsIncludeReferenced) } : {},
+    entries: [],
+    unitHashes: []
+  };
+}
+function diffWorldbookBaseline(baseline, currentEntries, opts) {
+  if (!baseline) {
+    return {
+      hasBaseline: false,
+      baselineActiveCount: 0,
+      currentActiveCount: 0,
+      addedOrEnabled: [],
+      modified: [],
+      disabledOrRemoved: [],
+      unchanged: [],
+      stillDisabledCount: 0,
+      missingBooks: [],
+      unreadableBooks: [],
+      changeCount: 0,
+      changeRatio: 0,
+      replacedRatio: 0,
+      suspectedWorldSwap: false,
+      staleUnitHashes: []
+    };
+  }
+  const unreadableBooks = [];
+  const unreadableSet = /* @__PURE__ */ new Set();
+  for (const b of opts?.unreadableBooks ?? []) {
+    if (typeof b === "string" && b && !unreadableSet.has(b)) {
+      unreadableSet.add(b);
+      unreadableBooks.push(b);
+    }
+  }
+  const isActive = (e) => baseline.includeDisabled ? true : e.enabled;
+  const baselineActiveCount = baseline.entries.filter(isActive).length;
+  const baseMap = /* @__PURE__ */ new Map();
+  const unreadableHashes = /* @__PURE__ */ new Set();
+  for (const e of baseline.entries) {
+    if (unreadableSet.has(e.book)) {
+      if (e.unitHashes) {
+        for (const h of e.unitHashes) unreadableHashes.add(h);
+      }
+      continue;
+    }
+    const key2 = entryCompositeKey(e.book, e.uid);
+    if (!baseMap.has(key2)) baseMap.set(key2, e);
+  }
+  const curMap = /* @__PURE__ */ new Map();
+  const currentEntryBooks = /* @__PURE__ */ new Set();
+  for (const raw2 of currentEntries) {
+    if (!raw2 || unreadableSet.has(raw2.book)) continue;
+    const uid = String(raw2.uid);
+    const key2 = entryCompositeKey(raw2.book, uid);
+    if (curMap.has(key2)) continue;
+    const entryHashes = collectValidHashes(raw2.unitHashes);
+    const cur = {
+      book: raw2.book,
+      uid,
+      title: sanitizeTitle(raw2.title, MAX_BASELINE_TITLE_LEN),
+      enabled: Boolean(raw2.enabled),
+      contentHash: computeEntryContentHash(raw2),
+      ...entryHashes.length > 0 ? { unitHashes: entryHashes } : {}
+    };
+    curMap.set(key2, cur);
+    currentEntryBooks.add(raw2.book);
+  }
+  const currentBooksSet = opts?.currentBooks ? new Set(opts.currentBooks) : void 0;
+  const missingBooks = [];
+  const missingSeen = /* @__PURE__ */ new Set();
+  for (const book of baseline.books) {
+    if (missingSeen.has(book)) continue;
+    const absentFromCurrentBooks = currentBooksSet ? !currentBooksSet.has(book) : true;
+    if (absentFromCurrentBooks && !unreadableSet.has(book) && !currentEntryBooks.has(book)) {
+      missingSeen.add(book);
+      missingBooks.push(book);
+    }
+  }
+  const addedOrEnabled = [];
+  const modified = [];
+  const disabledOrRemoved = [];
+  const unchanged = [];
+  let stillDisabledCount = 0;
+  let currentActiveCount = 0;
+  for (const [key2, base2] of baseMap) {
+    const cur = curMap.get(key2);
+    const baseActive = isActive(base2);
+    if (!cur) {
+      if (baseActive) {
+        disabledOrRemoved.push({
+          key: key2,
+          book: base2.book,
+          uid: base2.uid,
+          title: base2.title,
+          base: base2
+        });
+      }
+      continue;
+    }
+    const curActive = isActive(cur);
+    if (curActive) currentActiveCount += 1;
+    const title3 = cur.title || base2.title;
+    if (baseActive && curActive) {
+      if (base2.contentHash === cur.contentHash) {
+        unchanged.push({ key: key2, book: cur.book, uid: cur.uid, title: title3, base: base2, current: cur });
+      } else {
+        modified.push({ key: key2, book: cur.book, uid: cur.uid, title: title3, base: base2, current: cur });
+      }
+    } else if (baseActive && !curActive) {
+      disabledOrRemoved.push({ key: key2, book: cur.book, uid: cur.uid, title: title3, base: base2, current: cur });
+    } else if (!baseActive && curActive) {
+      addedOrEnabled.push({ key: key2, book: cur.book, uid: cur.uid, title: title3, base: base2, current: cur });
+    } else {
+      stillDisabledCount += 1;
+    }
+  }
+  for (const [key2, cur] of curMap) {
+    if (baseMap.has(key2)) continue;
+    if (isActive(cur)) {
+      currentActiveCount += 1;
+      addedOrEnabled.push({
+        key: key2,
+        book: cur.book,
+        uid: cur.uid,
+        title: cur.title,
+        current: cur
+      });
+    }
+  }
+  const changeCount = addedOrEnabled.length + modified.length + disabledOrRemoved.length;
+  const denom = Math.max(1, baselineActiveCount);
+  const changeRatio = changeCount / denom;
+  const replacedRatio = disabledOrRemoved.length / denom;
+  const minActiveForSwap = 6;
+  const minDisabledCount = Math.max(5, Math.ceil(baselineActiveCount * 0.35));
+  const suspectedWorldSwap = baselineActiveCount >= minActiveForSwap && changeRatio >= 0.45 && disabledOrRemoved.length >= minDisabledCount;
+  const staleSet = /* @__PURE__ */ new Set();
+  if (opts?.currentActiveUnitHashes !== void 0) {
+    const activeHashSet = new Set(opts.currentActiveUnitHashes);
+    for (const h of baseline.unitHashes) {
+      if (!activeHashSet.has(h) && !unreadableHashes.has(h)) staleSet.add(h);
+    }
+  } else {
+    const retainedHashes = /* @__PURE__ */ new Set();
+    for (const item3 of unchanged) {
+      if (item3.base?.unitHashes) {
+        for (const h of item3.base.unitHashes) retainedHashes.add(h);
+      }
+      if (item3.current?.unitHashes) {
+        for (const h of item3.current.unitHashes) retainedHashes.add(h);
+      }
+    }
+    for (const item3 of modified) {
+      if (item3.base?.unitHashes) {
+        for (const h of item3.base.unitHashes) {
+          if (!retainedHashes.has(h)) staleSet.add(h);
+        }
+      }
+    }
+    for (const item3 of disabledOrRemoved) {
+      if (item3.base?.unitHashes) {
+        for (const h of item3.base.unitHashes) {
+          if (!retainedHashes.has(h)) staleSet.add(h);
+        }
+      }
+    }
+  }
+  return {
+    hasBaseline: true,
+    baselineActiveCount,
+    currentActiveCount,
+    addedOrEnabled,
+    modified,
+    disabledOrRemoved,
+    unchanged,
+    stillDisabledCount,
+    missingBooks,
+    unreadableBooks,
+    changeCount,
+    changeRatio,
+    replacedRatio,
+    suspectedWorldSwap,
+    staleUnitHashes: [...staleSet]
+  };
+}
+function computeBaselineRestorePlan(baseline, currentEntries, editableBooks, opts) {
+  const baselineBooks = [];
+  const baselineBookSet = /* @__PURE__ */ new Set();
+  for (const b of baseline.books) {
+    if (typeof b === "string" && b && !baselineBookSet.has(b)) {
+      baselineBookSet.add(b);
+      baselineBooks.push(b);
+    }
+  }
+  const baseByBook = /* @__PURE__ */ new Map();
+  for (const e of baseline.entries) {
+    if (!baselineBookSet.has(e.book)) continue;
+    let map = baseByBook.get(e.book);
+    if (!map) {
+      map = /* @__PURE__ */ new Map();
+      baseByBook.set(e.book, map);
+    }
+    if (!map.has(e.uid)) map.set(e.uid, e);
+  }
+  const curByBook = /* @__PURE__ */ new Map();
+  for (const raw2 of currentEntries) {
+    if (!raw2 || !baselineBookSet.has(raw2.book)) continue;
+    const uid = String(raw2.uid);
+    let map = curByBook.get(raw2.book);
+    if (!map) {
+      map = /* @__PURE__ */ new Map();
+      curByBook.set(raw2.book, map);
+    }
+    if (!map.has(uid)) map.set(uid, raw2);
+  }
+  const currentBooksSet = opts?.currentBooks ? new Set(opts.currentBooks) : void 0;
+  const editableBookPlans = [];
+  const uneditableBooks = [];
+  const missingBooks = [];
+  let totalEnable = 0;
+  let totalDisable = 0;
+  let totalKeptDisabled = 0;
+  let totalSkippedUnrecorded = 0;
+  for (const book of baselineBooks) {
+    const baseMap = baseByBook.get(book);
+    const curMap = curByBook.get(book);
+    const hasCurEntries = (curMap?.size ?? 0) > 0;
+    const isMissing = currentBooksSet ? !currentBooksSet.has(book) && !hasCurEntries : !hasCurEntries && (baseMap?.size ?? 0) > 0;
+    if (isMissing) {
+      missingBooks.push(book);
+      continue;
+    }
+    const changes = /* @__PURE__ */ new Map();
+    let enableCount = 0;
+    let disableCount = 0;
+    let keptDisabledCount = 0;
+    let skippedUnrecordedCount = 0;
+    if (curMap) {
+      for (const [uid, cur] of curMap) {
+        const base2 = baseMap?.get(uid);
+        if (!base2) {
+          skippedUnrecordedCount += 1;
+          continue;
+        }
+        const curEnabled = Boolean(cur.enabled);
+        if (base2.enabled && !curEnabled) {
+          changes.set(uid, false);
+          enableCount += 1;
+        } else if (!base2.enabled && curEnabled) {
+          changes.set(uid, true);
+          disableCount += 1;
+        } else if (!base2.enabled && !curEnabled) {
+          keptDisabledCount += 1;
+        }
+      }
+    }
+    if (!editableBooks.has(book)) {
+      if (changes.size > 0) {
+        uneditableBooks.push({ book, changeCount: changes.size });
+      }
+      continue;
+    }
+    totalKeptDisabled += keptDisabledCount;
+    totalSkippedUnrecorded += skippedUnrecordedCount;
+    if (changes.size > 0) {
+      totalEnable += enableCount;
+      totalDisable += disableCount;
+      editableBookPlans.push({
+        book,
+        changes,
+        enableCount,
+        disableCount,
+        keptDisabledCount,
+        skippedUnrecordedCount
+      });
+    }
+  }
+  return {
+    editableBooks: editableBookPlans,
+    uneditableBooks,
+    missingBooks,
+    totalEnable,
+    totalDisable,
+    totalKeptDisabled,
+    totalSkippedUnrecorded,
+    hasChanges: totalEnable + totalDisable > 0
+  };
+}
+var LEAD_DECO_RE = /^[\s*#•·\-_=~★☆◆◇■□●○▶▷]+/;
+var LEAD_NUM_RE = /^(?:\(?\d{1,3}\)?[\s.)、_-]+|0?\d{1,2}\s*[-_.]\s*)/;
+var PURE_NUM_VER_RE = /^v?\d+(?:\.\d+)*$/i;
+var CHAPTER_DAY_RE = /^(?:第[一二三四五六七八九十百千\d]+[章节回天日]|Chapter\s*\d+|Day\s*\d+|Part\s*\d+)$/i;
+var LEAD_BRACKET_RE = /^(?:【([^】]{1,48})】|\[([^\]]{1,48})\]|《([^》]{1,48})》|〔([^〕]{1,48})〕|「([^」]{1,48})」|『([^』]{1,48})』)/;
+var TRAIL_BRACKET_RE = /(?:（([^）]{1,48})）|\(([^)]{1,48})\)|\[([^\]]{1,48})\]|【([^】]{1,48})】)\s*$/;
+var SEP_RE = /(?:\s+[-:]\s+|:\s+|::|\/|\\|\||｜|—|–|·|：)/;
+function isValidGroupSegment(seg, rejectChapter) {
+  const t2 = seg.trim();
+  if (t2.length < 2 || t2.length > 24) return false;
+  if (PURE_NUM_VER_RE.test(t2)) return false;
+  if (rejectChapter && CHAPTER_DAY_RE.test(t2)) return false;
+  return true;
+}
+function extractFallbackGroupKey(rawTitle) {
+  const pre = String(rawTitle ?? "").trim().replace(LEAD_DECO_RE, "").replace(LEAD_NUM_RE, "").trim();
+  if (!pre) return null;
+  const lead = LEAD_BRACKET_RE.exec(pre);
+  if (lead) {
+    const inner = (lead[1] ?? lead[2] ?? lead[3] ?? lead[4] ?? lead[5] ?? lead[6] ?? "").trim();
+    if (isValidGroupSegment(inner, false)) return inner.toLowerCase();
+  }
+  const sep = SEP_RE.exec(pre);
+  if (sep && sep.index > 0) {
+    const head = pre.slice(0, sep.index).trim();
+    if (isValidGroupSegment(head, true)) return head.toLowerCase();
+  }
+  const trail = TRAIL_BRACKET_RE.exec(pre);
+  if (trail) {
+    const inner = (trail[1] ?? trail[2] ?? trail[3] ?? trail[4] ?? "").trim();
+    if (isValidGroupSegment(inner, false)) return inner.toLowerCase();
+  }
+  return null;
+}
+function detectMultiWorldCardHint(opts) {
+  const profileCount = typeof opts.profileCount === "number" && Number.isFinite(opts.profileCount) && opts.profileCount > 0 ? Math.floor(opts.profileCount) : 0;
+  const entries = opts.entries ?? [];
+  const totalEntries = entries.length;
+  let enabledCount = 0;
+  let disabledCount = 0;
+  const groupStats = /* @__PURE__ */ new Map();
+  for (const e of entries) {
+    const enabled2 = Boolean(e.enabled);
+    if (enabled2) enabledCount += 1;
+    else disabledCount += 1;
+    const explicitKey = typeof e.groupKey === "string" ? e.groupKey.trim() : "";
+    const key2 = explicitKey ? explicitKey === "__other__" ? null : explicitKey : extractFallbackGroupKey(e.title);
+    if (!key2) continue;
+    let stat = groupStats.get(key2);
+    if (!stat) {
+      stat = { total: 0, enabled: 0, disabled: 0 };
+      groupStats.set(key2, stat);
+    }
+    stat.total += 1;
+    if (enabled2) stat.enabled += 1;
+    else stat.disabled += 1;
+  }
+  let meaningfulGroupCount = 0;
+  let hasMajorityEnabled = false;
+  let hasMajorityDisabled = false;
+  for (const stat of groupStats.values()) {
+    if (stat.total < 2) continue;
+    meaningfulGroupCount += 1;
+    if (stat.enabled / stat.total >= 0.6) hasMajorityEnabled = true;
+    if (stat.disabled / stat.total >= 0.6) hasMajorityDisabled = true;
+  }
+  if (profileCount >= 2) {
+    return {
+      likelyMultiWorld: true,
+      reason: "profiles",
+      profileCount,
+      totalEntries,
+      disabledCount,
+      enabledCount,
+      groupCount: meaningfulGroupCount
+    };
+  }
+  const skewed = totalEntries >= 12 && disabledCount >= 6 && enabledCount >= 3 && disabledCount / totalEntries >= 0.35 && meaningfulGroupCount >= 2 && hasMajorityEnabled && hasMajorityDisabled;
+  return {
+    likelyMultiWorld: skewed,
+    reason: skewed ? "skewed_groups" : "none",
+    profileCount,
+    totalEntries,
+    disabledCount,
+    enabledCount,
+    groupCount: meaningfulGroupCount
+  };
+}
+
 // src/core/runtime/ooc.ts
 var OPEN = { "(": ")", "\uFF08": "\uFF09", "[": "]", "\u3010": "\u3011", "{": "}", "<": ">", "\u3008": "\u3009", "\u300A": "\u300B" };
 var CLOSERS = new Set(Object.values(OPEN));
@@ -64188,6 +64612,14 @@ var PackMemo = class {
 };
 
 // src/core/runtime/engine.ts
+var WORLD_PROFILE_ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/;
+function normalizeCampaignWorldProfileId(id2) {
+  if (typeof id2 !== "string") return void 0;
+  const trimmed = id2.trim().toLowerCase();
+  if (!trimmed || trimmed === "default") return void 0;
+  if (!WORLD_PROFILE_ID_RE.test(trimmed) || hasSensitiveCredentialInBaseline(trimmed)) return void 0;
+  return trimmed;
+}
 var PROFILE_READ_SINCE = "1.48.0";
 var olderRelease = (a, b) => {
   const x = a.split(".").map(Number), y = b.split(".").map(Number);
@@ -64805,6 +65237,8 @@ var CanonEngine = class _CanonEngine {
     const boot = buildBootstrap(L, opts.startTick);
     const entries = this.host.readTranscript();
     const prev = this.campaign();
+    const cleanProfileId = normalizeCampaignWorldProfileId(opts.worldProfileId);
+    const cleanBaseline = opts.worldBaseline !== void 0 ? sanitizeWorldbookBaseline(opts.worldBaseline) : void 0;
     const data = {
       storageVersion: STORAGE_VERSION,
       engineVersion: ENGINE_RELEASE,
@@ -64841,7 +65275,9 @@ var CanonEngine = class _CanonEngine {
       uiPreferences: prev?.uiPreferences || { inspectorOpen: false, spoilers: false },
       configRevisions: [{ at: this.host.now(), summary: `bound ${L.pack.pack_id}@${L.pack.pack_version} at ${formatTick(opts.startTick)}` }],
       // the world reacts to the player: part of every chat bound from 1.4.0 (the Persona is read at the first turn)
-      integration: { since: ENGINE_RELEASE }
+      integration: { since: ENGINE_RELEASE },
+      ...cleanProfileId ? { worldProfileId: cleanProfileId } : {},
+      ...cleanBaseline ? { worldBaseline: cleanBaseline } : {}
     };
     verify();
     this.host.setCampaign(data);
@@ -64849,6 +65285,32 @@ var CanonEngine = class _CanonEngine {
     await this.host.save();
     this.emit();
     return { unresolved: data.binding.unresolved, pending: boot.pending, examined: entries.length };
+  }
+  /** Set or clear the bound world profile ID for this campaign (omitted/'default'/invalid clears the field). */
+  async setWorldProfile(profileId) {
+    return this.change(async () => {
+      const c = this.campaign();
+      if (!c) return;
+      const next = normalizeCampaignWorldProfileId(profileId);
+      if (next) c.worldProfileId = next;
+      else delete c.worldProfileId;
+      c.configRevisions.push({ at: this.host.now(), summary: next ? `world profile set to ${next}` : "world profile reset to default" });
+      await this.host.save();
+      this.emit();
+    });
+  }
+  /** Set or clear the captured worldbook baseline snapshot for this campaign (sanitized before persistence). */
+  async setWorldBaseline(baseline) {
+    return this.change(async () => {
+      const c = this.campaign();
+      if (!c) return;
+      const clean3 = baseline !== void 0 ? sanitizeWorldbookBaseline(baseline) : void 0;
+      if (clean3) c.worldBaseline = clean3;
+      else delete c.worldBaseline;
+      c.configRevisions.push({ at: this.host.now(), summary: clean3 ? `worldbook baseline updated (${clean3.entries.length} entries)` : "worldbook baseline cleared" });
+      await this.host.save();
+      this.emit();
+    });
   }
   async setEnabled(enabled2) {
     return this.change(async () => {
@@ -68538,7 +69000,19 @@ ${lines2.join("\n")}`;
     const c = this.campaign();
     const r = validatePackText(newText);
     if (!r.ok || !r.loaded || !c) return { ok: false, errors: r.errors, changed: [], deleted: [], added: [], hardChanged: [] };
-    if (this.packUnreadable) return { ok: true, errors: [], changed: [], deleted: [], added: r.loaded.pack.events.map((e) => e.id), hardChanged: [...r.loaded.hardEvents] };
+    if (this.packUnreadable) {
+      const afterEnts = r.loaded.pack.entities.filter((e) => e.kind !== "world").length;
+      return {
+        ok: true,
+        errors: [],
+        changed: [],
+        deleted: [],
+        added: r.loaded.pack.events.map((e) => e.id),
+        hardChanged: [...r.loaded.hardEvents],
+        entityDelta: { before: 0, after: afterEnts, added: afterEnts, removed: 0 },
+        relationDelta: { before: 0, after: (r.loaded.pack.relations || []).length }
+      };
+    }
     const oldPack = this.pack();
     const oldEv = new Map(oldPack.pack.events.map((e) => [e.id, e]));
     const newEv = new Map(r.loaded.pack.events.map((e) => [e.id, e]));
@@ -68562,6 +69036,13 @@ ${lines2.join("\n")}`;
     }
     for (const k of r.loaded.identityLinks.keys()) if (!oldPack.identityLinks.has(k)) ilAdded.push(k);
     const hasIlDiff = ilAdded.length || ilRemoved.length || ilModified.length;
+    const oldEntIds = new Set(oldPack.pack.entities.filter((e) => e.kind !== "world").map((e) => e.id));
+    const newEntIds = new Set(r.loaded.pack.entities.filter((e) => e.kind !== "world").map((e) => e.id));
+    let entAdded = 0, entRemoved = 0;
+    for (const id2 of newEntIds) if (!oldEntIds.has(id2)) entAdded++;
+    for (const id2 of oldEntIds) if (!newEntIds.has(id2)) entRemoved++;
+    const entityDelta = { before: oldEntIds.size, after: newEntIds.size, added: entAdded, removed: entRemoved };
+    const relationDelta = { before: (oldPack.pack.relations || []).length, after: (r.loaded.pack.relations || []).length };
     return {
       ok: true,
       errors: [],
@@ -68569,14 +69050,16 @@ ${lines2.join("\n")}`;
       deleted,
       added,
       hardChanged,
-      ...hasIlDiff ? { identityLinksChanged: { added: ilAdded, removed: ilRemoved, modified: ilModified } } : {}
+      ...hasIlDiff ? { identityLinksChanged: { added: ilAdded, removed: ilRemoved, modified: ilModified } } : {},
+      entityDelta,
+      relationDelta
     };
   }
   /** Apply a reviewed pack update as a new binding revision (caller ensures a backup was exported). */
-  async applyPackUpdate(newText) {
-    return this.change(() => this.applyPackUpdateNow(newText));
+  async applyPackUpdate(newText, opts) {
+    return this.change(() => this.applyPackUpdateNow(newText, opts));
   }
-  async applyPackUpdateNow(newText) {
+  async applyPackUpdateNow(newText, opts) {
     const c = this.campaign();
     if (!c) return;
     const r = validatePackText(newText);
@@ -68589,6 +69072,16 @@ ${lines2.join("\n")}`;
     } else c.packSnapshot = deepClone(r.loaded.pack);
     c.packHash = r.loaded.hash;
     c.packVersion = r.loaded.pack.pack_version;
+    if (opts && "worldProfileId" in opts) {
+      const nextProfileId = normalizeCampaignWorldProfileId(opts.worldProfileId);
+      if (nextProfileId) c.worldProfileId = nextProfileId;
+      else delete c.worldProfileId;
+    }
+    if (opts && "worldBaseline" in opts) {
+      const cleanBaseline = opts.worldBaseline !== void 0 ? sanitizeWorldbookBaseline(opts.worldBaseline) : void 0;
+      if (cleanBaseline) c.worldBaseline = cleanBaseline;
+      else delete c.worldBaseline;
+    }
     if (c.playerIdentity) {
       const migrated = resolveUpdatedPlayerIdentity(oldPackHash, r.loaded, prevState, c.playerIdentity);
       if (migrated) c.playerIdentity = migrated;
@@ -72043,6 +72536,234 @@ function createInspector(d) {
   return { render, toggle, openTab: (nextTab) => toggle(true, nextTab) };
 }
 
+// src/hosts/sillytavern/atlas-run.ts
+var stageName = { extract: "\u63D0\u53D6", review: "\u7EC8\u5BA1", scout: "\u7C97\u8BFB" };
+var truncated = (s) => /答复被截断|输出被截断|finish_reason.{0,5}length/i.test(s);
+var limited = (s) => /(?:^|HTTP\s*|status[:\s]+)429\b|限流|rate.limit|too many requests/i.test(s);
+var transient = (s) => limited(s) || /超时|timeout|HTTP 5\d\d|failed to fetch|network error/i.test(s);
+var Pause = class extends Error {
+};
+function positive(n) {
+  if (!Number.isSafeInteger(n) || n < 1) throw Error("\u540C\u65F6\u5904\u7406\u7684\u7EC4\u6570\u5FC5\u987B\u662F\u6B63\u6574\u6570\u3002");
+  return n;
+}
+function allowance(base2, limit2, extra) {
+  return limit2 || base2 + (extra ? Math.max(6, Math.ceil(base2 / 2)) : 0);
+}
+var AtlasRun = class {
+  constructor(policy, signal, counts, change = () => {
+  }) {
+    this.policy = policy;
+    this.signal = signal;
+    this.change = change;
+    const lane2 = (n) => ({ max: positive(n), limit: n, active: 0, good: 0, last: "", consecutive: 0, cool: 0 });
+    this.lanes = { extract: lane2(counts.extract), review: lane2(counts.review), scout: lane2(counts.scout) };
+    positive(policy.calls);
+    if (!Number.isSafeInteger(policy.rpm) || policy.rpm < 0 || !Number.isFinite(policy.usd) || policy.usd < 0 || !Number.isSafeInteger(policy.retries) || policy.retries < 0 || policy.retries > 5 || !Number.isInteger(policy.timeout) || policy.timeout < 1 || policy.timeout > 86400)
+      throw Error("\u8BF7\u68C0\u67E5\u8BF7\u6C42\u6B21\u6570\u3001\u8D39\u7528\u3001\u7B49\u5F85\u65F6\u95F4\u6216\u91CD\u8BD5\u8BBE\u7F6E\u3002");
+  }
+  policy;
+  signal;
+  change;
+  lanes;
+  stamps = [];
+  wake = /* @__PURE__ */ new Set();
+  wakeAll = () => {
+    for (const done of this.wake) done();
+  };
+  attempted = 0;
+  errors = 0;
+  splits = 0;
+  retries = 0;
+  spent = 0;
+  unknown = 0;
+  reason = "";
+  // Only the server's world-book reader opts into format corrections. The
+  // returned instruction is generated locally, never taken from a reply.
+  retryFormat;
+  log = [];
+  audits = [];
+  receipts = [];
+  active = /* @__PURE__ */ new Map();
+  checkTotal = 0;
+  checkDone = 0;
+  checkFailed = 0;
+  merging = "";
+  partial = 0;
+  plain = 0;
+  structured = 0;
+  activity() {
+    const now = Date.now();
+    return [...this.active].map(([id2, x]) => "#" + id2 + " \xB7 " + x.label + " \xB7 " + x.phase + " \xB7 " + Math.floor((now - x.start) / 1e3) + " \u79D2");
+  }
+  toolReplies = 0;
+  textReplies = 0;
+  emptyReplies = 0;
+  input = 0;
+  out = 0;
+  thinking = 0;
+  visible = 0;
+  usageCount = 0;
+  details = 0;
+  estimated = 0;
+  ignored = 0;
+  cached = 0;
+  checks = 0;
+  added = 0;
+  record = (r) => {
+    const { stage, model, route, ms, chars, limit: limit2, finish, input: input2, out, reasoning, visible, cached, usd } = r;
+    if (r.format === "\u5DE5\u5177\u53C2\u6570") this.toolReplies++;
+    else if (r.format === "\u666E\u901A\u6587\u5B57" || r.format === "\u7ED3\u6784\u5316\u6587\u5B57" || r.format === "\u6587\u5B57\u7B54\u590D") {
+      this.textReplies++;
+      if (r.format === "\u666E\u901A\u6587\u5B57") this.plain++;
+      if (r.format === "\u7ED3\u6784\u5316\u6587\u5B57") this.structured++;
+    } else if (r.format) this.emptyReplies++;
+    if (input2 != null || out != null) this.usageCount++;
+    if (visible != null && reasoning != null) this.details++;
+    this.input += input2 ?? 0;
+    this.out += out ?? 0;
+    this.thinking += reasoning ?? 0;
+    this.visible += visible ?? 0;
+    this.cached += cached ?? 0;
+    if (r.estimated) this.estimated++;
+    if (r.off && reasoning) this.ignored++;
+    this.receipts.push([
+      r.request ? "\u8BF7\u6C42 #" + r.request + " \xB7 " + stageName[stage] + " \xB7 " + r.group : stageName[stage],
+      model,
+      route,
+      ms + "ms",
+      "\u53D1\u9001\u524D " + chars + " \u5B57\u7B26",
+      "\u4E0A\u9650 " + (limit2 || "\u968F\u8FDE\u63A5"),
+      "\u8F93\u5165 " + (input2 ?? "?") + " \xB7 \u8F93\u51FA " + (out ?? "?") + "\uFF08\u63A8\u7406 " + (reasoning ?? "?") + " \xB7 \u7B54\u590D " + (visible ?? "?") + "\uFF09",
+      r.format ? finish + " \xB7 " + r.format : finish,
+      usd == null ? "\u65E0\u62A5\u4EF7" : (r.estimated ? "\u4F30\u7B97 " : "") + "$" + usd.toFixed(6)
+    ].join(" \xB7 "));
+    this.change();
+  };
+  usage() {
+    return (this.receipts.length ? "\u6536\u5230\u5DE5\u5177\u53C2\u6570 " + this.toolReplies + " \u6B21 \xB7 \u6587\u5B57\u7B54\u590D " + this.textReplies + " \u6B21 \xB7 \u672A\u8BC6\u522B\u5230\u5185\u5BB9 " + this.emptyReplies + " \u6B21\n\u5176\u4E2D\u7ED3\u6784\u5316\u6587\u5B57 " + this.structured + " \u6B21 \xB7 \u666E\u901A\u6587\u5B57 " + this.plain + " \u6B21\n" : "") + "\u5DF2\u62A5 Token \xB7 \u8F93\u5165 " + this.input + " \xB7 \u8F93\u51FA " + this.out + " \xB7 \u5DF2\u62A5\u7F13\u5B58\u547D\u4E2D " + this.cached + "\uFF08" + this.usageCount + " \u6B21\u6709\u7528\u91CF\uFF09\n\u5176\u4E2D " + this.details + " \u6B21\u6709\u660E\u7EC6 \xB7 \u63A8\u7406 " + this.thinking + " \xB7 \u7B54\u590D " + this.visible + (this.estimated ? " \xB7 " + this.estimated + " \u6B21\u6309\u5185\u7F6E\u4EF7\u683C\u4F30\u7B97" : "") + (this.ignored ? "\n\u6CE8\u610F \xB7 \u8BF7\u6C42\u5173\u95ED\u63A8\u7406\u540E\u4ECD\u6709 " + this.ignored + " \u6B21\u62A5\u544A\u63A8\u7406\u7528\u91CF\uFF0C\u8BF7\u68C0\u67E5\u6A21\u578B\u548C\u8FDE\u63A5\u3002" : "") + (this.checks ? "\n\u8865\u67E5 " + this.checks + " \u7EC4 \xB7 \u65B0\u589E " + this.added + " \u9879" : "");
+  }
+  pause(reason) {
+    if (!this.reason) this.reason = reason;
+    this.wakeAll();
+    this.change();
+  }
+  check() {
+    this.signal.throwIfAborted();
+    if (this.reason) throw new Pause("\u5DF2\u6682\u505C \xB7 " + this.reason + "\u3002\u5DF2\u4FDD\u5B58\u7684\u7ED3\u679C\u53EF\u590D\u7528\uFF0C\u8C03\u6574\u8BBE\u7F6E\u540E\u518D\u6B21\u5F00\u59CB\u3002");
+  }
+  charge = (amount4) => {
+    if (amount4 == null || !Number.isFinite(amount4) || amount4 < 0) {
+      this.unknown++;
+      if (this.policy.usd) this.pause("\u6A21\u578B\u6CA1\u6709\u8FD4\u56DE\u53EF\u6838\u5BF9\u7684\u91D1\u989D\uFF0C\u5DF2\u505C\u6B62\u6D3E\u53D1");
+    } else {
+      this.spent += amount4;
+      if (this.policy.usd && this.spent >= this.policy.usd) this.pause("\u7D2F\u8BA1\u91D1\u989D\u5DF2\u5230\u63D0\u9192\u7EBF");
+    }
+    this.change();
+  };
+  wait(ms) {
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        this.wake.delete(done);
+        if (!this.wake.size) this.signal.removeEventListener("abort", this.wakeAll);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      this.wake.add(done);
+      if (this.wake.size === 1) this.signal.addEventListener("abort", this.wakeAll, { once: true });
+      if (this.signal.aborted || this.reason) done();
+    });
+  }
+  enter(lane2) {
+    this.check();
+    if (this.attempted >= this.policy.calls) {
+      this.pause("\u5DF2\u5230\u672C\u8F6E\u8BF7\u6C42\u6B21\u6570\u4E0A\u9650");
+      this.check();
+    }
+    const now = Date.now(), rpm = this.policy.rpm;
+    while (this.stamps.length && now - this.stamps[0] >= 6e4) this.stamps.shift();
+    const delay2 = Math.max(lane2.cool - now, rpm && this.stamps.length >= rpm ? this.stamps[0] + 6e4 - now : 0);
+    if (delay2 > 0 || lane2.active >= lane2.limit) return this.wait(delay2 || 250);
+    if (rpm) this.stamps.push(now);
+    lane2.active++;
+    this.attempted++;
+    this.change();
+    return;
+  }
+  split() {
+    this.splits++;
+    this.change();
+  }
+  async call(stage, group, fn) {
+    const lane2 = this.lanes[stage];
+    let repair;
+    for (let attempt = 0; ; attempt++) {
+      for (let wait = this.enter(lane2); wait; wait = this.enter(lane2)) await wait;
+      const number3 = this.attempted;
+      const item3 = { label: stageName[stage] + " \xB7 " + group, start: Date.now(), phase: "\u7B49\u5F85\u8FD4\u56DE" };
+      this.active.set(number3, item3);
+      const status2 = (phase) => {
+        if (this.active.has(number3) && item3.phase !== phase) {
+          item3.phase = phase;
+          this.change();
+        }
+      };
+      status2.request = number3;
+      status2.group = group;
+      if (repair) status2.repair = repair;
+      this.change();
+      if (stage === "review") {
+        this.audits.push("\u8BF7\u6C42 #" + number3 + " \xB7 " + group);
+        this.change();
+      }
+      try {
+        this.check();
+        const result = await fn(status2);
+        this.signal.throwIfAborted();
+        lane2.last = "";
+        lane2.consecutive = 0;
+        if (++lane2.good >= 4) {
+          lane2.limit = Math.min(lane2.limit + 1, lane2.max);
+          lane2.good = 0;
+        }
+        return result;
+      } catch (e) {
+        this.signal.throwIfAborted();
+        if (e instanceof Pause) throw e;
+        const msg = String(e?.message || "\u8BF7\u6C42\u5931\u8D25");
+        const kind = truncated(msg) ? "\u8F93\u51FA\u622A\u65AD" : limited(msg) ? "\u63A5\u53E3\u9650\u6D41" : msg.replace(/\d+/g, "#").slice(0, 80);
+        const canRetry = !this.reason && attempt < this.policy.retries && this.attempted < this.policy.calls;
+        const correction = canRetry ? this.retryFormat?.(status2, msg) : void 0;
+        this.errors++;
+        lane2.good = 0;
+        const newFault = !correction && (!limited(msg) || Date.now() >= lane2.cool);
+        if (newFault) {
+          lane2.consecutive = lane2.last === kind ? lane2.consecutive + 1 : 1;
+          lane2.last = kind;
+        }
+        this.log.push("\u8BF7\u6C42 #" + number3 + " \xB7 " + stageName[stage] + " \xB7 " + group + (attempt ? " \xB7 \u91CD\u8BD5 " + attempt : "") + " \xB7 " + (/解析|验证/.test(item3.phase) ? "\u9A8C\u8BC1\u5931\u8D25" : item3.phase) + " \xB7 " + msg.slice(0, 500));
+        if (limited(msg) && newFault) {
+          lane2.limit = Math.max(1, Math.floor(lane2.limit / 2));
+          lane2.cool = Date.now() + Math.min(3e4, 1e3 * 2 ** attempt);
+        }
+        if (/Luker 实时通道未就绪|仅收到 Luker 任务回执/.test(msg)) this.pause(msg);
+        if (lane2.consecutive >= 5) this.pause(stageName[stage] + "\u8FDE\u7EED 5 \u6B21\u51FA\u73B0\u540C\u7C7B\u9519\u8BEF \xB7 " + kind);
+        if (this.reason || !canRetry || !correction && !transient(msg)) throw e;
+        if (correction) repair = correction;
+        this.retries++;
+        if (correction) continue;
+      } finally {
+        this.active.delete(number3);
+        lane2.active--;
+        this.change();
+      }
+      await this.wait(Math.min(15e3, 1e3 * 2 ** attempt));
+    }
+  }
+};
+
 // src/hosts/sillytavern/monitor-model.ts
 var captions = /* @__PURE__ */ new WeakMap();
 var caption = (step2) => captions.get(step2);
@@ -74171,7 +74892,518 @@ var Mirror = class {
   }
 };
 
+// src/hosts/sillytavern/settings.ts
+var ST_DEFAULTS = {
+  ...DEFAULT_SETTINGS,
+  recordPanelTies: true,
+  inspectorOpen: false,
+  ignorePersonaSections: false,
+  notifyDone: true,
+  notifySound: true,
+  taskTemperature: 0.2,
+  taskProfileId: "",
+  taskExtraBody: "",
+  taskBackupProfileId: "",
+  taskBackupExtraBody: "",
+  ignoreFirstMessage: false,
+  mindProfileId: "",
+  copilotProfileId: ""
+};
+function accountSettings(es) {
+  const saved = es.canonEngine ??= {};
+  migrateSettings(saved);
+  for (const [key2, value] of Object.entries(ST_DEFAULTS)) {
+    if (!Object.hasOwn(saved, key2)) Object.assign(saved, { [key2]: value });
+  }
+  return saved;
+}
+function migrateSettings(s) {
+  if ("followHoraeTime" in s) {
+    if (!("followTrackerTime" in s)) s.followTrackerTime = s.followHoraeTime;
+    delete s.followHoraeTime;
+  }
+  if ("horaeWaitMs" in s) {
+    if (!("trackerWaitMs" in s)) s.trackerWaitMs = s.horaeWaitMs;
+    delete s.horaeWaitMs;
+  }
+}
+
+// src/hosts/sillytavern/world-profiles.ts
+var DEFAULT_WORLD_PROFILE_ID = "default";
+var WORLD_PROFILE_ID_RE2 = /^[a-z0-9][a-z0-9_-]{0,47}$/;
+var MAX_WORLD_PROFILES_PER_CARD = 32;
+var MAX_WORLD_PROFILE_NAME_LEN = 48;
+var MAX_WORLD_PROFILE_NOTE_LEN = 160;
+var MAX_WORLD_PROFILE_REGISTRY_BYTES = 16 * 1024;
+var DEFAULT_PROFILE_DISPLAY_NAME = "\u9ED8\u8BA4\u4E16\u754C\u89C2";
+var RESERVED_PROFILE_NAMES = /* @__PURE__ */ new Set(["default", "\u9ED8\u8BA4", DEFAULT_PROFILE_DISPLAY_NAME]);
+var CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
+var CONTROL_CHAR_GLOBAL_RE = /[\x00-\x1f\x7f]+/g;
+var CREDENTIAL_CI_RE = /(?:\b(?:sk-|xai-)[a-z0-9_-]{16,}|\b(?:gsk_|ghp_)[a-z0-9_-]{16,}|\bxoxb-[a-z0-9-]{6,}|\bbearer\s+[^\s"]{10,}|"(?:api_?key|secret_id|access_token|authorization|proxy_password|password)"\s*:)/i;
+var CREDENTIAL_CS_RE = /(?:\bAIza[0-9A-Za-z_-]{20,}|\bAKIA[0-9A-Z]{16}|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/;
+var UTF8_ENCODER2 = new TextEncoder();
+function utf8Bytes(text2) {
+  return UTF8_ENCODER2.encode(text2).length;
+}
+function isPlainRecord(v) {
+  return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+function isSafeMapKey(k) {
+  return !!k && k !== "__proto__" && k !== "constructor" && k !== "prototype";
+}
+function normalizeTimestamp(v) {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
+}
+function extractValidSelectedId(raw2) {
+  if (!isPlainRecord(raw2)) return void 0;
+  const val = raw2.lastSelectedId;
+  if (typeof val !== "string") return void 0;
+  const trimmed = val.trim().toLowerCase();
+  if (!trimmed) return void 0;
+  if (trimmed === DEFAULT_WORLD_PROFILE_ID) return DEFAULT_WORLD_PROFILE_ID;
+  return WORLD_PROFILE_ID_RE2.test(trimmed) ? trimmed : void 0;
+}
+function readHostSettings() {
+  try {
+    const c = ctx();
+    if (!c || !c.extensionSettings || typeof c.extensionSettings !== "object") return null;
+    return accountSettings(c.extensionSettings);
+  } catch {
+    return null;
+  }
+}
+function normalizeWorldProfileId(id2) {
+  if (typeof id2 !== "string") return DEFAULT_WORLD_PROFILE_ID;
+  const trimmed = id2.trim().toLowerCase();
+  if (!trimmed || trimmed === DEFAULT_WORLD_PROFILE_ID) return DEFAULT_WORLD_PROFILE_ID;
+  return WORLD_PROFILE_ID_RE2.test(trimmed) ? trimmed : DEFAULT_WORLD_PROFILE_ID;
+}
+function isValidWorldProfileId(id2) {
+  return typeof id2 === "string" && (id2 === DEFAULT_WORLD_PROFILE_ID || WORLD_PROFILE_ID_RE2.test(id2));
+}
+function deriveProfileCardKey(baseCardKey2, profileId) {
+  if (!baseCardKey2) return "";
+  if (!profileId || profileId === DEFAULT_WORLD_PROFILE_ID) return baseCardKey2;
+  const norm3 = normalizeWorldProfileId(profileId);
+  if (norm3 === DEFAULT_WORLD_PROFILE_ID) return baseCardKey2;
+  return sha256(`${baseCardKey2}/profile/${norm3}`);
+}
+function generateWorldProfileId(baseCardKey2, name4, existingIds, now) {
+  const taken = /* @__PURE__ */ new Set([DEFAULT_WORLD_PROFILE_ID]);
+  for (const id2 of existingIds) {
+    if (typeof id2 === "string") taken.add(id2.trim().toLowerCase());
+  }
+  const ts = typeof now === "number" && Number.isFinite(now) ? Math.floor(now) : Date.now();
+  for (let attempt = 0; attempt < 1e4; attempt++) {
+    const candidate2 = `wp_${sha256(`${baseCardKey2}|${name4}|${ts}|${attempt}`).slice(0, 12)}`;
+    if (!taken.has(candidate2)) return candidate2;
+  }
+  return `wp_${sha256(`${baseCardKey2}|${name4}|${ts}|fallback|${taken.size}`).slice(0, 24)}`;
+}
+function hasSensitiveCredentialText(raw2) {
+  if (typeof raw2 !== "string" || !raw2) return false;
+  return CREDENTIAL_CI_RE.test(raw2) || CREDENTIAL_CS_RE.test(raw2);
+}
+function validateWorldProfileInput(name4, note2, existing, ignoreId) {
+  if (typeof name4 !== "string") return { ok: false, error: "\u6863\u6848\u540D\u79F0\u683C\u5F0F\u65E0\u6548\u3002" };
+  if (CONTROL_CHAR_RE.test(name4)) return { ok: false, error: "\u6863\u6848\u540D\u79F0\u4E0D\u80FD\u5305\u542B\u63A7\u5236\u5B57\u7B26\u6216\u6362\u884C\u3002" };
+  const trimmedName = name4.trim();
+  if (!trimmedName) return { ok: false, error: "\u6863\u6848\u540D\u79F0\u4E0D\u80FD\u4E3A\u7A7A\u3002" };
+  if (trimmedName.length > MAX_WORLD_PROFILE_NAME_LEN) {
+    return { ok: false, error: `\u6863\u6848\u540D\u79F0\u4E0D\u80FD\u8D85\u8FC7 ${MAX_WORLD_PROFILE_NAME_LEN} \u4E2A\u5B57\u7B26\u3002` };
+  }
+  const lowerName = trimmedName.toLowerCase();
+  if (RESERVED_PROFILE_NAMES.has(lowerName)) {
+    return { ok: false, error: "\u4E0D\u80FD\u4F7F\u7528\u4FDD\u7559\u540D\u79F0\u201C\u9ED8\u8BA4\u201D\u6216\u201Cdefault\u201D\u3002" };
+  }
+  if (hasSensitiveCredentialText(trimmedName)) {
+    return { ok: false, error: "\u6863\u6848\u540D\u79F0\u5305\u542B\u7591\u4F3C\u5BC6\u94A5\u6216\u51ED\u636E\u5185\u5BB9\uFF0C\u5DF2\u62D2\u7EDD\u3002" };
+  }
+  const ignore = typeof ignoreId === "string" ? ignoreId.trim().toLowerCase() : void 0;
+  for (const item3 of existing) {
+    if (ignore && item3.id.trim().toLowerCase() === ignore) continue;
+    if (item3.name.trim().toLowerCase() === lowerName) {
+      return { ok: false, error: "\u5DF2\u5B58\u5728\u540C\u540D\u7684\u4E16\u754C\u89C2\u6863\u6848\uFF0C\u8BF7\u6362\u4E00\u4E2A\u540D\u79F0\u3002" };
+    }
+  }
+  if (note2 !== void 0) {
+    if (typeof note2 !== "string") return { ok: false, error: "\u6863\u6848\u5907\u6CE8\u683C\u5F0F\u65E0\u6548\u3002" };
+    if (CONTROL_CHAR_RE.test(note2)) return { ok: false, error: "\u6863\u6848\u5907\u6CE8\u4E0D\u80FD\u5305\u542B\u63A7\u5236\u5B57\u7B26\u6216\u6362\u884C\u3002" };
+    const trimmedNote = note2.trim();
+    if (trimmedNote.length > MAX_WORLD_PROFILE_NOTE_LEN) {
+      return { ok: false, error: `\u6863\u6848\u5907\u6CE8\u4E0D\u80FD\u8D85\u8FC7 ${MAX_WORLD_PROFILE_NOTE_LEN} \u4E2A\u5B57\u7B26\u3002` };
+    }
+    if (trimmedNote && hasSensitiveCredentialText(trimmedNote)) {
+      return { ok: false, error: "\u6863\u6848\u5907\u6CE8\u5305\u542B\u7591\u4F3C\u5BC6\u94A5\u6216\u51ED\u636E\u5185\u5BB9\uFF0C\u5DF2\u62D2\u7EDD\u3002" };
+    }
+  }
+  return { ok: true };
+}
+function sanitizeWorldProfileRegistry(raw2) {
+  if (!isPlainRecord(raw2)) return { version: 1, profiles: [] };
+  const rawProfiles = Array.isArray(raw2.profiles) ? raw2.profiles : [];
+  const byId = /* @__PURE__ */ new Map();
+  for (const entry2 of rawProfiles) {
+    if (!isPlainRecord(entry2)) continue;
+    if (typeof entry2.id !== "string" || typeof entry2.name !== "string") continue;
+    const id2 = entry2.id.trim().toLowerCase();
+    if (!id2 || id2 === DEFAULT_WORLD_PROFILE_ID || !WORLD_PROFILE_ID_RE2.test(id2)) continue;
+    if (hasSensitiveCredentialText(id2) || hasSensitiveCredentialText(entry2.name)) continue;
+    const cleanName = entry2.name.replace(CONTROL_CHAR_GLOBAL_RE, " ").replace(/\s+/g, " ").trim().slice(0, MAX_WORLD_PROFILE_NAME_LEN).trim();
+    if (!cleanName || RESERVED_PROFILE_NAMES.has(cleanName.toLowerCase())) continue;
+    if (hasSensitiveCredentialText(cleanName)) continue;
+    let cleanNote;
+    if (typeof entry2.note === "string") {
+      if (hasSensitiveCredentialText(entry2.note)) continue;
+      const trimmedNote = entry2.note.replace(CONTROL_CHAR_GLOBAL_RE, " ").replace(/\s+/g, " ").trim().slice(0, MAX_WORLD_PROFILE_NOTE_LEN).trim();
+      if (trimmedNote) {
+        if (hasSensitiveCredentialText(trimmedNote)) continue;
+        cleanNote = trimmedNote;
+      }
+    }
+    let createdAt = normalizeTimestamp(entry2.createdAt);
+    let updatedAt = normalizeTimestamp(entry2.updatedAt);
+    if (createdAt === 0 && updatedAt > 0) createdAt = updatedAt;
+    if (updatedAt === 0 && createdAt > 0) updatedAt = createdAt;
+    if (updatedAt < createdAt) updatedAt = createdAt;
+    const rec = cleanNote !== void 0 ? { id: id2, name: cleanName, note: cleanNote, createdAt, updatedAt } : { id: id2, name: cleanName, createdAt, updatedAt };
+    if (hasSensitiveCredentialText(JSON.stringify(rec))) continue;
+    const prev = byId.get(id2);
+    if (!prev) {
+      byId.set(id2, rec);
+    } else if (rec.updatedAt > prev.updatedAt) {
+      const earliest = prev.createdAt > 0 && rec.createdAt > 0 ? Math.min(prev.createdAt, rec.createdAt) : prev.createdAt || rec.createdAt;
+      byId.set(id2, { ...rec, createdAt: earliest, updatedAt: Math.max(rec.updatedAt, earliest) });
+    } else if (rec.createdAt > 0 && (prev.createdAt === 0 || rec.createdAt < prev.createdAt)) {
+      byId.set(id2, { ...prev, createdAt: rec.createdAt });
+    }
+  }
+  let profiles = [...byId.values()];
+  if (profiles.length > MAX_WORLD_PROFILES_PER_CARD) {
+    const keepIndices = new Set(
+      profiles.map((p, idx) => ({ updatedAt: p.updatedAt, idx })).sort((a, b) => b.updatedAt - a.updatedAt || a.idx - b.idx).slice(0, MAX_WORLD_PROFILES_PER_CARD).map((x) => x.idx)
+    );
+    profiles = profiles.filter((_, idx) => keepIndices.has(idx));
+  }
+  const rawSelected = extractValidSelectedId(raw2);
+  const validSelected = profiles.length > 0 && rawSelected !== void 0 && (rawSelected === DEFAULT_WORLD_PROFILE_ID || profiles.some((p) => p.id === rawSelected)) ? rawSelected : void 0;
+  const out = {
+    version: 1,
+    ...validSelected !== void 0 ? { lastSelectedId: validSelected } : {},
+    profiles
+  };
+  if (utf8Bytes(JSON.stringify(out)) > MAX_WORLD_PROFILE_REGISTRY_BYTES) {
+    const byOldest = out.profiles.map((p, idx) => ({ p, idx })).sort((a, b) => a.p.updatedAt - b.p.updatedAt || b.idx - a.idx);
+    for (const { p } of byOldest) {
+      if (p.note !== void 0) {
+        delete p.note;
+        if (utf8Bytes(JSON.stringify(out)) <= MAX_WORLD_PROFILE_REGISTRY_BYTES) break;
+      }
+    }
+  }
+  while (out.profiles.length > 0 && utf8Bytes(JSON.stringify(out)) > MAX_WORLD_PROFILE_REGISTRY_BYTES) {
+    let dropIdx = out.profiles.length - 1;
+    if (out.lastSelectedId && out.profiles[dropIdx].id === out.lastSelectedId && out.profiles.length > 1) {
+      dropIdx = out.profiles.length - 2;
+    }
+    out.profiles.splice(dropIdx, 1);
+    if (out.lastSelectedId && out.lastSelectedId !== DEFAULT_WORLD_PROFILE_ID && !out.profiles.some((p) => p.id === out.lastSelectedId)) {
+      delete out.lastSelectedId;
+    }
+  }
+  if (out.profiles.length === 0) {
+    delete out.lastSelectedId;
+  }
+  return out;
+}
+function mergeWorldProfileRegistries(localRaw, remoteRaw) {
+  const local = sanitizeWorldProfileRegistry(localRaw);
+  const remote2 = sanitizeWorldProfileRegistry(remoteRaw);
+  const merged = /* @__PURE__ */ new Map();
+  for (const l of local.profiles) {
+    merged.set(l.id, { ...l });
+  }
+  for (const r of remote2.profiles) {
+    const l = merged.get(r.id);
+    if (!l) {
+      merged.set(r.id, { ...r });
+      continue;
+    }
+    const createdAt = l.createdAt > 0 && r.createdAt > 0 ? Math.min(l.createdAt, r.createdAt) : l.createdAt || r.createdAt;
+    const winner = r.updatedAt > l.updatedAt ? r : l;
+    const updatedAt = Math.max(l.updatedAt, r.updatedAt, createdAt);
+    merged.set(
+      winner.id,
+      winner.note !== void 0 ? { id: winner.id, name: winner.name, note: winner.note, createdAt, updatedAt } : { id: winner.id, name: winner.name, createdAt, updatedAt }
+    );
+  }
+  const profiles = [...merged.values()];
+  const ids = new Set(profiles.map((p) => p.id));
+  const localSelected = extractValidSelectedId(localRaw);
+  const remoteSelected = extractValidSelectedId(remoteRaw);
+  const isValidSelection = (sel) => sel !== void 0 && (sel === DEFAULT_WORLD_PROFILE_ID || ids.has(sel));
+  let lastSelectedId;
+  if (profiles.length > 0) {
+    if (isValidSelection(localSelected)) lastSelectedId = localSelected;
+    else if (isValidSelection(remoteSelected)) lastSelectedId = remoteSelected;
+  }
+  return sanitizeWorldProfileRegistry({
+    version: 1,
+    ...lastSelectedId !== void 0 ? { lastSelectedId } : {},
+    profiles
+  });
+}
+function serializeRegistryForFocusSync(registry) {
+  const out = sanitizeWorldProfileRegistry(registry);
+  if (out.profiles.length === 0) return void 0;
+  const raw2 = JSON.stringify(out);
+  if (utf8Bytes(raw2) > MAX_WORLD_PROFILE_REGISTRY_BYTES) return void 0;
+  if (hasSensitiveCredentialText(raw2)) return void 0;
+  return out;
+}
+function getCardProfileRegistry(baseCardKey2, allRegistries) {
+  if (!isSafeMapKey(baseCardKey2)) return { version: 1, profiles: [] };
+  const source = allRegistries !== void 0 ? allRegistries : readHostSettings()?.worldProfiles;
+  const raw2 = source && Object.hasOwn(source, baseCardKey2) ? source[baseCardKey2] : void 0;
+  return sanitizeWorldProfileRegistry(raw2);
+}
+function listCardProfiles(baseCardKey2, allRegistries) {
+  const reg = getCardProfileRegistry(baseCardKey2, allRegistries);
+  return [
+    { id: DEFAULT_WORLD_PROFILE_ID, name: DEFAULT_PROFILE_DISPLAY_NAME, isDefault: true },
+    ...reg.profiles.map((p) => ({
+      id: p.id,
+      name: p.name,
+      ...p.note !== void 0 ? { note: p.note } : {},
+      isDefault: false,
+      updatedAt: p.updatedAt
+    }))
+  ];
+}
+function resolveActiveProfileId(opts) {
+  if (typeof opts.explicitProfileId === "string") {
+    const trimmed = opts.explicitProfileId.trim().toLowerCase();
+    if (trimmed && isValidWorldProfileId(trimmed)) {
+      return normalizeWorldProfileId(trimmed);
+    }
+  }
+  if (opts.boundCampaign && typeof opts.boundCampaign.storageVersion === "number" && opts.boundCampaign.storageVersion > 0) {
+    return normalizeWorldProfileId(opts.boundCampaign.worldProfileId);
+  }
+  const reg = getCardProfileRegistry(opts.baseCardKey, opts.registries);
+  if (reg.lastSelectedId && reg.lastSelectedId !== DEFAULT_WORLD_PROFILE_ID && reg.profiles.some((p) => p.id === reg.lastSelectedId)) {
+    return reg.lastSelectedId;
+  }
+  return DEFAULT_WORLD_PROFILE_ID;
+}
+function formatProfileLabel(baseCardKey2, profileId, registries) {
+  const id2 = normalizeWorldProfileId(profileId);
+  if (id2 === DEFAULT_WORLD_PROFILE_ID) {
+    return { name: DEFAULT_PROFILE_DISPLAY_NAME, missingFromRegistry: false, isDefault: true };
+  }
+  const reg = getCardProfileRegistry(baseCardKey2, registries);
+  const found = reg.profiles.find((p) => p.id === id2);
+  if (found) {
+    return { name: found.name, missingFromRegistry: false, isDefault: false };
+  }
+  return { name: `\u4E16\u754C\u89C2\u6863\u6848 (${id2.slice(0, 8)})`, missingFromRegistry: true, isDefault: false };
+}
+function createProfileInRegistry(registry, baseCardKey2, input2) {
+  const current = sanitizeWorldProfileRegistry(registry);
+  if (current.profiles.length >= MAX_WORLD_PROFILES_PER_CARD) {
+    return { ok: false, error: `\u6BCF\u5F20\u89D2\u8272\u5361\u6700\u591A\u53EA\u80FD\u521B\u5EFA ${MAX_WORLD_PROFILES_PER_CARD} \u4E2A\u4E16\u754C\u89C2\u6863\u6848\u3002` };
+  }
+  const check3 = validateWorldProfileInput(input2.name, input2.note, current.profiles);
+  if (!check3.ok) return { ok: false, error: check3.error || "\u6863\u6848\u4FE1\u606F\u65E0\u6548\u3002" };
+  const existingIds = new Set(current.profiles.map((p) => p.id));
+  let id2;
+  if (input2.id !== void 0) {
+    const candidate2 = typeof input2.id === "string" ? input2.id.trim().toLowerCase() : "";
+    if (!candidate2 || candidate2 === DEFAULT_WORLD_PROFILE_ID || !WORLD_PROFILE_ID_RE2.test(candidate2) || hasSensitiveCredentialText(candidate2)) {
+      return { ok: false, error: "\u6863\u6848\u6807\u8BC6\u683C\u5F0F\u65E0\u6548\uFF0C\u4E14\u4E0D\u80FD\u4E3A default\u3002" };
+    }
+    if (existingIds.has(candidate2)) {
+      return { ok: false, error: "\u8BE5\u4E16\u754C\u89C2\u6863\u6848\u6807\u8BC6\u5DF2\u5B58\u5728\u3002" };
+    }
+    id2 = candidate2;
+  } else {
+    id2 = generateWorldProfileId(baseCardKey2, input2.name.trim(), existingIds, input2.now);
+  }
+  const ts = typeof input2.now === "number" && Number.isFinite(input2.now) && input2.now >= 0 ? Math.floor(input2.now) : Date.now();
+  const trimmedName = input2.name.trim();
+  const trimmedNote = typeof input2.note === "string" ? input2.note.trim() : "";
+  const profile3 = trimmedNote ? { id: id2, name: trimmedName, note: trimmedNote, createdAt: ts, updatedAt: ts } : { id: id2, name: trimmedName, createdAt: ts, updatedAt: ts };
+  const nextCandidate = {
+    version: 1,
+    ...current.lastSelectedId !== void 0 ? { lastSelectedId: current.lastSelectedId } : {},
+    profiles: [...current.profiles, profile3]
+  };
+  if (utf8Bytes(JSON.stringify(nextCandidate)) > MAX_WORLD_PROFILE_REGISTRY_BYTES) {
+    return { ok: false, error: "\u4E16\u754C\u89C2\u6863\u6848\u603B\u5927\u5C0F\u8D85\u8FC7\u4E0A\u9650\uFF0C\u8BF7\u7CBE\u7B80\u5907\u6CE8\u6216\u5220\u9664\u4E0D\u518D\u4F7F\u7528\u7684\u6863\u6848\u3002" };
+  }
+  const next = sanitizeWorldProfileRegistry(nextCandidate);
+  const saved = next.profiles.find((p) => p.id === id2);
+  if (!saved) return { ok: false, error: "\u6863\u6848\u5185\u5BB9\u672A\u901A\u8FC7\u5B89\u5168\u6821\u9A8C\u3002" };
+  return { ok: true, registry: next, profile: saved };
+}
+function renameProfileInRegistry(registry, id2, input2) {
+  const targetId = typeof id2 === "string" ? id2.trim().toLowerCase() : "";
+  if (!targetId || targetId === DEFAULT_WORLD_PROFILE_ID) {
+    return { ok: false, error: "\u9ED8\u8BA4\u4E16\u754C\u89C2\u6863\u6848\u4E0D\u80FD\u91CD\u547D\u540D\u3002" };
+  }
+  const current = sanitizeWorldProfileRegistry(registry);
+  const idx = current.profiles.findIndex((p) => p.id === targetId);
+  if (idx === -1) return { ok: false, error: "\u672A\u627E\u5230\u6307\u5B9A\u7684\u4E16\u754C\u89C2\u6863\u6848\u3002" };
+  const existing = current.profiles[idx];
+  const rawNote = input2.note !== void 0 ? input2.note : existing.note;
+  const check3 = validateWorldProfileInput(input2.name, rawNote, current.profiles, targetId);
+  if (!check3.ok) return { ok: false, error: check3.error || "\u6863\u6848\u4FE1\u606F\u65E0\u6548\u3002" };
+  const now = typeof input2.now === "number" && Number.isFinite(input2.now) && input2.now >= 0 ? Math.floor(input2.now) : Date.now();
+  const updatedAt = Math.max(now, existing.createdAt);
+  const trimmedName = input2.name.trim();
+  const trimmedNote = typeof rawNote === "string" ? rawNote.trim() : "";
+  const updated = trimmedNote ? { id: existing.id, name: trimmedName, note: trimmedNote, createdAt: existing.createdAt, updatedAt } : { id: existing.id, name: trimmedName, createdAt: existing.createdAt, updatedAt };
+  const nextCandidate = {
+    version: 1,
+    ...current.lastSelectedId !== void 0 ? { lastSelectedId: current.lastSelectedId } : {},
+    profiles: current.profiles.map((p, i) => i === idx ? updated : p)
+  };
+  if (utf8Bytes(JSON.stringify(nextCandidate)) > MAX_WORLD_PROFILE_REGISTRY_BYTES) {
+    return { ok: false, error: "\u4E16\u754C\u89C2\u6863\u6848\u603B\u5927\u5C0F\u8D85\u8FC7\u4E0A\u9650\uFF0C\u8BF7\u7CBE\u7B80\u5907\u6CE8\u540E\u91CD\u8BD5\u3002" };
+  }
+  const next = sanitizeWorldProfileRegistry(nextCandidate);
+  const saved = next.profiles.find((p) => p.id === existing.id);
+  if (!saved) return { ok: false, error: "\u6863\u6848\u5185\u5BB9\u672A\u901A\u8FC7\u5B89\u5168\u6821\u9A8C\u3002" };
+  return { ok: true, registry: next, profile: saved };
+}
+function removeProfileFromRegistry(registry, id2, opts) {
+  const targetId = typeof id2 === "string" ? id2.trim().toLowerCase() : "";
+  if (!targetId || targetId === DEFAULT_WORLD_PROFILE_ID) {
+    return { ok: false, error: "\u9ED8\u8BA4\u4E16\u754C\u89C2\u6863\u6848\u4E0D\u80FD\u5220\u9664\u3002" };
+  }
+  if (opts?.boundProfileId && normalizeWorldProfileId(opts.boundProfileId) === targetId) {
+    return { ok: false, error: "\u5F53\u524D\u5BF9\u8BDD\u5DF2\u7ED1\u5B9A\u6B64\u4E16\u754C\u89C2\u6863\u6848\uFF0C\u4E0D\u80FD\u5220\u9664\u3002" };
+  }
+  if (opts?.hasActiveJob === true) {
+    return { ok: false, error: "\u8BE5\u4E16\u754C\u89C2\u6863\u6848\u5B58\u5728\u6B63\u5728\u8FDB\u884C\u7684\u89E3\u6790\u4EFB\u52A1\uFF0C\u8BF7\u7B49\u5F85\u6216\u505C\u6B62\u540E\u518D\u5220\u9664\u3002" };
+  }
+  const current = sanitizeWorldProfileRegistry(registry);
+  if (!current.profiles.some((p) => p.id === targetId)) {
+    return { ok: false, error: "\u672A\u627E\u5230\u6307\u5B9A\u7684\u4E16\u754C\u89C2\u6863\u6848\u3002" };
+  }
+  const nextProfiles = current.profiles.filter((p) => p.id !== targetId);
+  const nextSelected = current.lastSelectedId === targetId ? void 0 : current.lastSelectedId;
+  const next = sanitizeWorldProfileRegistry({
+    version: 1,
+    ...nextSelected !== void 0 ? { lastSelectedId: nextSelected } : {},
+    profiles: nextProfiles
+  });
+  return { ok: true, registry: next };
+}
+function registerMissingProfileInRegistry(registry, id2, name4, now) {
+  const targetId = typeof id2 === "string" ? id2.trim().toLowerCase() : "";
+  if (!targetId || targetId === DEFAULT_WORLD_PROFILE_ID || !WORLD_PROFILE_ID_RE2.test(targetId) || hasSensitiveCredentialText(targetId)) {
+    return { ok: false, error: "\u6863\u6848\u6807\u8BC6\u65E0\u6548\uFF0C\u65E0\u6CD5\u8865\u5F55\u3002" };
+  }
+  const current = sanitizeWorldProfileRegistry(registry);
+  if (current.profiles.some((p) => p.id === targetId)) {
+    return { ok: false, error: "\u8BE5\u4E16\u754C\u89C2\u6863\u6848\u5DF2\u5728\u5217\u8868\u4E2D\u3002" };
+  }
+  return createProfileInRegistry(current, "", { id: targetId, name: name4, now });
+}
+function saveCardProfileRegistry(baseCardKey2, registry) {
+  if (!isSafeMapKey(baseCardKey2)) return;
+  const c = ctx();
+  if (!c || !c.extensionSettings || typeof c.extensionSettings !== "object") return;
+  const s = accountSettings(c.extensionSettings);
+  const sanitized = sanitizeWorldProfileRegistry(registry);
+  const previous = s.worldProfiles;
+  const nextMap = previous ? { ...previous } : {};
+  if (sanitized.profiles.length === 0) {
+    delete nextMap[baseCardKey2];
+  } else {
+    nextMap[baseCardKey2] = sanitized;
+  }
+  if (Object.keys(nextMap).length === 0) {
+    delete s.worldProfiles;
+  } else {
+    s.worldProfiles = nextMap;
+  }
+  try {
+    c.saveSettingsDebounced?.();
+  } catch (e) {
+    if (previous === void 0) delete s.worldProfiles;
+    else s.worldProfiles = previous;
+    throw e;
+  }
+}
+function setLastSelectedProfile(baseCardKey2, profileId) {
+  if (!isSafeMapKey(baseCardKey2)) return;
+  const norm3 = normalizeWorldProfileId(profileId);
+  const s = readHostSettings();
+  if (!s) return;
+  const hasStoredEntry = !!(s.worldProfiles && Object.hasOwn(s.worldProfiles, baseCardKey2));
+  const reg = getCardProfileRegistry(baseCardKey2, s.worldProfiles);
+  if (reg.profiles.length === 0) {
+    if (norm3 === DEFAULT_WORLD_PROFILE_ID && hasStoredEntry) {
+      saveCardProfileRegistry(baseCardKey2, { version: 1, profiles: [] });
+    }
+    return;
+  }
+  if (norm3 === DEFAULT_WORLD_PROFILE_ID) {
+    if (reg.lastSelectedId === DEFAULT_WORLD_PROFILE_ID) return;
+    saveCardProfileRegistry(baseCardKey2, { ...reg, lastSelectedId: DEFAULT_WORLD_PROFILE_ID });
+    return;
+  }
+  if (!reg.profiles.some((p) => p.id === norm3)) return;
+  if (reg.lastSelectedId === norm3) return;
+  saveCardProfileRegistry(baseCardKey2, { ...reg, lastSelectedId: norm3 });
+}
+
 // src/hosts/sillytavern/atlas-sync.ts
+var SPACE_HEX_RE = /^[a-f0-9]{64}$/;
+function formatSyncSpaceLabel(space, currentSpace, opts) {
+  if (space === "user") return "\u5F53\u524D\u8D26\u6237";
+  let worldProfiles = opts?.worldProfiles;
+  let characters = opts?.characters;
+  if (worldProfiles === void 0 || characters === void 0) {
+    try {
+      const c = ctx();
+      if (worldProfiles === void 0 && c?.extensionSettings && typeof c.extensionSettings === "object") {
+        worldProfiles = accountSettings(c.extensionSettings).worldProfiles;
+      }
+      if (characters === void 0 && Array.isArray(c?.characters)) {
+        characters = c.characters;
+      }
+    } catch {
+    }
+  }
+  const baseLabel = space === currentSpace ? "\u5F53\u524D\u5361" : "\u5176\u4ED6\u5361 " + space.slice(0, 8);
+  if (!SPACE_HEX_RE.test(space) || !worldProfiles || typeof worldProfiles !== "object") return baseLabel;
+  const charNameByBase = /* @__PURE__ */ new Map();
+  if (Array.isArray(characters)) {
+    for (const ch of characters) {
+      if (typeof ch?.avatar === "string" && ch.avatar) {
+        const key2 = sha256("card/" + ch.avatar);
+        const name4 = typeof ch.name === "string" ? ch.name.trim() : "";
+        if (name4 && !charNameByBase.has(key2)) charNameByBase.set(key2, name4);
+      }
+    }
+  }
+  for (const [baseCard, rawReg] of Object.entries(worldProfiles)) {
+    if (!SPACE_HEX_RE.test(baseCard)) continue;
+    const reg = sanitizeWorldProfileRegistry(rawReg);
+    if (!reg.profiles.length) continue;
+    const charName = charNameByBase.get(baseCard);
+    for (const p of reg.profiles) {
+      if (deriveProfileCardKey(baseCard, p.id) === space) {
+        const tag3 = charName ? `${charName} \xB7 ${p.name}` : p.name;
+        return `${baseLabel}\uFF08${tag3}\uFF09`;
+      }
+    }
+  }
+  return baseLabel;
+}
 var user;
 var preferences = Promise.resolve();
 var problem = "";
@@ -74321,10 +75553,20 @@ var AtlasSync = class {
     const { owner, space } = this.card;
     const cards = /* @__PURE__ */ new Set([space, ...await localCards(owner)]);
     const mirrors = [new Mirror(owner, "user", this.prefs.workshop), ...[...cards].map((id2) => new Mirror(owner, id2))];
+    let worldProfiles;
+    let characters;
+    try {
+      const c = ctx();
+      if (c?.extensionSettings && typeof c.extensionSettings === "object") {
+        worldProfiles = accountSettings(c.extensionSettings).worldProfiles;
+      }
+      if (Array.isArray(c?.characters)) characters = c.characters;
+    } catch {
+    }
     const lines2 = [];
     for (const m of mirrors) {
       await m.inspect();
-      const label4 = m.space === "user" ? "\u5F53\u524D\u8D26\u6237" : m.space === space ? "\u5F53\u524D\u5361" : "\u5176\u4ED6\u5361 " + m.space.slice(0, 8);
+      const label4 = formatSyncSpaceLabel(m.space, space, { worldProfiles, characters });
       lines2.push(label4 + " \xB7 " + m.summary() + " \xB7 \u5DF2\u540C\u6B65 " + Object.keys(m.base).length + " \u9879" + (m.manifest.busy ? " \xB7 \u8FD0\u884C\u4E2D\uFF0C\u672C\u6B21\u8DF3\u8FC7" : ""));
       if (m.conflicts.length) lines2.push("\u51B2\u7A81 " + m.conflicts.length + " \u9879\uFF0C\u4FDD\u7559\u4E24\u8FB9 \xB7 " + m.conflicts.slice(0, 8).map((k) => k.slice(0, 20)).join("\u3001"));
       if (m.unsafe.length) lines2.push("\u7591\u4F3C\u51ED\u636E\uFF0C\u8DF3\u8FC7 " + m.unsafe.length + " \u9879\u3002");
@@ -74532,42 +75774,6 @@ function estimate(text2) {
   for (const ch of text2) if (ch.charCodeAt(0) < 128) plain++;
   else wide++;
   return Math.ceil(plain / 4 + wide * 0.85);
-}
-
-// src/hosts/sillytavern/settings.ts
-var ST_DEFAULTS = {
-  ...DEFAULT_SETTINGS,
-  recordPanelTies: true,
-  inspectorOpen: false,
-  ignorePersonaSections: false,
-  notifyDone: true,
-  notifySound: true,
-  taskTemperature: 0.2,
-  taskProfileId: "",
-  taskExtraBody: "",
-  taskBackupProfileId: "",
-  taskBackupExtraBody: "",
-  ignoreFirstMessage: false,
-  mindProfileId: "",
-  copilotProfileId: ""
-};
-function accountSettings(es) {
-  const saved = es.canonEngine ??= {};
-  migrateSettings(saved);
-  for (const [key2, value] of Object.entries(ST_DEFAULTS)) {
-    if (!Object.hasOwn(saved, key2)) Object.assign(saved, { [key2]: value });
-  }
-  return saved;
-}
-function migrateSettings(s) {
-  if ("followHoraeTime" in s) {
-    if (!("followTrackerTime" in s)) s.followTrackerTime = s.followHoraeTime;
-    delete s.followHoraeTime;
-  }
-  if ("horaeWaitMs" in s) {
-    if (!("trackerWaitMs" in s)) s.trackerWaitMs = s.horaeWaitMs;
-    delete s.horaeWaitMs;
-  }
 }
 
 // src/hosts/sillytavern/api.ts
@@ -77001,9 +78207,22 @@ function preprocess(title3, content, options2) {
 var groups2 = { status: "\u72B6\u6001\u4E0E\u5C5E\u6027", money: "\u73A9\u5BB6\u8D44\u91D1\u4E0E\u501F\u8D37", items: "\u73A9\u5BB6\u7269\u54C1\u4E0E\u88C5\u5907" };
 var emptyProfile = () => ({ enabled: false, money: false, items: false, fields: [] });
 var sources = { mvu: "MVU \xB7 stat_data", message: "\u5176\u4ED6\u697C\u5C42\u53D8\u91CF", panel: "\u6587\u672C\u72B6\u6001\u680F" };
-var mappingKey = (c) => {
-  const avatar = c.characters?.[c.characterId]?.avatar;
-  return !c.groupId && typeof avatar === "string" && avatar ? sha256("card/" + avatar) : "";
+var mappingKey = (c, profileId) => {
+  const avatar = c?.characters?.[c?.characterId]?.avatar;
+  const base2 = !c?.groupId && typeof avatar === "string" && avatar ? sha256("card/" + avatar) : "";
+  if (!base2) return "";
+  const hasChat = typeof c?.getCurrentChatId === "function" ? !!c.getCurrentChatId() : true;
+  const rawBound = hasChat ? c?.chatMetadata?.canonEngine : null;
+  const boundCampaign = rawBound && typeof rawBound === "object" ? rawBound : null;
+  const rawRegistries = c?.extensionSettings?.canonEngine?.worldProfiles;
+  const registries = rawRegistries && typeof rawRegistries === "object" ? rawRegistries : {};
+  const resolvedId = resolveActiveProfileId({
+    baseCardKey: base2,
+    boundCampaign,
+    registries,
+    explicitProfileId: profileId
+  });
+  return deriveProfileCardKey(base2, resolvedId);
 };
 var forbidden = /^(__proto__|prototype|constructor)$|password|api[_ -]?key|token|cookie|credential|secret[_ -]?id|authorization|私钥|密码|密钥|凭据|令牌|session[_ -]?id/i;
 var unsafe = /[<>]|\{\{|\}\}|\[CANON_ENGINE_TASK:|(?:sk-|ghp_|github_pat_)[a-z0-9_-]{10,}|https?:\/\/|bearer\s+\S+|data:\w+\/|[\u0000-\u0008\u000b\u000c\u000e-\u001f]/i;
@@ -77268,7 +78487,7 @@ var INITVAR_TAG_BLOCK_RE = /<\s*initvar(?:\s[^<>]*)?>([\s\S]*?)<\s*\/\s*initvar\
 function createNullObj() {
   return /* @__PURE__ */ Object.create(null);
 }
-function isPlainRecord(v) {
+function isPlainRecord2(v) {
   if (!v || typeof v !== "object" || Array.isArray(v)) return false;
   const proto = Object.getPrototypeOf(v);
   return proto === null || proto === Object.prototype;
@@ -77283,7 +78502,7 @@ function safeDefine(obj, key2, value) {
   });
   return true;
 }
-function utf8ByteLength(s) {
+function utf8ByteLength2(s) {
   let bytes = 0;
   for (let i = 0; i < s.length; i++) {
     const code = s.charCodeAt(i);
@@ -77508,9 +78727,9 @@ function tryParseStrictJson(text2, budget) {
   } catch {
     return null;
   }
-  if (!isPlainRecord(parsed)) return null;
+  if (!isPlainRecord2(parsed)) return null;
   const normalized = normalizeJsonValue(parsed, 0, budget);
-  return isPlainRecord(normalized) ? { data: normalized } : null;
+  return isPlainRecord2(normalized) ? { data: normalized } : null;
 }
 var RelaxedJsonParser = class {
   constructor(src, budget, opts = {}) {
@@ -77774,7 +78993,7 @@ function tryParseRelaxedJson(text2, budget) {
   const res = parser.parseValue(0);
   if (!res.ok) return res.fatal ? { fatal: res.fatal } : null;
   if (!parser.isAtEnd()) return null;
-  return isPlainRecord(res.value) ? { data: res.value } : null;
+  return isPlainRecord2(res.value) ? { data: res.value } : null;
 }
 function stripYamlComment(line2) {
   let quote2 = null;
@@ -78179,7 +79398,7 @@ function tryParseYaml(text2, budget) {
     return obj ?? void 0;
   }
   const root = parseMapping(lines2[0].indent, 0);
-  if (!isPlainRecord(root) || !Object.keys(root).length) return null;
+  if (!isPlainRecord2(root) || !Object.keys(root).length) return null;
   if (badLines > 0 && badLines / totalLines > 0.3) return null;
   return { data: root };
 }
@@ -78244,7 +79463,7 @@ function tryParseFlat(text2, budget) {
     for (let i = 0; i < segs.length - 1; i++) {
       const k = segs[i];
       const existing = Object.getOwnPropertyDescriptor(cur, k)?.value;
-      if (isPlainRecord(existing)) {
+      if (isPlainRecord2(existing)) {
         cur = existing;
       } else {
         if (Object.keys(cur).length >= INITVAR_LIMITS.maxCollectionSize || !consumeNode(budget)) {
@@ -78271,7 +79490,7 @@ function unwrapStatDataContainer(data) {
   const keys4 = Object.keys(data).filter((k) => !k.startsWith("$"));
   if (keys4.length === 1 && /^(?:stat_data|variables|init_?var)$/i.test(keys4[0])) {
     const inner = Object.getOwnPropertyDescriptor(data, keys4[0])?.value;
-    if (isPlainRecord(inner)) return unwrapStatDataContainer(inner);
+    if (isPlainRecord2(inner)) return unwrapStatDataContainer(inner);
   }
   return data;
 }
@@ -78289,7 +79508,7 @@ function parseInitVarData(raw2) {
   if (typeof raw2 !== "string" || !raw2.trim()) {
     return { ok: false, warnings: [], error: "empty" };
   }
-  if (raw2.length > INITVAR_LIMITS.maxRawBytes || utf8ByteLength(raw2) > INITVAR_LIMITS.maxRawBytes) {
+  if (raw2.length > INITVAR_LIMITS.maxRawBytes || utf8ByteLength2(raw2) > INITVAR_LIMITS.maxRawBytes) {
     return {
       ok: false,
       warnings: [`\u5185\u5BB9\u8D85\u8FC7 ${INITVAR_LIMITS.maxRawBytes / 1024} KB \u4E0A\u9650\uFF0C\u5DF2\u8DF3\u8FC7\u89E3\u6790`],
@@ -78444,7 +79663,7 @@ function sanitizeInitVarData(root, mode) {
       }
       return out.length ? out : void 0;
     }
-    if (isPlainRecord(val)) {
+    if (isPlainRecord2(val)) {
       const out = createNullObj();
       let count2 = 0;
       for (const k of Object.keys(val)) {
@@ -78462,7 +79681,7 @@ function sanitizeInitVarData(root, mode) {
     return void 0;
   }
   const cleaned = walk2(root, "", 0);
-  return isPlainRecord(cleaned) ? cleaned : createNullObj();
+  return isPlainRecord2(cleaned) ? cleaned : createNullObj();
 }
 var VOLATILE_CONTAINER_RE = /^(?:flags?|switches|triggers|counters|stats_?delta|temp|runtime|cache|debug|cooldowns?|buffs?|debuffs?|标志位?|标记|开关|临时|计数器|状态标记|增减益|冷却)$/i;
 var VOLATILE_KEY_RE = /^(?:hp|mp|sp|ep|ap|xp|exp|lv|level|lvl|stamina|energy|sanity|san|mana|rage|fury|hunger|thirst|fatigue|stress|mood|favor|favorability|affection|intimacy|trust|love|likability|reputation|karma|morale|turn|turns|round|rounds|day_?count|step|steps|score|points?|count|counter|flag|flags|state_?flag|cooldown|cd|buff|debuff|combo|crit|atk|def|spd|str|dex|con|int|wis|cha|agi|vit|luk|luck|max_?hp|max_?mp|cur_?hp|cur_?mp|生命值?|血量|体[力能]|精力|法力值?|魔力值?|蓝量|理智值?|饥饿度?|口渴度?|疲劳度?|压力值?|心情|情绪值?|好感度?|亲密度?|信任度?|恋爱度?|爱意|羁绊值?|声望值?|善恶值?|业力|士气|回合数?|轮次|步数|进度|经验值?|等级|属性点|技能点|标志位?|开关|冷却|攻击力?|防御力?|速度|力量|敏捷|体质|智力|精神|感知|魅力|幸运|暴击|闪避|命中|战斗力|战力|状态标记|是否.+)$/i;
@@ -78567,7 +79786,7 @@ function extractInitVarLore(title3, content) {
       for (const el of node) {
         if (typeof el === "string" && !PLACEHOLDER_VALUE_RE.test(el)) {
           summaries.push(el);
-        } else if (isPlainRecord(el)) {
+        } else if (isPlainRecord2(el)) {
           const compact = summarizeCompactRecord(el);
           if (compact) summaries.push(compact);
           else {
@@ -78581,7 +79800,7 @@ function extractInitVarLore(title3, content) {
         return;
       }
       node.forEach((el, idx) => {
-        if (isPlainRecord(el)) {
+        if (isPlainRecord2(el)) {
           const nameKey2 = Object.keys(el).find((k) => /^(?:名称|名字|姓名|标题|name|title)$/i.test(k));
           const nameVal = nameKey2 ? Object.getOwnPropertyDescriptor(el, nameKey2)?.value : void 0;
           const seg = typeof nameVal === "string" && nameVal.trim() ? nameVal.trim() : `#${idx + 1}`;
@@ -78592,7 +79811,7 @@ function extractInitVarLore(title3, content) {
       });
       return;
     }
-    if (isPlainRecord(node)) {
+    if (isPlainRecord2(node)) {
       const keys4 = Object.keys(node);
       if (!keys4.length) return;
       if (path2.length >= 2) {
@@ -78724,11 +79943,11 @@ function parsePositiveInt(raw2) {
   return null;
 }
 function ownVal(obj, key2) {
-  if (!isPlainRecord(obj)) return void 0;
+  if (!isPlainRecord2(obj)) return void 0;
   return Object.getOwnPropertyDescriptor(obj, key2)?.value;
 }
 function findProp(obj, re) {
-  if (!isPlainRecord(obj)) return void 0;
+  if (!isPlainRecord2(obj)) return void 0;
   const k = Object.keys(obj).find((name4) => re.test(name4));
   return k ? ownVal(obj, k) : void 0;
 }
@@ -78742,7 +79961,7 @@ function resolveActorScope(root, actorName, isPlayer, warnings) {
   const normActor = actorName.trim().toLowerCase();
   if (isPlayer) {
     const playerContainers = topKeys.filter(
-      (k) => PLAYER_CONTAINER_RE.test(k) && isPlainRecord(ownVal(root, k))
+      (k) => PLAYER_CONTAINER_RE.test(k) && isPlainRecord2(ownVal(root, k))
     );
     if (playerContainers.length === 1) {
       return ownVal(root, playerContainers[0]);
@@ -78753,7 +79972,7 @@ function resolveActorScope(root, actorName, isPlayer, warnings) {
     }
     if (normActor) {
       const exactTop = topKeys.filter(
-        (k) => k.trim().toLowerCase() === normActor && isPlainRecord(ownVal(root, k))
+        (k) => k.trim().toLowerCase() === normActor && isPlainRecord2(ownVal(root, k))
       );
       if (exactTop.length === 1) return ownVal(root, exactTop[0]);
     }
@@ -78765,15 +79984,15 @@ function resolveActorScope(root, actorName, isPlayer, warnings) {
   for (const k of topKeys) {
     const val = ownVal(root, k);
     if (PLAYER_CONTAINER_RE.test(k)) continue;
-    if (k.trim().toLowerCase() === normActor && isPlainRecord(val)) {
+    if (k.trim().toLowerCase() === normActor && isPlainRecord2(val)) {
       matches3.push(val);
       continue;
     }
     if (NPC_GROUP_RE.test(k)) {
-      if (isPlainRecord(val)) {
+      if (isPlainRecord2(val)) {
         for (const subK of Object.keys(val)) {
           const subV = ownVal(val, subK);
-          if (!isPlainRecord(subV)) continue;
+          if (!isPlainRecord2(subV)) continue;
           const explicitName = sanitizeAssetText(
             findProp(subV, /^(?:名称|名字|姓名|name)$/i),
             100
@@ -78784,7 +80003,7 @@ function resolveActorScope(root, actorName, isPlayer, warnings) {
         }
       } else if (Array.isArray(val)) {
         for (const el of val) {
-          if (!isPlainRecord(el)) continue;
+          if (!isPlainRecord2(el)) continue;
           const explicitName = sanitizeAssetText(
             findProp(el, /^(?:名称|名字|姓名|name)$/i),
             100
@@ -78934,7 +80153,7 @@ function sniffInitVarAssets(entries, opts) {
         addPurse(inferredCurrency || key2, inferredCurrency, val);
         return;
       }
-      if (isPlainRecord(val)) {
+      if (isPlainRecord2(val)) {
         const bal = findProp(val, /^(?:余额|数额|金额|金额总计|balance|amount|value)$/i);
         const cur = sanitizeAssetText(findProp(val, /^(?:币种|单位|currency|unit)$/i), 100);
         const explicitName = sanitizeAssetText(findProp(val, /^(?:名称|名字|账户名|name|title|label)$/i), 100);
@@ -79062,7 +80281,7 @@ function sniffInitVarAssets(entries, opts) {
           if (label4) addItem(label4, 1, "", "", "\u968F\u8EAB", "", isGear);
           return;
         }
-        if (isPlainRecord(val)) {
+        if (isPlainRecord2(val)) {
           const rawCount = findProp(val, /^(?:数量|数目|件数|quantity|qty|count)$/i);
           if (rawCount === 0 || rawCount === "0") return;
           const explicitName = sanitizeAssetText(
@@ -79085,9 +80304,9 @@ function sniffInitVarAssets(entries, opts) {
       };
       if (Array.isArray(container)) {
         container.forEach((el, i) => handleEntry(String(i), el));
-      } else if (isPlainRecord(container)) {
+      } else if (isPlainRecord2(container)) {
         const hasSingleItemName = findProp(container, /^(?:名称|名字|物品名|道具名|name|title)$/i);
-        if (typeof hasSingleItemName === "string" && !Object.values(container).some(isPlainRecord)) {
+        if (typeof hasSingleItemName === "string" && !Object.values(container).some(isPlainRecord2)) {
           handleEntry("0", container);
         } else {
           for (const k of Object.keys(container)) {
@@ -79104,7 +80323,7 @@ function sniffInitVarAssets(entries, opts) {
         if (typeof w === "string" && !PLACEHOLDER_VALUE_RE.test(w)) {
           const slotName = /护甲|防具|armor/i.test(k) ? "\u62A4\u7532" : "\u6B66\u5668";
           addItem(w, 1, "", "", "\u968F\u8EAB", slotName, true);
-        } else if (isPlainRecord(w)) {
+        } else if (isPlainRecord2(w)) {
           inspectInventory({ [/护甲|防具|armor/i.test(k) ? "\u62A4\u7532" : "\u6B66\u5668"]: w }, true);
         }
       }
@@ -79125,7 +80344,7 @@ function sniffInitVarAssets(entries, opts) {
       if (typeof val === "number" || typeof val === "string") {
         counterparty = sanitizeAssetText(keyLabel2, 100);
         rawAmt = val;
-      } else if (isPlainRecord(val)) {
+      } else if (isPlainRecord2(val)) {
         const dir = sanitizeAssetText(findProp(val, /^(?:方向|类型|角色|direction|role|type)$/i), 40);
         if (dir && /^(?:出借|借出|债权|应收|lender|receivable|lent)$/i.test(dir)) {
           warnings.push(`\u8DF3\u8FC7\u5BF9\u5916\u503A\u6743\u300C${keyLabel2 || "\u8BB0\u5F55"}\u300D\uFF08\u521D\u59CB\u503A\u52A1\u4EC5\u5BFC\u5165\u6B20\u6B3E\uFF09`);
@@ -79242,7 +80461,7 @@ function sniffInitVarAssets(entries, opts) {
       const dv = ownVal(scope2, k);
       if (Array.isArray(dv)) {
         dv.forEach((el, idx) => addDebt(String(idx), el));
-      } else if (isPlainRecord(dv)) {
+      } else if (isPlainRecord2(dv)) {
         const directAmt = findProp(dv, /^(?:剩余|欠款|未还|金额|数额|remaining|amount|balance)$/i);
         if (directAmt !== void 0) {
           addDebt(k, dv);
@@ -79382,10 +80601,1390 @@ function selectInitVarOps(candidates3, selectedIds, maxOps = INITVAR_LIMITS.maxB
   };
 }
 
+// src/hosts/sillytavern/atlas-ejs-refs.ts
+var MAX_TEXT_CHARS = 512e3;
+var MAX_CALLS_PER_ENTRY = 200;
+var MAX_LITERAL_LEN = 200;
+var MAX_TRANSITIVE_DEPTH = 3;
+var MAX_CALLERS_PER_TARGET = 6;
+var MAX_DYNAMIC_CALLERS = 5;
+var MAX_CALL_INSPECTIONS = MAX_CALLS_PER_ENTRY * 2;
+var MAX_OBJECT_PROPS = 32;
+var MAX_ARRAY_ITEMS = MAX_CALLS_PER_ENTRY;
+var MAX_ARG_SCAN_SPAN = 4096;
+var MAX_MACRO_SCAN_SPAN = MAX_LITERAL_LEN * 2 + 96;
+var MAX_TEMPLATE_DEPTH = 32;
+var TARGET_FUNCTIONS = /* @__PURE__ */ new Set([
+  "getwi",
+  "getWorldInfo",
+  "getWorldInfoEntry",
+  "getLore",
+  "getLorebookEntries",
+  "getLorebookEntry"
+]);
+var ALLOWED_RECEIVERS = /* @__PURE__ */ new Set([
+  "EjsTemplate",
+  "TavernHelper",
+  "ST",
+  "globalThis",
+  "window"
+]);
+var REGEX_PRECEDING_KEYWORDS = /* @__PURE__ */ new Set([
+  "return",
+  "case",
+  "throw",
+  "typeof",
+  "void",
+  "in",
+  "of",
+  "await",
+  "yield",
+  "delete",
+  "new",
+  "do",
+  "else"
+]);
+var TITLE_PROP_KEYS = /* @__PURE__ */ new Set(["comment", "name", "title"]);
+var BOOK_PROP_KEYS = /* @__PURE__ */ new Set(["book", "world", "lorebook"]);
+function isIdentStart(code) {
+  return code >= 65 && code <= 90 || // A-Z
+  code >= 97 && code <= 122 || // a-z
+  code === 95 || // _
+  code === 36;
+}
+function isIdentPart(code) {
+  return isIdentStart(code) || code >= 48 && code <= 57;
+}
+function isWhitespace(code) {
+  return code === 32 || code === 9 || code === 10 || code === 13 || code === 12 || code === 11 || code === 65279;
+}
+function isHexDigit(code) {
+  return code >= 48 && code <= 57 || code >= 65 && code <= 70 || code >= 97 && code <= 102;
+}
+function skipWsAndComments(src, pos, end) {
+  let i = pos;
+  while (i < end) {
+    const ch = src.charCodeAt(i);
+    if (isWhitespace(ch)) {
+      i++;
+      continue;
+    }
+    if (ch === 47 && i + 1 < end) {
+      const next = src.charCodeAt(i + 1);
+      if (next === 47) {
+        i += 2;
+        while (i < end && src.charCodeAt(i) !== 10 && src.charCodeAt(i) !== 13) i++;
+        continue;
+      }
+      if (next === 42) {
+        const close = src.indexOf("*/", i + 2);
+        if (close === -1 || close + 2 > end) return end;
+        i = close + 2;
+        continue;
+      }
+    }
+    break;
+  }
+  return i;
+}
+function parseJsStringLiteral(src, start2, end) {
+  const quote2 = src.charCodeAt(start2);
+  const isBacktick = quote2 === 96;
+  let i = start2 + 1;
+  let out = "";
+  let tooLong = false;
+  while (i < end) {
+    const ch = src.charCodeAt(i);
+    if (ch === quote2) {
+      return {
+        kind: tooLong ? "too_long" : "string",
+        value: tooLong ? "" : out,
+        end: i + 1
+      };
+    }
+    if (!isBacktick && (ch === 10 || ch === 13)) {
+      return { kind: "unterminated", value: "", end: i };
+    }
+    if (isBacktick && ch === 36 && i + 1 < end && src.charCodeAt(i + 1) === 123) {
+      const tmplEnd = skipDynamicTemplateTail(src, i + 2, end);
+      return { kind: "dynamic", value: "", end: tmplEnd };
+    }
+    if (ch === 92 && i + 1 < end) {
+      const esc24 = src.charCodeAt(i + 1);
+      let decoded = "";
+      let advance = 2;
+      if (esc24 === 110) decoded = "\n";
+      else if (esc24 === 114) decoded = "\r";
+      else if (esc24 === 116) decoded = "	";
+      else if (esc24 === 98) decoded = "\b";
+      else if (esc24 === 102) decoded = "\f";
+      else if (esc24 === 118) decoded = "\v";
+      else if (esc24 === 48) decoded = "\0";
+      else if (esc24 === 10) decoded = "";
+      else if (esc24 === 13) {
+        decoded = "";
+        if (i + 2 < end && src.charCodeAt(i + 2) === 10) advance = 3;
+      } else if (esc24 === 120 && i + 3 < end) {
+        const h1 = src.charCodeAt(i + 2);
+        const h2 = src.charCodeAt(i + 3);
+        if (isHexDigit(h1) && isHexDigit(h2)) {
+          decoded = String.fromCharCode(parseInt(src.slice(i + 2, i + 4), 16));
+          advance = 4;
+        } else {
+          decoded = "x";
+        }
+      } else if (esc24 === 117) {
+        if (i + 2 < end && src.charCodeAt(i + 2) === 123) {
+          const closeBrace = src.indexOf("}", i + 3);
+          if (closeBrace !== -1 && closeBrace < end && closeBrace - (i + 3) >= 1 && closeBrace - (i + 3) <= 6) {
+            const hex = src.slice(i + 3, closeBrace);
+            if (/^[0-9a-fA-F]+$/.test(hex)) {
+              const cp = parseInt(hex, 16);
+              if (cp <= 1114111) {
+                decoded = String.fromCodePoint(cp);
+                advance = closeBrace - i + 1;
+              } else {
+                decoded = "u";
+              }
+            } else {
+              decoded = "u";
+            }
+          } else {
+            decoded = "u";
+          }
+        } else if (i + 5 < end) {
+          const hex = src.slice(i + 2, i + 6);
+          if (/^[0-9a-fA-F]{4}$/.test(hex)) {
+            decoded = String.fromCharCode(parseInt(hex, 16));
+            advance = 6;
+          } else {
+            decoded = "u";
+          }
+        } else {
+          decoded = "u";
+        }
+      } else {
+        decoded = src[i + 1];
+      }
+      if (!tooLong) {
+        if (out.length + decoded.length > MAX_LITERAL_LEN) tooLong = true;
+        else out += decoded;
+      }
+      i += advance;
+      continue;
+    }
+    if (!tooLong) {
+      if (out.length + 1 > MAX_LITERAL_LEN) tooLong = true;
+      else out += src[i];
+    }
+    i++;
+  }
+  return { kind: "unterminated", value: "", end };
+}
+function skipDynamicTemplateTail(src, start2, end) {
+  let i = start2;
+  let braceDepth = 1;
+  const limit2 = Math.min(end, start2 + MAX_ARG_SCAN_SPAN);
+  while (i < limit2) {
+    const ch = src.charCodeAt(i);
+    if (braceDepth > 0) {
+      if (ch === 39 || ch === 34) {
+        i = skipSimpleString(src, i, limit2);
+        continue;
+      }
+      if (ch === 96) {
+        const res = parseJsStringLiteral(src, i, limit2);
+        i = res.end;
+        continue;
+      }
+      if (ch === 47 && i + 1 < limit2) {
+        const next = src.charCodeAt(i + 1);
+        if (next === 47 || next === 42) {
+          i = skipWsAndComments(src, i, limit2);
+          continue;
+        }
+      }
+      if (ch === 123) braceDepth++;
+      else if (ch === 125) braceDepth--;
+      i++;
+    } else {
+      if (ch === 92) {
+        i += 2;
+        continue;
+      }
+      if (ch === 96) return i + 1;
+      if (ch === 36 && i + 1 < limit2 && src.charCodeAt(i + 1) === 123) {
+        braceDepth = 1;
+        i += 2;
+        continue;
+      }
+      i++;
+    }
+  }
+  return i;
+}
+function skipSimpleString(src, start2, end) {
+  const quote2 = src.charCodeAt(start2);
+  let i = start2 + 1;
+  while (i < end) {
+    const ch = src.charCodeAt(i);
+    if (ch === 92) {
+      i += 2;
+      continue;
+    }
+    if (ch === quote2) return i + 1;
+    if (ch === 10 || ch === 13) return i;
+    i++;
+  }
+  return end;
+}
+function skipRegexLiteral(src, start2, end) {
+  let i = start2 + 1;
+  let inClass = false;
+  while (i < end) {
+    const ch = src.charCodeAt(i);
+    if (ch === 92) {
+      i += 2;
+      continue;
+    }
+    if (ch === 10 || ch === 13) return i;
+    if (ch === 91) inClass = true;
+    else if (ch === 93) inClass = false;
+    else if (ch === 47 && !inClass) {
+      i++;
+      while (i < end && isIdentStart(src.charCodeAt(i))) i++;
+      return i;
+    }
+    i++;
+  }
+  return end;
+}
+function skipBalancedValue(src, start2, end, closingChar) {
+  let i = start2;
+  const limit2 = Math.min(end, start2 + MAX_ARG_SCAN_SPAN);
+  let paren = 0;
+  let bracket = 0;
+  let brace = 0;
+  while (i < limit2) {
+    i = skipWsAndComments(src, i, limit2);
+    if (i >= limit2) break;
+    const ch = src.charCodeAt(i);
+    if (paren === 0 && bracket === 0 && brace === 0 && (ch === 44 || ch === closingChar)) {
+      return i;
+    }
+    if (ch === 39 || ch === 34) {
+      i = skipSimpleString(src, i, limit2);
+      continue;
+    }
+    if (ch === 96) {
+      const r = parseJsStringLiteral(src, i, limit2);
+      i = r.end;
+      continue;
+    }
+    if (ch === 40) paren++;
+    else if (ch === 41) {
+      if (paren > 0) paren--;
+      else return i;
+    } else if (ch === 91) bracket++;
+    else if (ch === 93) {
+      if (bracket > 0) bracket--;
+      else return i;
+    } else if (ch === 123) brace++;
+    else if (ch === 125) {
+      if (brace > 0) brace--;
+      else return i;
+    }
+    i++;
+  }
+  return i;
+}
+function isArgTerminator(code) {
+  return code === 44 || code === 41;
+}
+function parseStaticArray(src, start2, end) {
+  const limit2 = Math.min(end, start2 + MAX_ARG_SCAN_SPAN);
+  let i = start2 + 1;
+  const values = [];
+  let hasDynamic = false;
+  let items3 = 0;
+  while (i < limit2) {
+    i = skipWsAndComments(src, i, limit2);
+    if (i >= limit2) return { kind: "dynamic", end: i };
+    const ch = src.charCodeAt(i);
+    if (ch === 93) {
+      return { kind: "array", values, hasDynamic, end: i + 1 };
+    }
+    if (++items3 > MAX_ARRAY_ITEMS) {
+      return { kind: "array", values, hasDynamic, end: skipBalancedValue(src, i, limit2, 93) };
+    }
+    if (ch === 39 || ch === 34 || ch === 96) {
+      const str3 = parseJsStringLiteral(src, i, limit2);
+      const after = skipWsAndComments(src, str3.end, limit2);
+      const nextCh = after < limit2 ? src.charCodeAt(after) : -1;
+      if (str3.kind === "string" && (nextCh === 44 || nextCh === 93)) {
+        if (str3.value.length > 0) values.push(str3.value);
+        i = nextCh === 44 ? after + 1 : after;
+        continue;
+      }
+      if (str3.kind === "too_long" && (nextCh === 44 || nextCh === 93)) {
+        i = nextCh === 44 ? after + 1 : after;
+        continue;
+      }
+      hasDynamic = true;
+      const skipped2 = skipBalancedValue(src, after, limit2, 93);
+      if (skipped2 < limit2 && src.charCodeAt(skipped2) === 44) i = skipped2 + 1;
+      else i = skipped2;
+      continue;
+    }
+    hasDynamic = true;
+    const skipped = skipBalancedValue(src, i, limit2, 93);
+    if (skipped < limit2 && src.charCodeAt(skipped) === 44) i = skipped + 1;
+    else i = skipped;
+  }
+  return { kind: "dynamic", end: i };
+}
+function parseStaticObject(src, start2, end) {
+  const limit2 = Math.min(end, start2 + MAX_ARG_SCAN_SPAN);
+  let i = start2 + 1;
+  const titles4 = [];
+  const seenTitles = /* @__PURE__ */ new Set();
+  let book = void 0;
+  let hasDynamic = false;
+  let hasBookDynamic = false;
+  let props = 0;
+  const pushTitle = (t2) => {
+    if (t2.length > 0 && !seenTitles.has(t2)) {
+      seenTitles.add(t2);
+      titles4.push(t2);
+    }
+  };
+  while (i < limit2) {
+    i = skipWsAndComments(src, i, limit2);
+    if (i >= limit2) return { kind: "dynamic", end: i };
+    const ch = src.charCodeAt(i);
+    if (ch === 125) {
+      return { kind: "object", titles: titles4, book, hasDynamic, hasBookDynamic, end: i + 1 };
+    }
+    if (++props > MAX_OBJECT_PROPS) {
+      hasDynamic = true;
+      const skipped2 = skipBalancedValue(src, i, limit2, 125);
+      const endPos = skipped2 < limit2 && src.charCodeAt(skipped2) === 125 ? skipped2 + 1 : skipped2;
+      return { kind: "object", titles: titles4, book, hasDynamic, hasBookDynamic, end: endPos };
+    }
+    if (ch === 46 && i + 2 < limit2 && src.charCodeAt(i + 1) === 46 && src.charCodeAt(i + 2) === 46) {
+      hasDynamic = true;
+      const skipped2 = skipBalancedValue(src, i + 3, limit2, 125);
+      i = skipped2 < limit2 && src.charCodeAt(skipped2) === 44 ? skipped2 + 1 : skipped2;
+      continue;
+    }
+    let propKey = "";
+    if (isIdentStart(ch)) {
+      const kStart = i;
+      i++;
+      while (i < limit2 && isIdentPart(src.charCodeAt(i))) i++;
+      propKey = src.slice(kStart, i);
+    } else if (ch === 39 || ch === 34) {
+      const ks = parseJsStringLiteral(src, i, limit2);
+      if (ks.kind === "string") propKey = ks.value;
+      i = ks.end;
+    } else {
+      hasDynamic = true;
+      const skipped2 = skipBalancedValue(src, i, limit2, 125);
+      i = skipped2 < limit2 && src.charCodeAt(skipped2) === 44 ? skipped2 + 1 : skipped2;
+      continue;
+    }
+    i = skipWsAndComments(src, i, limit2);
+    if (i >= limit2) return { kind: "dynamic", end: i };
+    if (src.charCodeAt(i) === 44 || src.charCodeAt(i) === 125) {
+      if (TITLE_PROP_KEYS.has(propKey)) hasDynamic = true;
+      if (BOOK_PROP_KEYS.has(propKey)) {
+        hasDynamic = true;
+        hasBookDynamic = true;
+      }
+      if (src.charCodeAt(i) === 44) i++;
+      continue;
+    }
+    if (src.charCodeAt(i) !== 58) {
+      const skipped2 = skipBalancedValue(src, i, limit2, 125);
+      i = skipped2 < limit2 && src.charCodeAt(skipped2) === 44 ? skipped2 + 1 : skipped2;
+      continue;
+    }
+    i++;
+    i = skipWsAndComments(src, i, limit2);
+    if (i >= limit2) return { kind: "dynamic", end: i };
+    const valCh = src.charCodeAt(i);
+    if (TITLE_PROP_KEYS.has(propKey)) {
+      if (valCh === 39 || valCh === 34 || valCh === 96) {
+        const str3 = parseJsStringLiteral(src, i, limit2);
+        const after = skipWsAndComments(src, str3.end, limit2);
+        const nextCh = after < limit2 ? src.charCodeAt(after) : -1;
+        if (str3.kind === "string" && (nextCh === 44 || nextCh === 125)) {
+          pushTitle(str3.value);
+          i = nextCh === 44 ? after + 1 : after;
+          continue;
+        }
+        if (str3.kind === "too_long" && (nextCh === 44 || nextCh === 125)) {
+          i = nextCh === 44 ? after + 1 : after;
+          continue;
+        }
+        hasDynamic = true;
+        const skipped3 = skipBalancedValue(src, after, limit2, 125);
+        i = skipped3 < limit2 && src.charCodeAt(skipped3) === 44 ? skipped3 + 1 : skipped3;
+        continue;
+      }
+      if (valCh === 91) {
+        const arr = parseStaticArray(src, i, limit2);
+        const after = skipWsAndComments(src, arr.end, limit2);
+        const nextCh = after < limit2 ? src.charCodeAt(after) : -1;
+        if (arr.kind === "array" && (nextCh === 44 || nextCh === 125)) {
+          for (const v of arr.values) pushTitle(v);
+          if (arr.hasDynamic) hasDynamic = true;
+          i = nextCh === 44 ? after + 1 : after;
+          continue;
+        }
+        hasDynamic = true;
+        const skipped3 = skipBalancedValue(src, after, limit2, 125);
+        i = skipped3 < limit2 && src.charCodeAt(skipped3) === 44 ? skipped3 + 1 : skipped3;
+        continue;
+      }
+      hasDynamic = true;
+      const skipped2 = skipBalancedValue(src, i, limit2, 125);
+      i = skipped2 < limit2 && src.charCodeAt(skipped2) === 44 ? skipped2 + 1 : skipped2;
+      continue;
+    }
+    if (BOOK_PROP_KEYS.has(propKey)) {
+      if (valCh === 39 || valCh === 34 || valCh === 96) {
+        const str3 = parseJsStringLiteral(src, i, limit2);
+        const after = skipWsAndComments(src, str3.end, limit2);
+        const nextCh = after < limit2 ? src.charCodeAt(after) : -1;
+        if (str3.kind === "string" && (nextCh === 44 || nextCh === 125)) {
+          book = str3.value.length > 0 ? str3.value : null;
+          i = nextCh === 44 ? after + 1 : after;
+          continue;
+        }
+        hasDynamic = true;
+        hasBookDynamic = true;
+        const skipped3 = skipBalancedValue(src, after, limit2, 125);
+        i = skipped3 < limit2 && src.charCodeAt(skipped3) === 44 ? skipped3 + 1 : skipped3;
+        continue;
+      }
+      if (isIdentStart(valCh)) {
+        const idStart = i;
+        let idEnd = i + 1;
+        while (idEnd < limit2 && isIdentPart(src.charCodeAt(idEnd))) idEnd++;
+        const ident = src.slice(idStart, idEnd);
+        const after = skipWsAndComments(src, idEnd, limit2);
+        const nextCh = after < limit2 ? src.charCodeAt(after) : -1;
+        if ((ident === "null" || ident === "undefined") && (nextCh === 44 || nextCh === 125)) {
+          book = null;
+          i = nextCh === 44 ? after + 1 : after;
+          continue;
+        }
+      }
+      hasDynamic = true;
+      hasBookDynamic = true;
+      const skipped2 = skipBalancedValue(src, i, limit2, 125);
+      i = skipped2 < limit2 && src.charCodeAt(skipped2) === 44 ? skipped2 + 1 : skipped2;
+      continue;
+    }
+    const skipped = skipBalancedValue(src, i, limit2, 125);
+    i = skipped < limit2 && src.charCodeAt(skipped) === 44 ? skipped + 1 : skipped;
+  }
+  return { kind: "dynamic", end: i };
+}
+function parseSingleArgument(src, start2, end) {
+  const i = skipWsAndComments(src, start2, end);
+  if (i >= end) return { kind: "dynamic", end: i };
+  const ch = src.charCodeAt(i);
+  if (ch === 39 || ch === 34 || ch === 96) {
+    const str3 = parseJsStringLiteral(src, i, end);
+    const after = skipWsAndComments(src, str3.end, end);
+    const nextCh = after < end ? src.charCodeAt(after) : -1;
+    if (str3.kind === "string" && isArgTerminator(nextCh)) {
+      if (str3.value.length === 0) return { kind: "nullish", end: after };
+      return { kind: "string", value: str3.value, end: after };
+    }
+    if (str3.kind === "too_long" && isArgTerminator(nextCh)) {
+      return { kind: "skip", end: after };
+    }
+    return { kind: "dynamic", end: str3.end };
+  }
+  if (isIdentStart(ch)) {
+    let idEnd = i + 1;
+    while (idEnd < end && isIdentPart(src.charCodeAt(idEnd))) idEnd++;
+    const ident = src.slice(i, idEnd);
+    const after = skipWsAndComments(src, idEnd, end);
+    const nextCh = after < end ? src.charCodeAt(after) : -1;
+    if ((ident === "null" || ident === "undefined") && isArgTerminator(nextCh)) {
+      return { kind: "nullish", end: after };
+    }
+    return { kind: "dynamic", end: idEnd };
+  }
+  if (ch === 91) {
+    const arr = parseStaticArray(src, i, end);
+    if (arr.kind === "array") {
+      const after = skipWsAndComments(src, arr.end, end);
+      const nextCh = after < end ? src.charCodeAt(after) : -1;
+      if (isArgTerminator(nextCh)) {
+        return { ...arr, end: after };
+      }
+    }
+    return { kind: "dynamic", end: arr.end };
+  }
+  if (ch === 123) {
+    const obj = parseStaticObject(src, i, end);
+    if (obj.kind === "object") {
+      const after = skipWsAndComments(src, obj.end, end);
+      const nextCh = after < end ? src.charCodeAt(after) : -1;
+      if (isArgTerminator(nextCh)) {
+        return { ...obj, end: after };
+      }
+    }
+    return { kind: "dynamic", end: obj.end };
+  }
+  return { kind: "dynamic", end: i };
+}
+function pushRef(state3, fn, bookArg, titleArg) {
+  if (state3.refs.length >= MAX_CALLS_PER_ENTRY) return;
+  if (!titleArg || titleArg.length > MAX_LITERAL_LEN) return;
+  if (bookArg !== null && bookArg.length > MAX_LITERAL_LEN) return;
+  state3.refs.push({ fn, bookArg, titleArg });
+}
+function emitTitleArg(state3, fn, bookArg, arg) {
+  if (arg.kind === "string") {
+    pushRef(state3, fn, bookArg, arg.value);
+    return;
+  }
+  if (arg.kind === "array") {
+    if (arg.hasDynamic) state3.hasDynamic = true;
+    for (const t2 of arg.values) {
+      if (state3.refs.length >= MAX_CALLS_PER_ENTRY) break;
+      pushRef(state3, fn, bookArg, t2);
+    }
+    return;
+  }
+  if (arg.kind === "object") {
+    if (arg.hasDynamic) state3.hasDynamic = true;
+    if (arg.hasBookDynamic) return;
+    const effectiveBook = bookArg !== null ? bookArg : arg.book ?? null;
+    for (const t2 of arg.titles) {
+      if (state3.refs.length >= MAX_CALLS_PER_ENTRY) break;
+      pushRef(state3, fn, effectiveBook, t2);
+    }
+    return;
+  }
+  if (arg.kind === "dynamic") {
+    state3.hasDynamic = true;
+  }
+}
+function parseCallArguments(src, openParen, end, fn, state3) {
+  const afterOpen = skipWsAndComments(src, openParen + 1, end);
+  if (afterOpen >= end) return end;
+  if (src.charCodeAt(afterOpen) === 41) return afterOpen + 1;
+  const arg0 = parseSingleArgument(src, afterOpen, end);
+  if (arg0.kind === "dynamic") {
+    state3.hasDynamic = true;
+    return openParen + 1;
+  }
+  if (arg0.end >= end) return arg0.end;
+  const sep0 = src.charCodeAt(arg0.end);
+  if (sep0 === 41) {
+    if (arg0.kind !== "nullish" && arg0.kind !== "skip") {
+      emitTitleArg(state3, fn, null, arg0);
+    }
+    return arg0.end + 1;
+  }
+  if (sep0 !== 44) {
+    state3.hasDynamic = true;
+    return openParen + 1;
+  }
+  const afterComma = skipWsAndComments(src, arg0.end + 1, end);
+  if (afterComma >= end) return end;
+  if (src.charCodeAt(afterComma) === 41) {
+    if (arg0.kind !== "nullish" && arg0.kind !== "skip") {
+      emitTitleArg(state3, fn, null, arg0);
+    }
+    return afterComma + 1;
+  }
+  let bookArg;
+  if (arg0.kind === "nullish") {
+    bookArg = null;
+  } else if (arg0.kind === "string") {
+    bookArg = arg0.value;
+  } else {
+    if (arg0.kind !== "skip") state3.hasDynamic = true;
+    return openParen + 1;
+  }
+  const arg1 = parseSingleArgument(src, afterComma, end);
+  if (arg1.kind === "dynamic") {
+    state3.hasDynamic = true;
+    return afterComma;
+  }
+  if (arg1.kind !== "nullish" && arg1.kind !== "skip") {
+    emitTitleArg(state3, fn, bookArg, arg1);
+  }
+  if (arg1.end < end && src.charCodeAt(arg1.end) === 41) {
+    return arg1.end + 1;
+  }
+  return arg1.end;
+}
+function scanJsBlock(src, start2, end, state3, scanEmbeddedEjsInStrings) {
+  let i = start2;
+  let prevTokenKind = "start";
+  let prevIdent = "";
+  let chainValid = false;
+  let canStartRegex = true;
+  const templateBraceStack = [];
+  while (i < end) {
+    if (state3.refs.length >= MAX_CALLS_PER_ENTRY || state3.inspections >= MAX_CALL_INSPECTIONS) {
+      return;
+    }
+    const ch = src.charCodeAt(i);
+    if (isWhitespace(ch)) {
+      i++;
+      continue;
+    }
+    if (scanEmbeddedEjsInStrings && ch === 60 && i + 2 < end && src.charCodeAt(i + 1) === 37 && src.charCodeAt(i + 2) === 35) {
+      const close = src.indexOf("%>", i + 3);
+      i = close === -1 || close >= end ? end : close + 2;
+      continue;
+    }
+    if (ch === 47) {
+      if (i + 1 < end) {
+        const next = src.charCodeAt(i + 1);
+        if (next === 47) {
+          i += 2;
+          while (i < end && src.charCodeAt(i) !== 10 && src.charCodeAt(i) !== 13) i++;
+          continue;
+        }
+        if (next === 42) {
+          const close = src.indexOf("*/", i + 2);
+          if (close === -1 || close + 2 > end) return;
+          i = close + 2;
+          continue;
+        }
+      }
+      if (canStartRegex) {
+        i = skipRegexLiteral(src, i, end);
+        prevTokenKind = "close";
+        prevIdent = "";
+        chainValid = false;
+        canStartRegex = false;
+        continue;
+      }
+      i++;
+      prevTokenKind = "op";
+      prevIdent = "";
+      chainValid = false;
+      canStartRegex = true;
+      continue;
+    }
+    if (ch === 39 || ch === 34) {
+      const strEnd = skipSimpleString(src, i, end);
+      if (scanEmbeddedEjsInStrings && strEnd - i > 6) {
+        scanEmbeddedEjsTags(src, i + 1, strEnd - 1, state3);
+      }
+      i = strEnd;
+      prevTokenKind = "close";
+      prevIdent = "";
+      chainValid = false;
+      canStartRegex = false;
+      continue;
+    }
+    if (ch === 96) {
+      i++;
+      const segStart = i;
+      while (i < end) {
+        const tc = src.charCodeAt(i);
+        if (tc === 92) {
+          i += 2;
+          continue;
+        }
+        if (tc === 96) {
+          if (scanEmbeddedEjsInStrings && i - segStart > 4) {
+            scanEmbeddedEjsTags(src, segStart, i, state3);
+          }
+          i++;
+          break;
+        }
+        if (tc === 36 && i + 1 < end && src.charCodeAt(i + 1) === 123) {
+          if (scanEmbeddedEjsInStrings && i - segStart > 4) {
+            scanEmbeddedEjsTags(src, segStart, i, state3);
+          }
+          if (templateBraceStack.length < MAX_TEMPLATE_DEPTH) {
+            templateBraceStack.push(0);
+          }
+          i += 2;
+          prevTokenKind = "op";
+          prevIdent = "";
+          chainValid = false;
+          canStartRegex = true;
+          break;
+        }
+        i++;
+      }
+      if (templateBraceStack.length === 0) {
+        prevTokenKind = "close";
+        prevIdent = "";
+        chainValid = false;
+        canStartRegex = false;
+      }
+      continue;
+    }
+    if (ch === 123) {
+      if (templateBraceStack.length > 0) {
+        templateBraceStack[templateBraceStack.length - 1]++;
+      }
+      i++;
+      prevTokenKind = "op";
+      prevIdent = "";
+      chainValid = false;
+      canStartRegex = true;
+      continue;
+    }
+    if (ch === 125) {
+      if (templateBraceStack.length > 0) {
+        const top = templateBraceStack[templateBraceStack.length - 1];
+        if (top > 0) {
+          templateBraceStack[templateBraceStack.length - 1] = top - 1;
+          i++;
+          prevTokenKind = "close";
+          prevIdent = "";
+          chainValid = false;
+          canStartRegex = true;
+          continue;
+        }
+        templateBraceStack.pop();
+        i++;
+        const segStart = i;
+        while (i < end) {
+          const tc = src.charCodeAt(i);
+          if (tc === 92) {
+            i += 2;
+            continue;
+          }
+          if (tc === 96) {
+            if (scanEmbeddedEjsInStrings && i - segStart > 4) {
+              scanEmbeddedEjsTags(src, segStart, i, state3);
+            }
+            i++;
+            break;
+          }
+          if (tc === 36 && i + 1 < end && src.charCodeAt(i + 1) === 123) {
+            if (scanEmbeddedEjsInStrings && i - segStart > 4) {
+              scanEmbeddedEjsTags(src, segStart, i, state3);
+            }
+            if (templateBraceStack.length < MAX_TEMPLATE_DEPTH) {
+              templateBraceStack.push(0);
+            }
+            i += 2;
+            prevTokenKind = "op";
+            prevIdent = "";
+            chainValid = false;
+            canStartRegex = true;
+            break;
+          }
+          i++;
+        }
+        if (templateBraceStack.length === 0) {
+          prevTokenKind = "close";
+          prevIdent = "";
+          chainValid = false;
+          canStartRegex = false;
+        }
+        continue;
+      }
+      i++;
+      prevTokenKind = "close";
+      prevIdent = "";
+      chainValid = false;
+      canStartRegex = true;
+      continue;
+    }
+    if (ch === 46) {
+      if (i + 1 < end && src.charCodeAt(i + 1) === 46) {
+        i += 2;
+        if (i < end && src.charCodeAt(i) === 46) i++;
+        prevTokenKind = "op";
+        prevIdent = "";
+        chainValid = false;
+        canStartRegex = true;
+        continue;
+      }
+      chainValid = prevTokenKind === "ident" && chainValid;
+      prevTokenKind = "dot";
+      prevIdent = "";
+      canStartRegex = false;
+      i++;
+      continue;
+    }
+    if (ch === 63 && i + 1 < end && src.charCodeAt(i + 1) === 46 && !(i + 2 < end && src.charCodeAt(i + 2) >= 48 && src.charCodeAt(i + 2) <= 57)) {
+      chainValid = prevTokenKind === "ident" && chainValid;
+      prevTokenKind = "dot";
+      prevIdent = "";
+      canStartRegex = false;
+      i += 2;
+      continue;
+    }
+    if (isIdentStart(ch)) {
+      const idStart = i;
+      i++;
+      while (i < end && isIdentPart(src.charCodeAt(i))) i++;
+      const ident = src.slice(idStart, i);
+      const isMember = prevTokenKind === "dot";
+      const isDecl = prevTokenKind === "ident" && prevIdent === "function";
+      const receiverOk = isMember ? chainValid : !isDecl;
+      if (receiverOk && TARGET_FUNCTIONS.has(ident)) {
+        const nextPos = skipWsAndComments(src, i, end);
+        if (nextPos < end && src.charCodeAt(nextPos) === 40) {
+          state3.inspections++;
+          i = parseCallArguments(src, nextPos, end, ident, state3);
+          prevTokenKind = "close";
+          prevIdent = "";
+          chainValid = false;
+          canStartRegex = false;
+          continue;
+        }
+      }
+      if (isMember) {
+        chainValid = chainValid && ALLOWED_RECEIVERS.has(ident);
+      } else {
+        chainValid = !isDecl && ALLOWED_RECEIVERS.has(ident);
+      }
+      prevTokenKind = "ident";
+      prevIdent = ident;
+      canStartRegex = REGEX_PRECEDING_KEYWORDS.has(ident);
+      continue;
+    }
+    if (ch >= 48 && ch <= 57) {
+      i++;
+      while (i < end && (isIdentPart(src.charCodeAt(i)) || src.charCodeAt(i) === 46)) i++;
+      prevTokenKind = "close";
+      prevIdent = "";
+      chainValid = false;
+      canStartRegex = false;
+      continue;
+    }
+    if (ch === 41 || ch === 93) {
+      i++;
+      prevTokenKind = "close";
+      prevIdent = "";
+      chainValid = false;
+      canStartRegex = false;
+      continue;
+    }
+    i++;
+    prevTokenKind = "op";
+    prevIdent = "";
+    chainValid = false;
+    canStartRegex = true;
+  }
+}
+function scanEmbeddedEjsTags(src, start2, end, state3) {
+  let i = start2;
+  while (i < end) {
+    if (state3.refs.length >= MAX_CALLS_PER_ENTRY || state3.inspections >= MAX_CALL_INSPECTIONS) return;
+    const ch = src.charCodeAt(i);
+    if (ch === 60 && i + 1 < end && src.charCodeAt(i + 1) === 37) {
+      const mod = i + 2 < end ? src.charCodeAt(i + 2) : -1;
+      if (mod === 37) {
+        i += 3;
+        continue;
+      }
+      const close = src.indexOf("%>", i + 2);
+      if (close === -1 || close >= end) return;
+      if (mod === 35) {
+        i = close + 2;
+        continue;
+      }
+      let bodyStart = i + 2;
+      if (mod === 61 || mod === 45 || mod === 95) bodyStart++;
+      let bodyEnd = close;
+      if (bodyEnd > bodyStart) {
+        const trail = src.charCodeAt(bodyEnd - 1);
+        if (trail === 45 || trail === 95) bodyEnd--;
+      }
+      scanJsBlock(src, bodyStart, bodyEnd, state3, false);
+      i = close + 2;
+      continue;
+    }
+    if (ch === 123 && i + 1 < end && src.charCodeAt(i + 1) === 123) {
+      i = tryParseGetwiMacro(src, i, end, state3);
+      continue;
+    }
+    i++;
+  }
+}
+function isScriptOpenTag(src, idx, end) {
+  if (idx + 7 >= end) return false;
+  if (src.charCodeAt(idx) !== 60 || // '<'
+  (src.charCodeAt(idx + 1) | 32) !== 115 || // 's'
+  (src.charCodeAt(idx + 2) | 32) !== 99 || // 'c'
+  (src.charCodeAt(idx + 3) | 32) !== 114 || // 'r'
+  (src.charCodeAt(idx + 4) | 32) !== 105 || // 'i'
+  (src.charCodeAt(idx + 5) | 32) !== 112 || // 'p'
+  (src.charCodeAt(idx + 6) | 32) !== 116) {
+    return false;
+  }
+  const after = src.charCodeAt(idx + 7);
+  return isWhitespace(after) || after === 62 || after === 47;
+}
+function findScriptOpenEnd(src, idx, end) {
+  let i = idx + 7;
+  const limit2 = Math.min(end, idx + 2048);
+  while (i < limit2) {
+    const ch = src.charCodeAt(i);
+    if (ch === 39 || ch === 34) {
+      i = skipSimpleString(src, i, limit2);
+      continue;
+    }
+    if (ch === 62) {
+      const selfClosing = i > idx + 7 && src.charCodeAt(i - 1) === 47;
+      return { bodyStart: i + 1, selfClosing };
+    }
+    i++;
+  }
+  return null;
+}
+function findScriptClose(src, start2, end) {
+  let i = start2;
+  while (i < end) {
+    const lt = src.indexOf("</", i);
+    if (lt === -1 || lt + 8 >= end) return null;
+    if ((src.charCodeAt(lt + 2) | 32) === 115 && // s
+    (src.charCodeAt(lt + 3) | 32) === 99 && // c
+    (src.charCodeAt(lt + 4) | 32) === 114 && // r
+    (src.charCodeAt(lt + 5) | 32) === 105 && // i
+    (src.charCodeAt(lt + 6) | 32) === 112 && // p
+    (src.charCodeAt(lt + 7) | 32) === 116) {
+      let j = lt + 8;
+      while (j < end && isWhitespace(src.charCodeAt(j))) j++;
+      if (j < end && src.charCodeAt(j) === 62) {
+        return { bodyEnd: lt, nextPos: j + 1 };
+      }
+    }
+    i = lt + 2;
+  }
+  return null;
+}
+function tryParseGetwiMacro(src, openIdx, end, state3) {
+  let p = openIdx + 2;
+  if (p + 2 < end && src.charCodeAt(p) === 33 && src.charCodeAt(p + 1) === 45 && src.charCodeAt(p + 2) === 45) {
+    const close = src.indexOf("--}}", p + 3);
+    return close === -1 || close >= end ? openIdx + 2 : close + 4;
+  }
+  if (p + 1 < end && src.charCodeAt(p) === 47 && src.charCodeAt(p + 1) === 47) {
+    const close = src.indexOf("}}", p + 2);
+    return close === -1 || close >= end ? openIdx + 2 : close + 2;
+  }
+  while (p < end && isWhitespace(src.charCodeAt(p))) p++;
+  if (p + 7 > end || (src.charCodeAt(p) | 32) !== 103 || // g
+  (src.charCodeAt(p + 1) | 32) !== 101 || // e
+  (src.charCodeAt(p + 2) | 32) !== 116 || // t
+  (src.charCodeAt(p + 3) | 32) !== 119 || // w
+  (src.charCodeAt(p + 4) | 32) !== 105) {
+    return openIdx + 2;
+  }
+  let q = p + 5;
+  while (q < end && isWhitespace(src.charCodeAt(q))) q++;
+  if (q + 1 >= end || src.charCodeAt(q) !== 58 || src.charCodeAt(q + 1) !== 58) {
+    return openIdx + 2;
+  }
+  if (state3.macroClosedMiss) return openIdx + 2;
+  const argStart = q + 2;
+  if (src.indexOf("}}", argStart) === -1) {
+    state3.macroClosedMiss = true;
+    return openIdx + 2;
+  }
+  const limit2 = Math.min(end, openIdx + MAX_MACRO_SCAN_SPAN);
+  let i = argStart;
+  let depth = 1;
+  let hasDynamic = false;
+  while (i < limit2 && depth > 0) {
+    const ch = src.charCodeAt(i);
+    if (ch === 123 && i + 1 < limit2 && src.charCodeAt(i + 1) === 123) {
+      depth++;
+      hasDynamic = true;
+      i += 2;
+      continue;
+    }
+    if (ch === 125 && i + 1 < limit2 && src.charCodeAt(i + 1) === 125) {
+      depth--;
+      if (depth === 0) break;
+      i += 2;
+      continue;
+    }
+    if (ch === 60 && i + 1 < limit2 && src.charCodeAt(i + 1) === 37 || // `<%`
+    ch === 123 && i + 1 < limit2 && src.charCodeAt(i + 1) === 37) {
+      hasDynamic = true;
+    }
+    i++;
+  }
+  if (depth !== 0) {
+    return openIdx + 2;
+  }
+  state3.inspections++;
+  const closePos = i + 2;
+  if (hasDynamic) {
+    state3.hasDynamic = true;
+    return closePos;
+  }
+  const rawArgs = src.slice(argStart, i);
+  const sep = rawArgs.indexOf("::");
+  if (sep === -1) {
+    const titleArg = rawArgs.trim();
+    if (titleArg.length > 0 && titleArg.length <= MAX_LITERAL_LEN) {
+      pushRef(state3, "macro:getwi", null, titleArg);
+    }
+  } else {
+    const rawBook = rawArgs.slice(0, sep).trim();
+    const titleArg = rawArgs.slice(sep + 2).trim();
+    const bookArg = rawBook.length > 0 ? rawBook : null;
+    if (titleArg.length > 0 && titleArg.length <= MAX_LITERAL_LEN && (bookArg === null || bookArg.length <= MAX_LITERAL_LEN)) {
+      pushRef(state3, "macro:getwi", bookArg, titleArg);
+    }
+  }
+  return closePos;
+}
+function extractStaticEjsRefs(text2) {
+  if (typeof text2 !== "string" || !text2) {
+    return { refs: [], hasDynamic: false };
+  }
+  const src = text2.length > MAX_TEXT_CHARS ? text2.slice(0, MAX_TEXT_CHARS) : text2;
+  const end = src.length;
+  const state3 = {
+    refs: [],
+    hasDynamic: false,
+    inspections: 0,
+    macroClosedMiss: false
+  };
+  let i = 0;
+  while (i < end) {
+    if (state3.refs.length >= MAX_CALLS_PER_ENTRY || state3.inspections >= MAX_CALL_INSPECTIONS) {
+      break;
+    }
+    const ch = src.charCodeAt(i);
+    if (ch === 60 && i + 1 < end) {
+      const next = src.charCodeAt(i + 1);
+      if (next === 37) {
+        const mod = i + 2 < end ? src.charCodeAt(i + 2) : -1;
+        if (mod === 37) {
+          i += 3;
+          continue;
+        }
+        const close = src.indexOf("%>", i + 2);
+        if (close === -1) {
+          i += 2;
+          continue;
+        }
+        if (mod === 35) {
+          i = close + 2;
+          continue;
+        }
+        let bodyStart = i + 2;
+        if (mod === 61 || mod === 45 || mod === 95) bodyStart++;
+        let bodyEnd = close;
+        if (bodyEnd > bodyStart) {
+          const trail = src.charCodeAt(bodyEnd - 1);
+          if (trail === 45 || trail === 95) bodyEnd--;
+        }
+        scanJsBlock(src, bodyStart, bodyEnd, state3, false);
+        i = close + 2;
+        continue;
+      }
+      if ((next | 32) === 115 && isScriptOpenTag(src, i, end)) {
+        const openEnd = findScriptOpenEnd(src, i, end);
+        if (openEnd) {
+          if (openEnd.selfClosing) {
+            i = openEnd.bodyStart;
+            continue;
+          }
+          const closeTag = findScriptClose(src, openEnd.bodyStart, end);
+          if (closeTag) {
+            scanJsBlock(src, openEnd.bodyStart, closeTag.bodyEnd, state3, true);
+            i = closeTag.nextPos;
+            continue;
+          }
+        }
+      }
+    } else if (ch === 123 && i + 1 < end) {
+      const next = src.charCodeAt(i + 1);
+      if (next === 37) {
+        const close = src.indexOf("%}", i + 2);
+        if (close !== -1) {
+          let bodyStart = i + 2;
+          if (bodyStart < close && src.charCodeAt(bodyStart) === 45) bodyStart++;
+          let bodyEnd = close;
+          if (bodyEnd > bodyStart && src.charCodeAt(bodyEnd - 1) === 45) bodyEnd--;
+          scanJsBlock(src, bodyStart, bodyEnd, state3, false);
+          i = close + 2;
+          continue;
+        }
+      }
+      if (next === 123) {
+        i = tryParseGetwiMacro(src, i, end, state3);
+        continue;
+      }
+    }
+    i++;
+  }
+  return { refs: state3.refs, hasDynamic: state3.hasDynamic };
+}
+function compositeKey(book, uid) {
+  return `${book}\0${uid}`;
+}
+function normalizeTitle(title3) {
+  return title3.trim().replace(/\s+/g, " ").toLowerCase();
+}
+function normalizeBookName(book) {
+  return book.trim().toLowerCase();
+}
+function formatEntryCallerLabel(entry2) {
+  const t2 = entry2.title.trim();
+  if (t2.length > 0) return t2.slice(0, 80);
+  return `${entry2.book}#${entry2.uid}`.slice(0, 80);
+}
+function scanEjsWorldInfoRefs(opts) {
+  const referencedDisabled = /* @__PURE__ */ new Map();
+  const referencedKeys = [];
+  const unselectedBooks = [];
+  const unselectedSet = /* @__PURE__ */ new Set();
+  const dynamicCallers = [];
+  const dynamicCallerSet = /* @__PURE__ */ new Set();
+  let hasDynamicRefs = false;
+  const entries = opts.entries ?? [];
+  const seedTexts = opts.seedTexts ?? [];
+  const selectedBookSet = opts.selectedBooks ?? new Set(entries.map((e) => e.book));
+  const selectedBookOrder = [];
+  const seenBookOrder = /* @__PURE__ */ new Set();
+  const selectedBookNormMap = /* @__PURE__ */ new Map();
+  const registerSelectedBook = (book) => {
+    if (seenBookOrder.has(book)) return;
+    seenBookOrder.add(book);
+    selectedBookOrder.push(book);
+    const nb = normalizeBookName(book);
+    const list2 = selectedBookNormMap.get(nb);
+    if (list2) list2.push(book);
+    else selectedBookNormMap.set(nb, [book]);
+  };
+  for (const e of entries) {
+    if (selectedBookSet.has(e.book)) registerSelectedBook(e.book);
+  }
+  for (const b of selectedBookSet) {
+    registerSelectedBook(b);
+  }
+  const allBookNormMap = /* @__PURE__ */ new Map();
+  if (opts.allBookNames) {
+    for (const b of opts.allBookNames) {
+      const nb = normalizeBookName(b);
+      const list2 = allBookNormMap.get(nb);
+      if (list2) list2.push(b);
+      else allBookNormMap.set(nb, [b]);
+    }
+  }
+  const byBook = /* @__PURE__ */ new Map();
+  const globalNorm = /* @__PURE__ */ new Map();
+  const byComposite = /* @__PURE__ */ new Map();
+  const activeEntries = [];
+  for (const e of entries) {
+    if (!selectedBookSet.has(e.book)) continue;
+    const key2 = compositeKey(e.book, e.uid);
+    if (byComposite.has(key2)) continue;
+    byComposite.set(key2, e);
+    activeEntries.push(e);
+    let bIdx = byBook.get(e.book);
+    if (!bIdx) {
+      bIdx = { exact: /* @__PURE__ */ new Map(), norm: /* @__PURE__ */ new Map() };
+      byBook.set(e.book, bIdx);
+    }
+    const exList = bIdx.exact.get(e.title);
+    if (exList) exList.push(e);
+    else bIdx.exact.set(e.title, [e]);
+    const nt = normalizeTitle(e.title);
+    if (nt) {
+      const nList = bIdx.norm.get(nt);
+      if (nList) nList.push(e);
+      else bIdx.norm.set(nt, [e]);
+      const gnList = globalNorm.get(nt);
+      if (gnList) gnList.push(e);
+      else globalNorm.set(nt, [e]);
+    }
+  }
+  const resolveSelectedBook = (bookArg) => {
+    if (selectedBookSet.has(bookArg)) return bookArg;
+    const matches3 = selectedBookNormMap.get(normalizeBookName(bookArg));
+    if (matches3 && matches3.length === 1) return matches3[0];
+    return null;
+  };
+  const resolveUnselectedKnownBook = (bookArg) => {
+    if (!opts.allBookNames) return null;
+    if (opts.allBookNames.has(bookArg) && !selectedBookSet.has(bookArg)) return bookArg;
+    const matches3 = allBookNormMap.get(normalizeBookName(bookArg));
+    if (matches3 && matches3.length === 1 && !selectedBookSet.has(matches3[0])) return matches3[0];
+    return null;
+  };
+  const resolveCallTargets = (call, callerBook) => {
+    if (call.bookArg !== null) {
+      const resolvedBook = resolveSelectedBook(call.bookArg);
+      if (!resolvedBook) {
+        const unselected = resolveUnselectedKnownBook(call.bookArg);
+        if (unselected && !unselectedSet.has(unselected)) {
+          unselectedSet.add(unselected);
+          unselectedBooks.push(unselected);
+        }
+        return [];
+      }
+      const bIdx = byBook.get(resolvedBook);
+      if (!bIdx) return [];
+      const exact = bIdx.exact.get(call.titleArg);
+      if (exact && exact.length > 0) return exact;
+      const nt2 = normalizeTitle(call.titleArg);
+      if (nt2) {
+        const norm3 = bIdx.norm.get(nt2);
+        if (norm3 && norm3.length === 1) return norm3;
+      }
+      return [];
+    }
+    const effectiveBook = callerBook !== void 0 ? resolveSelectedBook(callerBook) : null;
+    if (effectiveBook) {
+      const bIdx = byBook.get(effectiveBook);
+      if (bIdx) {
+        const exact = bIdx.exact.get(call.titleArg);
+        if (exact && exact.length > 0) return exact;
+        const nt2 = normalizeTitle(call.titleArg);
+        if (nt2) {
+          const norm3 = bIdx.norm.get(nt2);
+          if (norm3 && norm3.length === 1) return norm3;
+        }
+      }
+    }
+    for (const bookName of selectedBookOrder) {
+      const bIdx = byBook.get(bookName);
+      if (!bIdx) continue;
+      const exact = bIdx.exact.get(call.titleArg);
+      if (exact && exact.length > 0) return exact;
+    }
+    const nt = normalizeTitle(call.titleArg);
+    if (nt) {
+      const matches3 = globalNorm.get(nt);
+      if (matches3 && matches3.length === 1) return matches3;
+    }
+    return [];
+  };
+  const recordDynamicCaller = (label4) => {
+    hasDynamicRefs = true;
+    if (dynamicCallers.length < MAX_DYNAMIC_CALLERS && label4 && !dynamicCallerSet.has(label4)) {
+      dynamicCallerSet.add(label4);
+      dynamicCallers.push(label4);
+    }
+  };
+  const recordDisabledRef = (targetKey, callerLabel) => {
+    let callers = referencedDisabled.get(targetKey);
+    if (!callers) {
+      callers = [];
+      referencedDisabled.set(targetKey, callers);
+      referencedKeys.push(targetKey);
+    }
+    if (callers.length < MAX_CALLERS_PER_TARGET && callerLabel && !callers.includes(callerLabel)) {
+      callers.push(callerLabel);
+    }
+  };
+  const visited = /* @__PURE__ */ new Set();
+  const queue = [];
+  for (const e of activeEntries) {
+    if (!e.enabled) continue;
+    const k = compositeKey(e.book, e.uid);
+    visited.add(k);
+    queue.push({
+      label: formatEntryCallerLabel(e),
+      content: e.content,
+      book: e.book,
+      key: k,
+      depth: 0
+    });
+  }
+  for (const seed of seedTexts) {
+    if (!seed || typeof seed.content !== "string" || !seed.content) continue;
+    const label4 = (seed.label || "seed").trim().slice(0, 80) || "seed";
+    queue.push({
+      label: label4,
+      content: seed.content,
+      book: seed.book ?? opts.defaultBook,
+      depth: 0
+    });
+  }
+  let head = 0;
+  while (head < queue.length) {
+    const node = queue[head++];
+    const extracted = extractStaticEjsRefs(node.content);
+    if (extracted.hasDynamic) {
+      recordDynamicCaller(node.label);
+    }
+    for (const call of extracted.refs) {
+      const targets = resolveCallTargets(call, node.book);
+      for (const target of targets) {
+        const targetKey = compositeKey(target.book, target.uid);
+        if (targetKey === node.key) continue;
+        if (!target.enabled) {
+          recordDisabledRef(targetKey, node.label);
+        }
+        const nextDepth = node.depth + 1;
+        if (!visited.has(targetKey)) {
+          visited.add(targetKey);
+          if (nextDepth < MAX_TRANSITIVE_DEPTH) {
+            queue.push({
+              label: formatEntryCallerLabel(target),
+              content: target.content,
+              book: target.book,
+              key: targetKey,
+              depth: nextDepth
+            });
+          }
+        }
+      }
+    }
+  }
+  return {
+    referencedDisabled,
+    referencedKeys,
+    count: referencedKeys.length,
+    unselectedBooks,
+    hasDynamicRefs,
+    dynamicCallers
+  };
+}
+
 // src/hosts/sillytavern/atlas-source.ts
-function cardKey() {
-  const c = ctx(), ch = c.characters?.[c.characterId];
-  return !c.groupId && ch?.avatar ? sha256("card/" + ch.avatar) : "";
+function readBoundCampaign(c) {
+  if (!c || typeof c !== "object") return null;
+  if (typeof c.getCurrentChatId === "function" && !c.getCurrentChatId()) return null;
+  const raw2 = c.chatMetadata?.[NS];
+  return raw2 && typeof raw2 === "object" ? raw2 : null;
+}
+function baseCardKey(c) {
+  const context2 = c ?? ctx();
+  if (!context2 || typeof context2 !== "object") return "";
+  const ch = context2.characters?.[context2.characterId];
+  return !context2.groupId && typeof ch?.avatar === "string" && ch.avatar ? sha256("card/" + ch.avatar) : "";
+}
+function activeWorldProfileId(c, explicitProfileId) {
+  const context2 = c ?? ctx();
+  const base2 = baseCardKey(context2);
+  const boundCampaign = readBoundCampaign(context2);
+  const rawRegistries = context2?.extensionSettings?.[NS]?.worldProfiles;
+  const registries = rawRegistries && typeof rawRegistries === "object" ? rawRegistries : {};
+  return resolveActiveProfileId({
+    baseCardKey: base2,
+    boundCampaign,
+    registries,
+    explicitProfileId
+  });
+}
+function cardKey(profileId) {
+  const c = ctx();
+  const base2 = baseCardKey(c);
+  if (!base2) return "";
+  return deriveProfileCardKey(base2, activeWorldProfileId(c, profileId));
 }
 function collectExtraWorldNames(ch, wi) {
   const avatar = String(ch?.avatar || "").trim();
@@ -79427,8 +82026,11 @@ function collectChatWorldNames(c, wi) {
   else push(raw2);
   return out;
 }
-async function booksForCard() {
-  const c = ctx(), ch = c.characters?.[c.characterId], card3 = cardKey();
+async function booksForCard(profileId) {
+  const c = ctx(), ch = c.characters?.[c.characterId];
+  const baseCard = baseCardKey(c);
+  const resolvedProfileId = activeWorldProfileId(c, profileId);
+  const card3 = deriveProfileCardKey(baseCard, resolvedProfileId);
   if (!card3) throw Error("\u8BF7\u5728\u5355\u4EBA\u89D2\u8272\u5361\u4E2D\u6253\u5F00\u4E16\u754C\u89E3\u6790\u4E2D\u5FC3\u3002");
   let wi = {};
   const url = "/scripts/world-info.js";
@@ -79464,7 +82066,18 @@ async function booksForCard() {
   } catch {
   }
   add2(c.powerUserSettings?.persona_description_lorebook, "\u73A9\u5BB6\u8EAB\u4EFD");
-  return { card: card3, title: String(ch.name || c.name2 || "\u5F53\u524D\u89D2\u8272"), books, load: async (name4) => {
+  const seedTexts = [];
+  const pushSeed = (label4, raw2) => {
+    if (typeof raw2 === "string" && raw2.trim()) seedTexts.push({ label: label4, content: raw2 });
+  };
+  pushSeed("\u5F00\u573A\u767D", data.first_mes ?? ch.first_mes);
+  const altGreetings = data.alternate_greetings ?? ch.alternate_greetings;
+  if (Array.isArray(altGreetings)) {
+    altGreetings.forEach((g, idx) => pushSeed(`\u5907\u9009\u5F00\u573A\u767D #${idx + 1}`, g));
+  }
+  pushSeed("\u7CFB\u7EDF\u63D0\u793A\u8BCD", data.system_prompt ?? ch.system_prompt);
+  pushSeed("\u540E\u7F6E\u6307\u4EE4", data.post_history_instructions ?? ch.post_history_instructions);
+  return { card: card3, baseCard, profileId: resolvedProfileId, title: String(ch.name || c.name2 || "\u5F53\u524D\u89D2\u8272"), books, seedTexts, load: async (name4) => {
     const read2 = c.loadWorldInfo || wi.loadWorldInfo;
     if (!read2) throw Error("\u5F53\u524D\u9152\u9986\u672A\u63D0\u4F9B\u4E16\u754C\u4E66\u8BFB\u53D6\u63A5\u53E3\u3002");
     return read2(name4);
@@ -79509,8 +82122,16 @@ async function scanBooks(set, signal, preserve = /* @__PURE__ */ new Set(), opti
   const dropped = scan.dropped;
   const expand = (piece) => piece.replace(/\{\{char\}\}/gi, () => set.title).replace(/\{\{user\}\}/gi, "\u73A9\u5BB6");
   const includeInitVar = scanOpts?.includeInitVar === true;
-  let chars = 0;
-  for (const book of set.books.filter((b) => b.selected)) {
+  const includeDisabled = scanOpts?.includeDisabled === true;
+  const includeEjsReferenced = scanOpts?.includeEjsReferenced === true;
+  const selectedBooksList = set.books.filter((b) => b.selected);
+  const selectedBookNames = new Set(selectedBooksList.map((b) => b.name));
+  const allBookNames = new Set(set.books.map((b) => b.name));
+  const defaultBook = selectedBooksList.find((b) => b.role === "\u89D2\u8272\u4E3B\u4E66")?.name ?? selectedBooksList.find((b) => b.role === "\u5185\u5D4C")?.name ?? selectedBooksList[0]?.name;
+  const loaded = [];
+  const rawEntries = [];
+  const ejsEntries = [];
+  for (const book of selectedBooksList) {
     signal.throwIfAborted();
     let entries;
     try {
@@ -79527,137 +82148,235 @@ async function scanBooks(set, signal, preserve = /* @__PURE__ */ new Set(), opti
       }
       const e = v;
       const uid = String(e?.uid ?? e?.id ?? key2);
-      const title3 = String(e?.comment || e?.name || "").slice(0, 100);
-      const body2 = typeof e?.content === "string" ? e.content.replace(/\r\n?/g, "\n").trim() : "";
+      const rawTitle = String(e?.comment || e?.name || "");
+      const title3 = rawTitle.slice(0, 100);
+      const rawContent = typeof e?.content === "string" ? e.content : "";
+      const body2 = rawContent.replace(/\r\n?/g, "\n").trim();
       const isDisabled = !!(e?.disable || e?.enabled === false);
-      const initVarMatch = isInitVarEntry(title3, body2);
-      const keys4 = terms2(e?.key ?? e?.keys);
-      const emitInitVar = (lore2, startPart) => {
-        let p = startPart;
-        const text2 = expand(lore2.body);
-        const digest4 = (chunk) => sha256(JSON.stringify([title3, keys4, chunk]));
-        for (const chunk of parts(text2)) {
-          const ref = { book: book.name, uid, part: ++p, title: title3 };
-          const hash = digest4(chunk);
-          const existing = map.get(hash);
-          if (existing) {
-            existing.refs.push(ref);
-            existing.important ||= e.constant === true;
-            scan.duplicates++;
-            dropped.push({ stage: "scan", code: "duplicate", book: book.name, uid, title: title3, part: p, detail: "\u4E0E\u5DF2\u6709\u7247\u6BB5\u5185\u5BB9\u91CD\u590D\uFF08\u5DF2\u5408\u5E76\u5F15\u7528\uFF09" });
-            continue;
-          }
-          if (map.size >= 24e3) throw Error("\u5355\u6B21\u6700\u591A 24000 \u4E2A\u7247\u6BB5\uFF0C\u8BF7\u5206\u4E66\u5904\u7406\u3002");
-          map.set(hash, { hash, body: chunk, keys: keys4, refs: [ref], lane: lore2.lane, important: e.constant === true, initVar: true });
-        }
-        return p;
+      const rawKeyList = e?.key ?? e?.keys;
+      const rawKeys = Array.isArray(rawKeyList) ? rawKeyList.filter((x) => typeof x === "string") : [];
+      const keys4 = terms2(rawKeyList);
+      const compKey = `${book.name}\0${uid}`;
+      const rawEntry = {
+        book: book.name,
+        uid,
+        title: rawTitle,
+        keys: rawKeys,
+        content: rawContent,
+        enabled: !isDisabled
       };
-      if (!scanOpts?.includeDisabled && isDisabled) {
-        if (includeInitVar && initVarMatch) {
-          const lore2 = extractInitVarLore(title3, body2);
-          if (lore2) {
-            chars += body2.length;
-            if (chars > 12e6) throw Error("\u5355\u6B21\u6700\u591A 1200 \u4E07\u5B57\u7B26\uFF0C\u8BF7\u5206\u4E66\u5904\u7406\u3002");
-            const part2 = emitInitVar(lore2, 0);
-            if (part2 > 0) {
-              scan.accepted++;
-              scan.initVarExtracted = (scan.initVarExtracted ?? 0) + 1;
-              if (part2 > 1) scan.expanded += part2 - 1;
-              continue;
-            }
-          }
-        } else if (!includeInitVar && initVarMatch) {
-          scan.initVarSkipped = (scan.initVarSkipped ?? 0) + 1;
-        }
-        scan.disabled++;
-        dropped.push({ stage: "scan", code: "disabled", book: book.name, uid, title: title3, detail: "\u6761\u76EE\u5DF2\u505C\u7528" });
-        continue;
-      }
-      if (!includeInitVar && initVarMatch) {
-        scan.initVarSkipped = (scan.initVarSkipped ?? 0) + 1;
-      }
-      let result;
-      if (preserve.size > 0) {
-        const legacy = preprocessLegacy(title3, body2);
-        const hitsLegacy = legacy.portions.some(({ body: piece, gate }) => {
-          if (gate && manualOnly(gate)) return false;
-          const text2 = expand(piece);
-          const digest4 = (chunk) => sha256(JSON.stringify(gate ? [title3, keys4, chunk, gate] : [title3, keys4, chunk]));
-          const old = !legacy.changed && text2.length > 2e3 ? parts(text2, 2e3) : [];
-          return old.some((s) => preserve.has(digest4(s))) || parts(text2).some((s) => preserve.has(digest4(s)));
-        });
-        result = hitsLegacy ? legacy : preprocess(title3, body2, options2);
-      } else {
-        result = preprocess(title3, body2, options2);
-      }
-      const lore = includeInitVar && initVarMatch ? extractInitVarLore(title3, body2) : null;
-      if (result.warning && (result.portions.length > 0 || !lore)) scan.warnings.push(book.name + " #" + uid + " \xB7 " + result.warning);
-      if (!result.portions.length && !lore) {
-        const reason = result.reason ?? "empty";
-        if (reason === "mechanism") scan.mechanisms++;
-        else if (reason === "format") scan.format++;
-        else if (reason === "unsafe") scan.unsafe = (scan.unsafe ?? 0) + 1;
-        else scan.empty = (scan.empty ?? 0) + 1;
-        dropped.push({ stage: "scan", code: reason, book: book.name, uid, title: title3, detail: result.warning || skipDetails[reason] });
-        scan.skipped++;
-        continue;
-      }
-      chars += body2.length;
-      if (chars > 12e6) throw Error("\u5355\u6B21\u6700\u591A 1200 \u4E07\u5B57\u7B26\uFF0C\u8BF7\u5206\u4E66\u5904\u7406\u3002");
-      let part = 0;
-      const heldConditions = [];
-      for (const { body: piece, gate } of result.portions) {
-        if (gate && manualOnly(gate)) {
-          const label4 = gateLabel(gate);
-          scan.held.push({ label: book.name + " #" + uid + " \xB7 " + title3, condition: label4, body: piece });
-          heldConditions.push(label4);
+      rawEntries.push(rawEntry);
+      ejsEntries.push({ book: book.name, uid, title: rawTitle, content: rawContent, enabled: !isDisabled });
+      loaded.push({
+        bookName: book.name,
+        uid,
+        compKey,
+        rawTitle,
+        title: title3,
+        body: body2,
+        isDisabled,
+        constant: e?.constant === true,
+        keys: keys4,
+        rawEntry
+      });
+    }
+  }
+  signal.throwIfAborted();
+  const ejsRefs = scanEjsWorldInfoRefs({
+    entries: ejsEntries,
+    seedTexts: set.seedTexts,
+    selectedBooks: selectedBookNames,
+    allBookNames,
+    defaultBook
+  });
+  scan.ejsRefs = ejsRefs;
+  scan.rawEntries = rawEntries;
+  let chars = 0;
+  const recordRawHash = (rawEntry, hash) => {
+    if (!rawEntry.unitHashes) rawEntry.unitHashes = [hash];
+    else if (!rawEntry.unitHashes.includes(hash)) rawEntry.unitHashes.push(hash);
+  };
+  const mergeCallers = (existing, callers) => {
+    if (!callers?.length || !existing.ejsReferencedBy) return;
+    for (const caller of callers) {
+      if (existing.ejsReferencedBy.length >= 6) break;
+      if (!existing.ejsReferencedBy.includes(caller)) existing.ejsReferencedBy.push(caller);
+    }
+  };
+  const processEntry = (item3, ejsCallers) => {
+    const { bookName, uid, title: title3, body: body2, constant, keys: keys4, rawEntry } = item3;
+    const initVarMatch = isInitVarEntry(title3, body2);
+    const emitInitVar = (lore2, startPart) => {
+      let p = startPart;
+      const text2 = expand(lore2.body);
+      const digest4 = (chunk) => sha256(JSON.stringify([title3, keys4, chunk]));
+      for (const chunk of parts(text2)) {
+        const ref = { book: bookName, uid, part: ++p, title: title3 };
+        const hash = digest4(chunk);
+        recordRawHash(rawEntry, hash);
+        const existing = map.get(hash);
+        if (existing) {
+          existing.refs.push(ref);
+          existing.important ||= constant;
+          mergeCallers(existing, ejsCallers);
+          scan.duplicates++;
+          dropped.push({ stage: "scan", code: "duplicate", book: bookName, uid, title: title3, part: p, detail: "\u4E0E\u5DF2\u6709\u7247\u6BB5\u5185\u5BB9\u91CD\u590D\uFF08\u5DF2\u5408\u5E76\u5F15\u7528\uFF09" });
           continue;
         }
+        if (map.size >= 24e3) throw Error("\u5355\u6B21\u6700\u591A 24000 \u4E2A\u7247\u6BB5\uFF0C\u8BF7\u5206\u4E66\u5904\u7406\u3002");
+        map.set(hash, { hash, body: chunk, keys: keys4, refs: [ref], lane: lore2.lane, important: constant, initVar: true, ...ejsCallers?.length ? { ejsReferencedBy: [...ejsCallers] } : {} });
+      }
+      return p;
+    };
+    if (!includeInitVar && initVarMatch) {
+      scan.initVarSkipped = (scan.initVarSkipped ?? 0) + 1;
+    }
+    let result;
+    if (preserve.size > 0) {
+      const legacy = preprocessLegacy(title3, body2);
+      const hitsLegacy = legacy.portions.some(({ body: piece, gate }) => {
+        if (gate && manualOnly(gate)) return false;
         const text2 = expand(piece);
         const digest4 = (chunk) => sha256(JSON.stringify(gate ? [title3, keys4, chunk, gate] : [title3, keys4, chunk]));
-        const old = !result.changed && text2.length > 2e3 && preserve.size ? parts(text2, 2e3) : [];
-        const fragments = old.some((s) => preserve.has(digest4(s))) ? old : parts(text2);
-        for (const chunk of fragments) {
-          const ref = { book: book.name, uid, part: ++part, title: title3 };
-          const hash = digest4(chunk);
-          const existing = map.get(hash);
-          if (existing) {
-            existing.refs.push(ref);
-            existing.important ||= e.constant === true;
-            scan.duplicates++;
-            dropped.push({ stage: "scan", code: "duplicate", book: book.name, uid, title: title3, part, detail: "\u4E0E\u5DF2\u6709\u7247\u6BB5\u5185\u5BB9\u91CD\u590D\uFF08\u5DF2\u5408\u5E76\u5F15\u7528\uFF09" });
-            continue;
-          }
-          if (map.size >= 24e3) throw Error("\u5355\u6B21\u6700\u591A 24000 \u4E2A\u7247\u6BB5\uFF0C\u8BF7\u5206\u4E66\u5904\u7406\u3002");
-          if (gate) scan.gated++;
-          const heading2 = text2.slice(0, 140);
-          const category = lane(title3 + " " + keys4.join(" "));
-          const route = category !== "\u7EFC\u5408" ? category : STORY_LANE_RE.test(heading2.split("\n", 1)[0]) ? "\u5386\u53F2\u4EFB\u52A1" : /(?:角色档案|人物档案|character[_ :]|<npc_)/i.test(heading2) ? "\u4EBA\u7269\u5173\u7CFB" : "\u7EFC\u5408";
-          map.set(hash, { hash, body: chunk, keys: keys4, refs: [ref], lane: route, important: e.constant === true, ...gate ? { gate } : {}, ...result.unlockHints?.length ? { unlockHints: result.unlockHints } : {} });
-        }
-      }
-      if (lore) {
-        const beforePart = part;
-        part = emitInitVar(lore, part);
-        if (part > beforePart) scan.initVarExtracted = (scan.initVarExtracted ?? 0) + 1;
-      }
-      if (!part) {
-        if (heldConditions.length) {
-          scan.heldAll = (scan.heldAll ?? 0) + 1;
-          dropped.push({ stage: "scan", code: "held_all", book: book.name, uid, title: title3, detail: "\u6574\u6761\u5185\u5BB9\u56E0\u672A\u8BC6\u522B\u6761\u4EF6\u6216\u52A8\u6001\u7ED3\u6784\u6682\u5B58\u6838\u5BF9\uFF08" + heldConditions.length + " \u6BB5\uFF09" });
-        } else {
-          scan.empty = (scan.empty ?? 0) + 1;
-          dropped.push({ stage: "scan", code: "empty", book: book.name, uid, title: title3, detail: skipDetails.empty });
-        }
-        scan.skipped++;
+        const old = !legacy.changed && text2.length > 2e3 ? parts(text2, 2e3) : [];
+        return old.some((s) => preserve.has(digest4(s))) || parts(text2).some((s) => preserve.has(digest4(s)));
+      });
+      result = hitsLegacy ? legacy : preprocess(title3, body2, options2);
+    } else {
+      result = preprocess(title3, body2, options2);
+    }
+    const lore = includeInitVar && initVarMatch ? extractInitVarLore(title3, body2) : null;
+    if (result.warning && (result.portions.length > 0 || !lore)) scan.warnings.push(bookName + " #" + uid + " \xB7 " + result.warning);
+    if (!result.portions.length && !lore) {
+      const reason = result.reason ?? "empty";
+      if (reason === "mechanism") scan.mechanisms++;
+      else if (reason === "format") scan.format++;
+      else if (reason === "unsafe") scan.unsafe = (scan.unsafe ?? 0) + 1;
+      else scan.empty = (scan.empty ?? 0) + 1;
+      dropped.push({ stage: "scan", code: reason, book: bookName, uid, title: title3, detail: result.warning || skipDetails[reason] });
+      scan.skipped++;
+      return;
+    }
+    chars += body2.length;
+    if (chars > 12e6) throw Error("\u5355\u6B21\u6700\u591A 1200 \u4E07\u5B57\u7B26\uFF0C\u8BF7\u5206\u4E66\u5904\u7406\u3002");
+    let part = 0;
+    const heldConditions = [];
+    for (const { body: piece, gate } of result.portions) {
+      if (gate && manualOnly(gate)) {
+        const label4 = gateLabel(gate);
+        scan.held.push({ label: bookName + " #" + uid + " \xB7 " + title3, condition: label4, body: piece });
+        heldConditions.push(label4);
         continue;
       }
-      for (const cond of heldConditions) {
-        dropped.push({ stage: "scan", code: "held_portion", book: book.name, uid, title: title3, detail: "\u90E8\u5206\u7247\u6BB5\u56E0\u672A\u8BC6\u522B\u6761\u4EF6\u6682\u5B58\u6838\u5BF9\uFF1A" + cond.slice(0, 120) });
+      const text2 = expand(piece);
+      const digest4 = (chunk) => sha256(JSON.stringify(gate ? [title3, keys4, chunk, gate] : [title3, keys4, chunk]));
+      const old = !result.changed && text2.length > 2e3 && preserve.size ? parts(text2, 2e3) : [];
+      const fragments = old.some((s) => preserve.has(digest4(s))) ? old : parts(text2);
+      for (const chunk of fragments) {
+        const ref = { book: bookName, uid, part: ++part, title: title3 };
+        const hash = digest4(chunk);
+        recordRawHash(rawEntry, hash);
+        const existing = map.get(hash);
+        if (existing) {
+          existing.refs.push(ref);
+          existing.important ||= constant;
+          mergeCallers(existing, ejsCallers);
+          scan.duplicates++;
+          dropped.push({ stage: "scan", code: "duplicate", book: bookName, uid, title: title3, part, detail: "\u4E0E\u5DF2\u6709\u7247\u6BB5\u5185\u5BB9\u91CD\u590D\uFF08\u5DF2\u5408\u5E76\u5F15\u7528\uFF09" });
+          continue;
+        }
+        if (map.size >= 24e3) throw Error("\u5355\u6B21\u6700\u591A 24000 \u4E2A\u7247\u6BB5\uFF0C\u8BF7\u5206\u4E66\u5904\u7406\u3002");
+        if (gate) scan.gated++;
+        const heading2 = text2.slice(0, 140);
+        const category = lane(title3 + " " + keys4.join(" "));
+        const route = category !== "\u7EFC\u5408" ? category : STORY_LANE_RE.test(heading2.split("\n", 1)[0]) ? "\u5386\u53F2\u4EFB\u52A1" : /(?:角色档案|人物档案|character[_ :]|<npc_)/i.test(heading2) ? "\u4EBA\u7269\u5173\u7CFB" : "\u7EFC\u5408";
+        map.set(hash, { hash, body: chunk, keys: keys4, refs: [ref], lane: route, important: constant, ...gate ? { gate } : {}, ...result.unlockHints?.length ? { unlockHints: result.unlockHints } : {}, ...ejsCallers?.length ? { ejsReferencedBy: [...ejsCallers] } : {} });
       }
-      scan.accepted++;
-      if (result.changed) scan.mixed++;
-      if (part > 1) scan.expanded += part - 1;
+    }
+    if (lore) {
+      const beforePart = part;
+      part = emitInitVar(lore, part);
+      if (part > beforePart) scan.initVarExtracted = (scan.initVarExtracted ?? 0) + 1;
+    }
+    if (!part) {
+      if (heldConditions.length) {
+        scan.heldAll = (scan.heldAll ?? 0) + 1;
+        dropped.push({ stage: "scan", code: "held_all", book: bookName, uid, title: title3, detail: "\u6574\u6761\u5185\u5BB9\u56E0\u672A\u8BC6\u522B\u6761\u4EF6\u6216\u52A8\u6001\u7ED3\u6784\u6682\u5B58\u6838\u5BF9\uFF08" + heldConditions.length + " \u6BB5\uFF09" });
+      } else {
+        scan.empty = (scan.empty ?? 0) + 1;
+        dropped.push({ stage: "scan", code: "empty", book: bookName, uid, title: title3, detail: skipDetails.empty });
+      }
+      scan.skipped++;
+      return;
+    }
+    for (const cond of heldConditions) {
+      dropped.push({ stage: "scan", code: "held_portion", book: bookName, uid, title: title3, detail: "\u90E8\u5206\u7247\u6BB5\u56E0\u672A\u8BC6\u522B\u6761\u4EF6\u6682\u5B58\u6838\u5BF9\uFF1A" + cond.slice(0, 120) });
+    }
+    scan.accepted++;
+    if (result.changed) scan.mixed++;
+    if (part > 1) scan.expanded += part - 1;
+  };
+  const deferredEjs = [];
+  let processed = 0;
+  for (const item3 of loaded) {
+    if (++processed % 80 === 0) {
+      await new Promise((r) => setTimeout(r, 0));
+      signal.throwIfAborted();
+    }
+    if (!includeDisabled && item3.isDisabled) {
+      if (includeEjsReferenced && ejsRefs.referencedDisabled.has(item3.compKey)) {
+        deferredEjs.push(item3);
+        continue;
+      }
+      const initVarMatch = isInitVarEntry(item3.title, item3.body);
+      if (includeInitVar && initVarMatch) {
+        const lore = extractInitVarLore(item3.title, item3.body);
+        if (lore) {
+          chars += item3.body.length;
+          if (chars > 12e6) throw Error("\u5355\u6B21\u6700\u591A 1200 \u4E07\u5B57\u7B26\uFF0C\u8BF7\u5206\u4E66\u5904\u7406\u3002");
+          let part = 0;
+          const text2 = expand(lore.body);
+          const digest4 = (chunk) => sha256(JSON.stringify([item3.title, item3.keys, chunk]));
+          for (const chunk of parts(text2)) {
+            const ref = { book: item3.bookName, uid: item3.uid, part: ++part, title: item3.title };
+            const hash = digest4(chunk);
+            recordRawHash(item3.rawEntry, hash);
+            const existing = map.get(hash);
+            if (existing) {
+              existing.refs.push(ref);
+              existing.important ||= item3.constant;
+              scan.duplicates++;
+              dropped.push({ stage: "scan", code: "duplicate", book: item3.bookName, uid: item3.uid, title: item3.title, part, detail: "\u4E0E\u5DF2\u6709\u7247\u6BB5\u5185\u5BB9\u91CD\u590D\uFF08\u5DF2\u5408\u5E76\u5F15\u7528\uFF09" });
+              continue;
+            }
+            if (map.size >= 24e3) throw Error("\u5355\u6B21\u6700\u591A 24000 \u4E2A\u7247\u6BB5\uFF0C\u8BF7\u5206\u4E66\u5904\u7406\u3002");
+            map.set(hash, { hash, body: chunk, keys: item3.keys, refs: [ref], lane: lore.lane, important: item3.constant, initVar: true });
+          }
+          if (part > 0) {
+            scan.accepted++;
+            scan.initVarExtracted = (scan.initVarExtracted ?? 0) + 1;
+            if (part > 1) scan.expanded += part - 1;
+            continue;
+          }
+        }
+      } else if (!includeInitVar && initVarMatch) {
+        scan.initVarSkipped = (scan.initVarSkipped ?? 0) + 1;
+      }
+      scan.disabled++;
+      dropped.push({ stage: "scan", code: "disabled", book: item3.bookName, uid: item3.uid, title: item3.title, detail: "\u6761\u76EE\u5DF2\u505C\u7528" });
+      continue;
+    }
+    processEntry(item3);
+  }
+  if (includeEjsReferenced && !includeDisabled && deferredEjs.length) {
+    for (const item3 of deferredEjs) {
+      if (++processed % 80 === 0) {
+        await new Promise((r) => setTimeout(r, 0));
+        signal.throwIfAborted();
+      }
+      const callers = ejsRefs.referencedDisabled.get(item3.compKey);
+      if (!callers?.length) continue;
+      processEntry(item3, callers);
     }
   }
   signal.throwIfAborted();
@@ -82364,24 +85083,28 @@ async function loadMountedLoreEntries() {
   }
   return { card: set.card, title: set.title, books, items: items3, errors: errors2, errorDetails };
 }
-async function applySourceBookToggles(bookName, changes) {
-  const c = ctx();
-  let wi = {};
-  try {
-    const url = "/scripts/world-info.js";
-    wi = await import(
-      /* @vite-ignore */
-      url
-    );
-  } catch {
+async function applySourceBookToggles(bookName, changes, opts) {
+  let load = opts?.load;
+  let save = opts?.save;
+  if (!load || !save) {
+    const c = ctx();
+    let wi = {};
+    try {
+      const url = "/scripts/world-info.js";
+      wi = await import(
+        /* @vite-ignore */
+        url
+      );
+    } catch {
+    }
+    load ??= c.loadWorldInfo || wi.loadWorldInfo;
+    save ??= c.saveWorldInfo || wi.saveWorldInfo;
   }
-  const load = c.loadWorldInfo || wi.loadWorldInfo;
-  const save = c.saveWorldInfo || wi.saveWorldInfo;
   if (!load || !save) throw Error("\u5F53\u524D\u9152\u9986\u672A\u63D0\u4F9B\u4E16\u754C\u4E66\u5199\u5165\u63A5\u53E3\uFF08saveWorldInfo\uFF09\uFF0C\u65E0\u6CD5\u76F4\u63A5\u4FEE\u6539\u539F\u4E16\u754C\u4E66\u3002");
   const data = await load(bookName);
   if (!data || typeof data !== "object" || !data.entries) throw Error(`\u65E0\u6CD5\u8BFB\u53D6\u4E16\u754C\u4E66\u300C${bookName}\u300D\u3002`);
   const backupJson = JSON.stringify(data, null, 2);
-  let updated = 0;
+  const pending2 = [];
   for (const [k, raw2] of Object.entries(data.entries)) {
     const e = raw2;
     if (!e || typeof e !== "object") continue;
@@ -82390,15 +85113,18 @@ async function applySourceBookToggles(bookName, changes) {
     const wantDisable = !!changes.get(uid);
     const curDisabled = !!(e.disable || e.enabled === false);
     if (curDisabled !== wantDisable) {
-      e.disable = wantDisable;
-      if ("enabled" in e) e.enabled = !wantDisable;
-      updated++;
+      pending2.push({ entry: e, wantDisable });
     }
   }
-  if (updated > 0) {
+  if (pending2.length > 0) {
+    await opts?.beforeSave?.(backupJson);
+    for (const { entry: entry2, wantDisable } of pending2) {
+      entry2.disable = wantDisable;
+      if ("enabled" in entry2) entry2.enabled = !wantDisable;
+    }
     await save(bookName, data, true);
   }
-  return { updated, backupJson };
+  return { updated: pending2.length, backupJson };
 }
 function downloadJson(filename, text2) {
   const blob = new Blob([text2], { type: "application/json;charset=utf-8" });
@@ -82407,6 +85133,30 @@ function downloadJson(filename, text2) {
   a.download = filename;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2e3);
+}
+async function restoreBooksFromBaselinePlan(plan3, opts) {
+  const ts = (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  const onBackup = opts?.onBackup ?? ((bookName, backupJson) => {
+    if (typeof document === "undefined") {
+      throw new Error("\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301\u81EA\u52A8\u4E0B\u8F7D\u4E16\u754C\u4E66\u5907\u4EFD\uFF0C\u8BF7\u663E\u5F0F\u63D0\u4F9B\u5907\u4EFD\u56DE\u8C03\uFF08onBackup\uFF09\u540E\u518D\u6539\u5199\u539F\u4E16\u754C\u4E66\u3002");
+    }
+    const safeName = bookName.replace(/[\\/:*?"<>|]+/g, "_");
+    downloadJson(`${safeName}.backup-${ts}.json`, backupJson);
+  });
+  const applyToggles = opts?.applyToggles ?? applySourceBookToggles;
+  const restoredBooks = [];
+  let totalUpdated = 0;
+  for (const b of plan3.editableBooks) {
+    if (!b.changes.size) continue;
+    const res = await applyToggles(b.book, b.changes, {
+      beforeSave: (json) => onBackup(b.book, json)
+    });
+    if (res.updated > 0) {
+      restoredBooks.push(b.book);
+      totalUpdated += res.updated;
+    }
+  }
+  return { restoredBooks, totalUpdated };
 }
 function ensureLoreManagerStyle() {
   if (typeof document === "undefined" || document.getElementById("ce-lm-extra-style")) return;
@@ -84554,6 +87304,52 @@ function openPrompts(host2, engine2, settings) {
 var esc13 = (v) => String(v ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 function collectCheckupItems(input2) {
   const items3 = [];
+  const diff = input2.worldbookDiff;
+  if (diff?.hasBaseline === true) {
+    const unreadableNote = diff.unreadableBooks.length ? `\uFF08\u53E6\u6709 ${diff.unreadableBooks.length} \u672C\u4E16\u754C\u4E66\u8BFB\u53D6\u5931\u8D25\uFF0C\u5DF2\u8DF3\u8FC7\u5BF9\u6BD4\u3002\uFF09` : "";
+    if (diff.suspectedWorldSwap) {
+      const parts2 = [
+        `\u539F\u57FA\u7EBF\u505C\u7528/\u79FB\u9664 ${diff.disabledOrRemoved.length} \u6761`,
+        `\u65B0\u589E/\u65B0\u5F00\u542F ${diff.addedOrEnabled.length} \u6761`
+      ];
+      if (diff.modified.length > 0) parts2.push(`\u5185\u5BB9\u6539\u7248 ${diff.modified.length} \u6761`);
+      if (diff.missingBooks.length > 0) {
+        const preview3 = diff.missingBooks.slice(0, 3).join("\u3001");
+        const more = diff.missingBooks.length > 3 ? " \u7B49" : "";
+        parts2.push(`\u7F3A\u5C11\u57FA\u7EBF\u4E66 ${diff.missingBooks.length} \u672C\uFF08${preview3}${more}\uFF09`);
+      }
+      items3.push({
+        id: "worldbook_drift",
+        severity: "warn",
+        title: `\u7591\u4F3C\u4E16\u754C\u4E66\u5DF2\u88AB\u5176\u4ED6\u5B58\u6863\u5207\u6362\uFF08\u53D8\u52A8\u7EA6 ${Math.round(diff.changeRatio * 100)}%\uFF09`,
+        detail: `\u7EAF\u672C\u673A 0 \u8D39\u7528\u57FA\u7EBF\u5BF9\u6BD4\u68C0\u6D4B\u5230\u5927\u89C4\u6A21\u53D8\u52A8\uFF1A${parts2.join("\u3001")}\u3002\u82E5\u53EA\u662F\u5176\u4ED6\u5B58\u6863\u5207\u6362\u4E86\u4E16\u754C\u4E66\u5F00\u5173\uFF0C\u53EF\u76F4\u63A5\u4E00\u952E\u6062\u590D\u672C\u5C40\u4E16\u754C\u4E66\u5F00\u5173\uFF08\u6539\u5199\u524D\u81EA\u52A8\u4E0B\u8F7D\u5907\u4EFD\uFF09\uFF0C\u6216\u5207\u6362/\u65B0\u5EFA\u4E16\u754C\u89C2\u6863\u6848\u3002${unreadableNote}`,
+        actionLabel: "\u5904\u7406\u4E16\u754C\u4E66\u4E32\u53F0",
+        autoFixable: false,
+        defaultSelected: false
+      });
+    } else if (diff.changeCount > 0 || diff.missingBooks.length > 0) {
+      const missingPart = diff.missingBooks.length ? `\u3001\u672A\u6302\u8F7D\u57FA\u7EBF\u4E66 ${diff.missingBooks.length} \u672C\uFF08${diff.missingBooks.slice(0, 3).join("\u3001")}${diff.missingBooks.length > 3 ? " \u7B49" : ""}\uFF09` : "";
+      items3.push({
+        id: "worldbook_drift",
+        severity: "warn",
+        title: `\u4E16\u754C\u4E66\u76F8\u5BF9\u672C\u5C40\u57FA\u7EBF\u6709\u53D8\u52A8\uFF08+${diff.addedOrEnabled.length} / ~${diff.modified.length} / -${diff.disabledOrRemoved.length}\uFF09`,
+        detail: `\u7EAF\u672C\u673A 0 \u8D39\u7528\u57FA\u7EBF\u5BF9\u6BD4\u68C0\u6D4B\u5230\u53D8\u52A8\uFF08\u65B0\u589E/\u542F\u7528 ${diff.addedOrEnabled.length} \u6761\u3001\u6539\u7248 ${diff.modified.length} \u6761\u3001\u505C\u7528/\u79FB\u9664 ${diff.disabledOrRemoved.length} \u6761${missingPart}\uFF09\u3002\u53EF\u4E00\u952E\u589E\u91CF\u540C\u6B65\u5230\u672C\u5C40\uFF0C\u4EC5\u89E3\u6790\u53D8\u52A8\u6761\u76EE\uFF0C\u672A\u53D8\u6761\u76EE 0 \u8D39\u7528\u590D\u7528\u7F13\u5B58\u3002${unreadableNote}`,
+        actionLabel: "\u4E00\u952E\u589E\u91CF\u540C\u6B65\u5230\u672C\u5C40",
+        autoFixable: false,
+        defaultSelected: false
+      });
+    } else {
+      items3.push({
+        id: "worldbook_drift",
+        severity: "ok",
+        title: "\u4E16\u754C\u4E66\u57FA\u7EBF\u4E00\u81F4\uFF08\u65E0\u65B0\u589E/\u6539\u7248/\u505C\u7528\u6F02\u79FB\uFF09",
+        detail: `\u5F53\u524D\u542F\u7528\u4E16\u754C\u4E66\u4E0E\u672C\u5C40\u57FA\u7EBF\u5B8C\u5168\u4E00\u81F4\u3002${unreadableNote}`,
+        actionLabel: "",
+        autoFixable: false,
+        defaultSelected: false
+      });
+    }
+  }
   if (input2.hasStructuredTags && input2.promptMode === "legacy") {
     items3.push({
       id: "prompt_mode",
@@ -84726,10 +87522,22 @@ function ensureCheckupStyle() {
   st.id = "ce-ck-extra-style";
   st.textContent = `
 #ce-checkup .ce-ck-full{grid-column:1/-1}
-#ce-checkup .ce-ck-all-ok{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:14px 16px;border-radius:12px;border:1px solid rgba(118,224,187,.55);border-left:4px solid var(--ce-good);background:linear-gradient(180deg,rgba(25,58,49,.92),rgba(18,40,35,.95))}
-#ce-checkup .ce-ck-all-ok-badge{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;background:rgba(118,224,187,.2);color:var(--ce-good);border:1px solid rgba(118,224,187,.45);white-space:nowrap}
+#ce-checkup .ce-ck-profile-pill{display:inline-flex;align-items:center;max-width:100%;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600;line-height:1.4;background:color-mix(in srgb,var(--ce-accent) 16%,var(--ce-card));color:var(--ce-accent);border:1px solid color-mix(in srgb,var(--ce-accent) 42%,var(--ce-line))}
+#ce-checkup .ce-ck-card.ce-ck-swap{border-color:color-mix(in srgb,var(--ce-bad) 58%,var(--ce-caution));border-left:4px solid var(--ce-bad);background:color-mix(in srgb,var(--ce-error) 55%,var(--ce-card))}
+#ce-checkup .ce-ck-swap .ce-ck-badge{background:color-mix(in srgb,var(--ce-bad) 20%,var(--ce-card));color:var(--ce-bad)}
+#ce-checkup .ce-ck-inline-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:100%}
+#ce-checkup .ce-ck-inline-actions button{flex:0 1 auto;max-width:100%;white-space:normal;text-align:center}
+#ce-checkup .ce-ck-confirm{margin-top:6px;padding:12px 14px;border-radius:10px;border:1px solid color-mix(in srgb,var(--ce-bad) 52%,var(--ce-line));background:color-mix(in srgb,var(--ce-panel) 88%,var(--ce-error));display:flex;flex-direction:column;gap:8px}
+#ce-checkup .ce-ck-confirm-title{margin:0;font-size:14px;font-weight:700;color:var(--ce-ink)}
+#ce-checkup .ce-ck-confirm-counts{display:flex;flex-wrap:wrap;gap:6px 10px;font-size:12.5px;color:var(--ce-ink);font-variant-numeric:tabular-nums}
+#ce-checkup .ce-ck-confirm-counts span{padding:2px 8px;border-radius:7px;background:color-mix(in srgb,var(--ce-raised) 82%,var(--ce-panel));border:1px solid var(--ce-line)}
+#ce-checkup .ce-ck-confirm-note{margin:0;font-size:12.5px;line-height:1.5;color:var(--ce-muted)}
+#ce-checkup .ce-ck-baseline-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;padding:10px 14px;border-radius:10px;background:color-mix(in srgb,var(--ce-card) 86%,var(--ce-panel));border:1px dashed var(--ce-border);color:var(--ce-muted);font-size:12.5px}
+#ce-checkup .ce-ck-baseline-bar button{min-height:34px;padding:6px 12px;font-size:12.5px;flex:0 0 auto}
+#ce-checkup .ce-ck-all-ok{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:14px 16px;border-radius:12px;border:1px solid color-mix(in srgb,var(--ce-good) 55%,transparent);border-left:4px solid var(--ce-good);background:color-mix(in srgb,var(--ce-ok) 88%,var(--ce-card))}
+#ce-checkup .ce-ck-all-ok-badge{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;background:color-mix(in srgb,var(--ce-good) 20%,var(--ce-card));color:var(--ce-good);border:1px solid color-mix(in srgb,var(--ce-good) 45%,transparent);white-space:nowrap}
 #ce-checkup .ce-ck-all-ok strong{display:block;font-size:15.5px;color:var(--ce-good)}
-#ce-checkup .ce-ck-all-ok p{margin:3px 0 0;font-size:13px;color:#d6f5ea}
+#ce-checkup .ce-ck-all-ok p{margin:3px 0 0;font-size:13px;color:var(--ce-ink)}
 #ce-checkup .ce-ck-skel-head{grid-column:1/-1;padding:10px 14px;border-radius:10px;background:var(--ce-card);border:1px solid var(--ce-line);color:var(--ce-muted);font-size:13px}
 #ce-checkup .ce-ck-skel-card{height:120px;border-radius:12px;border:1px solid var(--ce-line);background:linear-gradient(90deg,var(--ce-card) 25%,var(--ce-raised) 50%,var(--ce-card) 75%);background-size:200% 100%;animation:ce-ck-shimmer 1.4s ease infinite}
 @keyframes ce-ck-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
@@ -84737,6 +87545,8 @@ function ensureCheckupStyle() {
   #ce-checkup header,#ce-checkup .ce-ck-banner,#ce-checkup .ce-ck-list,#ce-checkup footer{padding-inline:12px}
   #ce-checkup .ce-ck-actions{width:100%}
   #ce-checkup .ce-ck-actions button{flex:1 1 auto}
+  #ce-checkup .ce-ck-inline-actions button{flex:1 1 100%;min-height:40px}
+  #ce-checkup .ce-ck-baseline-bar button{width:100%;min-height:40px}
 }`;
   document.head.appendChild(st);
 }
@@ -84768,6 +87578,7 @@ async function openCheckup(host2, engine2, deps) {
     </div>
   </footer>`;
   const find = (sel) => d.querySelector(sel);
+  const brandEl = find(".ce-ck-brand");
   const listEl = find("#ce-ck-list");
   const statusEl = find("#ce-ck-status");
   const applyBtn = find('[data-ck="apply"]');
@@ -84778,14 +87589,56 @@ async function openCheckup(host2, engine2, deps) {
   let scanAc = null;
   let scanError = null;
   let applyError = null;
+  let applyErrorTitle = "\u5E94\u7528\u6240\u9009\u4FEE\u590D\u5931\u8D25";
+  let applyErrorRetryable = true;
   let subsystemErrors = [];
+  let lastMounted = null;
+  let lastRawEntries = [];
+  let lastWorldDiff = null;
+  let lastBaseline = void 0;
+  let pendingRestorePlan = null;
   let lastScan = null;
   const selected = /* @__PURE__ */ new Set();
+  const resolveProfileInfo = () => {
+    try {
+      const base2 = baseCardKey();
+      const curCamp = host2.getCampaign();
+      const explicitProfileId = curCamp?.worldProfileId ? curCamp.worldProfileId : curCamp && typeof curCamp.storageVersion === "number" && curCamp.storageVersion > 0 ? "default" : void 0;
+      const activeProfileId = activeWorldProfileId(void 0, explicitProfileId ?? null);
+      const registries = deps.settings?.()?.worldProfiles;
+      const registry = getCardProfileRegistry(base2, registries);
+      const label4 = formatProfileLabel(base2, activeProfileId, registries);
+      const showPill = registry.profiles.length > 0 || activeProfileId !== "default";
+      return { base: base2, activeProfileId, registry, label: label4, showPill };
+    } catch {
+      return {
+        base: "",
+        activeProfileId: "default",
+        registry: { version: 1, profiles: [] },
+        label: { name: "\u9ED8\u8BA4\u4E16\u754C\u89C2", missingFromRegistry: false, isDefault: true },
+        showPill: false
+      };
+    }
+  };
+  const syncProfilePill = () => {
+    const info = resolveProfileInfo();
+    const existing = brandEl.querySelector(".ce-ck-profile-pill");
+    if (!info.showPill) {
+      existing?.remove();
+      return;
+    }
+    const pill = existing ?? document.createElement("span");
+    pill.className = "ce-ck-profile-pill";
+    pill.textContent = `\u6863\u6848\uFF1A${info.label.name}`;
+    if (!existing) brandEl.appendChild(pill);
+  };
+  syncProfilePill();
   const cleanup = () => {
     if (disposed) return;
     disposed = true;
     scanAc?.abort();
     scanAc = null;
+    pendingRestorePlan = null;
     if (activeLeaveCheckup === cleanup) activeLeaveCheckup = void 0;
     try {
       d.close?.();
@@ -84824,6 +87677,14 @@ async function openCheckup(host2, engine2, deps) {
       });
       rescanBtn.textContent = busyMode === "scan" ? "\u6B63\u5728\u4F53\u68C0\u2026" : "\u91CD\u65B0\u4F53\u68C0";
       if (busyMode === "apply") applyBtn.textContent = "\u6B63\u5728\u5E94\u7528\u4FEE\u590D\u2026";
+      if (busyMode === "baseline") {
+        const capBtn = d.querySelector('[data-ck="captureBaseline"]');
+        if (capBtn) capBtn.textContent = "\u6B63\u5728\u6355\u83B7\u57FA\u7EBF\u2026";
+      }
+      if (busyMode === "restore") {
+        const cfmBtn2 = d.querySelector('[data-ck="swapRestoreConfirm"]');
+        if (cfmBtn2) cfmBtn2.textContent = "\u6B63\u5728\u5907\u4EFD\u5E76\u6062\u590D\u2026";
+      }
       return;
     }
     buttons.forEach((b) => {
@@ -84833,10 +87694,47 @@ async function openCheckup(host2, engine2, deps) {
       c.disabled = false;
     });
     rescanBtn.textContent = "\u91CD\u65B0\u4F53\u68C0";
+    const cfmBtn = d.querySelector('[data-ck="swapRestoreConfirm"]');
+    if (cfmBtn) {
+      cfmBtn.textContent = "\u4E0B\u8F7D\u5907\u4EFD\u5E76\u6062\u590D\u5F00\u5173";
+      if (pendingRestorePlan && !pendingRestorePlan.hasChanges) cfmBtn.disabled = true;
+    }
     syncApplyButton();
   }
   function renderLoadingSkeleton() {
     listEl.innerHTML = `<div class="ce-ck-skel-head" role="status" aria-live="polite">\u6B63\u5728\u68C0\u67E5\u5F53\u524D\u804A\u5929\u7684\u6B63\u6587\u65B9\u6848\u3001\u989D\u5916\u5305\u88F9\u6807\u7B7E\u3001\u73A9\u5BB6\u8EAB\u4EFD\u3001\u53D8\u91CF\u6865\u63A5\u3001SQL \u8D44\u6599\u5E93\u4E0E\u4E16\u754C\u4E66\uFF080 \u6A21\u578B\u8D39\u7528\uFF09\u2026</div>` + Array.from({ length: 6 }, () => '<div class="ce-ck-skel-card" aria-hidden="true"></div>').join("");
+  }
+  function renderRestoreConfirm(plan3) {
+    const notes = [];
+    if (plan3.editableBooks.length > 0) {
+      const bookSummary = plan3.editableBooks.map((b) => `${b.book}\uFF08\u91CD\u65B0\u5F00\u542F ${b.enableCount} / \u5173\u56DE\u5916\u6765 ${b.disableCount}\uFF09`).join("\u3001");
+      notes.push(`\u5C06\u6539\u5199\u7684\u53EF\u7F16\u8F91\u4E16\u754C\u4E66\uFF1A${bookSummary}\u3002`);
+    } else {
+      notes.push("\u5F53\u524D\u6CA1\u6709\u53EF\u76F4\u63A5\u6539\u5199\u7684\u53EF\u7F16\u8F91\u4E16\u754C\u4E66\u5F00\u5173\uFF08\u53D8\u52A8\u53EF\u80FD\u4F4D\u4E8E\u5361\u5185\u5D4C\u4E66\u6216\u5F53\u524D\u672A\u6302\u8F7D\u7684\u57FA\u7EBF\u4E66\u4E2D\uFF09\u3002");
+    }
+    if (plan3.uneditableBooks.length > 0) {
+      const uneditableText = plan3.uneditableBooks.map((b) => `${b.book}\uFF08${b.changeCount} \u6761\uFF09`).join("\u3001");
+      notes.push(`\u4E0D\u53EF\u76F4\u63A5\u6539\u5199\uFF08\u5DF2\u8DF3\u8FC7\uFF09\uFF1A${uneditableText}\u3002`);
+    }
+    if (plan3.missingBooks.length > 0) {
+      notes.push(`\u5F53\u524D\u672A\u6302\u8F7D\u7684\u57FA\u7EBF\u4E16\u754C\u4E66\uFF08\u9700\u5148\u5728\u9152\u9986\u91CD\u65B0\u6302\u8F7D\uFF09\uFF1A${plan3.missingBooks.join("\u3001")}\u3002`);
+    }
+    notes.push("\u6062\u590D\u524D\u4F1A\u5148\u4E3A\u6BCF\u672C\u53D7\u5F71\u54CD\u7684\u53EF\u7F16\u8F91\u4E16\u754C\u4E66\u81EA\u52A8\u4E0B\u8F7D JSON \u5907\u4EFD\uFF1B\u82E5\u5907\u4EFD\u5931\u8D25\u5219\u7ACB\u5373\u4E2D\u6B62\uFF0C0 \u5199\u5165\u3002");
+    const confirmDisabled = !plan3.hasChanges || busy ? "disabled" : "";
+    return `<div id="ce-ck-confirm" class="ce-ck-confirm" role="alertdialog" aria-modal="false" aria-labelledby="ce-ck-confirm-title">
+      <strong id="ce-ck-confirm-title" class="ce-ck-confirm-title">\u786E\u8BA4\u6062\u590D\u672C\u5C40\u4E16\u754C\u4E66\u5F00\u5173\uFF08\u5148\u4E0B\u8F7D\u5907\u4EFD\u518D\u5199\u5165\uFF09</strong>
+      <div class="ce-ck-confirm-counts">
+        <span>\u5C06\u91CD\u65B0\u5F00\u542F ${plan3.totalEnable} \u6761</span>
+        <span>\u5C06\u5173\u56DE\u5916\u6765 ${plan3.totalDisable} \u6761</span>
+        <span>\u4E25\u683C\u4FDD\u6301\u505C\u7528 ${plan3.totalKeptDisabled} \u6761</span>
+        <span>\u8DF3\u8FC7\u672A\u8BB0\u5F55 ${plan3.totalSkippedUnrecorded} \u6761</span>
+      </div>
+      ${notes.map((line2) => `<p class="ce-ck-confirm-note">${esc13(line2)}</p>`).join("")}
+      <div class="ce-ck-inline-actions">
+        <button type="button" class="ce-ck-primary" data-ck="swapRestoreConfirm" ${confirmDisabled}>\u4E0B\u8F7D\u5907\u4EFD\u5E76\u6062\u590D\u5F00\u5173</button>
+        <button type="button" data-ck="swapRestoreCancel" ${busy ? "disabled" : ""}>\u53D6\u6D88</button>
+      </div>
+    </div>`;
   }
   function render() {
     if (scanError) {
@@ -84850,14 +87748,15 @@ async function openCheckup(host2, engine2, deps) {
     if (!lastScan) return;
     const topBlocks = [];
     if (applyError) {
+      const errActions = applyErrorRetryable ? [
+        { label: "\u91CD\u8BD5\u5E94\u7528\u4FEE\u590D", attr: 'data-ck="apply"', primary: true },
+        { label: "\u91CD\u65B0\u4F53\u68C0", attr: 'data-ck="rescan"' }
+      ] : [{ label: "\u91CD\u65B0\u4F53\u68C0", attr: 'data-ck="rescan"', primary: true }];
       topBlocks.push(
         `<div class="ce-ck-full">${renderErrorCard(applyError, {
-          titlePrefix: "\u5E94\u7528\u6240\u9009\u4FEE\u590D\u5931\u8D25",
+          titlePrefix: applyErrorTitle,
           compact: true,
-          actions: [
-            { label: "\u91CD\u8BD5\u5E94\u7528\u4FEE\u590D", attr: 'data-ck="apply"', primary: true },
-            { label: "\u91CD\u65B0\u4F53\u68C0", attr: 'data-ck="rescan"' }
-          ]
+          actions: errActions
         })}</div>`
       );
     }
@@ -84872,34 +87771,85 @@ async function openCheckup(host2, engine2, deps) {
     }
     const allOk = !applyError && !subsystemErrors.length && lastScan.items.every((it) => it.severity === "ok");
     if (allOk) {
+      const allOkHeading = lastScan.items.length === 6 ? "\u5168\u90E8 6 \u9879\u4F53\u68C0\u5DF2\u901A\u8FC7" : `\u5168\u90E8 ${lastScan.items.length} \u9879\u4F53\u68C0\u5DF2\u901A\u8FC7`;
+      const allOkDesc = lastScan.items.length === 6 ? "\u5F53\u524D\u804A\u5929\u7684\u6B63\u6587\u65B9\u6848\u3001\u989D\u5916\u5305\u88F9\u6807\u7B7E\u3001\u73A9\u5BB6\u8EAB\u4EFD\u3001\u539F\u5361\u53D8\u91CF\u6865\u63A5\u3001SQL \u8D44\u6599\u5E93\u4E0E\u4E16\u754C\u4E66\u5747\u5DF2\u5C31\u7EEA\u3002" : "\u5F53\u524D\u804A\u5929\u7684\u4E16\u754C\u4E66\u57FA\u7EBF\u3001\u6B63\u6587\u65B9\u6848\u3001\u989D\u5916\u5305\u88F9\u6807\u7B7E\u3001\u73A9\u5BB6\u8EAB\u4EFD\u3001\u539F\u5361\u53D8\u91CF\u6865\u63A5\u3001SQL \u8D44\u6599\u5E93\u4E0E\u4E16\u754C\u4E66\u5747\u5DF2\u5C31\u7EEA\u3002";
       topBlocks.push(
         `<div class="ce-ck-all-ok" role="status">
           <span class="ce-ck-all-ok-badge">\u5168\u90E8\u901A\u8FC7</span>
           <div>
-            <strong>\u5168\u90E8 6 \u9879\u4F53\u68C0\u5DF2\u901A\u8FC7</strong>
-            <p>\u5F53\u524D\u804A\u5929\u7684\u6B63\u6587\u65B9\u6848\u3001\u989D\u5916\u5305\u88F9\u6807\u7B7E\u3001\u73A9\u5BB6\u8EAB\u4EFD\u3001\u539F\u5361\u53D8\u91CF\u6865\u63A5\u3001SQL \u8D44\u6599\u5E93\u4E0E\u4E16\u754C\u4E66\u5747\u5DF2\u5C31\u7EEA\u3002</p>
+            <strong>${allOkHeading}</strong>
+            <p>${allOkDesc}</p>
           </div>
         </div>`
       );
     }
-    listEl.innerHTML = topBlocks.join("") + lastScan.items.map((it) => {
-      const icon = it.severity === "ok" ? "\u5DF2\u5C31\u7EEA" : it.severity === "warn" ? "\u5EFA\u8BAE\u5904\u7406" : "\u53EF\u9009\u4F18\u5316";
-      const control = it.autoFixable ? `<label class="ce-ck-pick"><input type="checkbox" data-pick="${it.id}" ${selected.has(it.id) ? "checked" : ""} ${busy ? "disabled" : ""}><span>${esc13(it.actionLabel)}</span></label>` : it.id === "card_bridge" && it.severity !== "ok" ? `<button type="button" data-jump="bridge" ${busy ? "disabled" : ""}>${esc13(it.actionLabel)}</button>` : it.id === "sql_atlas_sync" && it.severity !== "ok" && lastScan?.dbAtlas?.text ? `<button type="button" class="ce-ck-primary" data-jump="sync" ${busy ? "disabled" : ""}>${esc13(it.actionLabel)}</button>` : `<span class="ce-ck-done">${esc13(it.actionLabel)}</span>`;
-      return `<article class="ce-ck-card ce-ck-${it.severity}" data-check-id="${it.id}">
+    const cardsHtml = lastScan.items.map((it) => {
+      const isDrift = it.id === "worldbook_drift";
+      const isSwap = isDrift && !!lastWorldDiff?.suspectedWorldSwap;
+      const icon = isSwap ? "\u4E32\u53F0\u9884\u8B66" : it.severity === "ok" ? "\u5DF2\u5C31\u7EEA" : it.severity === "warn" ? "\u5EFA\u8BAE\u5904\u7406" : "\u53EF\u9009\u4F18\u5316";
+      const cardClasses = [
+        "ce-ck-card",
+        `ce-ck-${it.severity}`,
+        ...isDrift ? ["ce-ck-full"] : [],
+        ...isSwap ? ["ce-ck-swap"] : []
+      ].join(" ");
+      let control;
+      if (isDrift) {
+        if (isSwap) {
+          control = `<div class="ce-ck-inline-actions">
+              <button type="button" class="ce-ck-primary" data-ck="swapRestore" ${busy ? "disabled" : ""}>\u4E00\u952E\u6062\u590D\u672C\u5C40\u4E16\u754C\u4E66\u5F00\u5173</button>
+              <button type="button" data-ck="swapProfile" ${busy ? "disabled" : ""}>\u65B0\u5EFA / \u5207\u6362\u4E16\u754C\u89C2\u6863\u6848</button>
+              <button type="button" data-ck="swapContinue" ${busy ? "disabled" : ""}>\u786E\u8BA4\u672C\u5C40\u6709\u610F\u5927\u6539\uFF0C\u53BB\u589E\u91CF\u540C\u6B65</button>
+            </div>`;
+        } else if (lastWorldDiff && (lastWorldDiff.changeCount > 0 || lastWorldDiff.missingBooks.length > 0)) {
+          control = `<div class="ce-ck-inline-actions">
+              <button type="button" class="ce-ck-primary" data-ck="incrementalSync" ${busy ? "disabled" : ""}>\u4E00\u952E\u589E\u91CF\u540C\u6B65\u5230\u672C\u5C40</button>
+            </div>`;
+        } else {
+          control = `<span class="ce-ck-done">${esc13(it.actionLabel || "\u5DF2\u5C31\u7EEA")}</span>`;
+        }
+      } else if (it.autoFixable) {
+        control = `<label class="ce-ck-pick"><input type="checkbox" data-pick="${it.id}" ${selected.has(it.id) ? "checked" : ""} ${busy ? "disabled" : ""}><span>${esc13(it.actionLabel)}</span></label>`;
+      } else if (it.id === "card_bridge" && it.severity !== "ok") {
+        control = `<button type="button" data-jump="bridge" ${busy ? "disabled" : ""}>${esc13(it.actionLabel)}</button>`;
+      } else if (it.id === "sql_atlas_sync" && it.severity !== "ok" && lastScan?.dbAtlas?.text) {
+        control = `<button type="button" class="ce-ck-primary" data-jump="sync" ${busy ? "disabled" : ""}>${esc13(it.actionLabel)}</button>`;
+      } else {
+        control = `<span class="ce-ck-done">${esc13(it.actionLabel)}</span>`;
+      }
+      const confirmHtml = isSwap && pendingRestorePlan ? renderRestoreConfirm(pendingRestorePlan) : "";
+      return `<article class="${cardClasses}" data-check-id="${it.id}">
           <div class="ce-ck-head">
             <span class="ce-ck-badge">${icon}</span>
             <strong>${esc13(it.title)}</strong>
           </div>
           <p>${esc13(it.detail)}</p>
           <div class="ce-ck-foot">${control}</div>
+          ${confirmHtml}
         </article>`;
     }).join("");
+    const curCamp = host2.getCampaign();
+    const baselineHelperHtml = curCamp && !lastBaseline && lastRawEntries.length > 0 ? `<div class="ce-ck-full ce-ck-baseline-bar">
+            <span>\u672C\u5C40\u5C1A\u672A\u8BB0\u5F55\u4E16\u754C\u4E66\u57FA\u7EBF\u5FEB\u7167\uFF0C\u6355\u83B7\u540E\u53EF 0 \u8D39\u7528\u8FFD\u8E2A\u65B0\u589E\u3001\u6539\u7248\u4E0E\u4E32\u53F0\u53D8\u52A8\u3002</span>
+            <button type="button" data-ck="captureBaseline" ${busy ? "disabled" : ""}>\u6355\u83B7\u57FA\u7EBF\u5FEB\u7167\uFF080 \u8D39\u7528\uFF09</button>
+          </div>` : "";
+    listEl.innerHTML = topBlocks.join("") + cardsHtml + baselineHelperHtml;
     syncApplyButton();
   }
   async function scan(preserveApplyStatus = false) {
     scanError = null;
     subsystemErrors = [];
-    if (!preserveApplyStatus) applyError = null;
+    pendingRestorePlan = null;
+    lastMounted = null;
+    lastRawEntries = [];
+    lastWorldDiff = null;
+    lastBaseline = void 0;
+    if (!preserveApplyStatus) {
+      applyError = null;
+      applyErrorTitle = "\u5E94\u7528\u6240\u9009\u4FEE\u590D\u5931\u8D25";
+      applyErrorRetryable = true;
+    }
+    syncProfilePill();
     setBusy(true, "scan");
     renderLoadingSkeleton();
     setStatus("\u6B63\u5728\u4F53\u68C0\u672C\u5C40 6 \u9879\u914D\u7F6E\u2026");
@@ -84977,6 +87927,22 @@ async function openCheckup(host2, engine2, deps) {
           packSources: extractPackSources(loadedPack?.pack.sources),
           localOverrides: curCamp?.worldSettings?.overrides
         });
+        const rawEntries = loaded.items.map((row2) => ({
+          book: row2.book,
+          uid: row2.uid,
+          title: row2.title,
+          keys: row2.keys,
+          content: row2.content,
+          enabled: !row2.sourceDisabled
+        }));
+        lastMounted = loaded;
+        lastRawEntries = rawEntries;
+        const baseline = sanitizeWorldbookBaseline(curCamp?.worldBaseline);
+        lastBaseline = baseline;
+        lastWorldDiff = baseline ? diffWorldbookBaseline(baseline, rawEntries, {
+          currentBooks: loaded.books.map((b) => b.name),
+          unreadableBooks: loaded.errors
+        }) : null;
       } catch (err) {
         if (disposed || !d.isConnected || host2.chatId() !== chatId) return;
         subsystemErrors.push({ title: "\u4E16\u754C\u4E66\u8BFB\u53D6\u5931\u8D25", err });
@@ -84994,7 +87960,8 @@ async function openCheckup(host2, engine2, deps) {
         campaignPackHash: curCamp?.packHash,
         campaignPackEntities: loadedPack?.pack.entities.length ?? 0,
         loreRows,
-        loreAppliesOverrides: host2.loreAppliesOverrides !== false && host2.lore?.appliesOverrides !== false
+        loreAppliesOverrides: host2.loreAppliesOverrides !== false && host2.lore?.appliesOverrides !== false,
+        worldbookDiff: lastWorldDiff
       });
       selected.clear();
       for (const it of items3) {
@@ -85008,7 +87975,9 @@ async function openCheckup(host2, engine2, deps) {
       } else if (warns || infos) {
         setStatus(`\u4F53\u68C0\u5B8C\u6210\uFF1A\u53D1\u73B0 ${warns} \u9879\u5EFA\u8BAE\u5904\u7406\u3001${infos} \u9879\u53EF\u9009\u4F18\u5316\u3002`);
       } else {
-        setStatus("\u5168\u90E8 6 \u9879\u4F53\u68C0\u5DF2\u901A\u8FC7\uFF0C\u5F53\u524D\u914D\u7F6E\u5DF2\u5C31\u7EEA\uFF01");
+        setStatus(
+          items3.length === 6 ? "\u5168\u90E8 6 \u9879\u4F53\u68C0\u5DF2\u901A\u8FC7\uFF0C\u5F53\u524D\u914D\u7F6E\u5DF2\u5C31\u7EEA\uFF01" : `\u5168\u90E8 ${items3.length} \u9879\u4F53\u68C0\u5DF2\u901A\u8FC7\uFF0C\u5F53\u524D\u914D\u7F6E\u5DF2\u5C31\u7EEA\uFF01`
+        );
       }
     } catch (e) {
       if (disposed || !d.isConnected) return;
@@ -85078,6 +88047,140 @@ async function openCheckup(host2, engine2, deps) {
       await scan();
       return;
     }
+    if (act === "captureBaseline") {
+      const curCamp = host2.getCampaign();
+      if (host2.chatId() !== chatId || !curCamp || !lastMounted || !lastRawEntries.length) {
+        setStatus("\u5F53\u524D\u804A\u5929\u5DF2\u5207\u6362\u6216\u6682\u65E0\u53EF\u6355\u83B7\u7684\u4E16\u754C\u4E66\u6761\u76EE\uFF0C\u8BF7\u91CD\u65B0\u4F53\u68C0\u3002", true);
+        return;
+      }
+      applyError = null;
+      applyErrorTitle = "\u6355\u83B7\u57FA\u7EBF\u5FEB\u7167\u5931\u8D25";
+      applyErrorRetryable = false;
+      setBusy(true, "baseline");
+      setStatus("\u6B63\u5728\u6355\u83B7\u672C\u5C40\u4E16\u754C\u4E66\u57FA\u7EBF\u5FEB\u7167\uFF080 \u8D39\u7528\uFF09\u2026");
+      try {
+        const errorBooks = new Set(lastMounted.errors);
+        const readableBooks = lastMounted.books.map((b) => b.name).filter((name4) => !errorBooks.has(name4));
+        const profileInfo = resolveProfileInfo();
+        const baseline = buildWorldbookBaseline({
+          profileId: profileInfo.activeProfileId,
+          books: readableBooks.length ? readableBooks : lastMounted.books.map((b) => b.name),
+          includeDisabled: false,
+          extractInitVar: false,
+          entries: lastRawEntries
+        });
+        await engine2.setWorldBaseline(baseline);
+        if (disposed || !d.isConnected || host2.chatId() !== chatId) return;
+        deps.onChanged();
+        if (disposed || !d.isConnected || host2.chatId() !== chatId) return;
+        await scan(true);
+        if (!disposed && !scanError) {
+          setStatus(`\u5DF2\u6355\u83B7\u4E16\u754C\u4E66\u57FA\u7EBF\u5FEB\u7167\uFF08${baseline.books.length} \u672C\u4E66 / ${baseline.entries.length} \u6761\u8BB0\u5F55\uFF0C0 \u8D39\u7528\uFF09\u3002`);
+        }
+      } catch (err) {
+        if (disposed || !d.isConnected) return;
+        applyError = err;
+        setStatus("\u6355\u83B7\u4E16\u754C\u4E66\u57FA\u7EBF\u5FEB\u7167\u5931\u8D25\uFF0C\u8BF7\u67E5\u770B\u539F\u56E0\u3002", true);
+        busy = false;
+        busyMode = "";
+        render();
+        setBusy(false);
+      }
+      return;
+    }
+    if (act === "incrementalSync") {
+      if (host2.chatId() !== chatId) {
+        setStatus("\u5F53\u524D\u804A\u5929\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u4F53\u68C0\u3002", true);
+        return;
+      }
+      cleanup();
+      deps.openAtlasIncremental?.({ autoIncremental: true });
+      return;
+    }
+    if (act === "swapRestore") {
+      if (host2.chatId() !== chatId) {
+        setStatus("\u5F53\u524D\u804A\u5929\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u4F53\u68C0\u3002", true);
+        return;
+      }
+      if (!lastBaseline || !lastMounted) {
+        setStatus("\u5F53\u524D\u672A\u52A0\u8F7D\u57FA\u7EBF\u6570\u636E\uFF0C\u8BF7\u70B9\u51FB\u300C\u91CD\u65B0\u4F53\u68C0\u300D\u3002", true);
+        return;
+      }
+      const editableBooks = new Set(lastMounted.books.filter((b) => b.editable).map((b) => b.name));
+      const currentBooks = lastMounted.books.map((b) => b.name);
+      pendingRestorePlan = computeBaselineRestorePlan(lastBaseline, lastRawEntries, editableBooks, {
+        currentBooks
+      });
+      applyError = null;
+      render();
+      setStatus(
+        pendingRestorePlan.hasChanges ? "\u5DF2\u751F\u6210\u6062\u590D\u9884\u89C8\uFF0C\u8BF7\u6838\u5BF9\u6570\u91CF\u540E\u70B9\u51FB\u300C\u4E0B\u8F7D\u5907\u4EFD\u5E76\u6062\u590D\u5F00\u5173\u300D\u3002" : "\u672A\u53D1\u73B0\u53EF\u76F4\u63A5\u6062\u590D\u7684\u53EF\u7F16\u8F91\u4E16\u754C\u4E66\u5F00\u5173\uFF0C\u8BF7\u67E5\u770B\u4E0A\u65B9\u8BF4\u660E\u3002"
+      );
+      d.querySelector('[data-ck="swapRestoreCancel"]')?.focus?.();
+      return;
+    }
+    if (act === "swapRestoreCancel") {
+      pendingRestorePlan = null;
+      render();
+      setStatus("\u5DF2\u53D6\u6D88\u6062\u590D\u672C\u5C40\u4E16\u754C\u4E66\u5F00\u5173\u3002");
+      return;
+    }
+    if (act === "swapRestoreConfirm") {
+      if (host2.chatId() !== chatId) {
+        setStatus("\u5F53\u524D\u804A\u5929\u5DF2\u5207\u6362\uFF0C\u5DF2\u4E2D\u6B62\u6062\u590D\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u4F53\u68C0\u3002", true);
+        return;
+      }
+      if (!pendingRestorePlan || !pendingRestorePlan.hasChanges) {
+        setStatus("\u5F53\u524D\u6CA1\u6709\u53EF\u76F4\u63A5\u6062\u590D\u7684\u53EF\u7F16\u8F91\u4E16\u754C\u4E66\u5F00\u5173\u3002", true);
+        return;
+      }
+      const plan3 = pendingRestorePlan;
+      applyError = null;
+      applyErrorTitle = "\u6062\u590D\u4E16\u754C\u4E66\u5F00\u5173\u5931\u8D25";
+      applyErrorRetryable = false;
+      setBusy(true, "restore");
+      setStatus("\u6B63\u5728\u4E0B\u8F7D\u4E16\u754C\u4E66\u5907\u4EFD\u5E76\u6062\u590D\u672C\u5C40\u5F00\u5173\uFF0C\u8BF7\u7A0D\u5019\u2026");
+      try {
+        const res = await restoreBooksFromBaselinePlan(plan3);
+        if (disposed || !d.isConnected || host2.chatId() !== chatId) return;
+        pendingRestorePlan = null;
+        deps.onChanged();
+        if (disposed || !d.isConnected || host2.chatId() !== chatId) return;
+        await scan(true);
+        if (!disposed && !scanError) {
+          setStatus(
+            res.totalUpdated > 0 ? `\u5DF2\u5148\u4E0B\u8F7D\u5907\u4EFD\u5E76\u6062\u590D ${res.restoredBooks.length} \u672C\u4E16\u754C\u4E66\u5171 ${res.totalUpdated} \u6761\u5F00\u5173\u3002` : "\u4E16\u754C\u4E66\u5F00\u5173\u5DF2\u4E0E\u672C\u5C40\u57FA\u7EBF\u4E00\u81F4\uFF0C\u672A\u4EA7\u751F\u5199\u5165\u3002"
+          );
+        }
+      } catch (err) {
+        if (disposed || !d.isConnected) return;
+        applyError = err;
+        setStatus("\u6062\u590D\u4E16\u754C\u4E66\u5F00\u5173\u672A\u80FD\u5B8C\u6210\uFF0C\u8BF7\u67E5\u770B\u539F\u56E0\uFF08\u5DF2\u4FDD\u62A4\u539F\u4E66\u6570\u636E\uFF09\u3002", true);
+        busy = false;
+        busyMode = "";
+        render();
+        setBusy(false);
+      }
+      return;
+    }
+    if (act === "swapProfile") {
+      if (host2.chatId() !== chatId) {
+        setStatus("\u5F53\u524D\u804A\u5929\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u4F53\u68C0\u3002", true);
+        return;
+      }
+      cleanup();
+      deps.openProfiles?.();
+      return;
+    }
+    if (act === "swapContinue") {
+      if (host2.chatId() !== chatId) {
+        setStatus("\u5F53\u524D\u804A\u5929\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u4F53\u68C0\u3002", true);
+        return;
+      }
+      cleanup();
+      deps.openAtlasIncremental?.({ autoIncremental: true });
+      return;
+    }
     if (act === "apply" && lastScan) {
       const curCamp = host2.getCampaign();
       if (host2.chatId() !== chatId || !curCamp?.enabled) {
@@ -85086,6 +88189,8 @@ async function openCheckup(host2, engine2, deps) {
       }
       if (!selected.size) return;
       applyError = null;
+      applyErrorTitle = "\u5E94\u7528\u6240\u9009\u4FEE\u590D\u5931\u8D25";
+      applyErrorRetryable = true;
       setBusy(true, "apply");
       setStatus("\u6B63\u5728\u5E94\u7528\u6240\u9009\u4FEE\u590D\uFF0C\u8BF7\u7A0D\u5019\u2026");
       const doneNotes = [];
@@ -88313,6 +91418,20 @@ function openOriginalOrder(engine2, openWorldline) {
 }
 
 // src/hosts/sillytavern/card-ui.ts
+function resolveBridgeProfileBanner(opts) {
+  const reg = getCardProfileRegistry(opts.baseCardKey, opts.registries);
+  const profileId = resolveActiveProfileId({
+    baseCardKey: opts.baseCardKey,
+    boundCampaign: opts.boundCampaign,
+    registries: opts.registries
+  });
+  const label4 = formatProfileLabel(opts.baseCardKey, profileId, opts.registries);
+  if (label4.isDefault && reg.profiles.length === 0) {
+    return { profileId, name: label4.name, isDefault: true, badgeText: "", confirmText: "" };
+  }
+  const text2 = label4.isDefault ? `\u5F53\u524D\u4E16\u754C\u89C2\u6863\u6848\uFF1A${label4.name}\uFF08\u4E0E\u81EA\u5B9A\u4E49\u4E16\u754C\u89C2\u6863\u6848\u72EC\u7ACB\u4FDD\u5B58\uFF09` : `\u5F53\u524D\u4E16\u754C\u89C2\u6863\u6848\uFF1A${label4.name}\uFF08\u4E0E\u9ED8\u8BA4\u6863\u72EC\u7ACB\u4FDD\u5B58\uFF09`;
+  return { profileId, name: label4.name, isDefault: label4.isDefault, badgeText: text2, confirmText: text2 };
+}
 function ensureBridgeExtraStyle() {
   if (typeof document === "undefined" || document.getElementById("ce-bridge-extra-style")) return;
   const st = document.createElement("style");
@@ -88324,7 +91443,8 @@ function ensureBridgeExtraStyle() {
 #ce-bridge .cb-reset-layer h3{margin:0;font-size:17px;color:var(--ce-bad)}
 #ce-bridge .cb-reset-layer p{margin:0;color:var(--ce-muted);font-size:13.5px;line-height:1.6}
 #ce-bridge button.cb-danger{background:var(--ce-error);color:var(--ce-bad);border-color:#9e4b5a;font-weight:700}
-#ce-bridge button.cb-danger:hover:not(:disabled){background:#572b38;border-color:var(--ce-bad)}`;
+#ce-bridge button.cb-danger:hover:not(:disabled){background:#572b38;border-color:var(--ce-bad)}
+#ce-bridge .cb-world-profile{display:block;color:var(--ce-accent);font-size:12px;margin-top:2px}`;
   document.head.appendChild(st);
 }
 var esc17 = (s) => String(s ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
@@ -88359,9 +91479,17 @@ function openCardBridge(host2, engine2, settings, refresh) {
   let sample = frame(start2), extra = host2.promptPolicy?.().status || "", data = catalog(sample, extra);
   const fresh2 = () => settings() === store && host2.chatId() === chat && mappingKey(ctx()) === key2;
   const label4 = String(start2.characters[start2.characterId]?.name || "\u89D2\u8272\u5361");
+  const avatar = start2.characters?.[start2.characterId]?.avatar;
+  const baseCardKey2 = !start2.groupId && typeof avatar === "string" && avatar ? sha256("card/" + avatar) : "";
+  const profileBanner = resolveBridgeProfileBanner({
+    baseCardKey: baseCardKey2,
+    boundCampaign: host2.getCampaign?.(),
+    registries: store.worldProfiles
+  });
+  const profileBadgeHtml = profileBanner.badgeText ? `<small class="cb-world-profile" id="cb-profile">${esc17(profileBanner.badgeText)}</small>` : "";
   dialog.innerHTML = `<header><b>${symbol("graph")} \u53D8\u91CF\u6865\u63A5\u4E2D\u5FC3</b><button type="button" data-do="refresh">${symbol("refresh")} \u91CD\u65B0\u8BFB\u53D6</button>
     <button type="button" data-do="close" aria-label="\u5173\u95ED">${symbol("close")}</button></header>
-    <div class="cb-id"><div><b>${esc17(label4)}</b><span id="cb-frame"></span></div>
+    <div class="cb-id"><div><b>${esc17(label4)}</b><span id="cb-frame"></span>${profileBadgeHtml}</div>
       <label class="cb-switch"><input id="cb-enable" type="checkbox">\u542F\u7528\u672C\u5361\u6865\u63A5</label></div>
     <nav><button type="button" data-tab="0">\u53EF\u7528\u5B57\u6BB5</button><button type="button" data-tab="1">\u6620\u5C04\u4E0E\u5206\u5DE5</button></nav>
     <main>
@@ -88606,6 +91734,7 @@ function openCardBridge(host2, engine2, settings, refresh) {
       const shared2 = b?.rows.filter((r) => r.shared) || [];
       el(".cb-check").textContent = [
         "\u65F6\u949F \xB7 " + (mappedClock(ctx(), p) || "\u6CBF\u7528\u4E16\u754C\u7EC7\u673A") + " \xB7 \u53EA\u8BFB\u53D6\u65E5\u671F\u548C\u65F6\u523B",
+        profileBanner.confirmText,
         label4 + " \xB7 \u5F53\u524D\u8D26\u6237\u4E0B\u8BE5\u5361\u7684\u6240\u6709\u804A\u5929\u3001\u5206\u652F\u4E0E\u68C0\u67E5\u70B9\u3002\u53EA\u4FDD\u5B58\u5B57\u6BB5\u8DEF\u5F84\u3001\u540D\u79F0\u548C\u9009\u9879\u3002",
         b ? "\u542F\u7528 " + b.rows.length + " \u4E2A\u5B57\u6BB5 \xB7 \u672C\u6761\u7F3A\u5931 " + b.rows.filter((r) => r.value === void 0).length + " \u4E2A\u3002" : "\u6865\u63A5\u5173\u95ED\u3002\u6062\u590D\u4E16\u754C\u7EC7\u673A\u539F\u6709\u7684\u8D44\u4EA7\u89C6\u56FE\u548C\u7ED3\u7B97\u89C4\u5219\uFF0C\u8BF7\u6838\u5BF9\u65E7\u8D26\u3002",
         b ? "\u73A9\u5BB6\u8D44\u91D1\u4E0E\u501F\u8D37\u7531" + (p.money ? "\u539F\u5361" : "\u4E16\u754C\u7EC7\u673A") + "\u7EF4\u62A4\uFF0C\u7269\u54C1\u4E0E\u88C5\u5907\u7531" + (p.items ? "\u539F\u5361" : "\u4E16\u754C\u7EC7\u673A") + "\u7EF4\u62A4\u3002" : "",
@@ -88635,7 +91764,8 @@ function openCardBridge(host2, engine2, settings, refresh) {
       saved = JSON.stringify(p);
       layer(false);
       refresh();
-      status2(p.enabled ? "\u5DF2\u5E94\u7528\u672C\u5361\u6865\u63A5 \xB7 \u5DF2\u8BF7\u6C42\u9152\u9986\u4FDD\u5B58\u8BBE\u7F6E\u3002" : "\u5DF2\u5173\u95ED\u672C\u5361\u6865\u63A5 \xB7 \u5DF2\u8BF7\u6C42\u9152\u9986\u4FDD\u5B58\u8BBE\u7F6E\u3002");
+      const scopeTag = profileBanner.badgeText && !profileBanner.isDefault ? `\uFF08${profileBanner.name}\uFF09` : "";
+      status2(p.enabled ? `\u5DF2\u5E94\u7528\u672C\u5361\u6865\u63A5${scopeTag} \xB7 \u5DF2\u8BF7\u6C42\u9152\u9986\u4FDD\u5B58\u8BBE\u7F6E\u3002` : `\u5DF2\u5173\u95ED\u672C\u5361\u6865\u63A5${scopeTag} \xB7 \u5DF2\u8BF7\u6C42\u9152\u9986\u4FDD\u5B58\u8BBE\u7F6E\u3002`);
     } finally {
       confirmBtn.textContent = prevLabel || "\u786E\u8BA4\u4FDD\u5B58";
       setBusy(false);
@@ -88898,6 +92028,13 @@ async function removeFromLibrary(e) {
 }
 
 // src/hosts/sillytavern/guide.ts
+var GUIDE_MULTI_WORLD_NOTE = "\u591A\u4E16\u754C\u89C2 / MOD \u89D2\u8272\u5361\u63D0\u793A\uFF1A\u5982\u679C\u8FD9\u5F20\u5361\u5305\u542B\u591A\u4E2A\u4E16\u754C\u89C2\u3001MOD \u6216\u5F00\u5C40\u9009\u9879\uFF0C\u5EFA\u8BAE\u5148\u5728\u89D2\u8272\u5361\u5F00\u5C40\u91CC\u9009\u597D\u8981\u73A9\u7684\u4E16\u754C\uFF0C\u518D\u9009\u62E9\u6216\u65B0\u5EFA\u5BF9\u5E94\u7684\u300C\u4E16\u754C\u89C2\u6863\u6848\u300D\uFF0C\u6700\u540E\u518D\u8FDB\u884C\u4E16\u754C\u4E66\u89E3\u6790\u4E0E\u7ED1\u5B9A\uFF0C\u907F\u514D\u4E0D\u540C\u4E16\u754C\u7684\u8BBE\u5B9A\u6DF7\u5728\u4E00\u8D77\u3002";
+function shouldShowGuideMultiWorldHint(opts) {
+  if (opts.multiWorldHint === true) return true;
+  if (opts.multiWorldHint === false) return false;
+  if (!opts.baseCardKey) return false;
+  return getCardProfileRegistry(opts.baseCardKey, opts.worldProfiles).profiles.length >= 1;
+}
 var escape2 = (s) => String(s ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 var button = (act, text2, primary = false) => `<button type="button" data-guide="${act}" class="${primary ? "cg-primary" : ""}">${text2}</button>`;
 var note = (text2, warn = false) => `<aside class="${warn ? "cg-cost" : ""}">${text2}</aside>`;
@@ -88949,7 +92086,7 @@ function createGuide(host2, engine2, a) {
     }
     timer = setTimeout(ready, 950);
   }
-  function open(at) {
+  function open(at, opts) {
     const key2 = guideKey(host2);
     if (!key2 || dialog) return;
     clearTimeout(timer);
@@ -88997,6 +92134,13 @@ function createGuide(host2, engine2, a) {
       const labels5 = titles3.map((t2, i) => camp && i === 3 ? paused ? "\u6062\u590D\u5F15\u64CE" : "\u67E5\u770B\u72B6\u6001" : t2);
       el("nav").innerHTML = labels5.map((t2, i) => `<button data-step="${i}" aria-current="${step2 === i ? "step" : "false"}"><span>${i + 1}</span>${t2}</button>`).join("");
       let heading2 = "", body2 = "";
+      const explicitHint = opts?.multiWorldHint !== void 0 ? opts.multiWorldHint : typeof a.multiWorldHint === "function" ? a.multiWorldHint() : a.multiWorldHint;
+      const baseCardKey2 = !host2.isGroup() && typeof card3?.avatar === "string" && card3.avatar ? sha256("card/" + card3.avatar) : "";
+      const multiWorldAside = shouldShowGuideMultiWorldHint({
+        baseCardKey: baseCardKey2,
+        worldProfiles: settings.worldProfiles,
+        multiWorldHint: explicitHint
+      }) ? `<aside data-guide-note="multi-world">${GUIDE_MULTI_WORLD_NOTE}</aside>` : "";
       if (step2 === 0) {
         heading2 = paused ? "\u8FD9\u91CC\u6709\u8FDB\u5EA6\uFF0C\u5F15\u64CE\u5DF2\u6682\u505C" : camp ? "\u67E5\u770B\u8FD9\u5C40\u7684\u4F7F\u7528\u65B9\u6CD5" : old ? "\u60F3\u8BA9\u4E16\u754C\u7EC7\u673A\u63A5\u7740\u8BB0\u8FD9\u6BB5\u6545\u4E8B\u5417\uFF1F" : "\u7528\u4E16\u754C\u7EC7\u673A\u8BB0\u5F55\u8FD9\u6BB5\u6545\u4E8B";
         body2 = `<p>\u4E16\u754C\u7EC7\u673A\u80FD\u6574\u7406\u4EBA\u7269\u3001\u4E8B\u4EF6\u548C\u65F6\u95F4\u7EBF\uFF0C\u5E2E\u6A21\u578B\u8BB0\u4F4F\u524D\u9762\u53D1\u751F\u7684\u4E8B\u3002${paused ? "\u8FD9\u5C40\u5DF2\u7ECF\u6709\u8D44\u6599\uFF0C\u4E0D\u7528\u91CD\u505A\u3002" : "\u53EF\u4EE5\u5148\u770B\u5B8C\u6559\u7A0B\uFF0C\u518D\u51B3\u5B9A\u8981\u4E0D\u8981\u5F00\u542F\u3002"}</p>` + (old ? steps("\u70B9\u804A\u5929\u6846\u65C1\u7684 <b>\u2630 \u2192 \u4FDD\u5B58\u68C0\u67E5\u70B9</b>\uFF0C\u7ED9\u8FD9\u4EFD\u526F\u672C\u8D77\u4E2A\u5BB9\u6613\u8BA4\u51FA\u7684\u540D\u5B57\u3002", "\u5728\u300C\u7BA1\u7406\u804A\u5929\u6587\u4EF6\u300D\u4E2D\u6253\u5F00\u526F\u672C\uFF0C\u6838\u5BF9\u804A\u5929\u540D\u548C\u6700\u540E\u4E00\u6761\u6D88\u606F\u3002\u5DF2\u7ECF\u5728\u526F\u672C\u91CC\u5C31\u8DF3\u8FC7\u8FD9\u6B65\u3002") : steps("\u5148\u786E\u8BA4\u9876\u90E8\u663E\u793A\u7684\u662F\u4F60\u8981\u73A9\u7684\u89D2\u8272\u5361\u3002\u8FD8\u6CA1\u804A\u8FC7\u4E5F\u53EF\u4EE5\u7EE7\u7EED\u3002", "\u4FDD\u7559\u89D2\u8272\u5361\u81EA\u5E26\u7684\u4E16\u754C\u4E66\u3001\u72B6\u6001\u680F\u548C\u811A\u672C\u3002\u4E16\u754C\u4E66\u5C31\u662F\u5361\u4F5C\u8005\u5199\u7684\u8BBE\u5B9A\u96C6\u3002")) + note("\u6253\u5F00\u6559\u7A0B\u4E0D\u4F1A\u6539\u5267\u60C5\u3001\u5F00\u542F\u5F15\u64CE\u6216\u82B1\u8D39\u6A21\u578B\u989D\u5EA6\u3002" + (old ? "\u6B63\u5F0F\u7ED1\u5B9A\u4F1A\u9010\u6761\u68C0\u67E5\u65E7\u6D88\u606F\uFF0C\u804A\u5929\u8D8A\u957F\uFF0C\u7B49\u5F85\u548C\u8D39\u7528\u53EF\u80FD\u8D8A\u591A\u3002" : "\u540E\u9762\u9700\u8981\u53D1\u9001\u8D44\u6599\u7ED9\u6A21\u578B\u7684\u6B65\u9AA4\u4F1A\u63D0\u9192\u4F60\u3002"), old) + `<p class="cg-sub">\u7A0D\u540E\u53EF\u4ECE\u300C${address} \u2192 \u65B0\u624B\u6559\u7A0B\u300D\u56DE\u6765\u3002${!camp ? "\u5927\u4E16\u754C\u5361\u53EF\u5148\u770B\u7B2C 3 \u6B65\uFF0C\u6311\u4E00\u5C0F\u6BB5\u8BD5\u8BFB\u3002" : ""}</p>`;
@@ -89007,7 +92151,7 @@ function createGuide(host2, engine2, a) {
           <div class="cg-actions">${button("apply", "\u4FDD\u5B58\u5206\u6790\u8FDE\u63A5")}</div>` + note("\u4FDD\u5B58\u4F1A\u5F71\u54CD\u672C\u8D26\u6237\u4E0B\u4F7F\u7528\u8BE5\u5206\u6790\u8FDE\u63A5\u7684\u6240\u6709\u804A\u5929\u3002\u4FDD\u5B58\u672C\u8EAB\u4E0D\u8C03\u7528\u6A21\u578B\u3002" + (settings.taskProfileId ? "\u5DF2\u8BBE\u7F6E\u8FDE\u63A5\u3002\u8BF7\u6838\u5BF9\u4E0A\u65B9\u9009\u62E9\uFF0C\u5C1A\u672A\u6D4B\u8BD5\u80FD\u5426\u8FDE\u901A\u3002" : "\u8FD8\u6CA1\u6709\u9009\u62E9\u5206\u6790\u8FDE\u63A5\u3002")) + steps("\u6709\u4FBF\u5B9C\u3001\u7A33\u5B9A\u7684\u6A21\u578B\u5C31\u9009\u5B83\u3002\u53EA\u60F3\u5148\u8BD5\u7528\uFF0C\u53EF\u9009\u300C\u4E0E\u5F53\u524D\u5BF9\u8BDD\u76F8\u540C\u300D\u3002\u5927\u6A21\u578B\u5206\u6790\u957F\u804A\u5929\u53EF\u80FD\u5F88\u8D35\u3002", "\u5982\u679C\u9152\u9986\u672C\u8EAB\u8FD8\u4E0D\u80FD\u6B63\u5E38\u56DE\u590D\uFF0C\u5148\u5173\u95ED\u6559\u7A0B\uFF0C\u5728\u9876\u90E8\u63D2\u5934\u56FE\u6807\u91CC\u914D\u7F6E\u5E76\u6D4B\u8BD5\u8FDE\u63A5\u3002");
       } else if (step2 === 2) {
         heading2 = camp ? "\u8FD9\u5C40\u5DF2\u7ECF\u6709\u5386\u53F2\u5305" : "\u8D44\u6599\u5F88\u591A\uFF0C\u5148\u8BD5\u4E00\u5C0F\u6BB5";
-        body2 = `<p>\u5386\u53F2\u5305\u662F\u4E16\u754C\u7EC7\u673A\u80FD\u8BFB\u61C2\u7684\u4EBA\u7269\u3001\u4E8B\u4EF6\u548C\u65F6\u95F4\u8868\u3002${camp ? "\u67E5\u770B\u8349\u7A3F\u4E0D\u4F1A\u66FF\u6362\u672C\u5C40\u8D44\u6599\u3002" : "\u5DF2\u7ECF\u6709\u8FD9\u5F20\u5361\u7684\u5386\u53F2\u5305\uFF0C\u53EF\u4EE5\u76F4\u63A5\u53BB\u7B2C 4 \u6B65\u3002"}</p>` + steps("\u70B9\u4E0B\u65B9\u300C\u6253\u5F00\u4E16\u754C\u7EBF\u5DE5\u4F5C\u53F0\u300D\uFF0C\u5728\u300C\u7D20\u6750\u300D\u91CC\u70B9 <b>\u4E16\u754C\u89E3\u6790\u4E2D\u5FC3</b>\u3002\u5B83\u4F1A\u5728\u672C\u673A\u626B\u63CF\u4E16\u754C\u4E66\uFF0C\u4E5F\u5C31\u662F\u5361\u4F5C\u8005\u5199\u7684\u8BBE\u5B9A\u96C6\u3002", "\u70B9 <b>\u7C97\u8BFB\u4E16\u754C\u4E66</b>\uFF0C\u9009\u4F60\u60F3\u73A9\u7684\u65F6\u95F4\uFF0C\u70B9\u300C\u52A0\u5165\u7CBE\u8BFB\u8303\u56F4\u300D\u3002\u6CA1\u6709\u65E5\u671F\u5C31\u70B9\u300C\u770B\u672A\u5B9A\u65F6\u95F4\u300D\uFF0C\u4E5F\u53EF\u56DE\u5230\u300C\u5168\u4E66\u7CBE\u8BFB\u300D\u9009\u5355\u6BB5\u3002", "\u5728\u300C\u89E3\u6790\u7ED3\u679C\u300D\u9009\u4E00\u6BB5\u6709\u5267\u60C5\u7684\u539F\u6587\uFF0C\u70B9 <b>\u4EC5\u5904\u7406\u6B64\u6BB5</b>\u3002\u5148\u770B\u7528\u54EA\u4E2A\u6A21\u578B\u3001\u53D1\u54EA\u4E9B\u5185\u5BB9\u3001\u8981\u53D1\u51E0\u6B21\uFF0C\u518D\u51B3\u5B9A\u662F\u5426\u786E\u8BA4\u3002") + note("\u672C\u673A\u7C97\u8BFB\u514D\u8D39\u3002\u300CAI \u7C97\u8BFB\u672A\u5B9A\u8D44\u6599\u300D\u548C\u300C\u89E3\u6790\u5E76\u7EC8\u5BA1\u300D\u4F1A\u628A\u8D44\u6599\u53D1\u7ED9\u6A21\u578B\uFF0C\u53EF\u80FD\u6536\u8D39\u3002\u5148\u628A\u300C\u8FD9\u8F6E\u6700\u591A\u5904\u7406\u51E0\u7EC4\u300D\u586B 1\u3002\u770B\u4E0D\u61C2\u7684\u9009\u9879\uFF0C\u70B9\u300C\u7528\u6CD5\u8BF4\u660E\u300D\u518D\u70B9\u5B83\u3002", true) + `<div class="cg-actions">${button("studio", "\u6253\u5F00\u4E16\u754C\u7EBF\u5DE5\u4F5C\u53F0")}</div>
+        body2 = `<p>\u5386\u53F2\u5305\u662F\u4E16\u754C\u7EC7\u673A\u80FD\u8BFB\u61C2\u7684\u4EBA\u7269\u3001\u4E8B\u4EF6\u548C\u65F6\u95F4\u8868\u3002${camp ? "\u67E5\u770B\u8349\u7A3F\u4E0D\u4F1A\u66FF\u6362\u672C\u5C40\u8D44\u6599\u3002" : "\u5DF2\u7ECF\u6709\u8FD9\u5F20\u5361\u7684\u5386\u53F2\u5305\uFF0C\u53EF\u4EE5\u76F4\u63A5\u53BB\u7B2C 4 \u6B65\u3002"}</p>` + multiWorldAside + steps("\u70B9\u4E0B\u65B9\u300C\u6253\u5F00\u4E16\u754C\u7EBF\u5DE5\u4F5C\u53F0\u300D\uFF0C\u5728\u300C\u7D20\u6750\u300D\u91CC\u70B9 <b>\u4E16\u754C\u89E3\u6790\u4E2D\u5FC3</b>\u3002\u5B83\u4F1A\u5728\u672C\u673A\u626B\u63CF\u4E16\u754C\u4E66\uFF0C\u4E5F\u5C31\u662F\u5361\u4F5C\u8005\u5199\u7684\u8BBE\u5B9A\u96C6\u3002", "\u70B9 <b>\u7C97\u8BFB\u4E16\u754C\u4E66</b>\uFF0C\u9009\u4F60\u60F3\u73A9\u7684\u65F6\u95F4\uFF0C\u70B9\u300C\u52A0\u5165\u7CBE\u8BFB\u8303\u56F4\u300D\u3002\u6CA1\u6709\u65E5\u671F\u5C31\u70B9\u300C\u770B\u672A\u5B9A\u65F6\u95F4\u300D\uFF0C\u4E5F\u53EF\u56DE\u5230\u300C\u5168\u4E66\u7CBE\u8BFB\u300D\u9009\u5355\u6BB5\u3002", "\u5728\u300C\u89E3\u6790\u7ED3\u679C\u300D\u9009\u4E00\u6BB5\u6709\u5267\u60C5\u7684\u539F\u6587\uFF0C\u70B9 <b>\u4EC5\u5904\u7406\u6B64\u6BB5</b>\u3002\u5148\u770B\u7528\u54EA\u4E2A\u6A21\u578B\u3001\u53D1\u54EA\u4E9B\u5185\u5BB9\u3001\u8981\u53D1\u51E0\u6B21\uFF0C\u518D\u51B3\u5B9A\u662F\u5426\u786E\u8BA4\u3002") + note("\u672C\u673A\u7C97\u8BFB\u514D\u8D39\u3002\u300CAI \u7C97\u8BFB\u672A\u5B9A\u8D44\u6599\u300D\u548C\u300C\u89E3\u6790\u5E76\u7EC8\u5BA1\u300D\u4F1A\u628A\u8D44\u6599\u53D1\u7ED9\u6A21\u578B\uFF0C\u53EF\u80FD\u6536\u8D39\u3002\u5148\u628A\u300C\u8FD9\u8F6E\u6700\u591A\u5904\u7406\u51E0\u7EC4\u300D\u586B 1\u3002\u770B\u4E0D\u61C2\u7684\u9009\u9879\uFF0C\u70B9\u300C\u7528\u6CD5\u8BF4\u660E\u300D\u518D\u70B9\u5B83\u3002", true) + `<div class="cg-actions">${button("studio", "\u6253\u5F00\u4E16\u754C\u7EBF\u5DE5\u4F5C\u53F0")}</div>
           <details><summary>\u8BD5\u8BFB\u4E4B\u540E\u600E\u4E48\u505A\u6210\u5386\u53F2\u5305\uFF1F</summary><p>\u628A\u7ED3\u679C\u548C\u539F\u6587\u5BF9\u7167\uFF0C\u70B9\u300C\u4FDD\u5B58\u5E76\u786E\u8BA4\u672C\u6BB5\u300D\u3002\u7EE7\u7EED\u5904\u7406\u6240\u9009\u8303\u56F4\u91CC\u7684\u5F85\u529E\uFF0C\u6838\u5BF9\u300C\u9700\u8981\u6838\u5BF9\u300D\u7684\u7247\u6BB5\uFF0C\u6700\u540E\u70B9\u300C\u751F\u6210\u4E16\u754C\u7EBF\u8349\u7A3F\u300D\u3002\u518D\u5230\u5DE5\u4F5C\u53F0\u68C0\u67E5\u63A8\u5B9A\u65F6\u95F4\u548C\u4EBA\u7269\uFF0C\u70B9\u300C\u68C0\u67E5\u4E0E\u5BFC\u51FA \u2192 \u5B58\u5165\u5386\u53F2\u5305\u5E93\u300D\u3002\u53EF\u76F4\u63A5\u8FDB\u5165\u542F\u7528\u5411\u5BFC\uFF0C\u6216\u5173\u95ED\u5DE5\u4F5C\u53F0\u56DE\u5230\u6559\u7A0B\u3002</p></details>
           <details><summary>\u6CA1\u6709\u627E\u5230\u4E16\u754C\u4E66\u600E\u4E48\u529E\uFF1F</summary><p>\u68C0\u67E5\u89D2\u8272\u5361\u6709\u6CA1\u6709\u7ED1\u5B9A\u4E16\u754C\u4E66\u3002\u4E5F\u53EF\u4EE5\u56DE\u5230\u300C\u7D20\u6750\u300D\uFF0C\u7C98\u8D34\u6545\u4E8B\u6897\u6982\u5E76\u70B9\u300C\u6DFB\u52A0\u6587\u5B57\u7D20\u6750\u300D\uFF0C\u6216\u5728\u300C\u65F6\u95F4\u7EBF\u300D\u70B9\u300C\uFF0B \u65B0\u4E8B\u4EF6\u300D\u624B\u52A8\u586B\u5199\u3002\u5148\u4FDD\u5B58\u8349\u7A3F\u518D\u5173\u95ED\u5DE5\u4F5C\u53F0\u3002</p></details>`;
       } else if (step2 === 3) {
@@ -89017,7 +92161,7 @@ function createGuide(host2, engine2, a) {
         } else {
           const packs = listLibrary();
           heading2 = "\u628A\u5386\u53F2\u5305\u7528\u5230\u8FD9\u6BB5\u804A\u5929";
-          body2 = steps("\u9009\u5BF9\u5E94\u4F5C\u54C1\u7684\u5386\u53F2\u5305\u3002\u5217\u8868\u91CC\u53EF\u80FD\u8FD8\u6709\u5176\u4ED6\u89D2\u8272\u5361\u7684\u8D44\u6599\uFF0C\u8BF7\u6838\u5BF9\u540D\u79F0\u548C\u7248\u672C\u3002", "\u9884\u89C8\u65F6\u68C0\u67E5\u5F00\u5C40\u65F6\u95F4\u3002\u9009<b>\u8FD9\u6BB5\u804A\u5929\u5F00\u59CB\u65F6</b>\u7684\u6545\u4E8B\u65F6\u95F4\uFF0C\u4E0D\u662F\u4ECA\u5929\u7684\u73B0\u5B9E\u65E5\u671F\u3002\u7B2C 0 \u5929\u901A\u5E38\u4E0D\u7528\u6539\u3002", "\u51C6\u5907\u597D\u540E\u70B9\u300C\u786E\u8BA4\u7ED1\u5B9A\u300D\u3002\u770B\u5B8C\u7ED3\u679C\u518D\u9009\u300C\u4FDD\u7559\u7ED1\u5B9A\u300D\u3002\u53EA\u4FDD\u5B58\u8349\u7A3F\u6216\u5B58\u5165\u8D44\u6599\u5E93\u4E0D\u4F1A\u5F00\u542F\u5F15\u64CE\u3002") + note((old ? "\u672C\u5C40\u6709 " + count2 + " \u6761\u6D88\u606F\u3002\u786E\u8BA4\u7ED1\u5B9A\u4F1A\u68C0\u67E5\u5DF2\u6709\u5267\u60C5\uFF0C\u53EF\u80FD\u53D1\u9001\u5927\u91CF\u5185\u5BB9\u7ED9\u6A21\u578B\u3002" : "\u786E\u8BA4\u7ED1\u5B9A\u4F1A\u5728\u672C\u804A\u5929\u4FDD\u5B58\u8FDB\u5EA6\uFF0C\u5E76\u53EF\u80FD\u8C03\u7528\u6A21\u578B\u3002") + "\u300C\u53EA\u7528\u804A\u5929\u5EFA\u6863\u300D\u53EF\u8DF3\u8FC7\u5386\u53F2\u5305\uFF0C\u4E4B\u540E\u518D\u8865\u539F\u4F5C\u7EBF\u3002\u70B9\u9884\u89C8\u4E0D\u4F1A\u7ED1\u5B9A\u3002", true) + (packs.length ? `<label>\u5386\u53F2\u5305\u5E93<select id="cg-pack"><option value="">\u8BF7\u9009\u62E9\u672C\u5361\u7684\u5386\u53F2\u5305</option>${packs.map((p) => `<option value="${escape2(p.hash)}">${escape2(p.title)} \xB7 v${escape2(p.version)}</option>`).join("")}</select></label>` : "<p>\u5386\u53F2\u5305\u5E93\u91CC\u8FD8\u6CA1\u6709\u4F5C\u54C1\u3002\u53EF\u56DE\u7B2C 3 \u6B65\u5236\u4F5C\uFF0C\u6216\u9009\u672C\u5730\u7684 .canon.json \u6587\u4EF6\u3002</p>") + `<div class="cg-actions">${packs.length ? button("pack", "\u9884\u89C8\u6240\u9009\u5386\u53F2\u5305") : ""}${button("file", "\u9009\u672C\u5730\u5386\u53F2\u5305")}${button("sandbox", "\u53EA\u7528\u804A\u5929\u5EFA\u6863")}<input type="file" accept=".json,application/json" hidden></div>` + (!settings.taskProfileId ? "<p>\u8BF7\u5148\u5728\u7B2C 2 \u6B65\u4FDD\u5B58\u5206\u6790\u8FDE\u63A5\u3002</p>" : "");
+          body2 = multiWorldAside + steps("\u9009\u5BF9\u5E94\u4F5C\u54C1\u7684\u5386\u53F2\u5305\u3002\u5217\u8868\u91CC\u53EF\u80FD\u8FD8\u6709\u5176\u4ED6\u89D2\u8272\u5361\u7684\u8D44\u6599\uFF0C\u8BF7\u6838\u5BF9\u540D\u79F0\u548C\u7248\u672C\u3002", "\u9884\u89C8\u65F6\u68C0\u67E5\u5F00\u5C40\u65F6\u95F4\u3002\u9009<b>\u8FD9\u6BB5\u804A\u5929\u5F00\u59CB\u65F6</b>\u7684\u6545\u4E8B\u65F6\u95F4\uFF0C\u4E0D\u662F\u4ECA\u5929\u7684\u73B0\u5B9E\u65E5\u671F\u3002\u7B2C 0 \u5929\u901A\u5E38\u4E0D\u7528\u6539\u3002", "\u51C6\u5907\u597D\u540E\u70B9\u300C\u786E\u8BA4\u7ED1\u5B9A\u300D\u3002\u770B\u5B8C\u7ED3\u679C\u518D\u9009\u300C\u4FDD\u7559\u7ED1\u5B9A\u300D\u3002\u53EA\u4FDD\u5B58\u8349\u7A3F\u6216\u5B58\u5165\u8D44\u6599\u5E93\u4E0D\u4F1A\u5F00\u542F\u5F15\u64CE\u3002") + note((old ? "\u672C\u5C40\u6709 " + count2 + " \u6761\u6D88\u606F\u3002\u786E\u8BA4\u7ED1\u5B9A\u4F1A\u68C0\u67E5\u5DF2\u6709\u5267\u60C5\uFF0C\u53EF\u80FD\u53D1\u9001\u5927\u91CF\u5185\u5BB9\u7ED9\u6A21\u578B\u3002" : "\u786E\u8BA4\u7ED1\u5B9A\u4F1A\u5728\u672C\u804A\u5929\u4FDD\u5B58\u8FDB\u5EA6\uFF0C\u5E76\u53EF\u80FD\u8C03\u7528\u6A21\u578B\u3002") + "\u300C\u53EA\u7528\u804A\u5929\u5EFA\u6863\u300D\u53EF\u8DF3\u8FC7\u5386\u53F2\u5305\uFF0C\u4E4B\u540E\u518D\u8865\u539F\u4F5C\u7EBF\u3002\u70B9\u9884\u89C8\u4E0D\u4F1A\u7ED1\u5B9A\u3002", true) + (packs.length ? `<label>\u5386\u53F2\u5305\u5E93<select id="cg-pack"><option value="">\u8BF7\u9009\u62E9\u672C\u5361\u7684\u5386\u53F2\u5305</option>${packs.map((p) => `<option value="${escape2(p.hash)}">${escape2(p.title)} \xB7 v${escape2(p.version)}</option>`).join("")}</select></label>` : "<p>\u5386\u53F2\u5305\u5E93\u91CC\u8FD8\u6CA1\u6709\u4F5C\u54C1\u3002\u53EF\u56DE\u7B2C 3 \u6B65\u5236\u4F5C\uFF0C\u6216\u9009\u672C\u5730\u7684 .canon.json \u6587\u4EF6\u3002</p>") + `<div class="cg-actions">${packs.length ? button("pack", "\u9884\u89C8\u6240\u9009\u5386\u53F2\u5305") : ""}${button("file", "\u9009\u672C\u5730\u5386\u53F2\u5305")}${button("sandbox", "\u53EA\u7528\u804A\u5929\u5EFA\u6863")}<input type="file" accept=".json,application/json" hidden></div>` + (!settings.taskProfileId ? "<p>\u8BF7\u5148\u5728\u7B2C 2 \u6B65\u4FDD\u5B58\u5206\u6790\u8FDE\u63A5\u3002</p>" : "");
         }
       } else if (step2 === 4) {
         heading2 = "\u94B1\u5305\u548C\u80CC\u5305\u53EA\u8BB0\u4E00\u4EFD";
@@ -91857,11 +95001,22 @@ async function readCardPeriodState(owner, card3, reader = localRecord) {
   if (!owner || !card3) return void 0;
   const raw2 = await reader(owner, cardPeriodKey(owner, card3), "read");
   if (!raw2 || typeof raw2 !== "object") return void 0;
-  return {
+  const out = {
     ...raw2,
     focus: validFocusShape(raw2.focus),
     ...raw2.aliases ? { aliases: normalizeAliasConfig(raw2.aliases) } : {}
   };
+  if (raw2.worldBaseline !== void 0) {
+    const cleanBaseline = sanitizeWorldbookBaseline(raw2.worldBaseline);
+    if (cleanBaseline) out.worldBaseline = cleanBaseline;
+    else delete out.worldBaseline;
+  }
+  if (raw2.worldProfiles !== void 0) {
+    const cleanProfiles = sanitizeWorldProfileRegistry(raw2.worldProfiles);
+    if (cleanProfiles.profiles.length > 0) out.worldProfiles = cleanProfiles;
+    else delete out.worldProfiles;
+  }
+  return out;
 }
 async function updateCardPeriodState(owner, card3, patch, opts = {}) {
   const reader = opts.reader ?? localRecord;
@@ -91879,6 +95034,32 @@ async function updateCardPeriodState(owner, card3, patch, opts = {}) {
   } else if (base2.aliases !== void 0) {
     next.aliases = normalizeAliasConfig(base2.aliases);
   }
+  if ("worldBaseline" in patch) {
+    if (patch.worldBaseline === void 0 || patch.worldBaseline === null) {
+      delete next.worldBaseline;
+    } else {
+      const cleanBaseline = sanitizeWorldbookBaseline(patch.worldBaseline);
+      if (cleanBaseline) next.worldBaseline = cleanBaseline;
+      else delete next.worldBaseline;
+    }
+  } else if (base2.worldBaseline !== void 0) {
+    const cleanBaseline = sanitizeWorldbookBaseline(base2.worldBaseline);
+    if (cleanBaseline) next.worldBaseline = cleanBaseline;
+    else delete next.worldBaseline;
+  }
+  if ("worldProfiles" in patch) {
+    if (patch.worldProfiles === void 0 || patch.worldProfiles === null) {
+      delete next.worldProfiles;
+    } else {
+      const serialized = serializeRegistryForFocusSync(patch.worldProfiles);
+      if (serialized) next.worldProfiles = serialized;
+      else delete next.worldProfiles;
+    }
+  } else if (base2.worldProfiles !== void 0) {
+    const serialized = serializeRegistryForFocusSync(base2.worldProfiles);
+    if (serialized) next.worldProfiles = serialized;
+    else delete next.worldProfiles;
+  }
   await writer2(owner, key2, "write", next);
   if (opts.syncSave) {
     try {
@@ -91893,6 +95074,35 @@ async function updateCardPeriodState(owner, card3, patch, opts = {}) {
     }
   }
   return next;
+}
+async function syncWorldProfilesWithFocus(opts) {
+  const cleanLocal = sanitizeWorldProfileRegistry(opts.localRegistry);
+  if (!opts.owner || !opts.baseCard) {
+    return { merged: cleanLocal, changedLocal: false, pushedRemote: false };
+  }
+  const periodState = await readCardPeriodState(opts.owner, opts.baseCard, opts.reader);
+  const remoteProfiles = periodState?.worldProfiles;
+  const cleanRemote = remoteProfiles ? sanitizeWorldProfileRegistry(remoteProfiles) : { version: 1, profiles: [] };
+  const merged = mergeWorldProfileRegistries(cleanLocal, cleanRemote);
+  const changedLocal = JSON.stringify(cleanLocal) !== JSON.stringify(merged);
+  const serializedRemote = remoteProfiles ? serializeRegistryForFocusSync(remoteProfiles) : void 0;
+  const serializedMerged = serializeRegistryForFocusSync(merged);
+  const remoteNeedsWrite = JSON.stringify(serializedRemote ?? null) !== JSON.stringify(serializedMerged ?? null);
+  if (remoteNeedsWrite) {
+    await updateCardPeriodState(
+      opts.owner,
+      opts.baseCard,
+      { worldProfiles: serializedMerged ?? null },
+      {
+        reader: opts.reader,
+        writer: opts.writer,
+        deleter: opts.deleter,
+        beforeEdit: opts.beforeEdit,
+        syncSave: opts.syncSave
+      }
+    );
+  }
+  return { merged, changedLocal, pushedRemote: remoteNeedsWrite };
 }
 var TITLE_SUFFIX_RE = /(?:警官|长官|队长|博士|老师|教授|医师|医生|殿下|阁下|将军|司令|督察|主任|局长|院长|校长|会长|老板|大叔|大姐|哥哥|姐姐|少爷|大小姐|先生|小姐|女士|大人|总督|指挥官|舰长|执政官|领主)$/u;
 var TITLE_PREFIX_RE = /^(?:dr\.?|mr\.?|mrs\.?|ms\.?|miss|sir|lady|lord|captain|capt\.?|officer|agent|chief|director|professor|prof\.?|commander|cmdr\.?|general|gen\.?|inspector|detective|master|saint)\s*/i;
@@ -93646,6 +96856,23 @@ async function saveSqlAtlasPack(signal, card3, text2, force = false) {
     throw err;
   }
 }
+function resolveWorkshopSqlSyncScanOptions(baseline) {
+  const scanOpts = {
+    includeDisabled: Boolean(baseline?.includeDisabled),
+    includeInitVar: Boolean(baseline?.extractInitVar)
+  };
+  if (baseline?.ejsIncludeReferenced) {
+    Object.assign(scanOpts, { includeEjsReferenced: true });
+  }
+  return scanOpts;
+}
+function scopeBooksToBaseline(books, baseline) {
+  if (!baseline?.books?.length) return false;
+  const allowed = new Set(baseline.books);
+  if (!books.some((b) => allowed.has(b.name))) return false;
+  for (const b of books) b.selected = allowed.has(b.name);
+  return true;
+}
 function isLocalLedgerValidationError(err) {
   const msg = String(err?.message ?? err ?? "");
   return /金额超出范围或余额不足|金额必须大于零|金额请填|原卡维护|资产操作|请先完成一轮对话|找不到(?:人物|实体)(?:编号|、组织或地点)|不允许在本局更改|应为\s*\d+\s*到\s*\d+\s*的整数|未知资料编号|每批可确认|每批可提交|同一批请将|不支持本局静默屏蔽|暂扣|冻结|签收|退回|外部|条款|核销|免除|借入|重复操作|借贷模式|双账户借贷|同批账户引用|已结清|没有这笔欠款|还款超过未清|不能向自己|同币种|预设|接收方|接收人|关联身份|请检查\s*(?:「[^」]+」的字段|\S+\s*的长度、标签或空白)|账户不存在|物品不存在|数量需要正整数/.test(
@@ -94227,8 +97454,12 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
       pendingSqlDowngrade = null;
       try {
         const set = await booksForCard();
-        const scan = await scanBooks(set, signal, /* @__PURE__ */ new Set(), void 0, { includeDisabled: true, includeInitVar: true });
         const ck = cardKey(), owner = account();
+        const periodState = await readCardPeriodState(owner, ck);
+        const baseline = sanitizeWorldbookBaseline(session3.source.worldBaseline) ?? sanitizeWorldbookBaseline(periodState?.worldBaseline);
+        scopeBooksToBaseline(set.books, baseline);
+        const scanOpts = resolveWorkshopSqlSyncScanOptions(baseline);
+        const scan = await scanBooks(set, signal, /* @__PURE__ */ new Set(), void 0, scanOpts);
         const localCache = await localRecord(owner, "atlas-v1:" + owner + ":" + ck, "read") || {};
         const approvedUnits = scan.units.filter((u) => localCache[u.hash]?.approved && localCache[u.hash]?.reviewed && !localCache[u.hash]?.omitted);
         let dbSummary = "\u672A\u5728 PostgreSQL \u8D44\u6599\u5E93\u4E2D\u627E\u5230\u5DF2\u4FDD\u5B58\u7684\u8D44\u6599\u5305\u3002";
@@ -94256,7 +97487,6 @@ function openWorkshop(host2, engine2, global, startAssets = false, target, openG
         }
         let localSaveNote = "";
         if (approvedUnits.length && !dbReadErr) {
-          const periodState = await readCardPeriodState(owner, ck);
           const draftPack = atlasDraft(set.title, approvedUnits, localCache, [], void 0, void 0, periodState?.aliases);
           const text2 = encodeWorld(draftPack);
           const parsed = validatePackText(text2);
@@ -97316,6 +100546,317 @@ async function scout(opts) {
   run2?.check();
 }
 
+// src/hosts/sillytavern/atlas-groups.ts
+var OTHER_GROUP_KEY = "__other__";
+var MIN_LABEL_LEN = 2;
+var MAX_LABEL_LEN = 24;
+var MIN_CJK_PREFIX_LEN = 2;
+var MAX_CJK_PREFIX_LEN = 8;
+var LEADING_DECOR_RE = /^[\s*#•·\-_=~★☆◆◇■□●○▶▷]+/;
+var LEADING_LIST_NUM_RE = /^(?:\(?\d{1,3}\)?[\s.)、_-]+|0?\d{1,2}\s*[-_.]\s*)/;
+var PURE_NUMBER_OR_VERSION_RE = /^v?\d+(?:\.\d+)*$/i;
+var HAS_LETTER_RE = /\p{L}/u;
+var LEADING_BRACKET_RE = /^(?:【([^】]+)】|\[([^\]]+)\]|《([^》]+)》|〔([^〕]+)〕|「([^」]+)」|『([^』]+)』)/;
+var HIERARCHY_SEP_RE = /::|[\/\\|｜—–·：]|\s+-\s+|\s*:\s+/;
+var BARE_CHAPTER_DAY_RE = /^(?:第[零一二三四五六七八九十百千万两\d]+[章节回天日]|Chapter\s*\d+|Day\s*\d+|Part\s*\d+)$/i;
+var TRAILING_BRACKET_RE = /(?:（([^（）]+)）|\(([^()]+)\)|\[([^\[\]]+)\]|【([^【】]+)】)\s*$/;
+var LATIN_START_RE = /^\p{Script=Latin}/u;
+var LATIN_WORD_TOKEN_RE = /^([\p{Script=Latin}\d]+(?:['-][\p{Script=Latin}\d]+)*)/u;
+var CJK_KANA_RUN_RE = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]{2,}/u;
+function charLength(s) {
+  let count2 = 0;
+  for (const _ of s) count2++;
+  return count2;
+}
+function normalizeTitleForExtraction(rawTitle) {
+  const trimmed = typeof rawTitle === "string" ? rawTitle.trim() : "";
+  if (!trimmed) return "";
+  let s = trimmed.replace(LEADING_DECOR_RE, "");
+  s = s.replace(LEADING_LIST_NUM_RE, "");
+  s = s.replace(LEADING_DECOR_RE, "");
+  return s || trimmed;
+}
+function normalizeGroupKeyPart(label4) {
+  return label4.trim().replace(/\s+/g, " ").toLowerCase();
+}
+function isValidGroupLabel(raw2, rejectChapterDay) {
+  const label4 = raw2.trim();
+  if (!label4) return false;
+  const len = charLength(label4);
+  if (len < MIN_LABEL_LEN || len > MAX_LABEL_LEN) return false;
+  if (PURE_NUMBER_OR_VERSION_RE.test(label4)) return false;
+  if (!HAS_LETTER_RE.test(label4)) return false;
+  if (rejectChapterDay && BARE_CHAPTER_DAY_RE.test(label4)) return false;
+  return true;
+}
+function extractLeadingBracket(normTitle2) {
+  const m = LEADING_BRACKET_RE.exec(normTitle2);
+  if (!m) return null;
+  const raw2 = (m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5] ?? m[6] ?? "").trim();
+  if (!isValidGroupLabel(raw2, false)) return null;
+  return raw2;
+}
+function extractSeparatorPrefix(normTitle2) {
+  const m = HIERARCHY_SEP_RE.exec(normTitle2);
+  if (!m || m.index <= 0) return null;
+  const segment = normTitle2.slice(0, m.index).trim();
+  const rest = normTitle2.slice(m.index + m[0].length).trim();
+  if (!rest) return null;
+  if (!isValidGroupLabel(segment, true)) return null;
+  return segment;
+}
+function extractTrailingBracket(normTitle2) {
+  const m = TRAILING_BRACKET_RE.exec(normTitle2);
+  if (!m || m.index <= 0) return null;
+  const prefix3 = normTitle2.slice(0, m.index).trim();
+  if (!prefix3) return null;
+  const raw2 = (m[1] ?? m[2] ?? m[3] ?? m[4] ?? "").trim();
+  if (!isValidGroupLabel(raw2, false)) return null;
+  return raw2;
+}
+function extractStep4Candidates(normTitle2) {
+  if (!normTitle2) return [];
+  if (LATIN_START_RE.test(normTitle2)) {
+    const out2 = [];
+    const m1 = LATIN_WORD_TOKEN_RE.exec(normTitle2);
+    if (!m1) return out2;
+    const w1 = m1[1];
+    const afterW1 = normTitle2.slice(w1.length);
+    if (afterW1.length > 0 && /^[\p{L}\d]/u.test(afterW1)) {
+      return out2;
+    }
+    if (isValidGroupLabel(w1, true)) {
+      out2.push({
+        normKey: `latin:${normalizeGroupKeyPart(w1)}`,
+        label: w1,
+        len: charLength(w1)
+      });
+    }
+    const wsMatch = /^\s+/.exec(afterW1);
+    if (wsMatch) {
+      const restAfterWs = afterW1.slice(wsMatch[0].length);
+      const m2 = LATIN_WORD_TOKEN_RE.exec(restAfterWs);
+      if (m2) {
+        const w2 = m2[1];
+        const afterW2 = restAfterWs.slice(w2.length);
+        if (afterW2.length === 0 || !/^[\p{L}\d]/u.test(afterW2)) {
+          const phrase = `${w1} ${w2}`;
+          if (isValidGroupLabel(phrase, true)) {
+            out2.push({
+              normKey: `latin:${normalizeGroupKeyPart(phrase)}`,
+              label: phrase,
+              len: charLength(phrase)
+            });
+          }
+        }
+      }
+    }
+    return out2;
+  }
+  const cjkMatch = CJK_KANA_RUN_RE.exec(normTitle2);
+  if (!cjkMatch) return [];
+  const chars = [...cjkMatch[0]];
+  const maxLen = Math.min(chars.length, MAX_CJK_PREFIX_LEN);
+  const out = [];
+  for (let len = MIN_CJK_PREFIX_LEN; len <= maxLen; len++) {
+    const sub = chars.slice(0, len).join("");
+    if (isValidGroupLabel(sub, true)) {
+      out.push({
+        normKey: `cjk:${sub}`,
+        label: sub,
+        len
+      });
+    }
+  }
+  return out;
+}
+function buildTitleGroup(entries, group) {
+  let enabled2 = 0;
+  let disabled = 0;
+  let ejsReferenced = 0;
+  let selected = 0;
+  const entryKeys = [];
+  const unitIds = [];
+  const seenUnits = /* @__PURE__ */ new Set();
+  for (const idx of group.memberIndices) {
+    const e = entries[idx];
+    if (e.enabled) enabled2++;
+    else disabled++;
+    if (e.ejsReferenced) ejsReferenced++;
+    if (e.selected) selected++;
+    entryKeys.push(e.key);
+    if (e.unitId && !seenUnits.has(e.unitId)) {
+      seenUnits.add(e.unitId);
+      unitIds.push(e.unitId);
+    }
+  }
+  return {
+    key: group.key,
+    label: group.label,
+    source: group.source,
+    total: group.memberIndices.length,
+    enabled: enabled2,
+    disabled,
+    ejsReferenced,
+    selected,
+    entryKeys,
+    unitIds
+  };
+}
+function groupWorldbookEntries(entries, opts) {
+  const totalEntries = entries.length;
+  const entryToGroup = /* @__PURE__ */ new Map();
+  if (totalEntries === 0) {
+    return {
+      groups: [],
+      meaningfulGroupCount: 0,
+      totalEntries: 0,
+      shouldShowBar: false,
+      entryToGroup
+    };
+  }
+  const normTitles = entries.map((e) => normalizeTitleForExtraction(e.title));
+  const assigned = new Uint8Array(totalEntries);
+  const meaningfulGroups = [];
+  const runDirectStep = (source, extractor, minCount) => {
+    const buckets = /* @__PURE__ */ new Map();
+    for (let i = 0; i < totalEntries; i++) {
+      if (assigned[i]) continue;
+      const raw2 = extractor(normTitles[i]);
+      if (!raw2) continue;
+      const normKey = normalizeGroupKeyPart(raw2);
+      if (!normKey) continue;
+      const existing = buckets.get(normKey);
+      if (existing) {
+        existing.indices.push(i);
+      } else {
+        buckets.set(normKey, { label: raw2, indices: [i] });
+      }
+    }
+    for (const [normKey, bucket] of buckets) {
+      if (bucket.indices.length < minCount) continue;
+      for (const idx of bucket.indices) assigned[idx] = 1;
+      meaningfulGroups.push({
+        key: `${source}:${normKey}`,
+        label: bucket.label,
+        source,
+        memberIndices: bucket.indices,
+        firstIndex: bucket.indices[0]
+      });
+    }
+  };
+  runDirectStep("bracket_lead", extractLeadingBracket, 2);
+  runDirectStep("separator", extractSeparatorPrefix, 2);
+  runDirectStep("bracket_trail", extractTrailingBracket, 2);
+  const rawPrefixBuckets = /* @__PURE__ */ new Map();
+  for (let i = 0; i < totalEntries; i++) {
+    if (assigned[i]) continue;
+    const candidates3 = extractStep4Candidates(normTitles[i]);
+    if (candidates3.length === 0) continue;
+    const seenForEntry = /* @__PURE__ */ new Set();
+    for (const c of candidates3) {
+      if (seenForEntry.has(c.normKey)) continue;
+      seenForEntry.add(c.normKey);
+      const existing = rawPrefixBuckets.get(c.normKey);
+      if (existing) {
+        existing.indices.push(i);
+        existing.activeCount++;
+      } else {
+        rawPrefixBuckets.set(c.normKey, {
+          normKey: c.normKey,
+          label: c.label,
+          len: c.len,
+          indices: [i],
+          activeCount: 1,
+          firstIndex: i
+        });
+      }
+    }
+  }
+  const activeBuckets = [];
+  const entryToBuckets = /* @__PURE__ */ new Map();
+  for (const bucket of rawPrefixBuckets.values()) {
+    if (bucket.activeCount < 3) continue;
+    activeBuckets.push(bucket);
+    for (const idx of bucket.indices) {
+      const list2 = entryToBuckets.get(idx);
+      if (list2) list2.push(bucket);
+      else entryToBuckets.set(idx, [bucket]);
+    }
+  }
+  while (activeBuckets.length > 0) {
+    let best = null;
+    for (const b of activeBuckets) {
+      if (b.activeCount < 3) continue;
+      if (!best || b.activeCount > best.activeCount || b.activeCount === best.activeCount && b.len > best.len || b.activeCount === best.activeCount && b.len === best.len && b.firstIndex < best.firstIndex) {
+        best = b;
+      }
+    }
+    if (!best) break;
+    const chosenIndices = [];
+    for (const idx of best.indices) {
+      if (assigned[idx]) continue;
+      assigned[idx] = 1;
+      chosenIndices.push(idx);
+      const touched = entryToBuckets.get(idx);
+      if (touched) {
+        for (const tb of touched) tb.activeCount--;
+      }
+    }
+    if (chosenIndices.length >= 3) {
+      meaningfulGroups.push({
+        key: `prefix:${best.normKey}`,
+        label: best.label,
+        source: "prefix",
+        memberIndices: chosenIndices,
+        firstIndex: chosenIndices[0]
+      });
+    }
+  }
+  const builtMeaningful = meaningfulGroups.map((g) => ({
+    group: buildTitleGroup(entries, g),
+    firstIndex: g.firstIndex
+  }));
+  builtMeaningful.sort((a, b) => {
+    const aHasEn = a.group.enabled > 0 ? 0 : 1;
+    const bHasEn = b.group.enabled > 0 ? 0 : 1;
+    if (aHasEn !== bHasEn) return aHasEn - bHasEn;
+    if (a.group.enabled !== b.group.enabled) return b.group.enabled - a.group.enabled;
+    if (a.group.total !== b.group.total) return b.group.total - a.group.total;
+    return a.firstIndex - b.firstIndex;
+  });
+  const groups3 = builtMeaningful.map((item3) => item3.group);
+  const meaningfulGroupCount = groups3.length;
+  const leftoverIndices = [];
+  for (let i = 0; i < totalEntries; i++) {
+    if (!assigned[i]) leftoverIndices.push(i);
+  }
+  if (leftoverIndices.length > 0) {
+    groups3.push(
+      buildTitleGroup(entries, {
+        key: OTHER_GROUP_KEY,
+        label: opts?.isEn ? "Other entries" : "\u5176\u4ED6\u6761\u76EE",
+        source: "other",
+        memberIndices: leftoverIndices,
+        firstIndex: leftoverIndices[0]
+      })
+    );
+  }
+  for (const g of groups3) {
+    for (const k of g.entryKeys) {
+      entryToGroup.set(k, g.key);
+    }
+  }
+  const shouldShowBar = groups3.length >= 2 && (meaningfulGroupCount >= 2 || meaningfulGroupCount >= 1 && totalEntries >= 12);
+  return {
+    groups: groups3,
+    meaningfulGroupCount,
+    totalEntries,
+    shouldShowBar,
+    entryToGroup
+  };
+}
+
 // src/hosts/sillytavern/atlas-ui.ts
 var esc21 = (v) => String(v ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 var OFF_PEAK_UTC = /* @__PURE__ */ new Date("2026-01-04T00:00:00Z");
@@ -97644,7 +101185,9 @@ var fields = (r, i) => {
 };
 async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onSavedToDb, openOpts) {
   if (document.getElementById("ce-atlas")) return;
-  const owner = account(), chat = host2.chatId(), set = await booksForCard();
+  const owner = account(), chat = host2.chatId(), set = await booksForCard(openOpts?.profileId);
+  const activeProfileId = normalizeWorldProfileId(set.profileId || openOpts?.profileId || DEFAULT_WORLD_PROFILE_ID);
+  const baseCard = set.baseCard || baseCardKey();
   if (preserveBooks) for (const b of set.books) b.selected = preserveBooks.has(b.name);
   const sync = await openSync(owner, set.card, memoryBinding());
   const key2 = "atlas-v1:" + owner + ":" + set.card;
@@ -97660,13 +101203,14 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
   const prefs = await readCardPeriodState(owner, set.card);
   let focus2 = supplement ? { ...emptyFocus(), enabled: true } : prefs?.focus ?? emptyFocus();
   let aliases = normalizeAliasConfig(prefs?.aliases);
+  let currentWorldBaseline = sanitizeWorldbookBaseline(prefs?.worldBaseline);
   let lastAliasScan = { candidates: [], persons: [], directRelations: {} };
   let lastSourceAuto = { autoMerges: [], effectiveConfig: emptyAliasConfig(), entityExtraAliases: /* @__PURE__ */ new Map(), skippedConflicts: [], unmergedPersonPairs: /* @__PURE__ */ new Map() };
   let lastSourceIdLinks = [];
   let lastAliasScanSig = "";
   const existing = included(supplement?.base);
   let expand = supplement?.hash;
-  if (owner !== account() || chat !== host2.chatId() || set.card !== cardKey()) return;
+  if (owner !== account() || chat !== host2.chatId() || set.card !== cardKey(openOpts?.profileId)) return;
   ensureFeedbackStyle();
   const dialog = document.createElement("dialog");
   dialog.id = "ce-atlas";
@@ -97677,7 +101221,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     icon: "recall"
   });
   dialog.innerHTML = `<header><b>${symbol("graph")} \u4E16\u754C\u89E3\u6790\u4E2D\u5FC3</b>
-  <span id="at-scope-label">${esc21(set.title)}</span><button data-do="help" aria-pressed="false">\u7528\u6CD5\u8BF4\u660E</button>
+  <span id="at-scope-label">${esc21(set.title)}</span><button type="button" id="at-profile-btn" class="at-profile-btn" data-do="profiles" data-multi-profile="0">\u6863\u6848\uFF1A\u9ED8\u8BA4 \u25BE</button><button data-do="help" aria-pressed="false">\u7528\u6CD5\u8BF4\u660E</button>
   <button data-do="close" aria-label="\u5173\u95ED">${symbol("close")}</button></header>
   <div id="at-rules-mismatch" class="ws-audit ws-error" role="alert"${serverRulesMismatch() ? "" : " hidden"}>\u63D0\u793A\uFF1A\u540E\u53F0\u89E3\u6790\u63D2\u4EF6\u4E0E\u5F53\u524D\u7F51\u9875\u63D2\u4EF6\u7248\u672C\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u540C\u6B65\u91CD\u65B0\u6253\u5305\u540E\u53F0\u63D2\u4EF6\u5E76\u91CD\u542F\u9152\u9986\u540E\u518D\u8FD0\u884C\u540E\u53F0\u4EFB\u52A1\u3002</div>
   <div id="at-help-text" hidden role="status"></div>
@@ -97694,6 +101238,9 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
   <section id="at-setup" class="at-step-card">
     <div class="at-step-head"><span class="at-step-num">1</span><div><h3>\u6765\u6E90\u4E0E\u6A21\u578B</h3><small>\u9009\u597D\u4E66\u6E90\u3001\u9605\u8BFB\u8303\u56F4\u548C\u6A21\u578B\uFF0C\u5373\u53EF\u5F00\u59CB\u89E3\u6790</small></div></div>
     <div id="at-glance"></div>
+    <div id="at-diff-banner" class="at-diff-banner" hidden></div>
+    <div id="at-ejs-bar" class="at-ejs-bar" hidden></div>
+    <details id="at-groups-wrap" class="at-groups" hidden><summary id="at-groups-summary">\u6309\u6807\u9898\u5206\u7EC4\u7B5B\u9009</summary><div class="at-groups-actions"><button type="button" data-do="groupsAll">\u5168\u9009\u5206\u7EC4</button><button type="button" data-do="groupsNone">\u6E05\u7A7A\u5206\u7EC4</button><button type="button" id="at-groups-more" data-do="groupsMore" hidden></button></div><div id="at-groups-chips" class="at-group-chips"></div></details>
     <details class="at-books"><summary id="at-books-summary">\u9009\u62E9\u6765\u6E90\u4E0E\u626B\u63CF\u8BE6\u60C5</summary>
     <small>\u53EA\u5728\u672C\u673A\u626B\u63CF\u3002\u989D\u5916\u52FE\u9009\u7684\u6765\u6E90\u4E5F\u4F1A\u8FDB\u5165\u672C\u6B21\u89E3\u6790\u3002</small>
     <details><summary>\u7B2C\u4E00\u6B21\u7528\u5927\u4E16\u754C\u5361\uFF1F\u6309\u8FD9\u4E09\u6B65\u8BD5\u8BFB</summary>
@@ -97704,6 +101251,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     ${set.books.map((b, i) => `<label class="at-tick"><input type="checkbox" data-book="${i}" ${b.selected ? "checked" : ""}><span>${esc21(b.name)}<small>${esc21(b.role)}</small></span></label>`).join("") || noBooksHtml}
     <label class="at-tick"><input type="checkbox" id="at-include-disabled"><span>\u626B\u63CF\u65F6\u4E34\u65F6\u5305\u542B\u5DF2\u505C\u7528\u6761\u76EE<small>\u53EA\u8BFB\u539F\u4E66\u5185\u5BB9\uFF0C\u4E0D\u6539\u539F\u4E16\u754C\u4E66\u5F00\u5173</small></span></label>
     <label class="at-tick"><input type="checkbox" id="at-extract-initvar"><span>\u4ECE [InitVar] \u63D0\u70BC\u9759\u6001\u8BBE\u5B9A\uFF08\u4EC5\u8BFB\u7EAF\u6587\u672C\uFF09<small>\u53EA\u63D0\u53D6\u4EBA\u7269/\u4E16\u754C\u63CF\u8FF0\uFF0C\u81EA\u52A8\u8DF3\u8FC7\u6570\u503C\u3001\u4EE3\u7801\u4E0E\u811A\u672C\uFF1B\u72EC\u7ACB\u6807\u8BC6\uFF0C\u4E0D\u5F71\u54CD\u5E38\u89C4\u4E16\u754C\u4E66\u7F13\u5B58</small></span></label>
+    <label class="at-tick"><input type="checkbox" id="at-include-ejs"><span>\u626B\u63CF\u65F6\u5305\u542B\u811A\u672C\u5F15\u7528\u7684\u505C\u7528\u6761\u76EE<small>\u9759\u6001\u8BC6\u522B getwi \u7B49\u5F15\u7528\uFF0C\u4E0D\u6267\u884C\u811A\u672C\u3001\u4E0D\u5F71\u54CD\u5E38\u89C4\u6761\u76EE\u7F13\u5B58\u54C8\u5E0C</small></span></label>
     <button data-do="scan">\u626B\u63CF\u6240\u9009\u4E16\u754C\u4E66</button><div id="at-stats" class="ws-audit"></div>
     <details id="at-isolated" hidden><summary></summary>
       <small>\u53EA\u5728\u672C\u673A\u663E\u793A\u3002\u4E0D\u4F1A\u6267\u884C\u539F\u5361\u811A\u672C\uFF0C\u4E5F\u4E0D\u4F1A\u628A\u8FD9\u91CC\u6682\u5B58\u7684\u7247\u6BB5\u53D1\u7ED9\u6A21\u578B\u6216\u5199\u5165\u8D44\u6599\u5305\u3002\u8BF7\u5BF9\u7167\u539F\u4E66\u68C0\u67E5\u6761\u4EF6\u3002</small>
@@ -97809,7 +101357,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
   <section class="ws-timeline">
   <div class="ws-row at-timeline-head"><div class="at-step-inline"><span class="at-step-num">3</span><h3 id="at-heading">\u5BA1\u6838\u4E0E\u6279\u91CF</h3></div><div class="at-bulk-btns"><button data-do="bulk">\u786E\u8BA4\u65E0\u7591\u70B9\u7247\u6BB5</button><button data-do="bulkAuto" class="ws-primary" data-hint="\u4E00\u6B21\u901A\u8FC7\u5168\u90E8\u5DF2\u7EC8\u5BA1\u4E14\u65E0\u7EC8\u5BA1\u5F02\u8BAE\u7684\u6709\u6548\u7247\u6BB5\uFF1A\u5141\u8BB8\u540C\u540D\u63D0\u9192\u4E0E\u5386\u53F2\u7ED3\u679C\u81EA\u52A8\u8865\u5168\uFF0C\u81EA\u52A8\u6392\u9664\u65E0\u5F02\u8BAE\u7684\u7EAF\u6307\u4EE4\u7A7A\u6BB5\u548C\u5C11\u6570\u7F3A\u5F15\u6587/\u7F3A\u5FC5\u586B\u9879\u7684\u5355\u9879\uFF08\u53EF\u968F\u65F6\u6062\u590D\uFF09\uFF0C\u4E25\u683C\u8DF3\u8FC7\u542B AI \u7EC8\u5BA1\u5F02\u8BAE\u3001\u9501\u5B9A\u6761\u4EF6\u548C\u5931\u8D25\u7684\u7247\u6BB5\u3002">\u4E00\u952E\u901A\u8FC7\u5DF2\u7EC8\u5BA1</button></div></div>
   <div class="ws-row at-search-row"><input id="at-find" type="search" aria-label="\u641C\u7D22\u8D44\u6599" placeholder="\u641C\u7D22\u4EBA\u7269\u3001\u6761\u76EE\u6216\u539F\u6587"><select id="at-filter" aria-label="\u7B5B\u9009\u8D44\u6599">
-  <option value="">\u7CBE\u8BFB\u7247\u6BB5</option><option value="people_org">\u4EBA\u7269\u4E0E\u7EC4\u7EC7\u6761\u76EE</option><option value="initvar">InitVar \u63D0\u70BC</option><option value="outside">\u7B80\u7565\u65F6\u95F4\u7EBF</option><option value="unknown">\u65F6\u95F4\u672A\u660E</option>
+  <option value="">\u7CBE\u8BFB\u7247\u6BB5</option><option value="people_org">\u4EBA\u7269\u4E0E\u7EC4\u7EC7\u6761\u76EE</option><option value="initvar">InitVar \u63D0\u70BC</option><option value="ejs_ref">\u811A\u672C\u5F15\u7528\u6761\u76EE</option><option value="outside">\u7B80\u7565\u65F6\u95F4\u7EBF</option><option value="unknown">\u65F6\u95F4\u672A\u660E</option>
   <option value="suggest">AI \u5EFA\u8BAE\u7CBE\u8BFB</option><option value="doubt">AI \u5B58\u7591\u6216\u5931\u8D25</option><option value="core">\u672A\u5165\u9009\u7684\u5173\u952E\u8D44\u6599</option>
   <option value="read">\u5168\u90E8\u7C97\u8BFB\u7ED3\u679C</option><option value="pending">\u5F85\u7C97\u8BFB</option><option value="all">\u6574\u672C\u8D44\u6599</option>
   <option value="valid">\u53EF\u6279\u91CF\u901A\u8FC7</option><option value="invalid">\u5F15\u6587\u6216\u5FC5\u586B\u9879\u4E0D\u7B26</option><option value="removed">\u5DF2\u5220\u9664</option><option value="failed">\u5931\u8D25</option><option value="gated">\u6709\u89E3\u9501\u6761\u4EF6</option><option value="issue">\u9700\u8981\u6838\u5BF9</option><option value="todo">\u5C1A\u672A\u786E\u8BA4</option><option value="done">\u5DF2\u786E\u8BA4</option>${choices2()}</select></div>
@@ -97896,7 +101444,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
   const suggested = /* @__PURE__ */ new Set(), doubt2 = /* @__PURE__ */ new Set(), core = /* @__PURE__ */ new Set();
   const scoutFilters = ["suggest", "doubt", "core", "read", "pending"];
   const note2 = (u) => hintFor(pool?.get(u.hash), notes);
-  const valid = () => dialog.isConnected && account() === owner && host2.chatId() === chat && cardKey() === set.card;
+  const valid = () => dialog.isConnected && account() === owner && host2.chatId() === chat && cardKey(activeProfileId) === set.card;
   const task = dashboard(dialog, valid);
   const live = () => valid() && (dialog.open || task.folded);
   const status2 = (s, bad = false) => {
@@ -98086,6 +101634,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     layer.querySelector(".at-line")?.remove();
     layer.querySelector(".at-coverage-panel")?.remove();
     layer.querySelector(".at-alias-panel")?.remove();
+    layer.querySelector(".at-profiles-layer")?.remove();
     lock2();
   }
   function guard2(fn) {
@@ -98128,7 +101677,236 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     if (!live()) throw Error("\u8BF7\u91CD\u65B0\u6253\u5F00\u5F53\u524D\u89D2\u8272\u7684\u89E3\u6790\u4E2D\u5FC3\u3002");
   }
   let revised = /* @__PURE__ */ new Set();
-  const heldBack = (u) => !cache[u.hash] && revised.has(u.hash);
+  let currentDiff;
+  let swapConfirmed = false;
+  let swapRestorePlan = null;
+  let modifiedBypassHashes = /* @__PURE__ */ new Set();
+  let groupSummary;
+  let groupSelectedKeys = null;
+  let groupsExpanded = false;
+  const isGroupFilterActive = () => !!groupSummary?.shouldShowBar && groupSelectedKeys !== null;
+  const scopedScanUnits = () => {
+    const all = scan?.units || [];
+    if (!isGroupFilterActive()) return all;
+    return all.filter((u) => {
+      const gk = groupSummary?.entryToGroup.get(u.hash);
+      return !!gk && groupSelectedKeys.has(gk);
+    });
+  };
+  const heldBack = (u) => !cache[u.hash] && revised.has(u.hash) && !modifiedBypassHashes.has(u.hash);
+  function updateProfileButton() {
+    const pBtn = dialog.querySelector("#at-profile-btn");
+    if (!pBtn) return;
+    const reg = getCardProfileRegistry(baseCard);
+    const lbl = formatProfileLabel(baseCard, activeProfileId);
+    const isSingleDefault = reg.profiles.length === 0 && activeProfileId === DEFAULT_WORLD_PROFILE_ID;
+    pBtn.dataset.multiProfile = isSingleDefault ? "0" : "1";
+    pBtn.textContent = isSingleDefault ? "\u6863\u6848\uFF1A\u9ED8\u8BA4 \u25BE" : `\u6863\u6848\uFF1A${lbl.name} \u25BE`;
+    pBtn.title = isSingleDefault ? "\u4E16\u754C\u89C2\u6863\u6848\uFF08\u5F53\u524D\u4E3A\u9ED8\u8BA4\u6863\u6848\uFF1B\u591A\u4E16\u754C\u89C2/MOD \u5361\u53EF\u5728\u6B64\u65B0\u5EFA\u72EC\u7ACB\u6863\u6848\u9694\u79BB\u89E3\u6790\u6570\u636E\uFF09" : `\u5F53\u524D\u4E16\u754C\u89C2\u6863\u6848\uFF1A${lbl.name}\uFF08\u70B9\u51FB\u7BA1\u7406\u6216\u5207\u6362\u6863\u6848\uFF09`;
+  }
+  updateProfileButton();
+  function resolveActiveBaseline() {
+    const camp = engine2.campaign?.() ?? host2.getCampaign?.();
+    if (camp && normalizeWorldProfileId(camp.worldProfileId) === activeProfileId && camp.worldBaseline) {
+      const cleanCamp = sanitizeWorldbookBaseline(camp.worldBaseline);
+      if (cleanCamp) return cleanCamp;
+    }
+    return sanitizeWorldbookBaseline(currentWorldBaseline);
+  }
+  function buildCurrentBaseline(includedUnits) {
+    if (!scan) return void 0;
+    const selectedBookNames = set.books.filter((b) => b.selected).map((b) => b.name);
+    const includeDisabled = !!dialog.querySelector("#at-include-disabled")?.checked;
+    const extractInitVar = !!dialog.querySelector("#at-extract-initvar")?.checked;
+    const ejsIncludeReferenced = !!dialog.querySelector("#at-include-ejs")?.checked;
+    const unitHashes = (includedUnits.length ? includedUnits : scan.units).map((u) => u.hash);
+    return buildWorldbookBaseline({
+      profileId: activeProfileId,
+      books: selectedBookNames,
+      includeDisabled,
+      extractInitVar,
+      ejsIncludeReferenced,
+      entries: scan.rawEntries ?? [],
+      unitHashes
+    });
+  }
+  async function persistBaselineToPeriod(nextBaseline) {
+    const canRemote = !!sync && !sync.warning && !sync.card.blocked;
+    let saved;
+    try {
+      saved = await updateCardPeriodState(owner, set.card, { worldBaseline: nextBaseline }, canRemote ? {
+        beforeEdit: () => sync.beforeEdit([]),
+        syncSave: (state3) => sync.save({ focus: state3 })
+      } : {});
+    } catch {
+      saved = await updateCardPeriodState(owner, set.card, { worldBaseline: nextBaseline });
+    }
+    currentWorldBaseline = sanitizeWorldbookBaseline(saved.worldBaseline) ?? nextBaseline;
+    return currentWorldBaseline;
+  }
+  function recomputeModifiedBypass() {
+    modifiedBypassHashes = /* @__PURE__ */ new Set();
+    if (!scan || !currentDiff?.hasBaseline || !currentDiff.modified.length) return;
+    const modKeys = new Set(currentDiff.modified.map((m) => m.key));
+    for (const u of scan.units) {
+      if (u.refs.some((r) => modKeys.has(entryCompositeKey(r.book, r.uid)))) {
+        modifiedBypassHashes.add(u.hash);
+      }
+    }
+    for (const m of currentDiff.modified) {
+      for (const h of m.current?.unitHashes || []) modifiedBypassHashes.add(h);
+    }
+  }
+  function computeDiffForCurrentScan(baselineOverride) {
+    if (!scan) {
+      currentDiff = void 0;
+      modifiedBypassHashes = /* @__PURE__ */ new Set();
+      return;
+    }
+    const activeBase = baselineOverride !== void 0 ? baselineOverride : resolveActiveBaseline();
+    const selectedBookNames = set.books.filter((b) => b.selected).map((b) => b.name);
+    currentDiff = diffWorldbookBaseline(activeBase, scan.rawEntries ?? [], {
+      currentBooks: selectedBookNames,
+      unreadableBooks: scan.errors,
+      currentActiveUnitHashes: scan.units.map((u) => u.hash)
+    });
+    recomputeModifiedBypass();
+  }
+  function computeIncrementalDelta() {
+    if (!currentDiff?.hasBaseline) return { changedKeys: /* @__PURE__ */ new Set(), modifiedKeys: /* @__PURE__ */ new Set(), deltaUnits: [], unapprovedDelta: [] };
+    const changedKeys = /* @__PURE__ */ new Set([
+      ...currentDiff.addedOrEnabled.map((i) => i.key),
+      ...currentDiff.modified.map((i) => i.key)
+    ]);
+    const modifiedKeys = new Set(currentDiff.modified.map((i) => i.key));
+    const touchesChanged = (u) => u.refs.some((r) => changedKeys.has(entryCompositeKey(r.book, r.uid)));
+    const deltaUnits = units.filter((u) => touchesChanged(u) && !cache[u.hash]?.reviewed && !sync?.blocked(u.hash));
+    const unapprovedDelta = units.filter((u) => touchesChanged(u) && !!cache[u.hash]?.reviewed && !cache[u.hash]?.approved && !cache[u.hash]?.omitted && !sync?.blocked(u.hash));
+    return { changedKeys, modifiedKeys, deltaUnits, unapprovedDelta };
+  }
+  function renderDiffBanner() {
+    const banner = dialog.querySelector("#at-diff-banner");
+    if (!banner) return;
+    if (!scan || !currentDiff || !currentDiff.hasBaseline || currentDiff.changeCount === 0 && currentDiff.missingBooks.length === 0) {
+      banner.hidden = true;
+      banner.classList.remove("at-diff-swap", "is-highlighted");
+      banner.replaceChildren();
+      return;
+    }
+    banner.hidden = false;
+    const addedN = currentDiff.addedOrEnabled.length;
+    const modN = currentDiff.modified.length;
+    const remN = currentDiff.disabledOrRemoved.length;
+    const summaryLine = `+${addedN} \u65B0\u589E/\u65B0\u5F00\u542F \xB7 ~${modN} \u5185\u5BB9\u4FEE\u6539 \xB7 -${remN} \u505C\u7528/\u79FB\u9664`;
+    const missingLine = currentDiff.missingBooks.length ? `<small class="at-diff-warn">\u7F3A\u5931\u539F\u57FA\u7EBF\u4E16\u754C\u4E66\uFF1A${esc21(currentDiff.missingBooks.join("\u3001"))}</small>` : "";
+    const unreadableLine = currentDiff.unreadableBooks.length ? `<small class="at-diff-warn">\u6682\u672A\u8BFB\u5230\uFF1A${esc21(currentDiff.unreadableBooks.join("\u3001"))}</small>` : "";
+    if (currentDiff.suspectedWorldSwap && !swapConfirmed) {
+      banner.classList.add("at-diff-swap");
+      const pct = Math.min(100, Math.round(currentDiff.changeRatio * 100));
+      const restoreHtml = swapRestorePlan ? `<div class="at-swap-restore-dialog" role="alertdialog" aria-label="\u786E\u8BA4\u6062\u590D\u672C\u5C40\u4E16\u754C\u4E66\u5F00\u5173">
+        <strong>\u786E\u8BA4\u6062\u590D\u672C\u5C40\u4E16\u754C\u4E66\u5F00\u5173\uFF08\u5199\u5165\u524D\u81EA\u52A8\u5BFC\u51FA\u539F\u4E66 JSON \u5907\u4EFD\uFF09</strong>
+        <p class="at-diff-summary">\u5C06\u5F00\u542F ${swapRestorePlan.totalEnable} \u6761 \xB7 \u5C06\u5173\u95ED ${swapRestorePlan.totalDisable} \u6761 \xB7 \u4FDD\u6301\u505C\u7528 ${swapRestorePlan.totalKeptDisabled} \u6761 \xB7 \u8DF3\u8FC7\u672A\u8BB0\u5F55 ${swapRestorePlan.totalSkippedUnrecorded} \u6761</p>
+        ${swapRestorePlan.editableBooks.length ? `<small>\u6D89\u53CA\u53EF\u7F16\u8F91\u4E16\u754C\u4E66\uFF1A${esc21(swapRestorePlan.editableBooks.map((b) => `${b.book}\uFF08+${b.enableCount}/-${b.disableCount}\uFF09`).join("\u3001"))}</small>` : ""}
+        ${swapRestorePlan.uneditableBooks.length ? `<small class="ws-error">\u53EA\u8BFB\u5185\u5D4C\u4E66\u65E0\u6CD5\u81EA\u52A8\u6539\u5199\uFF1A${esc21(swapRestorePlan.uneditableBooks.map((b) => `${b.book}\uFF08${b.changeCount} \u9879\uFF09`).join("\u3001"))}</small>` : ""}
+        ${swapRestorePlan.missingBooks.length ? `<small class="ws-error">\u672A\u6302\u8F7D\u7684\u57FA\u7EBF\u4E16\u754C\u4E66\uFF1A${esc21(swapRestorePlan.missingBooks.join("\u3001"))}</small>` : ""}
+        ${!swapRestorePlan.hasChanges ? "<small>\u53EF\u7F16\u8F91\u4E16\u754C\u4E66\u4E2D\u6CA1\u6709\u9700\u8981\u5207\u6362\u7684\u6761\u76EE\u5F00\u5173\u3002</small>" : ""}
+        <div class="at-diff-actions">
+          <button type="button" class="ws-primary" data-do="swapRestoreConfirm"${swapRestorePlan.hasChanges ? "" : " disabled"}>\u5BFC\u51FA\u5907\u4EFD\u5E76\u786E\u8BA4\u6062\u590D</button>
+          <button type="button" data-do="swapRestoreCancel">\u53D6\u6D88</button>
+        </div>
+      </div>` : "";
+      banner.innerHTML = `<div class="at-diff-head"><strong>\u26A0 \u7591\u4F3C\u5207\u6362\u4E86\u5176\u4ED6\u4E16\u754C\u89C2\u6216\u4E16\u754C\u4E66\u5F00\u5173\uFF08\u5DF2\u6682\u505C\u76F4\u63A5\u589E\u91CF\u540C\u6B65\uFF09</strong></div>
+        <div class="at-diff-summary">\u76F8\u5BF9\u57FA\u7EBF\uFF08${currentDiff.baselineActiveCount} \u6761\u542F\u7528\uFF09\u68C0\u6D4B\u5230 ${esc21(summaryLine)}\uFF08\u7EA6 ${pct}% \u53D8\u52A8\uFF09\u3002\u4E3A\u9632\u6B62\u8BEF\u6DF7\u5165\u53E6\u4E00\u5957\u4E16\u754C\u89C2\uFF0C\u8BF7\u5148\u9009\u62E9\uFF1A</div>
+        ${missingLine}${unreadableLine}
+        <div class="at-diff-actions">
+          <button type="button" class="ws-primary" data-do="swapRestore">\u4E00\u952E\u6062\u590D\u672C\u5C40\u4E16\u754C\u4E66\u5F00\u5173</button>
+          <button type="button" data-do="swapProfile">\u65B0\u5EFA / \u5207\u6362\u72EC\u7ACB\u4E16\u754C\u89C2\u6863\u6848</button>
+          <button type="button" data-do="swapContinue">\u786E\u8BA4\u672C\u5C40\u6709\u610F\u5927\u6539\uFF0C\u7EE7\u7EED\u589E\u91CF\u540C\u6B65</button>
+        </div>
+        ${restoreHtml}`;
+      return;
+    }
+    banner.classList.remove("at-diff-swap");
+    const { deltaUnits, unapprovedDelta } = computeIncrementalDelta();
+    const costHint = deltaUnits.length > 0 ? `\u4EC5\u589E\u91CF\u89E3\u6790 ${deltaUnits.length} \u6BB5\u65B0\u589E/\u4FEE\u6539\u7247\u6BB5\uFF08\u672A\u53D8\u6761\u76EE 0 \u8D39\u7528\u547D\u4E2D\u7F13\u5B58\uFF09\u3002` : unapprovedDelta.length > 0 ? `\u65B0\u589E/\u4FEE\u6539\u7684 ${unapprovedDelta.length} \u6BB5\u5DF2\u7EC8\u5BA1\uFF0C\u8BF7\u786E\u8BA4\u540E\u5373\u53EF 0 \u8D39\u7528\u5B8C\u6210\u5165\u5E93\u4E0E\u70ED\u66F4\u65B0\u3002` : "\u672A\u53D8\u6761\u76EE 0 \u8D39\u7528\u547D\u4E2D\u7F13\u5B58\uFF08\u65E0\u9700\u8C03\u7528\u6A21\u578B\uFF09\uFF0C\u53EF\u76F4\u63A5\u6E05\u7406\u79FB\u9664\u9879\u5E76\u70ED\u66F4\u65B0\u672C\u5C40\u3002";
+    banner.innerHTML = `<div class="at-diff-head"><strong>\u4E16\u754C\u4E66\u53D8\u52A8\u68C0\u6D4B\uFF080 \u8D39\u7528\u57FA\u7EBF\u5BF9\u6BD4\uFF09</strong><span>${esc21(summaryLine)}</span></div>
+      <small class="at-diff-summary">${esc21(costHint)}</small>
+      ${missingLine}${unreadableLine}
+      <div class="at-diff-actions"><button type="button" class="ws-primary" data-do="incrementalSync">\u4EC5\u89E3\u6790\u53D8\u52A8\u5E76\u70ED\u66F4\u65B0\u672C\u5C40</button></div>`;
+  }
+  function renderEjsBar() {
+    const barEl = dialog.querySelector("#at-ejs-bar");
+    if (!barEl) return;
+    const ejsRefs = scan?.ejsRefs;
+    if (!scan || !ejsRefs || ejsRefs.count === 0 && !ejsRefs.hasDynamicRefs && ejsRefs.unselectedBooks.length === 0) {
+      barEl.hidden = true;
+      barEl.replaceChildren();
+      return;
+    }
+    barEl.hidden = false;
+    const included2 = !!dialog.querySelector("#at-include-ejs")?.checked;
+    const includeDisabled = !!dialog.querySelector("#at-include-disabled")?.checked;
+    const headText = ejsRefs.count > 0 ? `\u53D1\u73B0 <b>${ejsRefs.count}</b> \u6761\u811A\u672C\u5F15\u7528\u7684\u505C\u7528\u6761\u76EE${included2 ? "\uFF08\u5DF2\u7EB3\u5165\u672C\u6B21\u626B\u63CF\uFF09" : includeDisabled ? "\uFF08\u5DF2\u968F\u300C\u4E34\u65F6\u5305\u542B\u5DF2\u505C\u7528\u6761\u76EE\u300D\u7EB3\u5165\uFF09" : "\uFF08\u5F53\u524D\u672A\u7EB3\u5165\uFF09"}` : "\u68C0\u6D4B\u5230\u811A\u672C\u52A8\u6001\u5F15\u7528\u4E16\u754C\u4E66\u6761\u76EE";
+    const actionsHtml = ejsRefs.count > 0 ? `<div class="at-ejs-actions"><button type="button" data-do="toggleEjsInclude">${included2 ? "\u5173\u95ED\u811A\u672C\u5F15\u7528\u5305\u542B" : "\u4E00\u952E\u5305\u542B\u811A\u672C\u5F15\u7528\u6761\u76EE"}</button><button type="button" data-do="selectEjsOnly">\u4EC5\u9009\u811A\u672C\u5F15\u7528\u6761\u76EE</button></div>` : "";
+    const unselectedHint = ejsRefs.unselectedBooks.length ? `<small class="at-ejs-hint">\u63D0\u793A\uFF1A\u811A\u672C\u8FD8\u5F15\u7528\u4E86\u672A\u52FE\u9009\u7684\u4E16\u754C\u4E66\uFF08${esc21(ejsRefs.unselectedBooks.join("\u3001"))}\uFF09\uFF0C\u5982\u9700\u89E3\u6790\u8BF7\u5728\u4E66\u6E90\u4E2D\u52FE\u9009\u5E76\u91CD\u626B\u3002</small>` : "";
+    const dynamicHint = ejsRefs.hasDynamicRefs ? `<small class="at-ejs-hint">\u63D0\u793A\uFF1A\u68C0\u6D4B\u5230\u52A8\u6001\u8868\u8FBE\u5F0F\u5F15\u7528${ejsRefs.dynamicCallers.length ? "\uFF08" + esc21(ejsRefs.dynamicCallers.join("\u3001")) + "\uFF09" : ""}\uFF0C\u9759\u6001\u626B\u63CF\u4E0D\u6267\u884C\u811A\u672C\u3001\u65E0\u6CD5\u7A77\u4E3E\u8FD0\u884C\u65F6\u53D8\u91CF\u503C\uFF0C\u5FC5\u8981\u65F6\u53EF\u52FE\u9009\u300C\u4E34\u65F6\u5305\u542B\u5DF2\u505C\u7528\u6761\u76EE\u300D\u3002</small>` : "";
+    barEl.innerHTML = `<div class="at-ejs-head"><span>${headText}</span>${actionsHtml}</div>${unselectedHint}${dynamicHint}`;
+  }
+  function renderGroupsBar() {
+    const wrapEl = dialog.querySelector("#at-groups-wrap");
+    const summaryEl = dialog.querySelector("#at-groups-summary");
+    const chipsEl = dialog.querySelector("#at-groups-chips");
+    const moreBtn = dialog.querySelector("#at-groups-more");
+    if (!wrapEl || !summaryEl || !chipsEl || !moreBtn) return;
+    if (!scan || !groupSummary || !groupSummary.shouldShowBar) {
+      wrapEl.hidden = true;
+      chipsEl.replaceChildren();
+      return;
+    }
+    wrapEl.hidden = false;
+    const totalGroups = groupSummary.groups.length;
+    summaryEl.textContent = groupSelectedKeys === null ? `\u6309\u6807\u9898\u5206\u7EC4\u7B5B\u9009\uFF08\u5171 ${totalGroups} \u7EC4 \xB7 \u5DF2\u5168\u9009\uFF09` : `\u6309\u6807\u9898\u5206\u7EC4\u7B5B\u9009\uFF08\u5DF2\u9009 ${groupSelectedKeys.size} / ${totalGroups} \u7EC4 \xB7 ${units.length} \u6BB5\uFF09`;
+    const MAX_CHIPS = 8;
+    const visible = groupsExpanded ? groupSummary.groups : groupSummary.groups.slice(0, MAX_CHIPS);
+    const hiddenCount = totalGroups - visible.length;
+    if (totalGroups <= MAX_CHIPS) {
+      moreBtn.hidden = true;
+      moreBtn.textContent = "";
+    } else {
+      moreBtn.hidden = false;
+      moreBtn.textContent = groupsExpanded ? "\u6536\u8D77\u66F4\u591A\u5206\u7EC4" : `+${hiddenCount} \u66F4\u591A\u5206\u7EC4`;
+    }
+    chipsEl.innerHTML = visible.map((g) => {
+      const isSel = groupSelectedKeys === null || groupSelectedKeys.has(g.key);
+      return `<button type="button" class="at-group-chip" data-do="toggleGroup" data-group-key="${esc21(g.key)}" aria-pressed="${isSel ? "true" : "false"}">${esc21(g.label)} (${g.enabled}/${g.total})</button>`;
+    }).join("");
+    btn7("groupsAll").disabled = groupSelectedKeys === null;
+    btn7("groupsNone").disabled = groupSelectedKeys !== null && groupSelectedKeys.size === 0;
+  }
+  function applyGroupSelection() {
+    picked.clear();
+    pool = void 0;
+    showRange();
+    if (selected && !units.includes(selected)) selected = units[0];
+    page = 0;
+    draw();
+  }
+  function toggleGroupFilter(gKey) {
+    if (!groupSummary?.shouldShowBar) return;
+    const validKeys = new Set(groupSummary.groups.map((g) => g.key));
+    if (!validKeys.has(gKey)) return;
+    if (groupSelectedKeys === null) {
+      groupSelectedKeys = new Set(validKeys);
+      groupSelectedKeys.delete(gKey);
+    } else if (groupSelectedKeys.has(gKey)) {
+      groupSelectedKeys.delete(gKey);
+    } else {
+      groupSelectedKeys.add(gKey);
+    }
+    if (groupSelectedKeys.size >= validKeys.size) groupSelectedKeys = null;
+    applyGroupSelection();
+    status2(groupSelectedKeys === null ? "\u5DF2\u6062\u590D\u5168\u90E8\u5206\u7EC4\uFF08\u5171 " + units.length + " \u6BB5\uFF09\u3002" : "\u5DF2\u6309\u6807\u9898\u5206\u7EC4\u7B5B\u9009\uFF1A\u9009\u4E2D " + groupSelectedKeys.size + " / " + validKeys.size + " \u7EC4\uFF08" + units.length + " \u6BB5\uFF0C\u4E0D\u6539\u52A8\u7F13\u5B58\u54C8\u5E0C\uFF09\u3002");
+  }
   const refreshable = (u) => {
     const b = cache[u.hash];
     return !heldBack(u) && !sync?.blocked(u.hash) && !b?.edited && !b?.approved && !b?.omitted && !b?.items.some((i) => i.exclude);
@@ -98150,7 +101928,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     return pending2;
   }
   function showRange() {
-    const all = scan?.units || [];
+    const all = scopedScanUnits();
     ({ units, reasons } = chooseDetail(all, outline, focus2, supplement ? {} : cache));
     brief = focus2.enabled ? overviewRows(all, outline, reasons, cache) : [];
     btn7("full").setAttribute("aria-pressed", String(!focus2.enabled));
@@ -98171,7 +101949,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     ].filter(Boolean).join("\n");
   }
   function coverage() {
-    if (!pool && scan && (focus2.enabled || Object.keys(notes).length)) pool = candidates2(scan.units, outline, cache);
+    if (!pool && scan && (focus2.enabled || Object.keys(notes).length)) pool = candidates2(scopedScanUnits(), outline, cache);
     queue = [];
     suggested.clear();
     doubt2.clear();
@@ -98332,7 +102110,8 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     const sum = dialog.querySelector("#at-books-summary");
     const selected2 = set.books.filter((b) => b.selected).length;
     const withInitVar = !!dialog.querySelector("#at-extract-initvar")?.checked;
-    if (sum) sum.textContent = "\u9009\u62E9\u6765\u6E90\u4E0E\u626B\u63CF\u8BE6\u60C5 \xB7 \u5DF2\u9009 " + selected2 + " / " + set.books.length + (withInitVar ? " \xB7 \u542B InitVar \u63D0\u70BC" : "");
+    const withEjs = !!dialog.querySelector("#at-include-ejs")?.checked;
+    if (sum) sum.textContent = "\u9009\u62E9\u6765\u6E90\u4E0E\u626B\u63CF\u8BE6\u60C5 \xB7 \u5DF2\u9009 " + selected2 + " / " + set.books.length + (withInitVar ? " \xB7 \u542B InitVar \u63D0\u70BC" : "") + (withEjs ? " \xB7 \u542B\u811A\u672C\u5F15\u7528" : "");
     const hint = dialog.querySelector("#at-chat-books-hint");
     if (!hint) return;
     const uncheckedChat = set.books.filter((b) => b.role === "\u672C\u804A\u5929" && !b.selected);
@@ -98440,11 +102219,11 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     find("#at-result").textContent = scoutFilter ? "\u4EC5\u4F9B\u9009\u6BB5 \xB7 " + suggested.size + " \u6BB5\u5EFA\u8BAE\u7CBE\u8BFB \xB7 " + doubt2.size + " \u6BB5\u5B58\u7591\u6216\u5931\u8D25 \xB7 " + queue.length + " \u6BB5\u5F85\u67E5" : detailStatus;
     find("#at-heading").textContent = scoutFilter ? "AI \u7C97\u8BFB" : filter === "outside" ? "\u7B80\u7565\u65F6\u95F4\u7EBF" : filter === "unknown" ? "\u65F6\u95F4\u672A\u660E" : "\u5BA1\u6838\u4E0E\u6279\u91CF";
     btn7("bulk").hidden = btn7("bulkAuto").hidden = scoutFilter || filter === "outside" || filter === "unknown";
-    const all = scan?.units || [];
+    const all = scopedScanUnits();
     const source = filter === "pending" ? queue.map((c) => c.unit) : scoutFilter || filter === "all" || filter === "unknown" ? all : units;
     const shown = filter === "outside" ? brief.filter(({ u, m }) => !q || [m.label, m.line, u.refs[0].title, u.body].join(" ").toLowerCase().includes(q)) : source.filter((u) => {
       const b = cache[u.hash];
-      const match = scoutFilter ? filter === "suggest" ? suggested.has(u.hash) : filter === "doubt" ? doubt2.has(u.hash) : filter === "core" ? core.has(u.hash) : filter === "read" ? !!note2(u) : true : filter === "removed" ? !!b?.deleted : filter === "valid" ? canPass(u) : filter === "invalid" ? evidenceIssue(u) : filter === "failed" ? !b?.omitted && errors2.has(u.hash) : filter === "people_org" ? isPeopleOrgUnit(u, b) : !b?.deleted && (!filter || filter === "all" || (filter === "gated" ? !!u.gate : filter === "initvar" ? u.initVar === true : filter === "unknown" ? !outline.get(u.hash)?.length : filter === "issue" ? flagged(u) : filter === "todo" ? !b?.approved : filter === "done" ? b?.approved : b?.items.some((r) => r.kind === filter)));
+      const match = scoutFilter ? filter === "suggest" ? suggested.has(u.hash) : filter === "doubt" ? doubt2.has(u.hash) : filter === "core" ? core.has(u.hash) : filter === "read" ? !!note2(u) : true : filter === "removed" ? !!b?.deleted : filter === "valid" ? canPass(u) : filter === "invalid" ? evidenceIssue(u) : filter === "failed" ? !b?.omitted && errors2.has(u.hash) : filter === "people_org" ? isPeopleOrgUnit(u, b) : !b?.deleted && (!filter || filter === "all" || (filter === "gated" ? !!u.gate : filter === "initvar" ? u.initVar === true : filter === "ejs_ref" ? !!u.ejsReferencedBy?.length : filter === "unknown" ? !outline.get(u.hash)?.length : filter === "issue" ? flagged(u) : filter === "todo" ? !b?.approved : filter === "done" ? b?.approved : b?.items.some((r) => r.kind === filter)));
       return match && (!q || [u.refs[0].title, u.body, summary(u), note2(u)?.why, ...(b?.items || []).map((r) => r.name + r.text)].join(" ").toLowerCase().includes(q));
     }).map((u) => ({ u, m: void 0 }));
     lastShownCount = shown.length;
@@ -98459,6 +102238,14 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     btn7("prev").disabled = !page;
     btn7("next").disabled = page + 1 >= pages;
     const renderListEmpty = () => {
+      if (scan && scan.units.length > 0 && isGroupFilterActive() && !all.length) {
+        return renderEmptyState({
+          title: "\u5F53\u524D\u672A\u9009\u4E2D\u4EFB\u4F55\u6807\u9898\u5206\u7EC4",
+          desc: "\u4F60\u5728\u7B2C 1 \u6B65\u6E05\u7A7A\u4E86\u6807\u9898\u5206\u7EC4\u7B5B\u9009\u3002\u70B9\u51FB\u4E0B\u65B9\u6309\u94AE\u53EF\u6062\u590D\u5168\u90E8\u5206\u7EC4\u3002",
+          icon: "inspect",
+          actions: [{ label: "\u5168\u9009\u5206\u7EC4", attr: 'data-do="groupsAll"', primary: true }]
+        });
+      }
       if (!scan || !all.length) {
         return renderEmptyState({
           title: set.books.length ? "\u5C1A\u672A\u626B\u63CF\u5230\u4E16\u754C\u4E66\u7247\u6BB5" : "\u6CA1\u6709\u627E\u5230\u53EF\u8BFB\u53D6\u7684\u4E16\u754C\u4E66",
@@ -98513,10 +102300,11 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     list2.innerHTML = shown.slice(page * 50, page * 50 + 50).map(({ u, m }) => {
       const b = cache[u.hash], ref = u.refs[0], bad = flagged(u);
       const initVarBadge = u.initVar ? '<span class="at-badge-initvar">InitVar \u63D0\u70BC</span>' : "";
-      if (m) return `<button data-unit="${u.hash}" aria-pressed="${selected === u}"><small>${initVarBadge}${esc21(m.label)}<em>\u7B80\u7EBF \xB7 \u53EF\u8865\u5168</em></small>
+      const ejsBadge = u.ejsReferencedBy?.length ? '<span class="at-badge-ejs">\u811A\u672C\u5F15\u7528</span>' : "";
+      if (m) return `<button data-unit="${u.hash}" aria-pressed="${selected === u}"><small>${initVarBadge}${ejsBadge}${esc21(m.label)}<em>\u7B80\u7EBF \xB7 \u53EF\u8865\u5168</em></small>
         <strong>${esc21(ref.title || ref.book)}</strong><span>${esc21(m.line)}</span></button>`;
       const state3 = heldBack(u) ? "\u7591\u4F3C\u6539\u7248 \xB7 \u6682\u505C" : b?.omitted ? "\u5DF2\u6392\u9664" : !inside(u) ? "\u8303\u56F4\u5916" : errors2.has(u.hash) ? "\u5931\u8D25" : b?.approved ? "\u5DF2\u786E\u8BA4" : bad ? "\u9700\u8981\u6838\u5BF9" : b?.reviewed ? "\u5F85\u786E\u8BA4" : b ? "\u5F85\u7EC8\u5BA1" : "\u5F85\u63D0\u53D6";
-      return `<div class="at-select"><label><input type="checkbox" data-pick="${u.hash}" aria-label="\u9009\u62E9 #${esc21(ref.uid)} \u7B2C ${ref.part} \u6BB5" ${choices3.has(u.hash) ? "" : "disabled"} ${picked.has(u.hash) ? "checked" : ""}></label><button data-unit="${u.hash}" aria-pressed="${selected === u}"><small>${initVarBadge}${esc21(reasons.get(u.hash) || u.lane)}  \xB7 #${esc21(ref.uid)} / ${ref.part}<em class="${bad ? "ws-error" : ""}">${state3}</em></small>
+      return `<div class="at-select"><label><input type="checkbox" data-pick="${u.hash}" aria-label="\u9009\u62E9 #${esc21(ref.uid)} \u7B2C ${ref.part} \u6BB5" ${choices3.has(u.hash) ? "" : "disabled"} ${picked.has(u.hash) ? "checked" : ""}></label><button data-unit="${u.hash}" aria-pressed="${selected === u}"><small>${initVarBadge}${ejsBadge}${esc21(reasons.get(u.hash) || u.lane)}  \xB7 #${esc21(ref.uid)} / ${ref.part}<em class="${bad ? "ws-error" : ""}">${state3}</em></small>
       <strong>${esc21(ref.title || ref.book)}</strong>${u.gate ? `<small class="at-gate">\u89E3\u9501\u6761\u4EF6 \xB7 ${esc21(gateLabel(u.gate))}</small>` : ""}${note2(u) ? `<small>${esc21(summary(u))}</small>` : scoutErrors.has(u.hash) ? '<small class="ws-error">\u7C97\u8BFB\u5931\u8D25 \xB7 \u53EF\u91CD\u8BD5</small>' : ""}
       <span>${esc21(scoutFilter && note2(u)?.why || b?.items.map((r) => (r.exclude ? "\u5DF2\u6392\u9664 \xB7 " : "") + kinds[r.kind] + " " + r.name).join(" / ") || b?.skip || u.body.slice(0, 90))}</span></button></div>`;
     }).join("") || renderListEmpty();
@@ -98541,6 +102329,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     editor.innerHTML = `<h3>\u6838\u5BF9\u539F\u6587</h3>
     ${u.gate ? `<div class="ws-audit at-gate"><strong>${open ? "\u5F53\u524D\u56DE\u590D\u6EE1\u8DB3\u6761\u4EF6" : "\u5F53\u524D\u9501\u5B9A \xB7 \u672A\u6EE1\u8DB3\u6216\u7F3A\u5C11\u5171\u4EAB\u53D8\u91CF"}</strong><p>${esc21(gateLabel(u.gate))}</p>\u8FD9\u662F\u4F5C\u8005\u6838\u5BF9\u9875\u3002\u6E38\u73A9\u65F6\u53EA\u4F7F\u7528\u300C\u53D8\u91CF\u6865\u63A5\u4E2D\u5FC3\u300D\u5DF2\u5171\u4EAB\u7684 MVU \u5B57\u6BB5\u5224\u65AD\uFF0C\u6EE1\u8DB3\u6761\u4EF6\u4E14\u547D\u4E2D\u5173\u952E\u8BCD\u624D\u53EF\u80FD\u5F15\u7528\uFF0C\u4E0D\u5199\u5165\u5E38\u9A7B\u4EBA\u8BBE\u548C\u5DF2\u53D1\u751F\u4E8B\u4EF6\u3002</div>` : ""}
     ${u.initVar ? `<div class="ws-audit at-initvar-note"><strong>InitVar \u9759\u6001\u8BBE\u5B9A\u63D0\u70BC\uFF080 \u8D39\u7528\u672C\u5730\u63D0\u53D6\uFF09</strong><p>\u672C\u6BB5\u4ECE [InitVar] \u6761\u76EE\u672C\u5730\u7EAF\u6587\u672C\u767D\u540D\u5355\u63D0\u70BC\uFF0C\u5DF2\u81EA\u52A8\u8DF3\u8FC7\u6570\u503C\u3001\u4EE3\u7801\u4E0E\u811A\u672C\uFF1B\u4F7F\u7528\u72EC\u7ACB\u54C8\u5E0C\u4E0E\u7F13\u5B58\u952E\uFF0C\u4E0D\u5F71\u54CD\u5E38\u89C4\u4E16\u754C\u4E66\u7684\u65E2\u6709\u89E3\u6790\u7F13\u5B58\u3002</p></div>` : ""}
+    ${u.ejsReferencedBy?.length ? `<div class="ws-audit at-ejs-note"><strong>\u7531\u811A\u672C\u5F15\u7528\uFF1A${esc21(u.ejsReferencedBy.join("\u3001"))}</strong><p>\u672C\u6BB5\u5728\u539F\u4E16\u754C\u4E66\u4E2D\u4E3A\u505C\u7528\u72B6\u6001\uFF0C\u7531\u9759\u6001\u626B\u63CF\u53D1\u73B0\u88AB\u811A\u672C\u5F15\u7528\u800C\u7EB3\u5165\uFF1B\u672A\u6267\u884C\u4EFB\u4F55\u811A\u672C\uFF0C\u4E0D\u5F71\u54CD\u5E38\u89C4\u6761\u76EE\u7684\u7F13\u5B58\u54C8\u5E0C\u3002</p></div>` : ""}
     <small>${u.refs.map((x) => esc21(x.book + " \xB7 #" + x.uid + " \xB7 " + x.title + " \xB7 \u7B2C " + x.part + " \u6BB5")).join("<br>")}</small>
     ${focus2.enabled ? `<div class="ws-audit">${esc21(outline.get(u.hash)?.map((m) => m.label).join("\u3001") || "\u65F6\u95F4\u672A\u660E")}
     ${focus2.adopted?.includes(u.hash) ? '<button data-do="pin">\u53D6\u6D88\u91C7\u7EB3\u6B64\u6BB5</button>' : focus2.pins.includes(u.hash) ? '<button data-do="pin">\u53D6\u6D88\u6307\u5B9A\u6B64\u6BB5</button>' : !inside(u) ? '<button class="ws-primary" data-do="pin">\u52A0\u5165\u7CBE\u8BFB\u5E76\u8865\u5168</button>' : esc21(reasons.get(u.hash))}</div>` : ""}
@@ -98634,6 +102423,10 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     ].filter(Boolean).join("\n") : "\u8BF7\u52FE\u9009\u6765\u6E90\u540E\u626B\u63CF\u4E16\u754C\u4E66\u3002";
     const repeats = [...index.values()].filter((matches3) => matches3.some((v) => v.hash !== matches3[0].hash)).length;
     detailStatus = "\u7EC8\u5BA1 " + reviewedCount + " / " + units.length + " \xB7 \u6392\u9664 " + blocks.filter((b) => b?.omitted).length + " \u6BB5 \xB7 \u5F85\u6838\u5BF9 " + units.filter((u) => !errors2.has(u.hash) && flagged(u)).length + " \u6BB5 \xB7 \u5931\u8D25 " + failures + " \u6BB5 \xB7 \u5DF2\u786E\u8BA4 " + ok + " \xB7 \u4FDD\u7559 " + blocks.reduce((n, b) => n + (b && !b.omitted ? b.items.filter((r) => !r.exclude).length : 0), 0) + " \u9879" + (repeats ? " \xB7 \u672C\u673A\u67E5\u5230 " + repeats + " \u5904\u8DE8\u6BB5\u540C\u540D\u6216\u540C\u4E00\u5173\u7CFB\uFF0C\u8BF7\u6838\u5BF9" : "");
+    updateProfileButton();
+    renderDiffBanner();
+    renderEjsBar();
+    renderGroupsBar();
     updateAliasButton(true);
     drawList();
     drawEditor();
@@ -98642,6 +102435,13 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     find("#at-isolated").hidden = true;
     find("#at-held").replaceChildren();
     find("#at-warnings").textContent = "";
+    currentDiff = void 0;
+    swapConfirmed = false;
+    swapRestorePlan = null;
+    modifiedBypassHashes = /* @__PURE__ */ new Set();
+    groupSummary = void 0;
+    groupSelectedKeys = null;
+    groupsExpanded = false;
     picked.clear();
     scan = void 0;
     selected = void 0;
@@ -98662,7 +102462,8 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     status2("\u6B63\u5728\u672C\u673A\u626B\u63CF\u6240\u9009\u4E16\u754C\u4E66\u2026");
     const includeDisabled = !!dialog.querySelector("#at-include-disabled")?.checked;
     const includeInitVar = !!dialog.querySelector("#at-extract-initvar")?.checked;
-    scan = await scanBooks(set, ac.signal, /* @__PURE__ */ new Set([...Object.keys(cache), ...Object.keys(notes), ...focus2.pins, ...focus2.adopted || []]), void 0, { includeDisabled, includeInitVar });
+    const includeEjsReferenced = !!dialog.querySelector("#at-include-ejs")?.checked;
+    scan = await scanBooks(set, ac.signal, /* @__PURE__ */ new Set([...Object.keys(cache), ...Object.keys(notes), ...focus2.pins, ...focus2.adopted || []]), void 0, { includeDisabled, includeInitVar, includeEjsReferenced });
     check3();
     revised = possibleRevisions(scan.units, cache);
     const isolated = find("#at-isolated");
@@ -98679,6 +102480,21 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
       return row2;
     }));
     if (supplement) scan.units = scan.units.filter((u) => !existing(u));
+    const rawEnabledByKey = /* @__PURE__ */ new Map();
+    for (const r of scan.rawEntries ?? []) rawEnabledByKey.set(entryCompositeKey(r.book, r.uid), r.enabled);
+    const groupEntries = scan.units.map((u) => ({
+      key: u.hash,
+      title: u.refs[0]?.title || u.refs[0]?.book || "",
+      enabled: u.refs.some((r) => rawEnabledByKey.get(entryCompositeKey(r.book, r.uid)) !== false),
+      ejsReferenced: !!u.ejsReferencedBy?.length,
+      unitId: u.hash
+    }));
+    groupSummary = groupWorldbookEntries(groupEntries);
+    groupSelectedKeys = null;
+    groupsExpanded = false;
+    swapConfirmed = false;
+    swapRestorePlan = null;
+    computeDiffForCurrentScan();
     outline = readOutline(scan.units);
     groups3 = periods(outline);
     const days = [...outline.values()].flat().filter((m) => m.axis === "date" && m.lo === m.hi);
@@ -98848,11 +102664,11 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
       status2("\u5DF2\u52A0\u5165 " + added.length + " \u6BB5 \xB7 \u8BF7\u9009\u62E9\u89E3\u6790\u5E76\u7EC8\u5BA1\u3002");
     });
   }
-  function prepare(one, mode = "normal") {
+  function prepare(one, mode = "normal", customSource, extraOpts) {
     if (expand) throw Error("\u8BF7\u5148\u627E\u5230\u539F\u7247\u6BB5\uFF0C\u518D\u8FDB\u884C\u8865\u5168\u3002");
     const proof = mode === "evidence", recover = mode === "recover", refresh = mode === "refresh" || recover || proof, targeted = mode === "auditFailed" || refresh;
     if (refresh && !job?.enabled()) throw Error("\u8BF7\u5148\u542F\u7528\u670D\u52A1\u5668\u540E\u53F0\u4EFB\u52A1\u3002");
-    const source = refresh ? units.filter((u) => refreshable(u) && (!proof || evidenceIssue(u) && !retryable(u)) && (recover ? retryable(u) : !picked.size || picked.has(u.hash))) : one ? [one] : targeted ? units.filter((u) => cache[u.hash] && errors2.has(u.hash)) : mode === "review" ? units.filter((u) => cache[u.hash]) : mode === "failed" ? units.filter((u) => errors2.has(u.hash)) : units;
+    const source = customSource ? customSource : refresh ? units.filter((u) => refreshable(u) && (!proof || evidenceIssue(u) && !retryable(u)) && (recover ? retryable(u) : !picked.size || picked.has(u.hash))) : one ? [one] : targeted ? units.filter((u) => cache[u.hash] && errors2.has(u.hash)) : mode === "review" ? units.filter((u) => cache[u.hash]) : mode === "failed" ? units.filter((u) => errors2.has(u.hash)) : units;
     const prior2 = refresh ? Object.fromEntries(Object.entries(cache).filter(([, b]) => !b.reviewed)) : cache;
     const batches2 = plan2(source.filter((u) => (!!one || !heldBack(u)) && !sync?.blocked(u.hash)), prior2, refresh ? "quality" : size2(), errors2).slice(0, config.limit("limit", true));
     if (!batches2.length || scan?.errors.length) throw Error("\u6CA1\u6709\u53EF\u5904\u7406\u7684\u7247\u6BB5\uFF0C\u8BF7\u68C0\u67E5\u52FE\u9009\u8303\u56F4\u3001\u6765\u6E90\u548C\u9694\u79BB\u72B6\u6001\u3002");
@@ -98865,7 +102681,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     const count2 = batches2.reduce((n, b) => n + b.units.length, 0), chars = batches2.flatMap((b) => b.units).reduce((n, u) => n + u.body.length, 0);
     const settings = config.config(requestCount(batches2, targeted ? 1 : config.merge()), false, requestCount(batches2), proof ? 0 : work.length, targeted);
     settings.fill = fill;
-    const purpose = proof ? "\u53EA\u4FEE\u6B63\u5F15\u6587\u6216\u5FC5\u586B\u5185\u5BB9\u4E0D\u5408\u683C\u7684\u8D44\u6599 \xB7 \u53D1\u9001\u5BF9\u5E94\u539F\u6587\u548C\u5F85\u6838\u5BF9\u9879\u3002\u539F\u6709\u5408\u683C\u9879\u4FDD\u7559\uFF0C\u65E0\u6CD5\u786E\u8BA4\u7684\u7559\u5F85\u6838\u5BF9\u3002" : recover ? "\u4EC5\u91CD\u8BD5\u5931\u8D25\u7684\u7247\u6BB5 \xB7 \u590D\u7528\u4E0A\u6B21\u6709\u6548\u63D0\u53D6\uFF0C\u76F4\u63A5\u8865\u5BA1\u3002\u65E0\u53EF\u590D\u7528\u7ED3\u679C\u65F6\u624D\u91CD\u65B0\u63D0\u53D6\u3002\u4EE5\u4E0B\u4E3A\u6700\u5927\u8303\u56F4\u3002" : refresh ? "\u9010\u6BB5\u91CD\u8BFB" + (picked.size ? "\u6240\u9009\u7247\u6BB5" : "\u7CBE\u8BFB\u8303\u56F4") + " \xB7 \u91CD\u65B0\u63D0\u53D6\u672A\u786E\u8BA4\u7684\u65E7\u7EC8\u5BA1\u7ED3\u679C\uFF0C\u4F1A\u91CD\u65B0\u8BA1\u8D39\u3002\u5F85\u7EC8\u5BA1\u7684\u76F4\u63A5\u8865\u5BA1\u3002\u65B0\u7ED3\u679C\u901A\u8FC7\u7EC8\u5BA1\u524D\u4FDD\u7559\u65E7\u7ED3\u679C\u3002" : targeted ? "\u53EA\u8865\u5931\u8D25\u7EC8\u5BA1 \xB7 \u590D\u7528\u63D0\u53D6\uFF0C\u6309\u5C0F\u7EC4\u5355\u72EC\u5BA1\uFF0C\u4E0D\u91CD\u505A\u5DF2\u901A\u8FC7\u7684\u7247\u6BB5\u3002" : mode === "review" ? "\u4EC5\u8865\u505A\u7EC8\u5BA1 \xB7 \u4E0D\u63D0\u53D6\uFF0C\u4E0D\u8865\u67E5\u3002" : mode === "failed" ? "\u4EC5\u91CD\u8BD5\u5931\u8D25\u7247\u6BB5 \xB7 \u5DF2\u63D0\u53D6\u7684\u76F4\u63A5\u8865\u5BA1\uFF0C\u4E0D\u8865\u67E5\u3002" : "";
+    const purpose = extraOpts?.incremental ? "\u589E\u91CF\u89E3\u6790\u6A21\u5F0F \xB7 \u4EC5\u53D1\u9001\u65B0\u589E\u6216\u4FEE\u6539\u7684 " + count2 + " \u6BB5\uFF08\u672A\u53D8\u7247\u6BB5 0 \u8D39\u7528\u547D\u4E2D\u7F13\u5B58\uFF09\uFF1B\u7EC8\u5BA1\u5E76\u786E\u8BA4\u540E\uFF0C\u518D\u70B9\u7B2C 1 \u6B65\u300C\u4EC5\u89E3\u6790\u53D8\u52A8\u5E76\u70ED\u66F4\u65B0\u672C\u5C40\u300D\u6216\u7B2C 4 \u6B65\u4FDD\u5B58\u5373\u53EF\u5B8C\u6210\u5165\u5E93\u4E0E\u70ED\u66F4\u65B0\u3002" : proof ? "\u53EA\u4FEE\u6B63\u5F15\u6587\u6216\u5FC5\u586B\u5185\u5BB9\u4E0D\u5408\u683C\u7684\u8D44\u6599 \xB7 \u53D1\u9001\u5BF9\u5E94\u539F\u6587\u548C\u5F85\u6838\u5BF9\u9879\u3002\u539F\u6709\u5408\u683C\u9879\u4FDD\u7559\uFF0C\u65E0\u6CD5\u786E\u8BA4\u7684\u7559\u5F85\u6838\u5BF9\u3002" : recover ? "\u4EC5\u91CD\u8BD5\u5931\u8D25\u7684\u7247\u6BB5 \xB7 \u590D\u7528\u4E0A\u6B21\u6709\u6548\u63D0\u53D6\uFF0C\u76F4\u63A5\u8865\u5BA1\u3002\u65E0\u53EF\u590D\u7528\u7ED3\u679C\u65F6\u624D\u91CD\u65B0\u63D0\u53D6\u3002\u4EE5\u4E0B\u4E3A\u6700\u5927\u8303\u56F4\u3002" : refresh ? "\u9010\u6BB5\u91CD\u8BFB" + (picked.size ? "\u6240\u9009\u7247\u6BB5" : "\u7CBE\u8BFB\u8303\u56F4") + " \xB7 \u91CD\u65B0\u63D0\u53D6\u672A\u786E\u8BA4\u7684\u65E7\u7EC8\u5BA1\u7ED3\u679C\uFF0C\u4F1A\u91CD\u65B0\u8BA1\u8D39\u3002\u5F85\u7EC8\u5BA1\u7684\u76F4\u63A5\u8865\u5BA1\u3002\u65B0\u7ED3\u679C\u901A\u8FC7\u7EC8\u5BA1\u524D\u4FDD\u7559\u65E7\u7ED3\u679C\u3002" : targeted ? "\u53EA\u8865\u5931\u8D25\u7EC8\u5BA1 \xB7 \u590D\u7528\u63D0\u53D6\uFF0C\u6309\u5C0F\u7EC4\u5355\u72EC\u5BA1\uFF0C\u4E0D\u91CD\u505A\u5DF2\u901A\u8FC7\u7684\u7247\u6BB5\u3002" : mode === "review" ? "\u4EC5\u8865\u505A\u7EC8\u5BA1 \xB7 \u4E0D\u63D0\u53D6\uFF0C\u4E0D\u8865\u67E5\u3002" : mode === "failed" ? "\u4EC5\u91CD\u8BD5\u5931\u8D25\u7247\u6BB5 \xB7 \u5DF2\u63D0\u53D6\u7684\u76F4\u63A5\u8865\u5BA1\uFF0C\u4E0D\u8865\u67E5\u3002" : "";
     const details = settings.summary;
     if (purpose) settings.summary = purpose + "\n" + details;
     const remote2 = job?.enabled() ? {
@@ -98893,7 +102709,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
       "\u7EC8\u5BA1 \xB7 " + models2.get(review) + " \xB7 " + routeInfo(ctx(), review, settings.channels.review).info,
       (work.length ? "\u63D0\u53D6\u6A21\u578B\u4F1A\u6536\u5230\u5BF9\u5E94\u7247\u6BB5\u3001\u6807\u9898\u548C\u5173\u952E\u8BCD\u3002\u7EC8\u5BA1\u8FD8\u4F1A\u6536\u5230" : "\u7EC8\u5BA1\u4F1A\u6536\u5230\u5BF9\u5E94\u7247\u6BB5\u3001\u6807\u9898\u3001\u5173\u952E\u8BCD\u3001") + "\u5019\u9009\u8D44\u6599\u548C\u6240\u9009\u6765\u6E90\u4E2D\u7684\u540C\u540D\u6458\u8981\u3002" + (sync ? "\u7ED3\u679C\u3001\u5F15\u6587\u4E0E\u5BA1\u67E5\u610F\u89C1\u4F1A\u540C\u6B65\u5230\u672C\u8D26\u6237\u7684\u79C1\u4EBA\u89E3\u6790\u8FDB\u5EA6\u3002\u672A\u786E\u8BA4\u7684\u5185\u5BB9\u4E0D\u4F1A\u8FDB\u5165\u6210\u54C1\u8D44\u6599\u5E93\u6216\u5267\u60C5\u68C0\u7D22\u3002" : "\u7ED3\u679C\u4E0E\u5F15\u6587\u7F13\u5B58\u5728\u672C\u673A\uFF0C\u672A\u786E\u8BA4\u7684\u5185\u5BB9\u4E0D\u4F1A\u5B58\u5165\u6570\u636E\u5E93\u3002")
     ].join("\n"), "\u5F00\u59CB\u89E3\u6790", () => {
-      if (!remote2) return analyze(batches2, models2, settings);
+      if (!remote2) return analyze(batches2, models2, settings, !!extraOpts?.incremental);
       const center2 = monitorCenter(host2);
       if (engine2.isBusy() || engine2.status.phase === "reconciling" || center2?.current && !center2.current.entry.ended) throw Error("\u8BF7\u7B49\u5F85\u5F53\u524D\u4EFB\u52A1\u7ED3\u675F\u3002");
       return submit({
@@ -98905,7 +102721,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
       });
     });
   }
-  async function analyze(batches2, models2, settings) {
+  async function analyze(batches2, models2, settings, incrementalRun = false) {
     const center2 = monitorCenter(host2), camp = host2.getCampaign(), signal = ac.signal;
     if (engine2.isBusy() || engine2.status.phase === "reconciling" || center2?.current && !center2.current.entry.ended) throw Error("\u8BF7\u7B49\u5F85\u5F53\u524D\u4EFB\u52A1\u7ED3\u675F\u3002");
     const hashes = batches2.flatMap((b) => b.units.map((u) => u.hash));
@@ -98987,7 +102803,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
       } else {
         clearErrorBanner();
       }
-      status2(failed ? "\u5931\u8D25 " + failed + " \u7EC4 \xB7 " + friendlyStageSummary(first) + "\u3002\u53EF\u9009\u300C\u4EC5\u91CD\u8BD5\u5931\u8D25\u7247\u6BB5\u300D\u3002" : "\u672C\u8F6E\u7EC8\u5BA1\u5B8C\u6210 \xB7 \u8BF7\u67E5\u770B\u89E3\u6790\u7ED3\u679C\u5E76\u786E\u8BA4\u3002", !!failed);
+      status2(failed ? "\u5931\u8D25 " + failed + " \u7EC4 \xB7 " + friendlyStageSummary(first) + "\u3002\u53EF\u9009\u300C\u4EC5\u91CD\u8BD5\u5931\u8D25\u7247\u6BB5\u300D\u3002" : incrementalRun ? "\u589E\u91CF\u89E3\u6790\u7EC8\u5BA1\u5B8C\u6210 \xB7 \u8BF7\u786E\u8BA4\u53D8\u52A8\u7247\u6BB5\uFF0C\u518D\u70B9\u7B2C 1 \u6B65\u300C\u4EC5\u89E3\u6790\u53D8\u52A8\u5E76\u70ED\u66F4\u65B0\u672C\u5C40\u300D\u5B8C\u6210\u70ED\u66F4\u65B0\u3002" : "\u672C\u8F6E\u7EC8\u5BA1\u5B8C\u6210 \xB7 \u8BF7\u67E5\u770B\u89E3\u6790\u7ED3\u679C\u5E76\u786E\u8BA4\u3002", !!failed);
     } catch (e) {
       rec?.finish({ outcome: signal.aborted ? "cancelled" : "failed", where: "atlas_check", reason: clean(e.message), notes: [], revision });
       throw e;
@@ -99143,10 +102959,538 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     dialog.close();
     dialog.remove();
   }
-  async function reopen() {
-    const selectedNames = new Set(set.books.filter((b) => b.selected).map((b) => b.name));
+  async function reopen(targetProfileId) {
+    const switchTo = typeof targetProfileId === "string" ? targetProfileId : void 0;
+    const selectedNames = switchTo && switchTo !== activeProfileId ? void 0 : new Set(set.books.filter((b) => b.selected).map((b) => b.name));
+    const nextProfileId = switchTo ?? openOpts?.profileId ?? (activeProfileId !== DEFAULT_WORLD_PROFILE_ID ? activeProfileId : void 0);
+    const nextOpts = openOpts || nextProfileId !== void 0 ? { ...openOpts, profileId: nextProfileId, initialView: void 0, autoIncremental: void 0 } : void 0;
     close();
-    await openAtlas(host2, engine2, receive, supplement, selectedNames, onSavedToDb);
+    await openAtlas(host2, engine2, receive, supplement, selectedNames, onSavedToDb, nextOpts);
+  }
+  async function syncBaseProfilesRecord(nextReg) {
+    saveCardProfileRegistry(baseCard, nextReg);
+    updateProfileButton();
+    openOpts?.onProfilesChanged?.();
+    const patchVal = nextReg.profiles.length ? nextReg : null;
+    try {
+      if (set.card === baseCard && sync && !sync.warning && !sync.card.blocked) {
+        await updateCardPeriodState(owner, baseCard, { worldProfiles: patchVal }, {
+          beforeEdit: () => sync.beforeEdit([]),
+          syncSave: (state3) => sync.save({ focus: state3 })
+        });
+        return;
+      }
+      if (memoryBinding()) {
+        const baseMirror = new Mirror(owner, baseCard);
+        await baseMirror.inspect();
+        if (!baseMirror.blocked && baseMirror.manifest && !baseMirror.manifest.busy) {
+          await updateCardPeriodState(owner, baseCard, { worldProfiles: patchVal }, {
+            syncSave: async (state3) => {
+              await baseMirror.patch([{ name: "focus", value: state3 }]);
+            }
+          });
+          return;
+        }
+      }
+    } catch {
+    }
+    try {
+      await updateCardPeriodState(owner, baseCard, { worldProfiles: patchVal });
+    } catch {
+    }
+  }
+  async function checkProfileActiveJob(targetProfileId) {
+    if (!memoryBinding()) return false;
+    try {
+      const resp = await fetch("/api/plugins/canon-memory/jobs", {
+        method: "POST",
+        headers: ctx().getRequestHeaders(),
+        credentials: "same-origin",
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.timeout(8e3),
+        body: JSON.stringify({ space: deriveProfileCardKey(baseCard, targetProfileId), action: "status" })
+      });
+      if (!resp.ok) return false;
+      const data = await resp.json();
+      const phase = String(data?.job?.phase || "");
+      return phase === "running" || phase === "pausing" || phase === "cancelling" || phase === "paused";
+    } catch {
+      return false;
+    }
+  }
+  function openProfilesModal() {
+    ask("\u4E16\u754C\u89C2\u6863\u6848\u7BA1\u7406 \xB7 \u9694\u79BB\u591A\u4E16\u754C\u4E0E MOD \u8D44\u6599", "", "", () => {
+    });
+    btn7("yes").hidden = true;
+    const wrap = document.createElement("div");
+    wrap.className = "at-profiles-layer";
+    find(".ws-message").replaceChildren(wrap);
+    let disposed = false;
+    let profBusy = false;
+    let renamingId = null;
+    let confirmDeleteId = null;
+    let feedbackText = "";
+    let feedbackErr = false;
+    onLayerDismiss = () => {
+      disposed = true;
+    };
+    const renderPanel = () => {
+      const camp = engine2.campaign?.() ?? host2.getCampaign?.();
+      const isBound = !!(camp && camp.storageVersion > 0);
+      const boundProfileId = isBound ? normalizeWorldProfileId(camp.worldProfileId) : void 0;
+      const boundLabel = boundProfileId ? formatProfileLabel(baseCard, boundProfileId) : void 0;
+      const activeLabel = formatProfileLabel(baseCard, activeProfileId);
+      const profiles = listCardProfiles(baseCard);
+      const dis = profBusy ? " disabled" : "";
+      const missingCandidates = [];
+      if (activeLabel.missingFromRegistry) missingCandidates.push({ id: activeProfileId, source: "\u5F53\u524D\u5DE5\u4F5C\u533A" });
+      if (boundProfileId && boundLabel?.missingFromRegistry && boundProfileId !== activeProfileId) {
+        missingCandidates.push({ id: boundProfileId, source: "\u672C\u5C40\u5DF2\u7ED1\u5B9A" });
+      }
+      const missingHtml = missingCandidates.map((mc) => `
+        <div class="at-prof-missing ws-audit" data-missing-id="${esc21(mc.id)}">
+          <strong>\u68C0\u6D4B\u5230\u672A\u767B\u8BB0\u7684\u4E16\u754C\u89C2\u6863\u6848\uFF08${esc21(mc.source)}\uFF1A${esc21(mc.id)}\uFF09</strong>
+          <small>\u53EF\u80FD\u662F\u4ECE\u5176\u4ED6\u8BBE\u5907\u540C\u6B65\u6216\u5386\u53F2\u5B58\u6863\u5E26\u5165\u7684\u6863\u6848\u6807\u8BC6\u3002\u53EF\u4E00\u952E\u8865\u5F55\u5230\u672C\u673A\u6CE8\u518C\u8868\u5E76\u4E3A\u5176\u547D\u540D\uFF08\u4E0D\u6539\u53D8\u539F\u6807\u8BC6\u4E0E\u6570\u636E\u5E93\u7A7A\u95F4\uFF09\u3002</small>
+          <div class="at-prof-missing-row">
+            <input type="text" class="at-prof-missing-name" maxlength="48" value="${esc21(`\u4E16\u754C\u89C2 ${mc.id.slice(0, 8)}`)}" placeholder="\u586B\u5199\u6863\u6848\u540D\u79F0"${dis}>
+            <button type="button" class="ws-primary" data-prof-act="registerMissing" data-prof-id="${esc21(mc.id)}"${dis}>\u8865\u5F55\u5230\u6CE8\u518C\u8868</button>
+          </div>
+        </div>`).join("");
+      const boundNoteHtml = isBound ? `<div class="ws-audit at-prof-bound-note">\u5F53\u524D\u804A\u5929\u5DF2\u7ED1\u5B9A\u6863\u6848\u300C<b>${esc21(boundLabel?.name || "\u9ED8\u8BA4\u4E16\u754C\u89C2")}</b>\u300D\u3002\u5728\u6B64\u70B9\u51FB\u300C\u5207\u6362\u5DE5\u4F5C\u533A\u300D\u4EC5\u6253\u5F00\u5BF9\u5E94\u6863\u6848\u7684\u89E3\u6790\u5DE5\u4F5C\u533A\uFF0C<b>\u4E0D\u4F1A\u9759\u9ED8\u4FEE\u6539\u5F53\u524D\u804A\u5929\u7684\u7ED1\u5B9A\u6863\u6848</b>\uFF1B\u4FDD\u5B58\u5165\u5E93\u540E\u5728\u540C\u6B65\u786E\u8BA4\u4E2D\u53EF\u660E\u786E\u66F4\u65B0\u672C\u5C40\u3002</div>` : '<div class="ws-audit at-prof-bound-note">\u540C\u4E00\u5F20\u591A\u4E16\u754C\u89C2\u6216 MOD \u89D2\u8272\u5361\u53EF\u5EFA\u7ACB\u591A\u4E2A\u72EC\u7ACB\u6863\u6848\uFF0C\u5404\u6863\u6848\u7684\u89E3\u6790\u7F13\u5B58\u3001\u522B\u540D\u89C4\u5219\u3001\u57FA\u7EBF\u5FEB\u7167\u4E0E PostgreSQL \u8D44\u6599\u5E93\u4E92\u4E0D\u5E72\u6270\u3002</div>';
+      const listHtml = profiles.map((p) => {
+        const isActive = p.id === activeProfileId;
+        const isChatBound = isBound && boundProfileId === p.id;
+        const badges2 = [
+          isActive ? '<span class="at-prof-badge is-active">\u5F53\u524D\u5DE5\u4F5C\u533A</span>' : "",
+          isChatBound ? '<span class="at-prof-badge is-bound">\u672C\u5C40\u5DF2\u7ED1\u5B9A</span>' : "",
+          p.isDefault ? '<span class="at-prof-badge">\u9ED8\u8BA4</span>' : ""
+        ].filter(Boolean).join("");
+        if (renamingId === p.id && !p.isDefault) {
+          return `<div class="at-prof-card is-editing" data-prof-row="${esc21(p.id)}">
+            <div class="at-prof-rename">
+              <label><span>\u6863\u6848\u540D\u79F0</span><input type="text" class="at-prof-rename-name" maxlength="48" value="${esc21(p.name)}" placeholder="\u8F93\u5165\u65B0\u540D\u79F0"${dis}></label>
+              <label><span>\u5907\u6CE8\uFF08\u53EF\u9009\uFF09</span><input type="text" class="at-prof-rename-note" maxlength="160" value="${esc21(p.note || "")}" placeholder="\u53EF\u9009\u8BF4\u660E"${dis}></label>
+            </div>
+            <div class="at-prof-actions">
+              <button type="button" class="ws-primary" data-prof-act="saveRename" data-prof-id="${esc21(p.id)}"${dis}>\u4FDD\u5B58\u540D\u79F0</button>
+              <button type="button" data-prof-act="cancelRename"${dis}>\u53D6\u6D88</button>
+            </div>
+          </div>`;
+        }
+        const deleteBlockedReason = p.isDefault ? "\u9ED8\u8BA4\u4E16\u754C\u89C2\u6863\u6848\u4E0D\u53EF\u5220\u9664" : isChatBound ? "\u5F53\u524D\u5BF9\u8BDD\u5DF2\u7ED1\u5B9A\u6B64\u6863\u6848\uFF0C\u4E0D\u53EF\u5220\u9664" : "";
+        const deleteConfirmHtml = confirmDeleteId === p.id && !deleteBlockedReason ? `
+          <div class="at-prof-confirm" role="alertdialog" aria-label="\u786E\u8BA4\u79FB\u9664\u4E16\u754C\u89C2\u6863\u6848">
+            <small>\u786E\u5B9A\u4ECE\u6863\u6848\u5217\u8868\u79FB\u9664\u300C<b>${esc21(p.name)}</b>\u300D\uFF1F\u4EC5\u79FB\u9664\u6CE8\u518C\u8868\u8BB0\u5F55\uFF0C<b>\u4E0D\u4F1A\u5220\u9664</b> PostgreSQL \u4E2D\u5DF2\u4FDD\u5B58\u7684\u5386\u53F2\u5305\u4E0E\u89E3\u6790\u7F13\u5B58\u3002</small>
+            <div class="at-prof-actions">
+              <button type="button" class="ws-danger" data-prof-act="confirmDelete" data-prof-id="${esc21(p.id)}"${dis}>\u786E\u8BA4\u79FB\u9664\u6863\u6848</button>
+              <button type="button" data-prof-act="cancelDelete"${dis}>\u53D6\u6D88</button>
+            </div>
+          </div>` : "";
+        return `<div class="at-prof-card${isActive ? " is-active" : ""}" data-prof-row="${esc21(p.id)}">
+          <div class="at-prof-head">
+            <div class="at-prof-title"><strong>${esc21(p.name)}</strong>${badges2}</div>
+            ${p.note ? `<small class="at-prof-note">${esc21(p.note)}</small>` : ""}
+          </div>
+          <div class="at-prof-actions">
+            ${isActive ? "" : `<button type="button" class="ws-primary" data-prof-act="switch" data-prof-id="${esc21(p.id)}"${dis}>${isBound ? "\u5207\u6362\u5DE5\u4F5C\u533A" : "\u5207\u6362\u81F3\u6B64\u6863\u6848"}</button>`}
+            ${p.isDefault ? "" : `<button type="button" data-prof-act="startRename" data-prof-id="${esc21(p.id)}"${dis}>\u91CD\u547D\u540D</button>`}
+            <button type="button" class="ws-danger" data-prof-act="armDelete" data-prof-id="${esc21(p.id)}"${deleteBlockedReason ? ` disabled title="${esc21(deleteBlockedReason)}"` : dis}>\u5220\u9664</button>
+          </div>
+          ${deleteConfirmHtml}
+        </div>`;
+      }).join("");
+      wrap.innerHTML = `
+        ${boundNoteHtml}
+        <div id="at-prof-feedback" class="at-prof-feedback${feedbackErr ? " ws-error" : ""}" role="status"${feedbackText ? "" : " hidden"}>${esc21(feedbackText)}</div>
+        ${missingHtml}
+        <section class="at-prof-create">
+          <h4>\u65B0\u5EFA\u72EC\u7ACB\u4E16\u754C\u89C2\u6863\u6848</h4>
+          <div class="at-prof-create-fields">
+            <label><span>\u6863\u6848\u540D\u79F0\uFF08\u5FC5\u586B\uFF0C\u226448 \u5B57\uFF09</span><input type="text" id="at-prof-new-name" maxlength="48" placeholder="\u4F8B\u5982\uFF1A\u73B0\u4EE3\u90FD\u5E02\u7EBF / \u4ED9\u4FA0 MOD"${dis}></label>
+            <label><span>\u5907\u6CE8\uFF08\u53EF\u9009\uFF0C\u2264160 \u5B57\uFF09</span><input type="text" id="at-prof-new-note" maxlength="160" placeholder="\u8BF4\u660E\u5BF9\u5E94\u7684\u4E16\u754C\u4E66\u5F00\u5173\u6216\u5206\u652F\u8DEF\u7EBF"${dis}></label>
+          </div>
+          <div class="at-prof-actions">
+            <button type="button" class="ws-primary" data-prof-act="create"${dis}>\u65B0\u5EFA\u4E16\u754C\u89C2\u6863\u6848</button>
+          </div>
+        </section>
+        <section class="at-prof-list-wrap">
+          <h4>\u5DF2\u6709\u4E16\u754C\u89C2\u6863\u6848\uFF08${profiles.length} \u4E2A\uFF09</h4>
+          <div class="at-prof-list">${listHtml}</div>
+        </section>`;
+    };
+    wrap.oninput = (ev) => {
+      const target = ev.target;
+      if (target) setFieldError(target, "");
+    };
+    wrap.onclick = (ev) => {
+      const el = ev.target.closest("[data-prof-act]");
+      if (!el || el.disabled || profBusy) return;
+      const act = el.dataset.profAct || "";
+      const targetId = el.dataset.profId || "";
+      if (act === "startRename") {
+        renamingId = targetId;
+        confirmDeleteId = null;
+        feedbackText = "";
+        feedbackErr = false;
+        renderPanel();
+        wrap.querySelector(".at-prof-rename-name")?.focus();
+        return;
+      }
+      if (act === "cancelRename") {
+        renamingId = null;
+        renderPanel();
+        return;
+      }
+      if (act === "armDelete") {
+        confirmDeleteId = targetId;
+        renamingId = null;
+        feedbackText = "";
+        feedbackErr = false;
+        renderPanel();
+        return;
+      }
+      if (act === "cancelDelete") {
+        confirmDeleteId = null;
+        renderPanel();
+        return;
+      }
+      if (act === "create") {
+        const createSec = wrap.querySelector(".at-prof-create");
+        const nameInput = wrap.querySelector("#at-prof-new-name");
+        const noteInput = wrap.querySelector("#at-prof-new-note");
+        if (createSec) clearFieldErrors(createSec);
+        const name4 = nameInput?.value || "";
+        const note3 = noteInput?.value || "";
+        const reg = getCardProfileRegistry(baseCard);
+        const res = createProfileInRegistry(reg, baseCard, { name: name4, note: note3.trim() ? note3 : void 0 });
+        if (!res.ok) {
+          const targetInput = /备注/.test(res.error) ? noteInput : nameInput;
+          setFieldError(targetInput, res.error);
+          targetInput?.focus();
+          return;
+        }
+        profBusy = true;
+        feedbackErr = false;
+        feedbackText = "";
+        renderPanel();
+        void (async () => {
+          try {
+            await syncBaseProfilesRecord(res.registry);
+            if (disposed || !live() || layer.hidden) return;
+            feedbackErr = false;
+            feedbackText = `\u5DF2\u65B0\u5EFA\u4E16\u754C\u89C2\u6863\u6848\u300C${res.profile.name}\u300D\uFF0C\u53EF\u7ACB\u5373\u70B9\u51FB\u300C\u5207\u6362\u300D\u8FDB\u5165\u5176\u72EC\u7ACB\u89E3\u6790\u5DE5\u4F5C\u533A\u3002`;
+          } catch (err) {
+            if (disposed || !live() || layer.hidden) return;
+            feedbackErr = true;
+            feedbackText = clean(err?.message || "\u65B0\u5EFA\u6863\u6848\u5931\u8D25");
+          } finally {
+            profBusy = false;
+            if (!disposed && live() && !layer.hidden) renderPanel();
+          }
+        })();
+        return;
+      }
+      if (act === "saveRename") {
+        const row2 = el.closest(".at-prof-card");
+        const nameInput = row2?.querySelector(".at-prof-rename-name");
+        const noteInput = row2?.querySelector(".at-prof-rename-note");
+        if (row2) clearFieldErrors(row2);
+        const reg = getCardProfileRegistry(baseCard);
+        const res = renameProfileInRegistry(reg, targetId, { name: nameInput?.value || "", note: noteInput?.value ?? "" });
+        if (!res.ok) {
+          const targetInput = /备注/.test(res.error) ? noteInput : nameInput;
+          setFieldError(targetInput, res.error);
+          targetInput?.focus();
+          return;
+        }
+        profBusy = true;
+        feedbackErr = false;
+        feedbackText = "";
+        renderPanel();
+        void (async () => {
+          try {
+            await syncBaseProfilesRecord(res.registry);
+            if (disposed || !live() || layer.hidden) return;
+            renamingId = null;
+            feedbackErr = false;
+            feedbackText = `\u5DF2\u66F4\u65B0\u6863\u6848\u540D\u79F0\u4E3A\u300C${res.profile.name}\u300D\u3002`;
+          } catch (err) {
+            if (disposed || !live() || layer.hidden) return;
+            feedbackErr = true;
+            feedbackText = clean(err?.message || "\u91CD\u547D\u540D\u5931\u8D25");
+          } finally {
+            profBusy = false;
+            if (!disposed && live() && !layer.hidden) renderPanel();
+          }
+        })();
+        return;
+      }
+      if (act === "registerMissing") {
+        const box = el.closest(".at-prof-missing");
+        const nameInput = box?.querySelector(".at-prof-missing-name");
+        if (box) clearFieldErrors(box);
+        const reg = getCardProfileRegistry(baseCard);
+        const res = registerMissingProfileInRegistry(reg, targetId, nameInput?.value || "");
+        if (!res.ok) {
+          setFieldError(nameInput, res.error);
+          nameInput?.focus();
+          return;
+        }
+        profBusy = true;
+        feedbackErr = false;
+        feedbackText = "";
+        renderPanel();
+        void (async () => {
+          try {
+            await syncBaseProfilesRecord(res.registry);
+            if (disposed || !live() || layer.hidden) return;
+            feedbackErr = false;
+            feedbackText = `\u5DF2\u5C06\u6863\u6848\u300C${res.profile.name}\u300D\u8865\u5F55\u5230\u6CE8\u518C\u8868\u3002`;
+          } catch (err) {
+            if (disposed || !live() || layer.hidden) return;
+            feedbackErr = true;
+            feedbackText = clean(err?.message || "\u8865\u5F55\u6863\u6848\u5931\u8D25");
+          } finally {
+            profBusy = false;
+            if (!disposed && live() && !layer.hidden) renderPanel();
+          }
+        })();
+        return;
+      }
+      if (act === "switch") {
+        if (ac) {
+          feedbackErr = true;
+          feedbackText = "\u5F53\u524D\u6709\u6B63\u5728\u8FD0\u884C\u7684\u89E3\u6790\u4EFB\u52A1\uFF0C\u8BF7\u5148\u505C\u6B62\u6216\u7B49\u5F85\u5B8C\u6210\u540E\u518D\u5207\u6362\u6863\u6848\u3002";
+          renderPanel();
+          return;
+        }
+        if (dirty) {
+          feedbackErr = true;
+          feedbackText = "\u53F3\u4FA7\u6838\u5BF9\u539F\u6587\u6709\u672A\u4FDD\u5B58\u7684\u7F16\u8F91\uFF0C\u8BF7\u5148\u8FD4\u56DE\u4FDD\u5B58\u6216\u653E\u5F03\u7F16\u8F91\u540E\u518D\u5207\u6362\u6863\u6848\u3002";
+          renderPanel();
+          return;
+        }
+        const camp = engine2.campaign?.() ?? host2.getCampaign?.();
+        const isBound = !!(camp && camp.storageVersion > 0);
+        if (!isBound) {
+          setLastSelectedProfile(baseCard, targetId);
+          openOpts?.onProfilesChanged?.();
+        }
+        disposed = true;
+        dismiss();
+        void reopen(targetId);
+        return;
+      }
+      if (act === "confirmDelete") {
+        profBusy = true;
+        feedbackErr = false;
+        feedbackText = "";
+        renderPanel();
+        void (async () => {
+          try {
+            const camp = engine2.campaign?.() ?? host2.getCampaign?.();
+            const isBound = !!(camp && camp.storageVersion > 0);
+            const boundProfileId = isBound ? normalizeWorldProfileId(camp.worldProfileId) : void 0;
+            const hasActiveJob = await checkProfileActiveJob(targetId);
+            if (disposed || !live() || layer.hidden) return;
+            const reg = getCardProfileRegistry(baseCard);
+            const oldName = reg.profiles.find((p) => p.id === targetId)?.name || targetId;
+            const res = removeProfileFromRegistry(reg, targetId, { boundProfileId, hasActiveJob });
+            if (!res.ok) {
+              confirmDeleteId = null;
+              feedbackErr = true;
+              feedbackText = res.error;
+              return;
+            }
+            await syncBaseProfilesRecord(res.registry);
+            if (disposed || !live() || layer.hidden) return;
+            confirmDeleteId = null;
+            if (targetId === activeProfileId && !isBound) {
+              disposed = true;
+              dismiss();
+              await reopen(DEFAULT_WORLD_PROFILE_ID);
+              return;
+            }
+            feedbackErr = false;
+            feedbackText = `\u5DF2\u4ECE\u6CE8\u518C\u8868\u79FB\u9664\u4E16\u754C\u89C2\u6863\u6848\u300C${oldName}\u300D\uFF08\u672A\u5220\u9664 PostgreSQL \u5386\u53F2\u5305\u4E0E\u89E3\u6790\u7F13\u5B58\uFF09\u3002`;
+          } catch (err) {
+            if (disposed || !live() || layer.hidden) return;
+            feedbackErr = true;
+            feedbackText = clean(err?.message || "\u5220\u9664\u6863\u6848\u5931\u8D25");
+          } finally {
+            profBusy = false;
+            if (!disposed && live() && !layer.hidden) renderPanel();
+          }
+        })();
+      }
+    };
+    renderPanel();
+    void (async () => {
+      let syncOpts = {};
+      try {
+        if (set.card === baseCard && sync && !sync.warning && !sync.card.blocked) {
+          syncOpts = {
+            beforeEdit: () => sync.beforeEdit([]),
+            syncSave: (state3) => sync.save({ focus: state3 })
+          };
+        } else if (memoryBinding()) {
+          const baseMirror = new Mirror(owner, baseCard);
+          await baseMirror.inspect();
+          if (!baseMirror.blocked && baseMirror.manifest && !baseMirror.manifest.busy) {
+            syncOpts = {
+              syncSave: async (state3) => {
+                await baseMirror.patch([{ name: "focus", value: state3 }]);
+              }
+            };
+          }
+        }
+      } catch {
+      }
+      if (disposed || !live() || layer.hidden) return;
+      try {
+        let res;
+        try {
+          res = await syncWorldProfilesWithFocus({ owner, baseCard, localRegistry: getCardProfileRegistry(baseCard), ...syncOpts });
+        } catch {
+          res = await syncWorldProfilesWithFocus({ owner, baseCard, localRegistry: getCardProfileRegistry(baseCard) });
+        }
+        if (disposed || !live() || layer.hidden) return;
+        if (res.changedLocal) {
+          saveCardProfileRegistry(baseCard, res.merged);
+          updateProfileButton();
+          openOpts?.onProfilesChanged?.();
+          if (!feedbackText) {
+            feedbackErr = false;
+            feedbackText = "\u5DF2\u4ECE\u8DE8\u8BBE\u5907\u540C\u6B65\u8BB0\u5F55\u5408\u5E76\u4E16\u754C\u89C2\u6863\u6848\u3002";
+          }
+          renderPanel();
+        }
+      } catch {
+      }
+    })();
+  }
+  function prepareSwapRestore() {
+    const activeBase = resolveActiveBaseline();
+    if (!activeBase || !scan) return;
+    const editableBookSet = new Set(set.books.filter((b) => b.selected && !b.embedded && b.role !== "\u89D2\u8272\u5361").map((b) => b.name));
+    const selectedBookNames = set.books.filter((b) => b.selected).map((b) => b.name);
+    swapRestorePlan = computeBaselineRestorePlan(activeBase, scan.rawEntries ?? [], editableBookSet, { currentBooks: selectedBookNames });
+    renderDiffBanner();
+    const dlg = dialog.querySelector(".at-swap-restore-dialog");
+    dlg?.scrollIntoView({ block: "nearest" });
+    dlg?.querySelector('[data-do="swapRestoreCancel"]')?.focus();
+  }
+  async function confirmSwapRestore() {
+    if (!swapRestorePlan || !swapRestorePlan.hasChanges) return;
+    const planToRun = swapRestorePlan;
+    const res = await restoreBooksFromBaselinePlan(planToRun);
+    check3();
+    swapRestorePlan = null;
+    await rescan();
+    status2(`\u5DF2\u81EA\u52A8\u5BFC\u51FA\u5907\u4EFD\u5E76\u6062\u590D ${res.restoredBooks.length} \u672C\u4E16\u754C\u4E66\uFF08\u5171\u8C03\u6574 ${res.totalUpdated} \u6761\u5F00\u5173\uFF09\uFF0C\u5DF2\u91CD\u65B0\u626B\u63CF\u6821\u9A8C\u3002`);
+  }
+  async function finalizeIncrementalSync(force = false) {
+    if (!scan || !currentDiff?.hasBaseline) return;
+    if (scan.errors.length) throw Error("\u6709\u4E16\u754C\u4E66\u8BFB\u53D6\u5931\u8D25\uFF0C\u8BF7\u5148\u4FEE\u590D\u6216\u53D6\u6D88\u52FE\u9009\u5931\u8D25\u4E66\u6E90\u540E\u518D\u540C\u6B65\u3002");
+    const approvedActiveUnits = approvedUnits();
+    if (!approvedActiveUnits.length) {
+      throw Error("\u5F53\u524D\u542F\u7528\u8303\u56F4\u6CA1\u6709\u5DF2\u786E\u8BA4\u7684\u6709\u6548\u7247\u6BB5\uFF0C\u65E0\u6CD5\u70ED\u66F4\u65B0\u8D44\u6599\u5305\u3002\u8BF7\u5148\u786E\u8BA4\u7247\u6BB5\u6216\u6062\u590D\u4E16\u754C\u4E66\u5F00\u5173\u3002");
+    }
+    const staleSet = new Set(currentDiff.staleUnitHashes);
+    if (staleSet.size > 0) {
+      const nextPins = focus2.pins.filter((h) => !staleSet.has(h));
+      const nextAdopted = (focus2.adopted || []).filter((h) => !staleSet.has(h));
+      if (nextPins.length !== focus2.pins.length || nextAdopted.length !== (focus2.adopted || []).length) {
+        focus2.pins = nextPins;
+        focus2.adopted = nextAdopted;
+        await remember3();
+        check3();
+      }
+    }
+    const include = !supplement && focus2.enabled && tick2("brief").checked ? brief : [];
+    const d = buildPackDraft(approvedActiveUnits, include, void 0);
+    const text2 = encodeWorld(d);
+    const checkedPack = validatePackText(text2);
+    if (!checkedPack.ok) {
+      throw Error("\u8D44\u6599\u5305\u6821\u9A8C\u672A\u901A\u8FC7 \xB7 " + checkedPack.errors.slice(0, 3).map((e) => e.path + " " + e.message).join(" / "));
+    }
+    const pgConnected = !!sync || !!memoryBinding();
+    let savedToPg = false;
+    try {
+      await sync?.beforeEdit(approvedActiveUnits.map((u) => u.hash));
+      check3();
+      if (new Blob([text2]).size > 64 * 1024 * 1024) throw Error("\u8D44\u6599\u5305\u8D85\u8FC7 64 MiB\uFF0C\u8BF7\u7F29\u5C0F\u6765\u6E90\u540E\u518D\u4FDD\u5B58\u3002");
+      const res = await database(force ? { action: "save", text: text2, force: true } : { action: "save", text: text2 });
+      if (res.digest !== sha256(JSON.stringify(text2))) throw Error("\u6570\u636E\u5E93\u8FD4\u56DE\u7684\u6821\u9A8C\u503C\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u91CD\u65B0\u8F7D\u5165\u6838\u5BF9\u3002");
+      try {
+        await timeIndex(owner, text2, d.checks);
+      } catch {
+      }
+      savedToPg = true;
+    } catch (e) {
+      if (!force && isAtlasDowngradeError2(e)) {
+        const cur = e.current ?? e.data?.current;
+        const inc = e.incoming ?? e.data?.incoming;
+        const reasonText = e.serverMessage || typeof e.data?.message === "string" && e.data.message || "\u65B0\u8D44\u6599\u5305\u6BD4\u5F53\u524D\u6570\u636E\u5E93\u7248\u672C\u660E\u663E\u66F4\u5C0F\uFF0C\u5DF2\u89E6\u53D1\u9632\u964D\u7EA7\u4FDD\u62A4\u3002";
+        status2("\u589E\u91CF\u540C\u6B65\u5DF2\u6682\u505C\uFF1A\u68C0\u6D4B\u5230\u8D44\u6599\u5E93\u964D\u7EA7\u98CE\u9669\uFF0C\u8BF7\u6838\u5BF9\u65B0\u65E7\u6761\u6570\u540E\u786E\u8BA4\u662F\u5426\u5F3A\u5236\u8986\u76D6\u3002", true);
+        ask("\u68C0\u6D4B\u5230\u8D44\u6599\u5E93\u964D\u7EA7\u98CE\u9669 \xB7 \u786E\u8BA4\u8986\u76D6\uFF1F", [
+          reasonText,
+          formatPackCounts("\u5F53\u524D\u6570\u636E\u5E93\u7248\u672C", cur),
+          formatPackCounts("\u672C\u6B21\u51C6\u5907\u5199\u5165", inc),
+          "\u5982\u786E\u7CFB\u6709\u610F\u7CBE\u7B80\u4E16\u754C\u4E66\u6216\u505C\u7528\u90E8\u5206\u6761\u76EE\uFF0C\u53EF\u70B9\u51FB\u4E0B\u65B9\u6309\u94AE\u5F3A\u5236\u8986\u76D6\u5E76\u7EE7\u7EED\u70ED\u66F4\u65B0\uFF1B\u5426\u5219\u8BF7\u8FD4\u56DE\u53D6\u6D88\uFF0C\u6570\u636E\u5E93\u4FDD\u6301\u539F\u5B8C\u6574\u7248\u672C\u3002"
+        ].join("\n"), "\u786E\u8BA4\u5F3A\u5236\u8986\u76D6\u6570\u636E\u5E93", () => finalizeIncrementalSync(true));
+        return;
+      }
+      if (pgConnected) {
+        showErrorBanner(e, "\u589E\u91CF\u540C\u6B65\u4FDD\u5B58\u5230\u6570\u636E\u5E93\u5931\u8D25", [{ label: "\u6539\u4E3A\u751F\u6210\u672C\u5730\u8349\u7A3F", attr: 'data-do="draftQuick"', primary: true }]);
+        status2(formatFooterError(e), true);
+        return;
+      }
+    }
+    const nextBaseline = buildCurrentBaseline(approvedActiveUnits);
+    let savedBaseline = nextBaseline;
+    if (nextBaseline) {
+      savedBaseline = await persistBaselineToPeriod(nextBaseline);
+      swapConfirmed = false;
+      swapRestorePlan = null;
+      computeDiffForCurrentScan(savedBaseline);
+      draw();
+    }
+    clearErrorBanner();
+    if (host2.getCampaign()?.enabled && onSavedToDb) {
+      close();
+      onSavedToDb(text2, { profileId: activeProfileId, baseline: savedBaseline });
+      return;
+    }
+    status2(savedToPg ? `\u589E\u91CF\u540C\u6B65\u5DF2\u5B8C\u6210\uFF080 \u8D39\u7528\u70ED\u66F4\u65B0\uFF09\u5E76\u4FDD\u5B58\u81F3\u6570\u636E\u5E93 \xB7 \u5171 ${d.world.entities.length - 1} \u4E2A\u5B9E\u4F53\u3001${d.world.events.length} \u4E2A\u4E8B\u4EF6\uFF0C\u57FA\u7EBF\u5DF2\u5237\u65B0\u3002` : `\u589E\u91CF\u540C\u6B65\u5DF2\u5B8C\u6210\uFF080 \u8D39\u7528\u6253\u5305\uFF09\u5E76\u5237\u65B0\u4E16\u754C\u4E66\u57FA\u7EBF \xB7 \u5171 ${d.world.entities.length - 1} \u4E2A\u5B9E\u4F53\u3001${d.world.events.length} \u4E2A\u4E8B\u4EF6\u3002`);
+  }
+  async function runIncrementalSync() {
+    if (!scan || !currentDiff?.hasBaseline) return;
+    if (scan.errors.length) throw Error("\u6709\u4E16\u754C\u4E66\u8BFB\u53D6\u5931\u8D25\uFF0C\u8BF7\u5148\u4FEE\u590D\u6216\u53D6\u6D88\u52FE\u9009\u5931\u8D25\u4E66\u6E90\u540E\u518D\u540C\u6B65\u3002");
+    if (currentDiff.suspectedWorldSwap && !swapConfirmed) {
+      pane(0);
+      const banner = dialog.querySelector("#at-diff-banner");
+      banner?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      banner?.querySelector('[data-do="swapRestore"]')?.focus();
+      status2("\u68C0\u6D4B\u5230\u7591\u4F3C\u5207\u6362\u4E16\u754C\u89C2\uFF0C\u5DF2\u62E6\u622A\u76F4\u63A5\u589E\u91CF\u540C\u6B65\uFF0C\u8BF7\u5148\u5728\u4E0A\u65B9\u6A2A\u5E45\u4E2D\u9009\u62E9\u5904\u7406\u65B9\u5F0F\u3002", true);
+      return;
+    }
+    recomputeModifiedBypass();
+    const { deltaUnits, unapprovedDelta } = computeIncrementalDelta();
+    if (deltaUnits.length > 0) {
+      prepare(void 0, "normal", deltaUnits, { incremental: true });
+      return;
+    }
+    if (unapprovedDelta.length > 0) {
+      showFilter("todo");
+      selected = unapprovedDelta[0];
+      drawList();
+      drawEditor();
+      status2(`\u53D8\u52A8\u7247\u6BB5\u4E2D\u6709 ${unapprovedDelta.length} \u6BB5\u5DF2\u5B8C\u6210\u7EC8\u5BA1\u4F46\u5C1A\u672A\u786E\u8BA4\uFF0C\u8BF7\u70B9\u51FB\u300C\u4E00\u952E\u901A\u8FC7\u5DF2\u7EC8\u5BA1\u300D\u6216\u9010\u6BB5\u786E\u8BA4\u540E\u518D\u70ED\u66F4\u65B0\u3002`);
+      return;
+    }
+    await finalizeIncrementalSync(false);
   }
   async function database(body2) {
     check3();
@@ -99712,6 +104056,10 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
         }
       }
     };
+    wrap.oninput = (ev) => {
+      const target = ev.target;
+      if (target) setFieldError(target, "");
+    };
     wrap.onclick = (ev) => {
       const el = ev.target.closest("[data-alias-act]");
       if (!el) return;
@@ -100043,12 +104391,15 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
       text2.append(remove);
     }
   }
+  function buildPackDraft(selectedUnits, includeBrief, baseDraft) {
+    return atlasDraft(set.title, selectedUnits, cache, includeBrief, origin, baseDraft, aliases);
+  }
   function compile(save, subset) {
     if (!units.length || scan?.errors.length) return;
     const include = !subset && !supplement && focus2.enabled && tick2("brief").checked ? brief : [];
     const selectedUnits = subset || approvedUnits();
     if (!selectedUnits.length) throw Error("\u8BF7\u5148\u786E\u8BA4\u8981\u4F7F\u7528\u7684\u7247\u6BB5\u3002");
-    const d = atlasDraft(set.title, selectedUnits, cache, include, origin, supplement?.base, aliases), w = d.world, text2 = encodeWorld(d);
+    const d = buildPackDraft(selectedUnits, include, supplement?.base), w = d.world, text2 = encodeWorld(d);
     const performSave = async (force = false) => {
       await sync?.beforeEdit(selectedUnits.map((u) => u.hash));
       check3();
@@ -100081,6 +104432,20 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
         status2("\u8D44\u6599\u5DF2\u5165\u5E93\uFF0C\u672C\u673A\u672A\u80FD\u4FDD\u5B58\u65F6\u95F4\u6765\u6E90\u6807\u8BB0\u3002", true);
         return;
       }
+      let savedBaseline;
+      if (!supplement) {
+        const nextBaseline = buildCurrentBaseline(selectedUnits);
+        if (nextBaseline) {
+          try {
+            savedBaseline = await persistBaselineToPeriod(nextBaseline);
+            swapConfirmed = false;
+            swapRestorePlan = null;
+            computeDiffForCurrentScan(savedBaseline);
+            renderDiffBanner();
+          } catch {
+          }
+        }
+      }
       clearErrorBanner();
       status2("\u8D44\u6599\u5DF2\u4FDD\u5B58\u5230\u6570\u636E\u5E93 \xB7 \u53EF\u5728\u672C\u89D2\u8272\u5361\u70B9\u51FB\u300C\u8F7D\u5165\u5DF2\u6709\u8D44\u6599\u5E93\u300D\uFF0C\u6216\u540C\u6B65\u5230\u5F53\u524D\u804A\u5929\u3002");
       if (host2.getCampaign()?.enabled && onSavedToDb) {
@@ -100090,7 +104455,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
           "\u70B9\u51FB\u300C\u540C\u6B65\u8BBE\u5B9A\u4E0E\u4EBA\u7269\u5230\u5F53\u524D\u804A\u5929\u300D\u5C06\u6253\u5F00\u5B89\u5168\u5DEE\u5F02\u9884\u89C8\u5E76\u5148\u5BFC\u51FA\u5907\u4EFD\uFF0C\u4E0D\u4F1A\u8986\u76D6\u5DF2\u6E38\u73A9\u7684\u804A\u5929\u8BB0\u5F55\u6216\u539F\u4F5C\u987A\u4F4D\u3002\u4E0D\u70B9\u5219\u4EC5\u4FDD\u7559\u5728\u6570\u636E\u5E93\u4E2D\u3002"
         ].join("\n"), "\u540C\u6B65\u8BBE\u5B9A\u4E0E\u4EBA\u7269\u5230\u5F53\u524D\u804A\u5929", () => {
           close();
-          onSavedToDb(text2);
+          onSavedToDb(text2, { profileId: activeProfileId, baseline: savedBaseline });
         });
       }
     };
@@ -100104,13 +104469,18 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
       supplement ? "\u5C06\u8865\u5165\u5F53\u524D\u8349\u7A3F\uFF0C\u4FDD\u7559\u5DF2\u6709\u7F16\u8F91\u548C\u5176\u4F59\u7B80\u7EBF\u3002\u9700\u8981\u91CD\u65B0\u5BFC\u51FA\u6216\u4FDD\u5B58\u65B0\u7248\u672C\u3002" : include.length ? "\u9644\u5E26 " + include.length + " \u6761\u7B80\u7EBF\uFF0C\u5305\u62EC\u8303\u56F4\u5916\u7684\u6807\u9898\u3001\u65F6\u95F4\u548C\u539F\u6587\u77ED\u6458\u3002\u4EC5\u4F9B\u4F5C\u8005\u6D4F\u89C8\uFF0C\u4E0D\u4F5C\u4E3A\u5DF2\u53D1\u751F\u4E8B\u5B9E\u3002\u8BF7\u5148\u7528\u300C\u770B\u7B80\u7565\u65F6\u95F4\u7EBF\u300D\u6838\u5BF9\uFF0C\u6216\u53D6\u6D88\u52FE\u9009\u9644\u5E26\u7B80\u7EBF\u3002" : "\u4E0D\u9644\u5E26\u8303\u56F4\u5916\u5185\u5BB9\u3002",
       save ? "\u6210\u54C1\u53EA\u5305\u542B\u5DF2\u786E\u8BA4\u7684\u8D44\u6599\u548C\u6765\u6E90\u3002\u5F15\u6587\u3001\u5BA1\u67E5\u610F\u89C1\u548C\u65F6\u95F4\u6807\u8BB0\u5355\u72EC\u7528\u4E8E\u4F5C\u8005\u6838\u5BF9\u3002" : "\u5C06\u521B\u5EFA\u72EC\u7ACB\u8349\u7A3F\u3002\u8BF7\u5728\u5DE5\u4F5C\u53F0\u6838\u5BF9\u63A8\u5B9A\u65F6\u95F4\uFF0C\u68C0\u67E5\u4E0E\u5BFC\u51FA\u540E\u518D\u6309\u9700\u542F\u7528\u3002",
       "\u4E0D\u4F1A\u66FF\u6362\u5F53\u524D\u804A\u5929\u3001\u6539\u5199\u89D2\u8272\u5361\u6216\u539F\u4E16\u754C\u4E66\u3002"
-    ].join("\n"), supplement ? "\u786E\u8BA4\u8865\u5165" : include.length ? save ? "\u786E\u8BA4\u542B\u7B80\u7EBF\u4FDD\u5B58" : "\u751F\u6210\u542B\u7B80\u7EBF\u8349\u7A3F" : save ? "\u786E\u8BA4\u4FDD\u5B58" : "\u751F\u6210\u8349\u7A3F", async () => {
+    ].join("\n"), supplement ? "\u786E\u8BA4\u8865\u5165" : include.length ? save ? "\u786E\u8BA4\u542B\u7B80\u7EBF\u4FDD\u5B58" : "\u751F\u6210\u542B\u7B80\u7EBF\u8349\u7A3F" : save ? "\u786E\u8BA4\u4FDD\u5B58" : "\u751F\u6210\u8349\u7A3F", () => {
       if (!save) {
+        if (!supplement) {
+          const nextBaseline = buildCurrentBaseline(selectedUnits);
+          if (nextBaseline) void persistBaselineToPeriod(nextBaseline).catch(() => {
+          });
+        }
         close();
         receive(d);
         return;
       }
-      await performSave(false);
+      return performSave(false);
     });
   }
   function resolveConflict(local) {
@@ -100199,6 +104569,69 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
     fast,
     coverageCheck: showCoverage,
     aliases: openAliasesModal,
+    profiles: openProfilesModal,
+    incrementalSync: runIncrementalSync,
+    swapRestore: prepareSwapRestore,
+    swapRestoreConfirm: confirmSwapRestore,
+    swapRestoreCancel: () => {
+      swapRestorePlan = null;
+      renderDiffBanner();
+    },
+    swapProfile: openProfilesModal,
+    swapContinue: async () => {
+      swapConfirmed = true;
+      swapRestorePlan = null;
+      renderDiffBanner();
+      await runIncrementalSync();
+    },
+    toggleEjsInclude: async () => {
+      const box = dialog.querySelector("#at-include-ejs");
+      if (!box) return;
+      box.checked = !box.checked;
+      syncBookSummary();
+      reset();
+      await rescan();
+    },
+    selectEjsOnly: async () => {
+      const box = dialog.querySelector("#at-include-ejs");
+      const disBox = dialog.querySelector("#at-include-disabled");
+      if (box && !box.checked && !disBox?.checked) {
+        box.checked = true;
+        syncBookSummary();
+        reset();
+        await rescan();
+      }
+      if (!live()) return;
+      if (findTimer !== void 0) {
+        clearTimeout(findTimer);
+        findTimer = void 0;
+      }
+      picked.clear();
+      find("#at-filter").value = "ejs_ref";
+      tick2("find").value = "";
+      page = 0;
+      drawList();
+      select("all");
+      list2.scrollTop = 0;
+      pane(1);
+      status2(lastShownCount ? `\u5DF2\u7B5B\u9009\u811A\u672C\u5F15\u7528\u6761\u76EE\uFF08\u5171 ${lastShownCount} \u6BB5${filtered.length ? "\uFF0C\u5DF2\u52FE\u9009 " + filtered.length + " \u6BB5\u53EF\u6279\u91CF\u64CD\u4F5C\u7247\u6BB5" : ""}\uFF09\u3002` : disBox?.checked && scan?.ejsRefs?.count ? "\u5F53\u524D\u5DF2\u52FE\u9009\u300C\u4E34\u65F6\u5305\u542B\u5DF2\u505C\u7528\u6761\u76EE\u300D\uFF0C\u811A\u672C\u5F15\u7528\u6761\u76EE\u5DF2\u5168\u90E8\u5E76\u5165\u5E38\u89C4\u5217\u8868\uFF1B\u5982\u9700\u5355\u72EC\u7B5B\u9009\uFF0C\u8BF7\u5148\u53D6\u6D88\u52FE\u9009\u300C\u4E34\u65F6\u5305\u542B\u5DF2\u505C\u7528\u6761\u76EE\u300D\u3002" : "\u5F53\u524D\u626B\u63CF\u7ED3\u679C\u4E2D\u6CA1\u6709\u6807\u8BB0\u4E3A\u811A\u672C\u5F15\u7528\u7684\u505C\u7528\u6761\u76EE\u3002");
+    },
+    groupsAll: () => {
+      if (!groupSummary?.shouldShowBar) return;
+      groupSelectedKeys = null;
+      applyGroupSelection();
+      status2("\u5DF2\u5168\u9009\u5168\u90E8 " + groupSummary.groups.length + " \u4E2A\u6807\u9898\u5206\u7EC4\uFF08\u5171 " + units.length + " \u6BB5\uFF09\u3002");
+    },
+    groupsNone: () => {
+      if (!groupSummary?.shouldShowBar) return;
+      groupSelectedKeys = /* @__PURE__ */ new Set();
+      applyGroupSelection();
+      status2("\u5DF2\u6E05\u7A7A\u6807\u9898\u5206\u7EC4\u9009\u62E9\uFF1B\u70B9\u9009\u4EFB\u610F\u5206\u7EC4\u82AF\u7247\u5373\u53EF\u6309\u7EC4\u89E3\u6790\u3002");
+    },
+    groupsMore: () => {
+      groupsExpanded = !groupsExpanded;
+      renderGroupsBar();
+    },
     includeChatBooks: () => guard2(async () => {
       let changed2 = false;
       set.books.forEach((b, i) => {
@@ -100481,7 +104914,7 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
       }));
       return;
     }
-    if (el.id === "at-include-disabled" || el.id === "at-extract-initvar") {
+    if (el.id === "at-include-disabled" || el.id === "at-extract-initvar" || el.id === "at-include-ejs") {
       void run2(() => guard2(async () => {
         reset();
         await rescan();
@@ -100568,7 +105001,12 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
       }));
       return;
     }
-    if (op && actions[op]) void run2(() => ["approve", "add", "next", "prev", "saveChannel", "exportPrefs", "resetPrefs", "coverageCheck", "aliases", "dismissError", "clearFilter", "selectPeopleOrg", "gotoApply", "gotoStep1", "showDone", "reportQuick"].includes(op) ? actions[op]() : guard2(actions[op]));
+    if (op === "toggleGroup") {
+      const gKey = el.dataset.groupKey || "";
+      if (gKey) void run2(() => guard2(() => toggleGroupFilter(gKey)));
+      return;
+    }
+    if (op && actions[op]) void run2(() => ["approve", "add", "next", "prev", "saveChannel", "exportPrefs", "resetPrefs", "coverageCheck", "aliases", "profiles", "swapProfile", "swapRestore", "swapRestoreCancel", "groupsMore", "dismissError", "clearFilter", "selectPeopleOrg", "gotoApply", "gotoStep1", "showDone", "reportQuick"].includes(op) ? actions[op]() : guard2(actions[op]));
   };
   dialog.oncancel = (e) => {
     e.preventDefault();
@@ -100596,6 +105034,16 @@ async function openAtlas(host2, engine2, receive, supplement, preserveBooks, onS
   if (openOpts?.initialView === "aliases" && live()) {
     step2("apply");
     openAliasesModal();
+  } else if (openOpts?.initialView === "profiles" && live()) {
+    openProfilesModal();
+  } else if (openOpts?.autoIncremental && live()) {
+    pane(0);
+    const diffEl = dialog.querySelector("#at-diff-banner");
+    if (diffEl && !diffEl.hidden) {
+      diffEl.classList.add("is-highlighted");
+      diffEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      diffEl.querySelector("button")?.focus();
+    }
   }
   let interacted = false;
   dialog.addEventListener("input", () => {
@@ -101573,6 +106021,9 @@ var guide;
 function leaveGuide() {
   guide?.cancel();
   document.getElementById("ce-binding")?.remove();
+  const wp = document.getElementById("ce-world-profiles");
+  wp?.close?.();
+  wp?.remove();
 }
 function suggestGuide() {
   guide?.schedule();
@@ -101958,7 +106409,7 @@ function mountTopButton() {
   };
   graphPanel.onOpenAtlas = (opts) => {
     if (graphPanel?.isOpen()) graphPanel.toggle(false);
-    void openAtlas(H2, E, studio, void 0, void 0, (text2) => void updateOrRelink(text2), opts?.view ? { initialView: opts.view } : void 0).catch((e) => reportError("atlas", e));
+    openAtlasPanel(opts?.view ? { initialView: opts.view } : void 0);
   };
   graphPanel.onOpenCheckup = () => {
     if (graphPanel?.isOpen()) graphPanel.toggle(false);
@@ -102037,14 +106488,34 @@ function studio(draft) {
     openGraph();
   } }, draft);
 }
+function openAtlasPanel(openOpts) {
+  void openAtlas(
+    H2,
+    E,
+    studio,
+    void 0,
+    void 0,
+    (text2, meta) => void updateOrRelink(text2, meta),
+    {
+      ...openOpts,
+      onProfilesChanged: () => {
+        const hub = document.querySelector("#ce-hub");
+        if (hub?.open) renderHubContent(hub);
+        refreshUi();
+      }
+    }
+  ).catch((e) => reportError("atlas", e));
+}
 function openCheckupPanel() {
   void openCheckup(H2, E, {
     settings: getSettings,
     saveSettings: () => ctx().saveSettingsDebounced?.(),
     openBridge: () => openCardBridge(H2, E, getSettings, refreshUi),
     openLoreManager: () => openLorePanel(),
-    onSyncPack: (text2) => void updateOrRelink(text2),
-    onChanged: refreshUi
+    onSyncPack: (text2, meta) => void updateOrRelink(text2, meta),
+    onChanged: refreshUi,
+    openAtlasIncremental: (opts) => openAtlasPanel({ initialView: opts?.initialView, autoIncremental: opts?.autoIncremental }),
+    openProfiles: () => void openWorldProfilesDialog().catch((e) => reportError("world-profiles", e))
   }).catch((e) => reportError("checkup", e));
 }
 function openLorePanel() {
@@ -102091,6 +106562,11 @@ function renderHubContent(dialog) {
   const lwNsfw = !!(E.nsfwMode?.() ?? camp?.nsfwMode);
   const lwUnread = camp?.enabled && !lwNsfw && lwMode !== "off" ? livingWorldUnreadCount() : 0;
   const lwModeLabel = isEn ? LIVING_WORLD_META[lwMode].en : LIVING_WORLD_META[lwMode].zh;
+  const baseCard = baseCardKey();
+  const wpReg = baseCard ? getCardProfileRegistry(baseCard, getSettings().worldProfiles) : { version: 1, profiles: [] };
+  const wpActiveId = baseCard ? activeWorldProfileId() : DEFAULT_WORLD_PROFILE_ID;
+  const wpLabel = baseCard ? formatProfileLabel(baseCard, wpActiveId, getSettings().worldProfiles) : null;
+  const profileHint = baseCard && (wpReg.profiles.length > 0 || wpActiveId !== DEFAULT_WORLD_PROFILE_ID) && wpLabel ? `<button type="button" class="ch-profile-hint" data-jump="profiles"><span>\u4E16\u754C\u89C2\u6863\u6848\uFF1A<b>${esc23(wpLabel.name)}</b></span> <span>\xB7 \u5207\u6362 / \u7BA1\u7406</span></button>` : "";
   const pacingBar = camp?.enabled ? `<section class="ch-pacing" aria-label="${isEn ? "Narrative pacing" : "\u53D9\u4E8B\u8282\u594F"}">
         <span class="ch-pacing-lbl">${isEn ? "Pacing" : "\u53D9\u4E8B\u8282\u594F"}</span>
         <div class="ch-pacing-seg" role="group" aria-label="${isEn ? "Narrative pacing" : "\u53D9\u4E8B\u8282\u594F"}">
@@ -102116,7 +106592,7 @@ function renderHubContent(dialog) {
     ${act("graph", "\u914D\u7F6E\u53D8\u91CF\u6865\u63A5", "bridge", "\u8BFB\u53D6\u539F\u5361\u72B6\u6001\u680F\u4E0E MVU \u53D8\u91CF")}
     ${monitor ? act("overview", "\u5C55\u5F00\u672C\u5C40\u901F\u89C8", "overview", "\u67E5\u770B\u65F6\u95F4\u3001\u5728\u573A\u4EBA\u7269\u4E0E\u968F\u8EAB\u80CC\u5305") + act("power", overview?.enabled ? "\u5173\u95ED\u60AC\u6D6E\u901F\u89C8\u7A97" : "\u5F00\u542F\u60AC\u6D6E\u901F\u89C8\u7A97", "overview-switch", overview?.enabled ? "\u5F53\u524D\u5DF2\u5E38\u9A7B\u663E\u793A\u5728\u5C4F\u5E55\u4FA7\u8FB9" : "\u6253\u5F00\u5E38\u9A7B\u4FA7\u8FB9\u60AC\u6D6E\u901F\u89C8") : ""}`;
   dialog.innerHTML = `<header><b>\u4E16\u754C\u7EC7\u673A</b><span>${camp?.enabled ? "\u5DF2\u542F\u7528 \xB7 \u672C\u5C40" : "\u672A\u542F\u7528"}</span><button type="button" data-act="close" aria-label="\u5173\u95ED">${symbol("close")}</button></header>
-    ${pacingBar}${pulseHint}${topicHint}
+    ${profileHint}${pacingBar}${pulseHint}${topicHint}
     ${camp?.enabled ? `<div class="ch-main">${playButtons}</div><h4>\u4E16\u754C\u4E66\u4E0E\u8D44\u6599\u51C6\u5907</h4><div>${setupButtons}</div><h4>\u504F\u597D\u4E0E\u60AC\u6D6E\u5DE5\u5177</h4><div>${prefsButtons}</div>` : `<div class="ch-main">${setupButtons}</div>${camp ? `<h4>\u5F53\u524D\u672C\u5C40</h4><div>${playButtons}</div>` : ""}<h4>\u504F\u597D\u4E0E\u60AC\u6D6E\u5DE5\u5177</h4><div>${prefsButtons}</div>`}`;
   const toggle = dialog.querySelector("[data-act=overview-switch]");
   if (toggle) {
@@ -102165,6 +106641,15 @@ function mountStatus() {
       }
       return;
     }
+    const jumpBtn = ev.target.closest("[data-jump]");
+    if (jumpBtn) {
+      const jump = jumpBtn.dataset.jump;
+      if (jump === "profiles") {
+        if (hub.open) hub.close();
+        void openWorldProfilesDialog().catch((err) => reportError("world-profiles", err));
+        return;
+      }
+    }
     const b = ev.target.closest("[data-act]");
     if (!b) return;
     const act = b.dataset.act;
@@ -102177,7 +106662,7 @@ function mountStatus() {
       openInspectorTab("decisions");
       return;
     }
-    if (act === "atlas") void openAtlas(H2, E, studio, void 0, void 0, (text2) => void updateOrRelink(text2)).catch((e) => reportError("atlas", e));
+    if (act === "atlas") openAtlasPanel();
     if (act === "prompts") openPrompts(H2, E, getSettings);
     if (act === "studio") studio();
     if (act === "guide") guide?.open();
@@ -102496,6 +106981,14 @@ function renderSettings() {
   chat.push(`<div class="canon-btns"><button type="button" class="menu_button canon-btn" data-act="guide" ${guideKey(H2) ? "" : "disabled"}>\u65B0\u624B\u6559\u7A0B</button>
     <label><input type="checkbox" data-set="guideOff" ${s.guideOff ? "checked" : ""}> \u5173\u95ED\u6240\u6709\u804A\u5929\u7684\u6559\u7A0B\u81EA\u52A8\u63D0\u793A</label></div>`);
   chat.push('<div class="canon-btns"><button type="button" class="menu_button canon-btn" data-act="studio">\u4E16\u754C\u7EBF\u5DE5\u4F5C\u53F0</button><button type="button" class="menu_button canon-btn" data-act="bridge">\u89D2\u8272\u5361\u517C\u5BB9\u4E0E\u53D8\u91CF\u6865\u63A5\u4E2D\u5FC3</button></div>');
+  const wpBase = baseCardKey();
+  if (wpBase) {
+    const wpReg = getCardProfileRegistry(wpBase, s.worldProfiles);
+    const wpActiveId = activeWorldProfileId();
+    const wpLabel = formatProfileLabel(wpBase, wpActiveId, s.worldProfiles);
+    const wpMulti = wpReg.profiles.length > 0 || wpActiveId !== DEFAULT_WORLD_PROFILE_ID;
+    chat.push(`<div class="canon-frow canon-wp-row${wpMulti ? " is-multi" : ""}"><span class="canon-lbl">\u4E16\u754C\u89C2\u6863\u6848\uFF1A<b class="canon-wp-name">${esc23(wpLabel.name)}</b></span><button type="button" class="menu_button canon-btn canon-wp-btn" data-jump="profiles">\u7BA1\u7406 / \u5207\u6362\u6863\u6848</button></div>`);
+  }
   if (!H2.chatId()) {
     chat.push(`<div class="canon-hint">${t("noChat")}</div>`);
     if (lib.length) chat.push(`<details class="canon-lib"><summary>${t("library")} (${lib.length}) ${tip("libraryTip")}</summary>${libRows("none")}</details>`);
@@ -102704,6 +107197,14 @@ function installTips() {
 }
 var fileMode = "enable";
 async function onSettingsClick(ev) {
+  const jumpBtn = ev.target.closest("[data-jump]");
+  if (jumpBtn) {
+    const jump = jumpBtn.dataset.jump;
+    if (jump === "profiles") {
+      void openWorldProfilesDialog().catch((err) => reportError("world-profiles", err));
+      return;
+    }
+  }
   const b = ev.target.closest("[data-act]");
   if (!b) return;
   const act = b.dataset.act;
@@ -102911,13 +107412,20 @@ function openBindWizard(text2) {
   const startDefault = formatTick(defTick, origin0).replace(/ \(D-?\d+\)$/, "");
   const originDefault = origin0 ? `${origin0.y}-${String(origin0.m).padStart(2, "0")}-${String(origin0.d).padStart(2, "0")}` : "";
   const evOptions = E.previewEvents(text2).map((e) => `<option value="${e.lo - 1}">${esc23(e.title)} (${esc23(formatTick(e.lo, origin0))})</option>`).join("");
+  const wpBase = baseCardKey();
+  const initialReg = wpBase ? getCardProfileRegistry(wpBase, getSettings().worldProfiles) : { version: 1, profiles: [] };
+  const initialActiveWpId = wpBase ? activeWorldProfileId() : DEFAULT_WORLD_PROFILE_ID;
+  const initialWpLabel = wpBase ? formatProfileLabel(wpBase, initialActiveWpId, getSettings().worldProfiles) : null;
+  const showInitialWp = !!wpBase && (initialReg.profiles.length > 0 || initialActiveWpId !== DEFAULT_WORLD_PROFILE_ID);
   const el = modal(`<h3>${t("wizardTitle")}</h3>
     <div><b>${esc23(S.title)}</b> v${esc23(S.version)} <small>(${esc23(S.packId)}, ${esc23(S.hash.slice(0, 12))})</small></div>
     <div>${t("validation")}: <b>${t("ok")}</b> \xB7 ${t("coverage")}: ${esc23(S.coverage)} \xB7 ${t("hardCount")}: ${S.hardCount}</div>
+    <div class="canon-note canon-bind-profile"${showInitialWp && initialWpLabel ? "" : " hidden"}>${showInitialWp && initialWpLabel ? `\u5F53\u524D\u4E16\u754C\u89C2\u6863\u6848\uFF1A<b>${esc23(initialWpLabel.name)}</b>` : ""}</div>
     ${p.warnings.length ? `<details><summary>${t("warnings")} (${p.warnings.length})</summary><ul class="canon-list">${p.warnings.map((w) => `<li>${esc23(w.path)} ${esc23(w.message)}</li>`).join("")}</ul></details>` : ""}
     ${horae && (horae.date || horae.time) ? `<div class="canon-note">${t("horaeDetected")}: ${esc23(horae.date || "")} ${esc23(horae.time || "")} ${esc23(horae.location || "")}</div>` : ""}
     ${existing ? `<div class="canon-note">${t("existingChat")}</div>` : ""}
     <div class="canon-note warn">${esc23(intendedChat)} \xB7 ${chatLen} \u6761\u6D88\u606F\u3002\u786E\u8BA4\u540E\u4F1A\u5199\u5165\u672C\u5C40\u3002${existing ? "\u5982\u6709\u73A9\u5BB6\u4EBA\u8BBE\uFF0C\u5C06\u5148\u8BA9\u6A21\u578B\u8BFB\u53D6\u4EBA\u8BBE\uFF0C\u518D\u5206\u6790\u65E7\u6D88\u606F\uFF0C\u53EF\u80FD\u4EA7\u751F\u591A\u6B21\u6A21\u578B\u8D39\u7528\u3002" : ""}\u5F00\u5C40\u65F6\u95F4\u6309\u7B2C\u4E00\u6BB5\u5267\u60C5\u586B\u5199\u3002</div>
+    <div class="canon-note warn canon-multiworld-hint" hidden></div>
     <label>${t("startTime")} <input class="text_pole canon-start" value="${esc23(startDefault)}" placeholder="${esc23(t("startPlaceholder"))}"></label>
     <label>${t("startBefore")} <select class="canon-start-ev"><option value="">\u2014</option>${evOptions}</select></label>
     <label>${t("originDate")} <input class="text_pole canon-origin" placeholder="YYYY-MM-DD" value="${esc23(originDefault)}"></label>
@@ -102925,6 +107433,51 @@ function openBindWizard(text2) {
     <div class="canon-row"><button class="menu_button canon-confirm">${t("confirmBind")}</button><button class="menu_button" data-close>${t("close")}</button></div>
     <div class="canon-wizard-status"></div>`);
   el.id = "ce-binding";
+  const bindProfileEl = el.querySelector(".canon-bind-profile");
+  const syncBindProfile = () => {
+    if (!bindProfileEl || !el.isConnected) return;
+    const baseNow = baseCardKey();
+    if (!baseNow) {
+      bindProfileEl.hidden = true;
+      return;
+    }
+    const regNow = getCardProfileRegistry(baseNow, getSettings().worldProfiles);
+    const activeNow = activeWorldProfileId();
+    const labelNow = formatProfileLabel(baseNow, activeNow, getSettings().worldProfiles);
+    if (regNow.profiles.length > 0 || activeNow !== DEFAULT_WORLD_PROFILE_ID) {
+      bindProfileEl.innerHTML = `\u5F53\u524D\u4E16\u754C\u89C2\u6863\u6848\uFF1A<b>${esc23(labelNow.name)}</b>`;
+      bindProfileEl.hidden = false;
+    } else {
+      bindProfileEl.innerHTML = "";
+      bindProfileEl.hidden = true;
+    }
+  };
+  const mwHintEl = el.querySelector(".canon-multiworld-hint");
+  let cachedMounted = null;
+  void (async () => {
+    try {
+      const loaded = await loadMountedLoreEntries();
+      if (!el.isConnected || H2.chatId() !== intendedChat || guideKey(H2) !== intendedCard) return;
+      cachedMounted = loaded;
+      const baseNow = baseCardKey();
+      const regNow = baseNow ? getCardProfileRegistry(baseNow, getSettings().worldProfiles) : { version: 1, profiles: [] };
+      const hint = detectMultiWorldCardHint({
+        profileCount: regNow.profiles.length + 1,
+        entries: loaded.items.map((item3) => ({ title: item3.title, enabled: !item3.sourceDisabled }))
+      });
+      if (hint.likelyMultiWorld && mwHintEl) {
+        mwHintEl.innerHTML = `<span>\u68C0\u6D4B\u5230\u6B64\u89D2\u8272\u5361\u53EF\u80FD\u5305\u542B\u591A\u4E16\u754C\u89C2\u6216\u5927\u91CF\u505C\u7528\u5206\u652F\u6761\u76EE\uFF1A\u5EFA\u8BAE\u5148\u5728\u5F00\u573A\u5B8C\u6210\u4E16\u754C/MOD \u9009\u62E9\uFF0C\u518D\u786E\u8BA4\u5BF9\u5E94\u7684\u4E16\u754C\u89C2\u6863\u6848\u540E\u542F\u7528\u3002</span><button type="button" class="menu_button canon-btn" data-jump="profiles">\u5207\u6362 / \u7BA1\u7406\u4E16\u754C\u89C2\u6863\u6848</button>`;
+        mwHintEl.hidden = false;
+      }
+    } catch {
+    }
+  })();
+  el.addEventListener("click", (ev) => {
+    const jb = ev.target.closest("[data-jump]");
+    if (jb && jb.dataset.jump === "profiles") {
+      void openWorldProfilesDialog({ onChanged: syncBindProfile }).catch((err) => reportError("world-profiles", err));
+    }
+  });
   el.querySelector(".canon-start-ev").addEventListener("change", (ev) => {
     const v = ev.target.value;
     if (!v) return;
@@ -102950,7 +107503,53 @@ function openBindWizard(text2) {
     try {
       el.querySelector(".canon-confirm").disabled = true;
       status2.textContent = t("rebuilding");
-      const res = await E.bind(text2, { startTick, originDate: o ? { y: Number(o[1]), m: Number(o[2]), d: Number(o[3]) } : null, mode: existing ? "existing" : "new" });
+      const resolvedProfileId = activeWorldProfileId();
+      let worldBaseline;
+      try {
+        const owner = account();
+        const effKey = cardKey(resolvedProfileId);
+        if (owner && effKey) {
+          const periodState = await readCardPeriodState(owner, effKey);
+          worldBaseline = sanitizeWorldbookBaseline(periodState?.worldBaseline);
+        }
+      } catch {
+        worldBaseline = void 0;
+      }
+      if (!worldBaseline) {
+        try {
+          const loaded = cachedMounted ?? await loadMountedLoreEntries();
+          if (loaded.books.length > 0 || loaded.items.length > 0) {
+            worldBaseline = buildWorldbookBaseline({
+              profileId: resolvedProfileId,
+              books: loaded.books.map((b) => b.name),
+              includeDisabled: false,
+              extractInitVar: false,
+              entries: loaded.items.map((item3) => ({
+                book: item3.book,
+                uid: item3.uid,
+                title: item3.title,
+                keys: item3.keys,
+                content: item3.content,
+                enabled: !item3.sourceDisabled
+              }))
+            });
+          }
+        } catch {
+          worldBaseline = void 0;
+        }
+      }
+      if (!el.isConnected || H2.chatId() !== intendedChat || guideKey(H2) !== intendedCard || H2.getCampaign()) {
+        el.remove();
+        toast("warning", "\u5F53\u524D\u804A\u5929\u6216\u7ED1\u5B9A\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u542F\u7528\u5411\u5BFC\u3002");
+        return;
+      }
+      const res = await E.bind(text2, {
+        startTick,
+        originDate: o ? { y: Number(o[1]), m: Number(o[2]), d: Number(o[3]) } : null,
+        mode: existing ? "existing" : "new",
+        ...resolvedProfileId !== DEFAULT_WORLD_PROFILE_ID ? { worldProfileId: resolvedProfileId } : {},
+        ...worldBaseline ? { worldBaseline } : {}
+      });
       if (H2.chatId() !== intendedChat || guideKey(H2) !== intendedCard) return;
       getLock()?.setCampaign(E.campaign().sessionId);
       await E.reconcile("binding");
@@ -102988,29 +107587,61 @@ function parseCoverageStart(cov) {
   const m = cov.split("\u2013")[0].trim();
   return parseTickLabel(m) ?? 0;
 }
-async function updateOrRelink(text2) {
+function toEnginePackUpdateOpts(meta) {
+  if (!meta) return void 0;
+  const out = {};
+  if (meta.profileId !== void 0) out.worldProfileId = meta.profileId === DEFAULT_WORLD_PROFILE_ID ? void 0 : meta.profileId;
+  if (meta.baseline !== void 0) out.worldBaseline = meta.baseline;
+  return Object.keys(out).length ? out : void 0;
+}
+async function updateOrRelink(text2, meta) {
   const c = E.campaign();
   const p = E.previewPack(text2);
   if (c && p.ok && p.summary?.hash === c.packHash) {
+    const syncMeta = async () => {
+      let updated = false;
+      if (meta?.baseline) {
+        await E.setWorldBaseline(meta.baseline);
+        updated = true;
+      }
+      if (meta?.profileId !== void 0) {
+        const nextPid = meta.profileId === DEFAULT_WORLD_PROFILE_ID ? void 0 : meta.profileId;
+        if ((c.worldProfileId || void 0) !== nextPid) {
+          await E.setWorldProfile(nextPid);
+          updated = true;
+        }
+      }
+      return updated;
+    };
     if (E.packMissing()) {
       await E.relinkPack(text2);
+      const updated = await syncMeta();
       toast("info", t("packRelinked"));
-    } else toast("info", t("packSame"));
+      if (updated) refreshUi();
+    } else {
+      const updated = await syncMeta();
+      toast("info", updated ? "\u8D44\u6599\u5305\u5185\u5BB9\u65E0\u53D8\u52A8\uFF0C\u5DF2\u66F4\u65B0\u672C\u5C40\u4E16\u754C\u4E66\u57FA\u7EBF\u4E0E\u6863\u6848\u5173\u8054\u3002" : t("packSame"));
+      if (updated) refreshUi();
+    }
     return;
   }
   if (E.packMissing()) {
     toast("error", t("packMissingOther"));
     return;
   }
-  openUpdateWizard(text2);
+  openUpdateWizard(text2, meta);
 }
-function openUpdateWizard(text2) {
+function openUpdateWizard(text2, meta) {
   const d = E.diffPack(text2);
   if (!d.ok) {
     modal(`<div class="canon-note err">${d.errors.map((e) => esc23(e.message)).join("<br>")}</div><button class="menu_button" data-close>${t("close")}</button>`);
     return;
   }
+  const entityLine = d.entityDelta ? `<div>\u5B9E\u4F53\uFF1A${d.entityDelta.before} \u2192 ${d.entityDelta.after}\uFF08+${d.entityDelta.added} / -${d.entityDelta.removed}\uFF09</div>` : "";
+  const relationLine = d.relationDelta ? `<div>\u5173\u7CFB\uFF1A${d.relationDelta.before} \u2192 ${d.relationDelta.after}</div>` : "";
   const el = modal(`<h3>${t("updatePack")}</h3><div class="canon-note">${t("updatePreview")}</div>
+    <div class="canon-note">\u672A\u53D8\u697C\u5C42 0 \u8D39\u7528\u547D\u4E2D\u7F13\u5B58\uFF1B\u4EC5\u5F53\u6539\u7248\u63A8\u7FFB\u4E86\u5DF2\u53D1\u751F\u697C\u5C42\u5F15\u7528\u7684\u4E8B\u5B9E\u65F6\u53EF\u80FD\u89E6\u53D1\u5C40\u90E8\u5B9A\u5411\u590D\u6838\u3002</div>
+    ${entityLine}${relationLine}
     <div>changed: ${esc23(d.changed.join(", ") || "\u2014")}</div><div>deleted: ${esc23(d.deleted.join(", ") || "\u2014")}</div><div>added: ${esc23(d.added.join(", ") || "\u2014")}</div>
     <div><b>HARD contract changes:</b> ${esc23(d.hardChanged.join(", ") || "\u2014")}</div>
     <div class="canon-row"><button class="menu_button canon-exp">${t("exportBackup")}</button><button class="menu_button canon-apply" disabled>${t("applyUpdate")}</button><button class="menu_button" data-close>${t("close")}</button></div>`);
@@ -103020,13 +107651,526 @@ function openUpdateWizard(text2) {
   });
   el.querySelector(".canon-apply").addEventListener("click", async () => {
     try {
-      await E.applyPackUpdate(text2);
+      await E.applyPackUpdate(text2, toEnginePackUpdateOpts(meta));
       el.remove();
     } catch (e) {
       reportError("pack", e);
     }
     refreshUi();
   });
+}
+async function hasActiveProfileJob(derivedSpace) {
+  if (!memoryBinding() || !derivedSpace) return false;
+  try {
+    const resp = await fetch("/api/plugins/canon-memory/jobs", {
+      method: "POST",
+      headers: ctx().getRequestHeaders?.() ?? { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(8e3),
+      body: JSON.stringify({ space: derivedSpace, action: "status" })
+    });
+    if (!resp.ok) return false;
+    const data = await resp.json();
+    const phase = String(data?.job?.phase || "");
+    return ["running", "pausing", "cancelling", "paused"].includes(phase);
+  } catch {
+    return false;
+  }
+}
+async function pushProfilesToBaseFocus(baseCard, registry) {
+  const binding2 = memoryBinding();
+  const owner = account();
+  if (!binding2 || !owner || !baseCard) return;
+  let sync;
+  try {
+    sync = await openSync(owner, baseCard, binding2);
+  } catch {
+    sync = void 0;
+  }
+  try {
+    const canSync = !!(sync && !sync.warning && !sync.card.blocked && sync.card.manifest);
+    await updateCardPeriodState(
+      owner,
+      baseCard,
+      { worldProfiles: registry.profiles.length > 0 ? registry : null },
+      {
+        beforeEdit: () => canSync ? sync.beforeEdit([]) : Promise.resolve(),
+        syncSave: (state3) => canSync ? sync.save({ focus: state3 }) : Promise.resolve()
+      }
+    );
+  } catch {
+  } finally {
+    sync?.destroy();
+  }
+}
+async function mergeProfilesWithBaseFocus(baseCard, localReg) {
+  const binding2 = memoryBinding();
+  const owner = account();
+  if (!binding2 || !owner || !baseCard) return { merged: localReg, changedLocal: false };
+  let sync;
+  try {
+    sync = await openSync(owner, baseCard, binding2);
+  } catch {
+    sync = void 0;
+  }
+  try {
+    const canSync = !!(sync && !sync.warning && !sync.card.blocked && sync.card.manifest);
+    const res = await syncWorldProfilesWithFocus({
+      owner,
+      baseCard,
+      localRegistry: localReg,
+      beforeEdit: () => canSync ? sync.beforeEdit([]) : Promise.resolve(),
+      syncSave: (state3) => canSync ? sync.save({ focus: state3 }) : Promise.resolve()
+    });
+    return { merged: res.merged, changedLocal: res.changedLocal };
+  } catch {
+    return { merged: localReg, changedLocal: false };
+  } finally {
+    sync?.destroy();
+  }
+}
+async function openWorldProfilesDialog(opts) {
+  if (document.getElementById("ce-world-profiles")) return;
+  ensureFeedbackStyle();
+  const baseCard = baseCardKey();
+  const intendedChat = H2?.chatId?.() || "";
+  const ch = ctx()?.characters?.[ctx()?.characterId];
+  const cardTitle = String(ch?.name || ctx()?.name2 || "").trim();
+  const dialog = document.createElement("dialog");
+  dialog.id = "ce-world-profiles";
+  dialog.setAttribute("aria-label", "\u4E16\u754C\u89C2\u6863\u6848\u7BA1\u7406");
+  dialog.setAttribute("aria-labelledby", "wp-title");
+  dialog.innerHTML = `<header>
+    ${symbol("graph")}
+    <div class="wp-head-title">
+      <b id="wp-title">\u4E16\u754C\u89C2\u6863\u6848\u7BA1\u7406</b>
+      ${cardTitle ? `<small class="wp-card-sub">${esc23(cardTitle)}</small>` : ""}
+    </div>
+    <button type="button" class="wp-close" data-wp="close" aria-label="\u5173\u95ED\u4E16\u754C\u89C2\u6863\u6848\u7BA1\u7406">${symbol("close")}</button>
+  </header>
+  <main class="wp-main"></main>
+  <div class="wp-status" role="status"></div>
+  <footer>
+    <button type="button" class="wp-btn" data-wp="close">\u5173\u95ED</button>
+  </footer>`;
+  const main = dialog.querySelector(".wp-main");
+  const statusEl = dialog.querySelector(".wp-status");
+  let busy = false;
+  let disposed = false;
+  let mutatedLocally = false;
+  let editingId = null;
+  let renameDraftName = "";
+  let renameDraftNote = "";
+  let pendingSwitchId = null;
+  let pendingDeleteId = null;
+  let createDraftName = "";
+  let createDraftNote = "";
+  let recoverDraftName = "";
+  let inlineErr = null;
+  const setStatus = (msg, isError = false) => {
+    statusEl.textContent = msg;
+    statusEl.classList.toggle("is-error", isError);
+  };
+  const notifyChanged = () => {
+    const hub = document.querySelector("#ce-hub");
+    if (hub?.open) renderHubContent(hub);
+    refreshUi();
+    opts?.onChanged?.();
+  };
+  const closeDialog = () => {
+    if (busy) return;
+    if (typeof dialog.close === "function" && dialog.open) dialog.close();
+    else {
+      disposed = true;
+      dialog.remove();
+    }
+  };
+  dialog.oncancel = (ev) => {
+    if (busy) ev.preventDefault();
+  };
+  dialog.onclose = () => {
+    disposed = true;
+    dialog.remove();
+  };
+  dialog.addEventListener("click", (ev) => {
+    if (ev.target === dialog && !busy) closeDialog();
+  });
+  const render = () => {
+    if (disposed) return;
+    if (!baseCard) {
+      main.innerHTML = '<p class="wp-empty">\u8BF7\u5728\u5355\u4EBA\u89D2\u8272\u5361\u4E2D\u7BA1\u7406\u4E16\u754C\u89C2\u6863\u6848\uFF08\u7FA4\u804A\u6216\u672A\u6253\u5F00\u89D2\u8272\u5361\u6682\u4E0D\u652F\u6301\uFF09\u3002</p>';
+      return;
+    }
+    const camp = E?.campaign?.() ?? null;
+    const allRegs = getSettings?.()?.worldProfiles;
+    const profiles = listCardProfiles(baseCard, allRegs);
+    const activeId = resolveActiveProfileId({
+      baseCardKey: baseCard,
+      boundCampaign: camp,
+      registries: allRegs
+    });
+    const boundId = camp ? camp.worldProfileId || DEFAULT_WORLD_PROFILE_ID : null;
+    const rawBoundId = camp?.worldProfileId;
+    const boundLabel = rawBoundId ? formatProfileLabel(baseCard, rawBoundId, allRegs) : null;
+    if (rawBoundId && boundLabel?.missingFromRegistry && !recoverDraftName) {
+      recoverDraftName = boundLabel.name;
+    }
+    const missingHtml = rawBoundId && boundLabel?.missingFromRegistry ? `<section class="wp-missing-banner" role="alert">
+          <div class="wp-missing-text">
+            <strong>\u672C\u5C40\u7ED1\u5B9A\u4E86\u5C1A\u672A\u6536\u5F55\u7684\u4E16\u754C\u89C2\u6863\u6848</strong>
+            <p>\u6863\u6848\u6807\u8BC6 <code>${esc23(rawBoundId)}</code> \u672A\u51FA\u73B0\u5728\u672C\u673A\u6863\u6848\u8868\uFF08\u53EF\u80FD\u6765\u81EA\u8DE8\u8BBE\u5907\u540C\u6B65\uFF09\u3002\u8865\u5F55\u540E\u53EF\u6B63\u5E38\u547D\u540D\u3001\u5207\u6362\u4E0E\u7BA1\u7406\u3002</p>
+          </div>
+          <div class="wp-missing-form">
+            <input type="text" id="wp-recover-name" class="wp-input" maxlength="48" value="${esc23(recoverDraftName)}" placeholder="\u8F93\u5165\u8865\u5F55\u540E\u7684\u6863\u6848\u540D\u79F0" aria-label="\u8865\u5F55\u6863\u6848\u540D\u79F0">
+            <button type="button" class="wp-btn wp-primary" data-wp="recover" data-id="${esc23(rawBoundId)}" ${busy ? "disabled" : ""}>\u8865\u5F55\u5230\u672C\u673A\u6863\u6848\u8868</button>
+          </div>
+        </section>` : "";
+    const listHtml = profiles.map((p) => {
+      const isActive = p.id === activeId;
+      const isBound = !!boundId && p.id === boundId;
+      const isRenaming = !p.isDefault && editingId === p.id;
+      const isConfirmSwitch = !!camp && pendingSwitchId === p.id;
+      const isConfirmDelete = !p.isDefault && pendingDeleteId === p.id;
+      const deleteBlockedBound = isBound;
+      const deleteDisabled = p.isDefault || deleteBlockedBound || busy;
+      const deleteTitle = p.isDefault ? "\u9ED8\u8BA4\u4E16\u754C\u89C2\u6863\u6848\u4E0D\u53EF\u5220\u9664" : deleteBlockedBound ? "\u5F53\u524D\u672C\u5C40\u5DF2\u7ED1\u5B9A\u6B64\u6863\u6848\uFF0C\u65E0\u6CD5\u5220\u9664" : "\u4EC5\u4ECE\u6863\u6848\u5217\u8868\u79FB\u9664\uFF0C\u4E0D\u4F1A\u5220\u9664 PostgreSQL \u8D44\u6599\u5E93\u6570\u636E";
+      const renameBox = isRenaming ? `<div class="wp-inline-box wp-rename-box">
+            <label class="wp-field"><span>\u65B0\u540D\u79F0</span><input type="text" id="wp-rename-name" class="wp-input wp-rename-name" maxlength="48" value="${esc23(renameDraftName)}" autocomplete="off"></label>
+            <label class="wp-field"><span>\u5907\u6CE8\uFF08\u53EF\u9009\uFF09</span><input type="text" id="wp-rename-note" class="wp-input wp-rename-note" maxlength="160" value="${esc23(renameDraftNote)}" autocomplete="off"></label>
+            <div class="wp-inline-actions">
+              <button type="button" class="wp-btn wp-primary" data-wp="rename-save" data-id="${esc23(p.id)}" ${busy ? "disabled" : ""}>\u4FDD\u5B58</button>
+              <button type="button" class="wp-btn" data-wp="rename-cancel" ${busy ? "disabled" : ""}>\u53D6\u6D88</button>
+            </div>
+          </div>` : "";
+      const switchConfirmBox = isConfirmSwitch ? `<div class="wp-inline-box wp-confirm-box" role="alertdialog" aria-label="\u786E\u8BA4\u5207\u6362\u4E16\u754C\u89C2\u6863\u6848">
+            <p>\u5207\u6362\u672C\u5C40\u5173\u8054\u7684\u4E16\u754C\u89C2\u6863\u6848\uFF0C\u4E0D\u4F1A\u6E05\u7A7A\u672C\u5C40\u5267\u60C5\u8BB0\u5F55\uFF0C\u786E\u5B9A\u5207\u6362\uFF1F</p>
+            <span class="wp-err" data-wp-err="switch" role="alert"${inlineErr?.scope === "switch" ? "" : " hidden"}>${inlineErr?.scope === "switch" ? esc23(inlineErr.message) : ""}</span>
+            <div class="wp-inline-actions">
+              <button type="button" class="wp-btn wp-primary" data-wp="switch-confirm" data-id="${esc23(p.id)}" ${busy ? "disabled" : ""}>\u786E\u8BA4\u5207\u6362</button>
+              <button type="button" class="wp-btn" data-wp="switch-cancel" ${busy ? "disabled" : ""}>\u53D6\u6D88</button>
+            </div>
+          </div>` : "";
+      const deleteConfirmBox = isConfirmDelete ? `<div class="wp-inline-box wp-confirm-box is-danger" role="alertdialog" aria-label="\u786E\u8BA4\u79FB\u9664\u4E16\u754C\u89C2\u6863\u6848">
+            <p>\u4EC5\u4ECE\u672C\u673A\u53CA\u540C\u6B65\u6863\u6848\u8868\u4E2D\u79FB\u9664\u300C${esc23(p.name)}\u300D\uFF0C\u4E0D\u4F1A\u5220\u9664 PostgreSQL \u8D44\u6599\u5E93\u4E2D\u7684\u5DF2\u89E3\u6790\u6570\u636E\u3002\u786E\u5B9A\u79FB\u9664\uFF1F</p>
+            <span class="wp-err" data-wp-err="delete" role="alert"${inlineErr?.scope === "delete" ? "" : " hidden"}>${inlineErr?.scope === "delete" ? esc23(inlineErr.message) : ""}</span>
+            <div class="wp-inline-actions">
+              <button type="button" class="wp-btn wp-danger" data-wp="delete-confirm" data-id="${esc23(p.id)}" ${busy ? "disabled" : ""}>\u786E\u8BA4\u79FB\u9664</button>
+              <button type="button" class="wp-btn" data-wp="delete-cancel" ${busy ? "disabled" : ""}>\u53D6\u6D88</button>
+            </div>
+          </div>` : "";
+      return `<article class="wp-card${isActive ? " is-active" : ""}${isBound ? " is-bound" : ""}" data-profile-id="${esc23(p.id)}">
+        <div class="wp-card-head">
+          <div class="wp-card-name">
+            <strong>${esc23(p.name)}</strong>
+            ${isActive ? '<span class="wp-badge is-active">\u5F53\u524D\u4F7F\u7528</span>' : ""}
+            ${isBound ? '<span class="wp-badge is-bound">\u672C\u5C40\u5DF2\u7ED1\u5B9A</span>' : ""}
+            ${p.isDefault ? '<span class="wp-badge is-default">\u9ED8\u8BA4</span>' : ""}
+          </div>
+          <div class="wp-card-actions">
+            ${isActive ? '<button type="button" class="wp-btn" disabled>\u5F53\u524D\u4F7F\u7528</button>' : `<button type="button" class="wp-btn wp-primary" data-wp="switch" data-id="${esc23(p.id)}" ${busy ? "disabled" : ""}>\u5207\u6362</button>`}
+            ${!p.isDefault ? `<button type="button" class="wp-btn" data-wp="rename-start" data-id="${esc23(p.id)}" ${busy ? "disabled" : ""}>\u91CD\u547D\u540D</button>` : ""}
+            <button type="button" class="wp-btn wp-danger" data-wp="delete-start" data-id="${esc23(p.id)}" ${deleteDisabled ? "disabled" : ""} title="${esc23(deleteTitle)}">\u5220\u9664</button>
+          </div>
+        </div>
+        ${p.note ? `<p class="wp-note">${esc23(p.note)}</p>` : p.isDefault ? '<p class="wp-note">\u5185\u7F6E\u9ED8\u8BA4\u6863\u6848\uFF0C\u4E0E\u5355\u4E16\u754C\u89C2\u89D2\u8272\u5361\u53CA\u5386\u53F2\u5B58\u6863 100% \u517C\u5BB9\u3002</p>' : ""}
+        ${!p.isDefault && deleteBlockedBound ? '<small class="wp-hint">\u5F53\u524D\u672C\u5C40\u5DF2\u7ED1\u5B9A\u6B64\u6863\u6848\uFF0C\u6682\u4E0D\u53EF\u5220\u9664\uFF1B\u5982\u9700\u79FB\u9664\u8BF7\u5148\u5207\u6362\u672C\u5C40\u5173\u8054\u6863\u6848\u3002</small>' : ""}
+        ${renameBox}${switchConfirmBox}${deleteConfirmBox}
+      </article>`;
+    }).join("");
+    main.innerHTML = `${missingHtml}
+      <p class="wp-intro">\u4E3A\u591A\u4E16\u754C\u89C2 / MOD \u89D2\u8272\u5361\u5212\u5206\u72EC\u7ACB\u7684\u89E3\u6790\u8D44\u6599\u7A7A\u95F4\u4E0E\u53D8\u91CF\u6865\u63A5\u914D\u7F6E\u3002\u79FB\u9664\u6863\u6848\u4EC5\u6E05\u7406\u5217\u8868\u6761\u76EE\uFF0C\u7EDD\u4E0D\u5220\u9664 PostgreSQL \u4E2D\u7684\u5DF2\u89E3\u6790\u6570\u636E\u3002</p>
+      <form class="wp-create" id="wp-create-form" novalidate>
+        <div class="wp-create-head">\u65B0\u5EFA\u4E16\u754C\u89C2\u6863\u6848</div>
+        <div class="wp-create-fields">
+          <label class="wp-field">
+            <span>\u6863\u6848\u540D\u79F0</span>
+            <input type="text" id="wp-create-name" class="wp-input" maxlength="48" value="${esc23(createDraftName)}" placeholder="\u4F8B\u5982\uFF1A\u51AC\u6728\u7BC7 / \u5F02\u4E16\u754C MOD" autocomplete="off">
+          </label>
+          <label class="wp-field">
+            <span>\u5907\u6CE8\uFF08\u53EF\u9009\uFF09</span>
+            <input type="text" id="wp-create-note" class="wp-input" maxlength="160" value="${esc23(createDraftNote)}" placeholder="\u9009\u586B\uFF1A\u5BF9\u5E94\u7684\u4E16\u754C\u4E66\u7EC4\u5408\u6216\u5206\u652F\u8BF4\u660E" autocomplete="off">
+          </label>
+        </div>
+        <div class="wp-create-foot">
+          <button type="submit" class="wp-btn wp-primary" ${busy ? "disabled" : ""}>\u65B0\u5EFA\u6863\u6848</button>
+        </div>
+      </form>
+      <section class="wp-list" aria-label="\u4E16\u754C\u89C2\u6863\u6848\u5217\u8868">${listHtml}</section>`;
+    const attachFieldErr = (input2, msg) => {
+      if (!input2) return;
+      setFieldError(input2, msg);
+      const errNode = input2.nextElementSibling;
+      if (errNode?.classList?.contains("ce-field-err")) errNode.classList.add("wp-err");
+    };
+    if (inlineErr?.scope === "create") {
+      const targetSel = inlineErr.message.includes("\u5907\u6CE8") ? "#wp-create-note" : "#wp-create-name";
+      attachFieldErr(main.querySelector(targetSel), inlineErr.message);
+    } else if (inlineErr?.scope === "rename") {
+      const targetSel = inlineErr.message.includes("\u5907\u6CE8") ? "#wp-rename-note" : "#wp-rename-name";
+      attachFieldErr(main.querySelector(targetSel), inlineErr.message);
+    } else if (inlineErr?.scope === "recover") {
+      attachFieldErr(main.querySelector("#wp-recover-name"), inlineErr.message);
+    }
+  };
+  main.addEventListener("input", (ev) => {
+    const tgt = ev.target;
+    if (!tgt) return;
+    if (tgt.id === "wp-create-name" || tgt.id === "wp-create-note") {
+      if (tgt.id === "wp-create-name") createDraftName = tgt.value;
+      else createDraftNote = tgt.value;
+      if (inlineErr?.scope === "create") {
+        inlineErr = null;
+        clearFieldErrors(tgt.closest("form") || main);
+      }
+    } else if (tgt.id === "wp-rename-name" || tgt.id === "wp-rename-note") {
+      if (tgt.id === "wp-rename-name") renameDraftName = tgt.value;
+      else renameDraftNote = tgt.value;
+      if (inlineErr?.scope === "rename") {
+        inlineErr = null;
+        clearFieldErrors(tgt.closest(".wp-rename-box") || main);
+      }
+    } else if (tgt.id === "wp-recover-name") {
+      recoverDraftName = tgt.value;
+      if (inlineErr?.scope === "recover") {
+        inlineErr = null;
+        clearFieldErrors(tgt.closest(".wp-missing-banner") || main);
+      }
+    }
+  });
+  main.addEventListener("submit", async (ev) => {
+    const form = ev.target?.closest("#wp-create-form");
+    if (!form) return;
+    ev.preventDefault();
+    if (busy || !baseCard) return;
+    const nameInput = form.querySelector("#wp-create-name");
+    const noteInput = form.querySelector("#wp-create-note");
+    createDraftName = nameInput?.value ?? createDraftName;
+    createDraftNote = noteInput?.value ?? createDraftNote;
+    clearFieldErrors(form);
+    const curReg = getCardProfileRegistry(baseCard, getSettings().worldProfiles);
+    const res = createProfileInRegistry(curReg, baseCard, {
+      name: createDraftName,
+      note: createDraftNote.trim() ? createDraftNote : void 0
+    });
+    if (!res.ok) {
+      inlineErr = { scope: "create", message: res.error };
+      render();
+      main.querySelector("#wp-create-name")?.focus();
+      return;
+    }
+    inlineErr = null;
+    mutatedLocally = true;
+    saveCardProfileRegistry(baseCard, res.registry);
+    createDraftName = "";
+    createDraftNote = "";
+    setStatus(`\u5DF2\u65B0\u5EFA\u4E16\u754C\u89C2\u6863\u6848\u300C${res.profile.name}\u300D\u3002`);
+    render();
+    notifyChanged();
+    void pushProfilesToBaseFocus(baseCard, res.registry);
+  });
+  dialog.addEventListener("click", async (ev) => {
+    const btn7 = ev.target?.closest("[data-wp]");
+    if (!btn7 || btn7.disabled) return;
+    const act = btn7.dataset.wp;
+    const id2 = btn7.dataset.id || "";
+    if (act === "close") {
+      closeDialog();
+      return;
+    }
+    if (busy || !baseCard) return;
+    if (act === "recover") {
+      const recInput = main.querySelector("#wp-recover-name");
+      recoverDraftName = recInput?.value ?? recoverDraftName;
+      const curReg = getCardProfileRegistry(baseCard, getSettings().worldProfiles);
+      const res = registerMissingProfileInRegistry(curReg, id2, recoverDraftName);
+      if (!res.ok) {
+        inlineErr = { scope: "recover", message: res.error };
+        render();
+        main.querySelector("#wp-recover-name")?.focus();
+        return;
+      }
+      inlineErr = null;
+      mutatedLocally = true;
+      saveCardProfileRegistry(baseCard, res.registry);
+      recoverDraftName = "";
+      setStatus(`\u5DF2\u5C06\u6863\u6848\u300C${res.profile.name}\u300D\u8865\u5F55\u5230\u672C\u673A\u6863\u6848\u8868\u3002`);
+      render();
+      notifyChanged();
+      void pushProfilesToBaseFocus(baseCard, res.registry);
+      return;
+    }
+    if (act === "rename-start") {
+      const profiles = listCardProfiles(baseCard, getSettings().worldProfiles);
+      const target = profiles.find((p) => p.id === id2);
+      if (!target || target.isDefault) return;
+      editingId = id2;
+      renameDraftName = target.name;
+      renameDraftNote = target.note || "";
+      pendingSwitchId = null;
+      pendingDeleteId = null;
+      inlineErr = null;
+      render();
+      main.querySelector("#wp-rename-name")?.focus();
+      return;
+    }
+    if (act === "rename-cancel") {
+      editingId = null;
+      inlineErr = null;
+      render();
+      return;
+    }
+    if (act === "rename-save") {
+      const nameInput = main.querySelector("#wp-rename-name");
+      const noteInput = main.querySelector("#wp-rename-note");
+      renameDraftName = nameInput?.value ?? renameDraftName;
+      renameDraftNote = noteInput?.value ?? renameDraftNote;
+      const curReg = getCardProfileRegistry(baseCard, getSettings().worldProfiles);
+      const res = renameProfileInRegistry(curReg, id2, {
+        name: renameDraftName,
+        note: renameDraftNote
+      });
+      if (!res.ok) {
+        inlineErr = { scope: "rename", message: res.error };
+        render();
+        main.querySelector("#wp-rename-name")?.focus();
+        return;
+      }
+      editingId = null;
+      inlineErr = null;
+      mutatedLocally = true;
+      saveCardProfileRegistry(baseCard, res.registry);
+      setStatus(`\u5DF2\u66F4\u65B0\u4E16\u754C\u89C2\u6863\u6848\u300C${res.profile.name}\u300D\u3002`);
+      render();
+      notifyChanged();
+      void pushProfilesToBaseFocus(baseCard, res.registry);
+      return;
+    }
+    if (act === "switch") {
+      const camp = E?.campaign?.() ?? null;
+      const label4 = formatProfileLabel(baseCard, id2, getSettings().worldProfiles);
+      if (!camp) {
+        mutatedLocally = true;
+        setLastSelectedProfile(baseCard, id2);
+        pendingSwitchId = null;
+        pendingDeleteId = null;
+        editingId = null;
+        inlineErr = null;
+        setStatus(`\u5DF2\u5207\u6362\u5F53\u524D\u5DE5\u4F5C\u6863\u6848\u4E3A\u300C${label4.name}\u300D\u3002`);
+        render();
+        notifyChanged();
+        return;
+      }
+      pendingSwitchId = id2;
+      pendingDeleteId = null;
+      editingId = null;
+      inlineErr = null;
+      render();
+      main.querySelector(".wp-confirm-box")?.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    if (act === "switch-cancel") {
+      pendingSwitchId = null;
+      inlineErr = null;
+      render();
+      return;
+    }
+    if (act === "switch-confirm") {
+      if (E.isBusy() || E.status.phase === "reconciling") {
+        inlineErr = { scope: "switch", message: "\u672C\u5C40\u6B63\u5728\u751F\u6210\u6216\u6574\u7406\u8BB0\u5F55\uFF0C\u8BF7\u7B49\u672C\u8F6E\u7ED3\u675F\u540E\u518D\u5207\u6362\u4E16\u754C\u89C2\u6863\u6848\u3002" };
+        setStatus(inlineErr.message, true);
+        render();
+        return;
+      }
+      if (H2.chatId() !== intendedChat || baseCardKey() !== baseCard) {
+        inlineErr = { scope: "switch", message: "\u5F53\u524D\u804A\u5929\u6216\u89D2\u8272\u5361\u5DF2\u53D8\u5316\uFF0C\u8BF7\u5173\u95ED\u540E\u91CD\u65B0\u6253\u5F00\u3002" };
+        setStatus(inlineErr.message, true);
+        render();
+        return;
+      }
+      busy = true;
+      inlineErr = null;
+      setStatus("\u6B63\u5728\u5207\u6362\u672C\u5C40\u5173\u8054\u7684\u4E16\u754C\u89C2\u6863\u6848\u2026");
+      render();
+      try {
+        await E.setWorldProfile(id2 === DEFAULT_WORLD_PROFILE_ID ? void 0 : id2);
+        const label4 = formatProfileLabel(baseCard, id2, getSettings().worldProfiles);
+        pendingSwitchId = null;
+        setStatus(`\u5DF2\u5C06\u672C\u5C40\u5173\u8054\u7684\u4E16\u754C\u89C2\u6863\u6848\u5207\u6362\u4E3A\u300C${label4.name}\u300D\uFF08\u672C\u5C40\u5267\u60C5\u8BB0\u5F55\u672A\u53D7\u5F71\u54CD\uFF09\u3002`);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        inlineErr = { scope: "switch", message: msg };
+        setStatus(msg, true);
+      } finally {
+        busy = false;
+        render();
+        notifyChanged();
+      }
+      return;
+    }
+    if (act === "delete-start") {
+      if (!id2 || id2 === DEFAULT_WORLD_PROFILE_ID) return;
+      pendingDeleteId = id2;
+      pendingSwitchId = null;
+      editingId = null;
+      inlineErr = null;
+      render();
+      main.querySelector(".wp-confirm-box")?.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    if (act === "delete-cancel") {
+      pendingDeleteId = null;
+      inlineErr = null;
+      render();
+      return;
+    }
+    if (act === "delete-confirm") {
+      const boundProfileId = E?.campaign?.()?.worldProfileId;
+      const curReg = getCardProfileRegistry(baseCard, getSettings().worldProfiles);
+      const targetName = formatProfileLabel(baseCard, id2, getSettings().worldProfiles).name;
+      busy = true;
+      inlineErr = null;
+      setStatus("\u6B63\u5728\u68C0\u67E5\u8BE5\u6863\u6848\u7684\u540E\u53F0\u89E3\u6790\u4EFB\u52A1\u72B6\u6001\u2026");
+      render();
+      try {
+        const hasActiveJob = await hasActiveProfileJob(deriveProfileCardKey(baseCard, id2));
+        const res = removeProfileFromRegistry(curReg, id2, { boundProfileId, hasActiveJob });
+        if (!res.ok) {
+          inlineErr = { scope: "delete", message: res.error };
+          setStatus(res.error, true);
+          return;
+        }
+        mutatedLocally = true;
+        saveCardProfileRegistry(baseCard, res.registry);
+        pendingDeleteId = null;
+        setStatus(`\u5DF2\u79FB\u9664\u4E16\u754C\u89C2\u6863\u6848\u300C${targetName}\u300D\uFF08PostgreSQL \u8D44\u6599\u5E93\u4E2D\u7684\u5DF2\u89E3\u6790\u6570\u636E\u5DF2\u4FDD\u7559\uFF09\u3002`);
+        void pushProfilesToBaseFocus(baseCard, res.registry);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        inlineErr = { scope: "delete", message: msg };
+        setStatus(msg, true);
+      } finally {
+        busy = false;
+        render();
+        notifyChanged();
+      }
+    }
+  });
+  render();
+  document.body.append(dialog);
+  if (typeof dialog.showModal === "function") dialog.showModal();
+  else dialog.open = true;
+  if (baseCard && memoryBinding()) {
+    const localReg = getCardProfileRegistry(baseCard, getSettings().worldProfiles);
+    void mergeProfilesWithBaseFocus(baseCard, localReg).then(({ merged, changedLocal }) => {
+      if (disposed || mutatedLocally || !changedLocal) return;
+      saveCardProfileRegistry(baseCard, merged);
+      setStatus("\u5DF2\u540C\u6B65\u5176\u4ED6\u8BBE\u5907\u7684\u4E16\u754C\u89C2\u6863\u6848\u5217\u8868\u3002");
+      render();
+      notifyChanged();
+    });
+  }
 }
 function toggleInspector(open) {
   inspector?.toggle(open);

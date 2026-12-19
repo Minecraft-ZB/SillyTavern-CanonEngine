@@ -109,4 +109,5 @@ export { createInspector } from './ui/inspector';
 export { t, setLang, getLang } from './ui/i18n';
 
 export * from './runtime/prompt-policy';
+export * from './runtime/world-baseline';
 export { scanCampaignIntegrity, migrateCampaign189, type IntegrityIssue, type IntegrityCounts, type IntegrityReport, type MigrationRule, type MigrationChange, type MigrationReport, type MigrationResult } from './runtime/migrate-189';

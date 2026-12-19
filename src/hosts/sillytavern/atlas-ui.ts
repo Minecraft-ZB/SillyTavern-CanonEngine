@@ -4,7 +4,7 @@ import {lineBook,linePrompt,linePending,lineAudit,type PartMap} from './atlas-se
 import {previewLine} from './atlas-alignment';
 import {originalCandidates,sequenceCandidates} from './atlas-original';
 import {background,backgroundNotice,jobPanel,jobRoute} from './atlas-background';
-import {legacyFailure} from './sync-store';
+import {legacyFailure,Mirror} from './sync-store';
 import {openSync,syncPanel} from './atlas-sync';
 import {parseOriginLabel,gateLabel,unlocked,storyLabels,normalizeName} from '../../core';
 import {ctx} from './st';
@@ -13,7 +13,7 @@ import {options,help,limits,safeguards,channelPanel,attachInlineValidation,type 
 import {ensureFeedbackStyle,classifyError,renderErrorCard,renderEmptyState,renderPartialBanner,setFieldError,clearFieldErrors,type FeedbackAction} from './ui-feedback';
 import {atlasPreferences,preferencePanel} from './atlas-preferences';
 import {dashboard,panel} from './atlas-dashboard';
-import {newId,sha256,type CanonEngine} from '../../core';
+import {newId,sha256,validatePackText,buildWorldbookBaseline,sanitizeWorldbookBaseline,diffWorldbookBaseline,computeBaselineRestorePlan,entryCompositeKey,type CanonEngine,type WorldbookBaseline,type WorldbookDiff,type BaselineRestorePlan} from '../../core';
 import type {StHost} from './st';
 import {symbol} from './symbol';
 import {memoryBinding,monitorCenter,post,serverRulesMismatch} from './checkpoint';
@@ -23,13 +23,16 @@ import {clean} from './monitor-model';
 import {modelChoices,openAI} from './workshop-model';
 import {names,loadWorld,encodeWorld,type Draft} from './world-draft';
 import {account,localRecord,timeIndex} from './world-files';
-import {booksForCard,cardKey,scanBooks,lanes,type Scan,type Unit,type Lane} from './atlas-source';
+import {baseCardKey,booksForCard,cardKey,scanBooks,lanes,type Scan,type Unit,type Lane} from './atlas-source';
 import {plan,possibleRevisions,execute,needsCheck,crossIndex,peers,kinds,item,problems,requestCount,type Size,type Cache,type Item,type Batch,type Block} from './atlas-pipeline';
 import {axes,customRange,formatRange,readOutline,periods,chooseDetail,emptyFocus,overviewRows,matches,possible,dateText,type Axis,type Focus,type Range} from './atlas-outline';
 import {atlasDraft,blockingProblems,included} from './atlas-pack';
-import {addAliasMerge,computeSourceAutoAliases,dismissAliasPair,emptyAliasConfig,findDuplicatePersonCandidates,isHighConfidenceAliasCandidate,mergeHighConfidenceCandidates,normalizeAliasConfig,readCardPeriodState,removeAliasMerge,removeAllAutoAliasRules,removeAutoIdentityLinks,removeIdentityLink,removeRejectedIdentityLink,resolveCanonicalName,undismissAliasPair,updateCardPeriodState,upsertIdentityLink,type AliasIdentityLink,type AliasMergeConfig,type DuplicateScanResult,type IdentityLinkMode,type IdentityLinkSecrecy,type SourceAutoAliasResult} from './atlas-aliases';
+import {addAliasMerge,computeSourceAutoAliases,dismissAliasPair,emptyAliasConfig,findDuplicatePersonCandidates,isHighConfidenceAliasCandidate,mergeHighConfidenceCandidates,normalizeAliasConfig,readCardPeriodState,removeAliasMerge,removeAllAutoAliasRules,removeAutoIdentityLinks,removeIdentityLink,removeRejectedIdentityLink,resolveCanonicalName,syncWorldProfilesWithFocus,undismissAliasPair,updateCardPeriodState,upsertIdentityLink,type AliasIdentityLink,type AliasMergeConfig,type CardPeriodState,type DuplicateScanResult,type IdentityLinkMode,type IdentityLinkSecrecy,type SourceAutoAliasResult} from './atlas-aliases';
 import {aliasReviewMessages,applyAliasReviewDecisions,buildAliasReviewBatches,formatAliasAiSummary,parseAliasReviewResponse,type AliasReviewDecision,type AliasReviewPlan} from './atlas-alias-ai';
 import {candidates,hintFor,recommend,scopes,strengths,scoutPlan,scout,type Candidate,type Notebook} from './atlas-triage';
+import {DEFAULT_WORLD_PROFILE_ID,createProfileInRegistry,deriveProfileCardKey,formatProfileLabel,getCardProfileRegistry,listCardProfiles,normalizeWorldProfileId,registerMissingProfileInRegistry,removeProfileFromRegistry,renameProfileInRegistry,saveCardProfileRegistry,setLastSelectedProfile,type CardWorldProfileRegistry} from './world-profiles';
+import {groupWorldbookEntries,type GroupableEntry,type WorldbookGroupSummary} from './atlas-groups';
+import {restoreBooksFromBaselinePlan} from './lore-manager';
 
 const esc=(v:unknown)=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const OFF_PEAK_UTC=new Date('2026-01-04T00:00:00Z');
@@ -453,9 +456,11 @@ const fields=(r:Item,i:number)=>{
   <small>缺失的时间在生成草稿时补全，只在工作台内标记来源。</small></details></div>`;
 };
 
-export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)=>void,supplement?:{hash:string;base:Draft},preserveBooks?:Set<string>,onSavedToDb?:(text:string)=>void,openOpts?:{initialView?:'aliases'}){
+export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)=>void,supplement?:{hash:string;base:Draft},preserveBooks?:Set<string>,onSavedToDb?:(text:string,meta?:{profileId?:string;baseline?:WorldbookBaseline})=>void,openOpts?:{initialView?:'aliases'|'profiles';profileId?:string;autoIncremental?:boolean;onProfilesChanged?:()=>void}){
   if(document.getElementById('ce-atlas'))return;
-  const owner=account(),chat=host.chatId(),set=await booksForCard();
+  const owner=account(),chat=host.chatId(),set=await booksForCard(openOpts?.profileId);
+  const activeProfileId=normalizeWorldProfileId(set.profileId||openOpts?.profileId||DEFAULT_WORLD_PROFILE_ID);
+  const baseCard=set.baseCard||baseCardKey();
   if(preserveBooks)for(const b of set.books)b.selected=preserveBooks.has(b.name);
   const sync=await openSync(owner,set.card,memoryBinding());
   const key='atlas-v1:'+owner+':'+set.card;
@@ -471,13 +476,14 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   const prefs=await readCardPeriodState(owner,set.card);
   let focus=supplement?{...emptyFocus(),enabled:true}:prefs?.focus??emptyFocus();
   let aliases:AliasMergeConfig=normalizeAliasConfig(prefs?.aliases);
+  let currentWorldBaseline:WorldbookBaseline|undefined=sanitizeWorldbookBaseline(prefs?.worldBaseline);
   let lastAliasScan:DuplicateScanResult={candidates:[],persons:[],directRelations:{}};
   let lastSourceAuto:SourceAutoAliasResult={autoMerges:[],effectiveConfig:emptyAliasConfig(),entityExtraAliases:new Map(),skippedConflicts:[],unmergedPersonPairs:new Map()};
   let lastSourceIdLinks:SourceIdentityLinkRow[]=[];
   let lastAliasScanSig='';
   const existing=included(supplement?.base);
   let expand=supplement?.hash;
-  if(owner!==account()||chat!==host.chatId()||set.card!==cardKey())return;
+  if(owner!==account()||chat!==host.chatId()||set.card!==cardKey(openOpts?.profileId))return;
   ensureFeedbackStyle();
   const dialog=document.createElement('dialog');
   dialog.id='ce-atlas';dialog.setAttribute('aria-label','世界解析中心');
@@ -487,7 +493,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     icon:'recall',
   });
   dialog.innerHTML=`<header><b>${symbol('graph')} 世界解析中心</b>
-  <span id="at-scope-label">${esc(set.title)}</span><button data-do="help" aria-pressed="false">用法说明</button>
+  <span id="at-scope-label">${esc(set.title)}</span><button type="button" id="at-profile-btn" class="at-profile-btn" data-do="profiles" data-multi-profile="0">档案：默认 ▾</button><button data-do="help" aria-pressed="false">用法说明</button>
   <button data-do="close" aria-label="关闭">${symbol('close')}</button></header>
   <div id="at-rules-mismatch" class="ws-audit ws-error" role="alert"${serverRulesMismatch()?'':' hidden'}>提示：后台解析插件与当前网页插件版本不一致，请同步重新打包后台插件并重启酒馆后再运行后台任务。</div>
   <div id="at-help-text" hidden role="status"></div>
@@ -504,6 +510,9 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   <section id="at-setup" class="at-step-card">
     <div class="at-step-head"><span class="at-step-num">1</span><div><h3>来源与模型</h3><small>选好书源、阅读范围和模型，即可开始解析</small></div></div>
     <div id="at-glance"></div>
+    <div id="at-diff-banner" class="at-diff-banner" hidden></div>
+    <div id="at-ejs-bar" class="at-ejs-bar" hidden></div>
+    <details id="at-groups-wrap" class="at-groups" hidden><summary id="at-groups-summary">按标题分组筛选</summary><div class="at-groups-actions"><button type="button" data-do="groupsAll">全选分组</button><button type="button" data-do="groupsNone">清空分组</button><button type="button" id="at-groups-more" data-do="groupsMore" hidden></button></div><div id="at-groups-chips" class="at-group-chips"></div></details>
     <details class="at-books"><summary id="at-books-summary">选择来源与扫描详情</summary>
     <small>只在本机扫描。额外勾选的来源也会进入本次解析。</small>
     <details><summary>第一次用大世界卡？按这三步试读</summary>
@@ -514,6 +523,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     ${set.books.map((b,i)=>`<label class="at-tick"><input type="checkbox" data-book="${i}" ${b.selected?'checked':''}><span>${esc(b.name)}<small>${esc(b.role)}</small></span></label>`).join('')||noBooksHtml}
     <label class="at-tick"><input type="checkbox" id="at-include-disabled"><span>扫描时临时包含已停用条目<small>只读原书内容，不改原世界书开关</small></span></label>
     <label class="at-tick"><input type="checkbox" id="at-extract-initvar"><span>从 [InitVar] 提炼静态设定（仅读纯文本）<small>只提取人物/世界描述，自动跳过数值、代码与脚本；独立标识，不影响常规世界书缓存</small></span></label>
+    <label class="at-tick"><input type="checkbox" id="at-include-ejs"><span>扫描时包含脚本引用的停用条目<small>静态识别 getwi 等引用，不执行脚本、不影响常规条目缓存哈希</small></span></label>
     <button data-do="scan">扫描所选世界书</button><div id="at-stats" class="ws-audit"></div>
     <details id="at-isolated" hidden><summary></summary>
       <small>只在本机显示。不会执行原卡脚本，也不会把这里暂存的片段发给模型或写入资料包。请对照原书检查条件。</small>
@@ -619,7 +629,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   <section class="ws-timeline">
   <div class="ws-row at-timeline-head"><div class="at-step-inline"><span class="at-step-num">3</span><h3 id="at-heading">审核与批量</h3></div><div class="at-bulk-btns"><button data-do="bulk">确认无疑点片段</button><button data-do="bulkAuto" class="ws-primary" data-hint="一次通过全部已终审且无终审异议的有效片段：允许同名提醒与历史结果自动补全，自动排除无异议的纯指令空段和少数缺引文/缺必填项的单项（可随时恢复），严格跳过含 AI 终审异议、锁定条件和失败的片段。">一键通过已终审</button></div></div>
   <div class="ws-row at-search-row"><input id="at-find" type="search" aria-label="搜索资料" placeholder="搜索人物、条目或原文"><select id="at-filter" aria-label="筛选资料">
-  <option value="">精读片段</option><option value="people_org">人物与组织条目</option><option value="initvar">InitVar 提炼</option><option value="outside">简略时间线</option><option value="unknown">时间未明</option>
+  <option value="">精读片段</option><option value="people_org">人物与组织条目</option><option value="initvar">InitVar 提炼</option><option value="ejs_ref">脚本引用条目</option><option value="outside">简略时间线</option><option value="unknown">时间未明</option>
   <option value="suggest">AI 建议精读</option><option value="doubt">AI 存疑或失败</option><option value="core">未入选的关键资料</option>
   <option value="read">全部粗读结果</option><option value="pending">待粗读</option><option value="all">整本资料</option>
   <option value="valid">可批量通过</option><option value="invalid">引文或必填项不符</option><option value="removed">已删除</option><option value="failed">失败</option><option value="gated">有解锁条件</option><option value="issue">需要核对</option><option value="todo">尚未确认</option><option value="done">已确认</option>${choices()}</select></div>
@@ -704,7 +714,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   const suggested=new Set<string>(),doubt=new Set<string>(),core=new Set<string>();
   const scoutFilters=['suggest','doubt','core','read','pending'];
   const note=(u:Unit)=>hintFor(pool?.get(u.hash),notes);
-  const valid=()=>dialog.isConnected&&account()===owner&&host.chatId()===chat&&cardKey()===set.card;
+  const valid=()=>dialog.isConnected&&account()===owner&&host.chatId()===chat&&cardKey(activeProfileId)===set.card;
   const task=dashboard(dialog,valid);
   const live=()=>valid()&&(dialog.open||task.folded);
   const status=(s:string,bad=false)=>{const msg=find('footer span');msg.textContent=s;msg.classList.toggle('ws-error',bad);};
@@ -852,7 +862,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
   }
   function dismiss(){
     const cb=onLayerDismiss;onLayerDismiss=undefined;cb?.();
-    layer.hidden=true;action=undefined;btn('yes').hidden=false;layer.querySelector('.ws-options [role=alert]')?.remove();layer.querySelector('.at-line')?.remove();layer.querySelector('.at-coverage-panel')?.remove();layer.querySelector('.at-alias-panel')?.remove();lock();
+    layer.hidden=true;action=undefined;btn('yes').hidden=false;layer.querySelector('.ws-options [role=alert]')?.remove();layer.querySelector('.at-line')?.remove();layer.querySelector('.at-coverage-panel')?.remove();layer.querySelector('.at-alias-panel')?.remove();layer.querySelector('.at-profiles-layer')?.remove();lock();
   }
   function guard(fn:()=>unknown){
     if(!dirty)return fn();
@@ -882,7 +892,258 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     if(!live())throw Error('请重新打开当前角色的解析中心。');
   }
   let revised=new Set<string>();
-  const heldBack=(u:Unit)=>!cache[u.hash]&&revised.has(u.hash);
+  let currentDiff:WorldbookDiff|undefined;
+  let swapConfirmed=false;
+  let swapRestorePlan:BaselineRestorePlan|null=null;
+  let modifiedBypassHashes=new Set<string>();
+  let groupSummary:WorldbookGroupSummary|undefined;
+  let groupSelectedKeys:Set<string>|null=null;
+  let groupsExpanded=false;
+  const isGroupFilterActive=()=>!!groupSummary?.shouldShowBar&&groupSelectedKeys!==null;
+  const scopedScanUnits=():Unit[]=>{
+    const all=scan?.units||[];
+    if(!isGroupFilterActive())return all;
+    return all.filter(u=>{
+      const gk=groupSummary?.entryToGroup.get(u.hash);
+      return !!gk&&groupSelectedKeys!.has(gk);
+    });
+  };
+  const heldBack=(u:Unit)=>!cache[u.hash]&&revised.has(u.hash)&&!modifiedBypassHashes.has(u.hash);
+  function updateProfileButton(){
+    const pBtn=dialog.querySelector<HTMLButtonElement>('#at-profile-btn');
+    if(!pBtn)return;
+    const reg=getCardProfileRegistry(baseCard);
+    const lbl=formatProfileLabel(baseCard,activeProfileId);
+    const isSingleDefault=reg.profiles.length===0&&activeProfileId===DEFAULT_WORLD_PROFILE_ID;
+    pBtn.dataset.multiProfile=isSingleDefault?'0':'1';
+    pBtn.textContent=isSingleDefault?'档案：默认 ▾':`档案：${lbl.name} ▾`;
+    pBtn.title=isSingleDefault
+      ?'世界观档案（当前为默认档案；多世界观/MOD 卡可在此新建独立档案隔离解析数据）'
+      :`当前世界观档案：${lbl.name}（点击管理或切换档案）`;
+  }
+  updateProfileButton();
+  function resolveActiveBaseline():WorldbookBaseline|undefined{
+    const camp=engine.campaign?.()??host.getCampaign?.();
+    if(camp&&normalizeWorldProfileId(camp.worldProfileId)===activeProfileId&&camp.worldBaseline){
+      const cleanCamp=sanitizeWorldbookBaseline(camp.worldBaseline);
+      if(cleanCamp)return cleanCamp;
+    }
+    return sanitizeWorldbookBaseline(currentWorldBaseline);
+  }
+  function buildCurrentBaseline(includedUnits:readonly Unit[]):WorldbookBaseline|undefined{
+    if(!scan)return undefined;
+    const selectedBookNames=set.books.filter(b=>b.selected).map(b=>b.name);
+    const includeDisabled=!!dialog.querySelector<HTMLInputElement>('#at-include-disabled')?.checked;
+    const extractInitVar=!!dialog.querySelector<HTMLInputElement>('#at-extract-initvar')?.checked;
+    const ejsIncludeReferenced=!!dialog.querySelector<HTMLInputElement>('#at-include-ejs')?.checked;
+    const unitHashes=(includedUnits.length?includedUnits:scan.units).map(u=>u.hash);
+    return buildWorldbookBaseline({
+      profileId:activeProfileId,
+      books:selectedBookNames,
+      includeDisabled,
+      extractInitVar,
+      ejsIncludeReferenced,
+      entries:scan.rawEntries??[],
+      unitHashes,
+    });
+  }
+  async function persistBaselineToPeriod(nextBaseline:WorldbookBaseline):Promise<WorldbookBaseline>{
+    const canRemote=!!sync&&!sync.warning&&!sync.card.blocked;
+    let saved:CardPeriodState;
+    try{
+      saved=await updateCardPeriodState(owner,set.card,{worldBaseline:nextBaseline},canRemote?{
+        beforeEdit:()=>sync!.beforeEdit([]),
+        syncSave:state=>sync!.save({focus:state}),
+      }:{});
+    }catch{
+      saved=await updateCardPeriodState(owner,set.card,{worldBaseline:nextBaseline});
+    }
+    currentWorldBaseline=sanitizeWorldbookBaseline(saved.worldBaseline)??nextBaseline;
+    return currentWorldBaseline;
+  }
+  function recomputeModifiedBypass(){
+    modifiedBypassHashes=new Set<string>();
+    if(!scan||!currentDiff?.hasBaseline||!currentDiff.modified.length)return;
+    const modKeys=new Set(currentDiff.modified.map(m=>m.key));
+    for(const u of scan.units){
+      if(u.refs.some(r=>modKeys.has(entryCompositeKey(r.book,r.uid)))){
+        modifiedBypassHashes.add(u.hash);
+      }
+    }
+    for(const m of currentDiff.modified){
+      for(const h of m.current?.unitHashes||[])modifiedBypassHashes.add(h);
+    }
+  }
+  function computeDiffForCurrentScan(baselineOverride?:WorldbookBaseline){
+    if(!scan){
+      currentDiff=undefined;
+      modifiedBypassHashes=new Set();
+      return;
+    }
+    const activeBase=baselineOverride!==undefined?baselineOverride:resolveActiveBaseline();
+    const selectedBookNames=set.books.filter(b=>b.selected).map(b=>b.name);
+    currentDiff=diffWorldbookBaseline(activeBase,scan.rawEntries??[],{
+      currentBooks:selectedBookNames,
+      unreadableBooks:scan.errors,
+      currentActiveUnitHashes:scan.units.map(u=>u.hash),
+    });
+    recomputeModifiedBypass();
+  }
+  function computeIncrementalDelta(){
+    if(!currentDiff?.hasBaseline)return {changedKeys:new Set<string>(),modifiedKeys:new Set<string>(),deltaUnits:[] as Unit[],unapprovedDelta:[] as Unit[]};
+    const changedKeys=new Set<string>([
+      ...currentDiff.addedOrEnabled.map(i=>i.key),
+      ...currentDiff.modified.map(i=>i.key),
+    ]);
+    const modifiedKeys=new Set<string>(currentDiff.modified.map(i=>i.key));
+    const touchesChanged=(u:Unit)=>u.refs.some(r=>changedKeys.has(entryCompositeKey(r.book,r.uid)));
+    const deltaUnits=units.filter(u=>touchesChanged(u)&&!cache[u.hash]?.reviewed&&!sync?.blocked(u.hash));
+    const unapprovedDelta=units.filter(u=>touchesChanged(u)&&!!cache[u.hash]?.reviewed&&!cache[u.hash]?.approved&&!cache[u.hash]?.omitted&&!sync?.blocked(u.hash));
+    return {changedKeys,modifiedKeys,deltaUnits,unapprovedDelta};
+  }
+  function renderDiffBanner(){
+    const banner=dialog.querySelector<HTMLElement>('#at-diff-banner');
+    if(!banner)return;
+    if(!scan||!currentDiff||!currentDiff.hasBaseline||(currentDiff.changeCount===0&&currentDiff.missingBooks.length===0)){
+      banner.hidden=true;
+      banner.classList.remove('at-diff-swap','is-highlighted');
+      banner.replaceChildren();
+      return;
+    }
+    banner.hidden=false;
+    const addedN=currentDiff.addedOrEnabled.length;
+    const modN=currentDiff.modified.length;
+    const remN=currentDiff.disabledOrRemoved.length;
+    const summaryLine=`+${addedN} 新增/新开启 · ~${modN} 内容修改 · -${remN} 停用/移除`;
+    const missingLine=currentDiff.missingBooks.length
+      ?`<small class="at-diff-warn">缺失原基线世界书：${esc(currentDiff.missingBooks.join('、'))}</small>`
+      :'';
+    const unreadableLine=currentDiff.unreadableBooks.length
+      ?`<small class="at-diff-warn">暂未读到：${esc(currentDiff.unreadableBooks.join('、'))}</small>`
+      :'';
+    if(currentDiff.suspectedWorldSwap&&!swapConfirmed){
+      banner.classList.add('at-diff-swap');
+      const pct=Math.min(100,Math.round(currentDiff.changeRatio*100));
+      const restoreHtml=swapRestorePlan?`<div class="at-swap-restore-dialog" role="alertdialog" aria-label="确认恢复本局世界书开关">
+        <strong>确认恢复本局世界书开关（写入前自动导出原书 JSON 备份）</strong>
+        <p class="at-diff-summary">将开启 ${swapRestorePlan.totalEnable} 条 · 将关闭 ${swapRestorePlan.totalDisable} 条 · 保持停用 ${swapRestorePlan.totalKeptDisabled} 条 · 跳过未记录 ${swapRestorePlan.totalSkippedUnrecorded} 条</p>
+        ${swapRestorePlan.editableBooks.length?`<small>涉及可编辑世界书：${esc(swapRestorePlan.editableBooks.map(b=>`${b.book}（+${b.enableCount}/-${b.disableCount}）`).join('、'))}</small>`:''}
+        ${swapRestorePlan.uneditableBooks.length?`<small class="ws-error">只读内嵌书无法自动改写：${esc(swapRestorePlan.uneditableBooks.map(b=>`${b.book}（${b.changeCount} 项）`).join('、'))}</small>`:''}
+        ${swapRestorePlan.missingBooks.length?`<small class="ws-error">未挂载的基线世界书：${esc(swapRestorePlan.missingBooks.join('、'))}</small>`:''}
+        ${!swapRestorePlan.hasChanges?'<small>可编辑世界书中没有需要切换的条目开关。</small>':''}
+        <div class="at-diff-actions">
+          <button type="button" class="ws-primary" data-do="swapRestoreConfirm"${swapRestorePlan.hasChanges?'':' disabled'}>导出备份并确认恢复</button>
+          <button type="button" data-do="swapRestoreCancel">取消</button>
+        </div>
+      </div>`:'';
+      banner.innerHTML=`<div class="at-diff-head"><strong>⚠ 疑似切换了其他世界观或世界书开关（已暂停直接增量同步）</strong></div>
+        <div class="at-diff-summary">相对基线（${currentDiff.baselineActiveCount} 条启用）检测到 ${esc(summaryLine)}（约 ${pct}% 变动）。为防止误混入另一套世界观，请先选择：</div>
+        ${missingLine}${unreadableLine}
+        <div class="at-diff-actions">
+          <button type="button" class="ws-primary" data-do="swapRestore">一键恢复本局世界书开关</button>
+          <button type="button" data-do="swapProfile">新建 / 切换独立世界观档案</button>
+          <button type="button" data-do="swapContinue">确认本局有意大改，继续增量同步</button>
+        </div>
+        ${restoreHtml}`;
+      return;
+    }
+    banner.classList.remove('at-diff-swap');
+    const {deltaUnits,unapprovedDelta}=computeIncrementalDelta();
+    const costHint=deltaUnits.length>0
+      ?`仅增量解析 ${deltaUnits.length} 段新增/修改片段（未变条目 0 费用命中缓存）。`
+      :unapprovedDelta.length>0
+        ?`新增/修改的 ${unapprovedDelta.length} 段已终审，请确认后即可 0 费用完成入库与热更新。`
+        :'未变条目 0 费用命中缓存（无需调用模型），可直接清理移除项并热更新本局。';
+    banner.innerHTML=`<div class="at-diff-head"><strong>世界书变动检测（0 费用基线对比）</strong><span>${esc(summaryLine)}</span></div>
+      <small class="at-diff-summary">${esc(costHint)}</small>
+      ${missingLine}${unreadableLine}
+      <div class="at-diff-actions"><button type="button" class="ws-primary" data-do="incrementalSync">仅解析变动并热更新本局</button></div>`;
+  }
+  function renderEjsBar(){
+    const barEl=dialog.querySelector<HTMLElement>('#at-ejs-bar');
+    if(!barEl)return;
+    const ejsRefs=scan?.ejsRefs;
+    if(!scan||!ejsRefs||(ejsRefs.count===0&&!ejsRefs.hasDynamicRefs&&ejsRefs.unselectedBooks.length===0)){
+      barEl.hidden=true;
+      barEl.replaceChildren();
+      return;
+    }
+    barEl.hidden=false;
+    const included=!!dialog.querySelector<HTMLInputElement>('#at-include-ejs')?.checked;
+    const includeDisabled=!!dialog.querySelector<HTMLInputElement>('#at-include-disabled')?.checked;
+    const headText=ejsRefs.count>0
+      ?`发现 <b>${ejsRefs.count}</b> 条脚本引用的停用条目${included?'（已纳入本次扫描）':includeDisabled?'（已随「临时包含已停用条目」纳入）':'（当前未纳入）'}`
+      :'检测到脚本动态引用世界书条目';
+    const actionsHtml=ejsRefs.count>0
+      ?`<div class="at-ejs-actions"><button type="button" data-do="toggleEjsInclude">${included?'关闭脚本引用包含':'一键包含脚本引用条目'}</button><button type="button" data-do="selectEjsOnly">仅选脚本引用条目</button></div>`
+      :'';
+    const unselectedHint=ejsRefs.unselectedBooks.length
+      ?`<small class="at-ejs-hint">提示：脚本还引用了未勾选的世界书（${esc(ejsRefs.unselectedBooks.join('、'))}），如需解析请在书源中勾选并重扫。</small>`
+      :'';
+    const dynamicHint=ejsRefs.hasDynamicRefs
+      ?`<small class="at-ejs-hint">提示：检测到动态表达式引用${ejsRefs.dynamicCallers.length?'（'+esc(ejsRefs.dynamicCallers.join('、'))+'）':''}，静态扫描不执行脚本、无法穷举运行时变量值，必要时可勾选「临时包含已停用条目」。</small>`
+      :'';
+    barEl.innerHTML=`<div class="at-ejs-head"><span>${headText}</span>${actionsHtml}</div>${unselectedHint}${dynamicHint}`;
+  }
+  function renderGroupsBar(){
+    const wrapEl=dialog.querySelector<HTMLDetailsElement>('#at-groups-wrap');
+    const summaryEl=dialog.querySelector<HTMLElement>('#at-groups-summary');
+    const chipsEl=dialog.querySelector<HTMLElement>('#at-groups-chips');
+    const moreBtn=dialog.querySelector<HTMLButtonElement>('#at-groups-more');
+    if(!wrapEl||!summaryEl||!chipsEl||!moreBtn)return;
+    if(!scan||!groupSummary||!groupSummary.shouldShowBar){
+      wrapEl.hidden=true;
+      chipsEl.replaceChildren();
+      return;
+    }
+    wrapEl.hidden=false;
+    const totalGroups=groupSummary.groups.length;
+    summaryEl.textContent=groupSelectedKeys===null
+      ?`按标题分组筛选（共 ${totalGroups} 组 · 已全选）`
+      :`按标题分组筛选（已选 ${groupSelectedKeys.size} / ${totalGroups} 组 · ${units.length} 段）`;
+    const MAX_CHIPS=8;
+    const visible=groupsExpanded?groupSummary.groups:groupSummary.groups.slice(0,MAX_CHIPS);
+    const hiddenCount=totalGroups-visible.length;
+    if(totalGroups<=MAX_CHIPS){
+      moreBtn.hidden=true;
+      moreBtn.textContent='';
+    }else{
+      moreBtn.hidden=false;
+      moreBtn.textContent=groupsExpanded?'收起更多分组':`+${hiddenCount} 更多分组`;
+    }
+    chipsEl.innerHTML=visible.map(g=>{
+      const isSel=groupSelectedKeys===null||groupSelectedKeys.has(g.key);
+      return `<button type="button" class="at-group-chip" data-do="toggleGroup" data-group-key="${esc(g.key)}" aria-pressed="${isSel?'true':'false'}">${esc(g.label)} (${g.enabled}/${g.total})</button>`;
+    }).join('');
+    btn('groupsAll').disabled=groupSelectedKeys===null;
+    btn('groupsNone').disabled=groupSelectedKeys!==null&&groupSelectedKeys.size===0;
+  }
+  function applyGroupSelection(){
+    picked.clear();
+    pool=undefined;
+    showRange();
+    if(selected&&!units.includes(selected))selected=units[0];
+    page=0;
+    draw();
+  }
+  function toggleGroupFilter(gKey:string){
+    if(!groupSummary?.shouldShowBar)return;
+    const validKeys=new Set(groupSummary.groups.map(g=>g.key));
+    if(!validKeys.has(gKey))return;
+    if(groupSelectedKeys===null){
+      groupSelectedKeys=new Set(validKeys);
+      groupSelectedKeys.delete(gKey);
+    }else if(groupSelectedKeys.has(gKey)){
+      groupSelectedKeys.delete(gKey);
+    }else{
+      groupSelectedKeys.add(gKey);
+    }
+    if(groupSelectedKeys.size>=validKeys.size)groupSelectedKeys=null;
+    applyGroupSelection();
+    status(groupSelectedKeys===null
+      ?'已恢复全部分组（共 '+units.length+' 段）。'
+      :'已按标题分组筛选：选中 '+groupSelectedKeys.size+' / '+validKeys.size+' 组（'+units.length+' 段，不改动缓存哈希）。');
+  }
   const refreshable=(u:Unit)=>{
     const b=cache[u.hash];
     return !heldBack(u)&&!sync?.blocked(u.hash)&&!b?.edited&&!b?.approved&&!b?.omitted&&!b?.items.some(i=>i.exclude);
@@ -905,7 +1166,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     return pending;
   }
   function showRange(){
-    const all=scan?.units||[];
+    const all=scopedScanUnits();
     ({units,reasons}=chooseDetail(all,outline,focus,supplement?{}:cache));
     brief=focus.enabled?overviewRows(all,outline,reasons,cache):[];
     btn('full').setAttribute('aria-pressed',String(!focus.enabled));
@@ -926,7 +1187,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     ].filter(Boolean).join('\n');
   }
   function coverage(){
-    if(!pool&&scan&&(focus.enabled||Object.keys(notes).length))pool=candidates(scan.units,outline,cache);
+    if(!pool&&scan&&(focus.enabled||Object.keys(notes).length))pool=candidates(scopedScanUnits(),outline,cache);
     queue=[];suggested.clear();doubt.clear();core.clear();
     let read=0,global=0,failed=0;
     if(focus.enabled&&pool)for(const [hash,c] of pool){
@@ -1063,7 +1324,8 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     const sum=dialog.querySelector<HTMLElement>('#at-books-summary');
     const selected=set.books.filter(b=>b.selected).length;
     const withInitVar=!!dialog.querySelector<HTMLInputElement>('#at-extract-initvar')?.checked;
-    if(sum)sum.textContent='选择来源与扫描详情 · 已选 '+selected+' / '+set.books.length+(withInitVar?' · 含 InitVar 提炼':'');
+    const withEjs=!!dialog.querySelector<HTMLInputElement>('#at-include-ejs')?.checked;
+    if(sum)sum.textContent='选择来源与扫描详情 · 已选 '+selected+' / '+set.books.length+(withInitVar?' · 含 InitVar 提炼':'')+(withEjs?' · 含脚本引用':'');
     const hint=dialog.querySelector<HTMLElement>('#at-chat-books-hint');
     if(!hint)return;
     const uncheckedChat=set.books.filter(b=>b.role==='本聊天'&&!b.selected);
@@ -1151,12 +1413,12 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     find('#at-result').textContent=scoutFilter?'仅供选段 · '+suggested.size+' 段建议精读 · '+doubt.size+' 段存疑或失败 · '+queue.length+' 段待查':detailStatus;
     find('#at-heading').textContent=scoutFilter?'AI 粗读':filter==='outside'?'简略时间线':filter==='unknown'?'时间未明':'审核与批量';
     btn('bulk').hidden=btn('bulkAuto').hidden=scoutFilter||filter==='outside'||filter==='unknown';
-    const all=scan?.units||[];
+    const all=scopedScanUnits();
     const source=filter==='pending'?queue.map(c=>c.unit):scoutFilter||filter==='all'||filter==='unknown'?all:units;
     const shown=filter==='outside'?brief.filter(({u,m})=>!q||[m.label,m.line,u.refs[0].title,u.body].join(' ').toLowerCase().includes(q)):source.filter(u=>{
       const b=cache[u.hash];
       const match=scoutFilter?(filter==='suggest'?suggested.has(u.hash):filter==='doubt'?doubt.has(u.hash):filter==='core'?core.has(u.hash):filter==='read'?!!note(u):true):
-        (filter==='removed'?!!b?.deleted:filter==='valid'?canPass(u):filter==='invalid'?evidenceIssue(u):filter==='failed'?!b?.omitted&&errors.has(u.hash):filter==='people_org'?isPeopleOrgUnit(u,b):!b?.deleted&&(!filter||filter==='all'||(filter==='gated'?!!u.gate:filter==='initvar'?u.initVar===true:filter==='unknown'?!outline.get(u.hash)?.length:filter==='issue'?flagged(u):filter==='todo'?!b?.approved:filter==='done'?b?.approved:b?.items.some(r=>r.kind===filter))));
+        (filter==='removed'?!!b?.deleted:filter==='valid'?canPass(u):filter==='invalid'?evidenceIssue(u):filter==='failed'?!b?.omitted&&errors.has(u.hash):filter==='people_org'?isPeopleOrgUnit(u,b):!b?.deleted&&(!filter||filter==='all'||(filter==='gated'?!!u.gate:filter==='initvar'?u.initVar===true:filter==='ejs_ref'?!!u.ejsReferencedBy?.length:filter==='unknown'?!outline.get(u.hash)?.length:filter==='issue'?flagged(u):filter==='todo'?!b?.approved:filter==='done'?b?.approved:b?.items.some(r=>r.kind===filter))));
       return match&&(!q||[u.refs[0].title,u.body,summary(u),note(u)?.why,...(b?.items||[]).map(r=>r.name+r.text)].join(' ').toLowerCase().includes(q));
     }).map(u=>({u,m:undefined}));
     lastShownCount=shown.length;
@@ -1169,6 +1431,14 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     find('#at-page').textContent=(page+1)+' / '+pages+' 页 · '+shown.length+(filter==='outside'?' 条':' 段');
     btn('prev').disabled=!page;btn('next').disabled=page+1>=pages;
     const renderListEmpty=()=>{
+      if(scan&&scan.units.length>0&&isGroupFilterActive()&&!all.length){
+        return renderEmptyState({
+          title:'当前未选中任何标题分组',
+          desc:'你在第 1 步清空了标题分组筛选。点击下方按钮可恢复全部分组。',
+          icon:'inspect',
+          actions:[{label:'全选分组',attr:'data-do="groupsAll"',primary:true}],
+        });
+      }
       if(!scan||!all.length){
         return renderEmptyState({
           title:set.books.length?'尚未扫描到世界书片段':'没有找到可读取的世界书',
@@ -1225,10 +1495,11 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     list.innerHTML=shown.slice(page*50,page*50+50).map(({u,m})=>{
       const b=cache[u.hash],ref=u.refs[0],bad=flagged(u);
       const initVarBadge=u.initVar?'<span class="at-badge-initvar">InitVar 提炼</span>':'';
-      if(m)return `<button data-unit="${u.hash}" aria-pressed="${selected===u}"><small>${initVarBadge}${esc(m.label)}<em>简线 · 可补全</em></small>
+      const ejsBadge=u.ejsReferencedBy?.length?'<span class="at-badge-ejs">脚本引用</span>':'';
+      if(m)return `<button data-unit="${u.hash}" aria-pressed="${selected===u}"><small>${initVarBadge}${ejsBadge}${esc(m.label)}<em>简线 · 可补全</em></small>
         <strong>${esc(ref.title||ref.book)}</strong><span>${esc(m.line)}</span></button>`;
       const state=heldBack(u)?'疑似改版 · 暂停':b?.omitted?'已排除':!inside(u)?'范围外':errors.has(u.hash)?'失败':b?.approved?'已确认':bad?'需要核对':b?.reviewed?'待确认':b?'待终审':'待提取';
-      return `<div class="at-select"><label><input type="checkbox" data-pick="${u.hash}" aria-label="选择 #${esc(ref.uid)} 第 ${ref.part} 段" ${choices.has(u.hash)?'':'disabled'} ${picked.has(u.hash)?'checked':''}></label><button data-unit="${u.hash}" aria-pressed="${selected===u}"><small>${initVarBadge}${esc(reasons.get(u.hash)||u.lane)}  · #${esc(ref.uid)} / ${ref.part}<em class="${bad?'ws-error':''}">${state}</em></small>
+      return `<div class="at-select"><label><input type="checkbox" data-pick="${u.hash}" aria-label="选择 #${esc(ref.uid)} 第 ${ref.part} 段" ${choices.has(u.hash)?'':'disabled'} ${picked.has(u.hash)?'checked':''}></label><button data-unit="${u.hash}" aria-pressed="${selected===u}"><small>${initVarBadge}${ejsBadge}${esc(reasons.get(u.hash)||u.lane)}  · #${esc(ref.uid)} / ${ref.part}<em class="${bad?'ws-error':''}">${state}</em></small>
       <strong>${esc(ref.title||ref.book)}</strong>${u.gate?`<small class="at-gate">解锁条件 · ${esc(gateLabel(u.gate))}</small>`:""}${note(u)?`<small>${esc(summary(u))}</small>`:scoutErrors.has(u.hash)?'<small class="ws-error">粗读失败 · 可重试</small>':''}
       <span>${esc((scoutFilter&&note(u)?.why)||b?.items.map(r=>(r.exclude?'已排除 · ':'')+kinds[r.kind]+' '+r.name).join(' / ')||b?.skip||u.body.slice(0,90))}</span></button></div>`;
     }).join('')||renderListEmpty();
@@ -1249,6 +1520,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     editor.innerHTML=`<h3>核对原文</h3>
     ${u.gate?`<div class="ws-audit at-gate"><strong>${open?'当前回复满足条件':'当前锁定 · 未满足或缺少共享变量'}</strong><p>${esc(gateLabel(u.gate))}</p>这是作者核对页。游玩时只使用「变量桥接中心」已共享的 MVU 字段判断，满足条件且命中关键词才可能引用，不写入常驻人设和已发生事件。</div>`:''}
     ${u.initVar?`<div class="ws-audit at-initvar-note"><strong>InitVar 静态设定提炼（0 费用本地提取）</strong><p>本段从 [InitVar] 条目本地纯文本白名单提炼，已自动跳过数值、代码与脚本；使用独立哈希与缓存键，不影响常规世界书的既有解析缓存。</p></div>`:''}
+    ${u.ejsReferencedBy?.length?`<div class="ws-audit at-ejs-note"><strong>由脚本引用：${esc(u.ejsReferencedBy.join('、'))}</strong><p>本段在原世界书中为停用状态，由静态扫描发现被脚本引用而纳入；未执行任何脚本，不影响常规条目的缓存哈希。</p></div>`:''}
     <small>${u.refs.map(x=>esc(x.book+' · #'+x.uid+' · '+x.title+' · 第 '+x.part+' 段')).join('<br>')}</small>
     ${focus.enabled?`<div class="ws-audit">${esc(outline.get(u.hash)?.map(m=>m.label).join('、')||'时间未明')}
     ${focus.adopted?.includes(u.hash)?'<button data-do="pin">取消采纳此段</button>':focus.pins.includes(u.hash)?'<button data-do="pin">取消指定此段</button>':!inside(u)?'<button class="ws-primary" data-do="pin">加入精读并补全</button>':esc(reasons.get(u.hash))}</div>`:''}
@@ -1343,11 +1615,17 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     ].filter(Boolean).join('\n'):'请勾选来源后扫描世界书。';
     const repeats=[...index.values()].filter(matches=>matches.some(v=>v.hash!==matches[0].hash)).length;
     detailStatus='终审 '+reviewedCount+' / '+units.length+' · 排除 '+blocks.filter(b=>b?.omitted).length+' 段 · 待核对 '+units.filter(u=>!errors.has(u.hash)&&flagged(u)).length+' 段 · 失败 '+failures+' 段 · 已确认 '+ok+' · 保留 '+blocks.reduce((n,b)=>n+(b&&!b.omitted?b.items.filter(r=>!r.exclude).length:0),0)+' 项'+(repeats?' · 本机查到 '+repeats+' 处跨段同名或同一关系，请核对':'');
+    updateProfileButton();
+    renderDiffBanner();
+    renderEjsBar();
+    renderGroupsBar();
     updateAliasButton(true);
     drawList();drawEditor();
   }
   function reset(){
     find('#at-isolated').hidden=true;find('#at-held').replaceChildren();find('#at-warnings').textContent='';
+    currentDiff=undefined;swapConfirmed=false;swapRestorePlan=null;modifiedBypassHashes=new Set();
+    groupSummary=undefined;groupSelectedKeys=null;groupsExpanded=false;
     picked.clear();scan=undefined;selected=undefined;units=[];page=0;pool=undefined;scoutErrors.clear();
     outline.clear();groups=[];origin=undefined;find('#at-period').innerHTML='';showRange();
     find<HTMLInputElement>('#at-find').value=find<HTMLSelectElement>('#at-filter').value='';
@@ -1357,7 +1635,8 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     reset();status('正在本机扫描所选世界书…');
     const includeDisabled=!!dialog.querySelector<HTMLInputElement>('#at-include-disabled')?.checked;
     const includeInitVar=!!dialog.querySelector<HTMLInputElement>('#at-extract-initvar')?.checked;
-    scan=await scanBooks(set,ac!.signal,new Set([...Object.keys(cache),...Object.keys(notes),...focus.pins,...(focus.adopted||[])]),undefined,{includeDisabled,includeInitVar});check();
+    const includeEjsReferenced=!!dialog.querySelector<HTMLInputElement>('#at-include-ejs')?.checked;
+    scan=await scanBooks(set,ac!.signal,new Set([...Object.keys(cache),...Object.keys(notes),...focus.pins,...(focus.adopted||[])]),undefined,{includeDisabled,includeInitVar,includeEjsReferenced});check();
     revised=possibleRevisions(scan.units,cache);
     const isolated=find<HTMLDetailsElement>('#at-isolated');
     isolated.hidden=!scan.warnings.length&&!scan.held.length;
@@ -1368,6 +1647,21 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       title.textContent=h.label;row.append(title,text);row.ontoggle=()=>{text.textContent=row.open?h.condition+'\n'+h.body:'';};return row;
     }));
     if(supplement)scan.units=scan.units.filter(u=>!existing(u));
+    const rawEnabledByKey=new Map<string,boolean>();
+    for(const r of scan.rawEntries??[])rawEnabledByKey.set(entryCompositeKey(r.book,r.uid),r.enabled);
+    const groupEntries:GroupableEntry[]=scan.units.map(u=>({
+      key:u.hash,
+      title:u.refs[0]?.title||u.refs[0]?.book||'',
+      enabled:u.refs.some(r=>rawEnabledByKey.get(entryCompositeKey(r.book,r.uid))!==false),
+      ejsReferenced:!!u.ejsReferencedBy?.length,
+      unitId:u.hash,
+    }));
+    groupSummary=groupWorldbookEntries(groupEntries);
+    groupSelectedKeys=null;
+    groupsExpanded=false;
+    swapConfirmed=false;
+    swapRestorePlan=null;
+    computeDiffForCurrentScan();
     outline=readOutline(scan.units);groups=periods(outline);
     const days=[...outline.values()].flat().filter(m=>m.axis==='date'&&m.lo===m.hi);
     origin=days.reduce<number|undefined>((a,m)=>a===undefined||m.lo<a?m.lo:a,undefined);
@@ -1503,11 +1797,11 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       await applyFocus();status('已加入 '+added.length+' 段 · 请选择解析并终审。');
     });
   }
-  function prepare(one?:Unit,mode:'normal'|'review'|'failed'|'auditFailed'|'refresh'|'recover'|'evidence'='normal'){
+  function prepare(one?:Unit,mode:'normal'|'review'|'failed'|'auditFailed'|'refresh'|'recover'|'evidence'='normal',customSource?:Unit[],extraOpts?:{incremental?:boolean}){
     if(expand)throw Error('请先找到原片段，再进行补全。');
     const proof=mode==='evidence',recover=mode==='recover',refresh=mode==='refresh'||recover||proof,targeted=mode==='auditFailed'||refresh;
     if(refresh&&!job?.enabled())throw Error('请先启用服务器后台任务。');
-    const source=refresh?units.filter(u=>refreshable(u)&&(!proof||evidenceIssue(u)&&!retryable(u))&&(recover?retryable(u):!picked.size||picked.has(u.hash))):one?[one]:targeted?units.filter(u=>cache[u.hash]&&errors.has(u.hash)):mode==='review'?units.filter(u=>cache[u.hash]):mode==='failed'?units.filter(u=>errors.has(u.hash)):units;
+    const source=customSource?customSource:refresh?units.filter(u=>refreshable(u)&&(!proof||evidenceIssue(u)&&!retryable(u))&&(recover?retryable(u):!picked.size||picked.has(u.hash))):one?[one]:targeted?units.filter(u=>cache[u.hash]&&errors.has(u.hash)):mode==='review'?units.filter(u=>cache[u.hash]):mode==='failed'?units.filter(u=>errors.has(u.hash)):units;
     const prior=refresh?Object.fromEntries(Object.entries(cache).filter(([,b])=>!b.reviewed)):cache;
     const batches=plan(source.filter(u=>(!!one||!heldBack(u))&&!sync?.blocked(u.hash)),prior,refresh?'quality':size(),errors).slice(0,config.limit('limit',true));
     if(!batches.length||scan?.errors.length)throw Error('没有可处理的片段，请检查勾选范围、来源和隔离状态。');
@@ -1520,7 +1814,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     const count=batches.reduce((n,b)=>n+b.units.length,0),chars=batches.flatMap(b=>b.units).reduce((n,u)=>n+u.body.length,0);
     const settings=config.config(requestCount(batches,targeted?1:config.merge()),false,requestCount(batches),proof?0:work.length,targeted);
     settings.fill=fill;
-    const purpose=proof?'只修正引文或必填内容不合格的资料 · 发送对应原文和待核对项。原有合格项保留，无法确认的留待核对。':recover?'仅重试失败的片段 · 复用上次有效提取，直接补审。无可复用结果时才重新提取。以下为最大范围。':refresh?'逐段重读'+(picked.size?'所选片段':'精读范围')+' · 重新提取未确认的旧终审结果，会重新计费。待终审的直接补审。新结果通过终审前保留旧结果。':targeted?'只补失败终审 · 复用提取，按小组单独审，不重做已通过的片段。':mode==='review'?'仅补做终审 · 不提取，不补查。':mode==='failed'?'仅重试失败片段 · 已提取的直接补审，不补查。':'';
+    const purpose=extraOpts?.incremental?'增量解析模式 · 仅发送新增或修改的 '+count+' 段（未变片段 0 费用命中缓存）；终审并确认后，再点第 1 步「仅解析变动并热更新本局」或第 4 步保存即可完成入库与热更新。':proof?'只修正引文或必填内容不合格的资料 · 发送对应原文和待核对项。原有合格项保留，无法确认的留待核对。':recover?'仅重试失败的片段 · 复用上次有效提取，直接补审。无可复用结果时才重新提取。以下为最大范围。':refresh?'逐段重读'+(picked.size?'所选片段':'精读范围')+' · 重新提取未确认的旧终审结果，会重新计费。待终审的直接补审。新结果通过终审前保留旧结果。':targeted?'只补失败终审 · 复用提取，按小组单独审，不重做已通过的片段。':mode==='review'?'仅补做终审 · 不提取，不补查。':mode==='failed'?'仅重试失败片段 · 已提取的直接补审，不补查。':'';
     const details=settings.summary;
     if(purpose)settings.summary=purpose+'\n'+details;
     const remote=job?.enabled()?{
@@ -1546,14 +1840,14 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       '终审 · '+models.get(review)+' · '+routeInfo(ctx(),review,settings.channels.review).info,
       (work.length?'提取模型会收到对应片段、标题和关键词。终审还会收到':'终审会收到对应片段、标题、关键词、')+'候选资料和所选来源中的同名摘要。'+(sync?'结果、引文与审查意见会同步到本账户的私人解析进度。未确认的内容不会进入成品资料库或剧情检索。':'结果与引文缓存在本机，未确认的内容不会存入数据库。')
     ].join('\n'),'开始解析',()=> {
-      if(!remote)return analyze(batches,models,settings);
+      if(!remote)return analyze(batches,models,settings,!!extraOpts?.incremental);
       const center=monitorCenter(host);
       if(engine.isBusy()||engine.status.phase==='reconciling'||center?.current&&!center.current.entry.ended)throw Error('请等待当前任务结束。');
       return submit({kind:'read',routes:remote,batches:batches.map(b=>b.units),peers:units.map(({hash,gate})=>({hash,gate})),
         settings:{...settings,...(refresh?{refresh:true,...(recover?{failedOnly:true}:{}),...(proof?{repairEvidence:true}:{})}:{}),channels:{extract:settings.channels.extract,review:settings.channels.review}}});
     });
   }
-  async function analyze(batches:Batch[],models:Map<string,string>,settings:ReturnType<typeof config.config>){
+  async function analyze(batches:Batch[],models:Map<string,string>,settings:ReturnType<typeof config.config>,incrementalRun=false){
     const center=monitorCenter(host),camp=host.getCampaign(),signal=ac!.signal;
     if(engine.isBusy()||engine.status.phase==='reconciling'||center?.current&&!center.current.entry.ended)throw Error('请等待当前任务结束。');
     const hashes=batches.flatMap(b=>b.units.map(u=>u.hash));
@@ -1608,7 +1902,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       }else{
         clearErrorBanner();
       }
-      status(failed?'失败 '+failed+' 组 · '+friendlyStageSummary(first)+'。可选「仅重试失败片段」。':'本轮终审完成 · 请查看解析结果并确认。',!!failed);
+      status(failed?'失败 '+failed+' 组 · '+friendlyStageSummary(first)+'。可选「仅重试失败片段」。':incrementalRun?'增量解析终审完成 · 请确认变动片段，再点第 1 步「仅解析变动并热更新本局」完成热更新。':'本轮终审完成 · 请查看解析结果并确认。',!!failed);
     }catch(e){
       rec?.finish({outcome:signal.aborted?'cancelled':'failed',where:'atlas_check',reason:clean((e as Error).message),notes:[],revision});throw e;
     }finally{
@@ -1724,9 +2018,533 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     });
   }
   function close(){if(findTimer!==undefined){clearTimeout(findTimer);findTimer=undefined;}job?.stop();sync?.destroy();dialog.close();dialog.remove();}
-  async function reopen(){
-    const selectedNames=new Set(set.books.filter(b=>b.selected).map(b=>b.name));
-    close();await openAtlas(host,engine,receive,supplement,selectedNames,onSavedToDb);
+  async function reopen(targetProfileId?:string){
+    const switchTo=typeof targetProfileId==='string'?targetProfileId:undefined;
+    const selectedNames=switchTo&&switchTo!==activeProfileId?undefined:new Set(set.books.filter(b=>b.selected).map(b=>b.name));
+    const nextProfileId=switchTo??openOpts?.profileId??(activeProfileId!==DEFAULT_WORLD_PROFILE_ID?activeProfileId:undefined);
+    const nextOpts=openOpts||nextProfileId!==undefined
+      ?{...openOpts,profileId:nextProfileId,initialView:undefined,autoIncremental:undefined}
+      :undefined;
+    close();await openAtlas(host,engine,receive,supplement,selectedNames,onSavedToDb,nextOpts);
+  }
+  async function syncBaseProfilesRecord(nextReg:CardWorldProfileRegistry){
+    saveCardProfileRegistry(baseCard,nextReg);
+    updateProfileButton();
+    openOpts?.onProfilesChanged?.();
+    const patchVal=nextReg.profiles.length?nextReg:null;
+    try{
+      if(set.card===baseCard&&sync&&!sync.warning&&!sync.card.blocked){
+        await updateCardPeriodState(owner,baseCard,{worldProfiles:patchVal},{
+          beforeEdit:()=>sync.beforeEdit([]),
+          syncSave:state=>sync.save({focus:state}),
+        });
+        return;
+      }
+      if(memoryBinding()){
+        const baseMirror=new Mirror(owner,baseCard);
+        await baseMirror.inspect();
+        if(!baseMirror.blocked&&baseMirror.manifest&&!baseMirror.manifest.busy){
+          await updateCardPeriodState(owner,baseCard,{worldProfiles:patchVal},{
+            syncSave:async state=>{await baseMirror.patch([{name:'focus',value:state}]);},
+          });
+          return;
+        }
+      }
+    }catch{
+      // Fall back to local IDB persistence when PG is offline/busy/conflicted.
+    }
+    try{await updateCardPeriodState(owner,baseCard,{worldProfiles:patchVal});}catch{/* local ST settings already saved */}
+  }
+  async function checkProfileActiveJob(targetProfileId:string):Promise<boolean>{
+    if(!memoryBinding())return false;
+    try{
+      const resp=await fetch('/api/plugins/canon-memory/jobs',{
+        method:'POST',
+        headers:ctx().getRequestHeaders(),
+        credentials:'same-origin',
+        cache:'no-store',
+        redirect:'error',
+        signal:AbortSignal.timeout(8000),
+        body:JSON.stringify({space:deriveProfileCardKey(baseCard,targetProfileId),action:'status'}),
+      });
+      if(!resp.ok)return false;
+      const data=await resp.json();
+      const phase=String(data?.job?.phase||'');
+      return phase==='running'||phase==='pausing'||phase==='cancelling'||phase==='paused';
+    }catch{
+      return false;
+    }
+  }
+  function openProfilesModal(){
+    ask('世界观档案管理 · 隔离多世界与 MOD 资料','','',()=>{});
+    btn('yes').hidden=true;
+    const wrap=document.createElement('div');
+    wrap.className='at-profiles-layer';
+    find('.ws-message').replaceChildren(wrap);
+    let disposed=false;
+    let profBusy=false;
+    let renamingId:string|null=null;
+    let confirmDeleteId:string|null=null;
+    let feedbackText='';
+    let feedbackErr=false;
+
+    onLayerDismiss=()=>{disposed=true;};
+
+    const renderPanel=()=>{
+      const camp=engine.campaign?.()??host.getCampaign?.();
+      const isBound=!!(camp&&camp.storageVersion>0);
+      const boundProfileId=isBound?normalizeWorldProfileId(camp.worldProfileId):undefined;
+      const boundLabel=boundProfileId?formatProfileLabel(baseCard,boundProfileId):undefined;
+      const activeLabel=formatProfileLabel(baseCard,activeProfileId);
+      const profiles=listCardProfiles(baseCard);
+      const dis=profBusy?' disabled':'';
+
+      const missingCandidates:{id:string;source:string}[]=[];
+      if(activeLabel.missingFromRegistry)missingCandidates.push({id:activeProfileId,source:'当前工作区'});
+      if(boundProfileId&&boundLabel?.missingFromRegistry&&boundProfileId!==activeProfileId){
+        missingCandidates.push({id:boundProfileId,source:'本局已绑定'});
+      }
+
+      const missingHtml=missingCandidates.map(mc=>`
+        <div class="at-prof-missing ws-audit" data-missing-id="${esc(mc.id)}">
+          <strong>检测到未登记的世界观档案（${esc(mc.source)}：${esc(mc.id)}）</strong>
+          <small>可能是从其他设备同步或历史存档带入的档案标识。可一键补录到本机注册表并为其命名（不改变原标识与数据库空间）。</small>
+          <div class="at-prof-missing-row">
+            <input type="text" class="at-prof-missing-name" maxlength="48" value="${esc(`世界观 ${mc.id.slice(0,8)}`)}" placeholder="填写档案名称"${dis}>
+            <button type="button" class="ws-primary" data-prof-act="registerMissing" data-prof-id="${esc(mc.id)}"${dis}>补录到注册表</button>
+          </div>
+        </div>`).join('');
+
+      const boundNoteHtml=isBound
+        ?`<div class="ws-audit at-prof-bound-note">当前聊天已绑定档案「<b>${esc(boundLabel?.name||'默认世界观')}</b>」。在此点击「切换工作区」仅打开对应档案的解析工作区，<b>不会静默修改当前聊天的绑定档案</b>；保存入库后在同步确认中可明确更新本局。</div>`
+        :'<div class="ws-audit at-prof-bound-note">同一张多世界观或 MOD 角色卡可建立多个独立档案，各档案的解析缓存、别名规则、基线快照与 PostgreSQL 资料库互不干扰。</div>';
+
+      const listHtml=profiles.map(p=>{
+        const isActive=p.id===activeProfileId;
+        const isChatBound=isBound&&boundProfileId===p.id;
+        const badges=[
+          isActive?'<span class="at-prof-badge is-active">当前工作区</span>':'',
+          isChatBound?'<span class="at-prof-badge is-bound">本局已绑定</span>':'',
+          p.isDefault?'<span class="at-prof-badge">默认</span>':'',
+        ].filter(Boolean).join('');
+
+        if(renamingId===p.id&&!p.isDefault){
+          return `<div class="at-prof-card is-editing" data-prof-row="${esc(p.id)}">
+            <div class="at-prof-rename">
+              <label><span>档案名称</span><input type="text" class="at-prof-rename-name" maxlength="48" value="${esc(p.name)}" placeholder="输入新名称"${dis}></label>
+              <label><span>备注（可选）</span><input type="text" class="at-prof-rename-note" maxlength="160" value="${esc(p.note||'')}" placeholder="可选说明"${dis}></label>
+            </div>
+            <div class="at-prof-actions">
+              <button type="button" class="ws-primary" data-prof-act="saveRename" data-prof-id="${esc(p.id)}"${dis}>保存名称</button>
+              <button type="button" data-prof-act="cancelRename"${dis}>取消</button>
+            </div>
+          </div>`;
+        }
+
+        const deleteBlockedReason=p.isDefault
+          ?'默认世界观档案不可删除'
+          :isChatBound
+            ?'当前对话已绑定此档案，不可删除'
+            :'';
+        const deleteConfirmHtml=confirmDeleteId===p.id&&!deleteBlockedReason?`
+          <div class="at-prof-confirm" role="alertdialog" aria-label="确认移除世界观档案">
+            <small>确定从档案列表移除「<b>${esc(p.name)}</b>」？仅移除注册表记录，<b>不会删除</b> PostgreSQL 中已保存的历史包与解析缓存。</small>
+            <div class="at-prof-actions">
+              <button type="button" class="ws-danger" data-prof-act="confirmDelete" data-prof-id="${esc(p.id)}"${dis}>确认移除档案</button>
+              <button type="button" data-prof-act="cancelDelete"${dis}>取消</button>
+            </div>
+          </div>`:'';
+
+        return `<div class="at-prof-card${isActive?' is-active':''}" data-prof-row="${esc(p.id)}">
+          <div class="at-prof-head">
+            <div class="at-prof-title"><strong>${esc(p.name)}</strong>${badges}</div>
+            ${p.note?`<small class="at-prof-note">${esc(p.note)}</small>`:''}
+          </div>
+          <div class="at-prof-actions">
+            ${isActive?'':`<button type="button" class="ws-primary" data-prof-act="switch" data-prof-id="${esc(p.id)}"${dis}>${isBound?'切换工作区':'切换至此档案'}</button>`}
+            ${p.isDefault?'':`<button type="button" data-prof-act="startRename" data-prof-id="${esc(p.id)}"${dis}>重命名</button>`}
+            <button type="button" class="ws-danger" data-prof-act="armDelete" data-prof-id="${esc(p.id)}"${deleteBlockedReason?` disabled title="${esc(deleteBlockedReason)}"`:dis}>删除</button>
+          </div>
+          ${deleteConfirmHtml}
+        </div>`;
+      }).join('');
+
+      wrap.innerHTML=`
+        ${boundNoteHtml}
+        <div id="at-prof-feedback" class="at-prof-feedback${feedbackErr?' ws-error':''}" role="status"${feedbackText?'':' hidden'}>${esc(feedbackText)}</div>
+        ${missingHtml}
+        <section class="at-prof-create">
+          <h4>新建独立世界观档案</h4>
+          <div class="at-prof-create-fields">
+            <label><span>档案名称（必填，≤48 字）</span><input type="text" id="at-prof-new-name" maxlength="48" placeholder="例如：现代都市线 / 仙侠 MOD"${dis}></label>
+            <label><span>备注（可选，≤160 字）</span><input type="text" id="at-prof-new-note" maxlength="160" placeholder="说明对应的世界书开关或分支路线"${dis}></label>
+          </div>
+          <div class="at-prof-actions">
+            <button type="button" class="ws-primary" data-prof-act="create"${dis}>新建世界观档案</button>
+          </div>
+        </section>
+        <section class="at-prof-list-wrap">
+          <h4>已有世界观档案（${profiles.length} 个）</h4>
+          <div class="at-prof-list">${listHtml}</div>
+        </section>`;
+    };
+
+    wrap.oninput=ev=>{
+      const target=ev.target as HTMLElement|null;
+      if(target)setFieldError(target,'');
+    };
+
+    wrap.onclick=ev=>{
+      const el=(ev.target as HTMLElement).closest<HTMLButtonElement>('[data-prof-act]');
+      if(!el||el.disabled||profBusy)return;
+      const act=el.dataset.profAct||'';
+      const targetId=el.dataset.profId||'';
+
+      if(act==='startRename'){
+        renamingId=targetId;confirmDeleteId=null;feedbackText='';feedbackErr=false;
+        renderPanel();
+        wrap.querySelector<HTMLInputElement>('.at-prof-rename-name')?.focus();
+        return;
+      }
+      if(act==='cancelRename'){
+        renamingId=null;renderPanel();return;
+      }
+      if(act==='armDelete'){
+        confirmDeleteId=targetId;renamingId=null;feedbackText='';feedbackErr=false;
+        renderPanel();return;
+      }
+      if(act==='cancelDelete'){
+        confirmDeleteId=null;renderPanel();return;
+      }
+
+      if(act==='create'){
+        const createSec=wrap.querySelector<HTMLElement>('.at-prof-create');
+        const nameInput=wrap.querySelector<HTMLInputElement>('#at-prof-new-name');
+        const noteInput=wrap.querySelector<HTMLInputElement>('#at-prof-new-note');
+        if(createSec)clearFieldErrors(createSec);
+        const name=nameInput?.value||'';
+        const note=noteInput?.value||'';
+        const reg=getCardProfileRegistry(baseCard);
+        const res=createProfileInRegistry(reg,baseCard,{name,note:note.trim()?note:undefined});
+        if(!res.ok){
+          const targetInput=/备注/.test(res.error)?noteInput:nameInput;
+          setFieldError(targetInput,res.error);
+          targetInput?.focus();
+          return;
+        }
+        profBusy=true;feedbackErr=false;feedbackText='';renderPanel();
+        void (async()=>{
+          try{
+            await syncBaseProfilesRecord(res.registry);
+            if(disposed||!live()||layer.hidden)return;
+            feedbackErr=false;
+            feedbackText=`已新建世界观档案「${res.profile.name}」，可立即点击「切换」进入其独立解析工作区。`;
+          }catch(err){
+            if(disposed||!live()||layer.hidden)return;
+            feedbackErr=true;
+            feedbackText=clean((err as Error)?.message||'新建档案失败');
+          }finally{
+            profBusy=false;
+            if(!disposed&&live()&&!layer.hidden)renderPanel();
+          }
+        })();
+        return;
+      }
+
+      if(act==='saveRename'){
+        const row=el.closest<HTMLElement>('.at-prof-card');
+        const nameInput=row?.querySelector<HTMLInputElement>('.at-prof-rename-name');
+        const noteInput=row?.querySelector<HTMLInputElement>('.at-prof-rename-note');
+        if(row)clearFieldErrors(row);
+        const reg=getCardProfileRegistry(baseCard);
+        const res=renameProfileInRegistry(reg,targetId,{name:nameInput?.value||'',note:noteInput?.value??''});
+        if(!res.ok){
+          const targetInput=/备注/.test(res.error)?noteInput:nameInput;
+          setFieldError(targetInput,res.error);
+          targetInput?.focus();
+          return;
+        }
+        profBusy=true;feedbackErr=false;feedbackText='';renderPanel();
+        void (async()=>{
+          try{
+            await syncBaseProfilesRecord(res.registry);
+            if(disposed||!live()||layer.hidden)return;
+            renamingId=null;
+            feedbackErr=false;
+            feedbackText=`已更新档案名称为「${res.profile.name}」。`;
+          }catch(err){
+            if(disposed||!live()||layer.hidden)return;
+            feedbackErr=true;
+            feedbackText=clean((err as Error)?.message||'重命名失败');
+          }finally{
+            profBusy=false;
+            if(!disposed&&live()&&!layer.hidden)renderPanel();
+          }
+        })();
+        return;
+      }
+
+      if(act==='registerMissing'){
+        const box=el.closest<HTMLElement>('.at-prof-missing');
+        const nameInput=box?.querySelector<HTMLInputElement>('.at-prof-missing-name');
+        if(box)clearFieldErrors(box);
+        const reg=getCardProfileRegistry(baseCard);
+        const res=registerMissingProfileInRegistry(reg,targetId,nameInput?.value||'');
+        if(!res.ok){
+          setFieldError(nameInput,res.error);
+          nameInput?.focus();
+          return;
+        }
+        profBusy=true;feedbackErr=false;feedbackText='';renderPanel();
+        void (async()=>{
+          try{
+            await syncBaseProfilesRecord(res.registry);
+            if(disposed||!live()||layer.hidden)return;
+            feedbackErr=false;
+            feedbackText=`已将档案「${res.profile.name}」补录到注册表。`;
+          }catch(err){
+            if(disposed||!live()||layer.hidden)return;
+            feedbackErr=true;
+            feedbackText=clean((err as Error)?.message||'补录档案失败');
+          }finally{
+            profBusy=false;
+            if(!disposed&&live()&&!layer.hidden)renderPanel();
+          }
+        })();
+        return;
+      }
+
+      if(act==='switch'){
+        if(ac){
+          feedbackErr=true;
+          feedbackText='当前有正在运行的解析任务，请先停止或等待完成后再切换档案。';
+          renderPanel();return;
+        }
+        if(dirty){
+          feedbackErr=true;
+          feedbackText='右侧核对原文有未保存的编辑，请先返回保存或放弃编辑后再切换档案。';
+          renderPanel();return;
+        }
+        const camp=engine.campaign?.()??host.getCampaign?.();
+        const isBound=!!(camp&&camp.storageVersion>0);
+        if(!isBound){
+          setLastSelectedProfile(baseCard,targetId);
+          openOpts?.onProfilesChanged?.();
+        }
+        disposed=true;
+        dismiss();
+        void reopen(targetId);
+        return;
+      }
+
+      if(act==='confirmDelete'){
+        profBusy=true;feedbackErr=false;feedbackText='';renderPanel();
+        void (async()=>{
+          try{
+            const camp=engine.campaign?.()??host.getCampaign?.();
+            const isBound=!!(camp&&camp.storageVersion>0);
+            const boundProfileId=isBound?normalizeWorldProfileId(camp.worldProfileId):undefined;
+            const hasActiveJob=await checkProfileActiveJob(targetId);
+            if(disposed||!live()||layer.hidden)return;
+            const reg=getCardProfileRegistry(baseCard);
+            const oldName=reg.profiles.find(p=>p.id===targetId)?.name||targetId;
+            const res=removeProfileFromRegistry(reg,targetId,{boundProfileId,hasActiveJob});
+            if(!res.ok){
+              confirmDeleteId=null;
+              feedbackErr=true;
+              feedbackText=res.error;
+              return;
+            }
+            await syncBaseProfilesRecord(res.registry);
+            if(disposed||!live()||layer.hidden)return;
+            confirmDeleteId=null;
+            if(targetId===activeProfileId&&!isBound){
+              disposed=true;
+              dismiss();
+              await reopen(DEFAULT_WORLD_PROFILE_ID);
+              return;
+            }
+            feedbackErr=false;
+            feedbackText=`已从注册表移除世界观档案「${oldName}」（未删除 PostgreSQL 历史包与解析缓存）。`;
+          }catch(err){
+            if(disposed||!live()||layer.hidden)return;
+            feedbackErr=true;
+            feedbackText=clean((err as Error)?.message||'删除档案失败');
+          }finally{
+            profBusy=false;
+            if(!disposed&&live()&&!layer.hidden)renderPanel();
+          }
+        })();
+      }
+    };
+
+    renderPanel();
+
+    // Best-effort non-blocking union merge with PG/local baseCard focus on open.
+    void (async()=>{
+      let syncOpts:{beforeEdit?:()=>Promise<void>;syncSave?:(state:CardPeriodState)=>Promise<void>}={};
+      try{
+        if(set.card===baseCard&&sync&&!sync.warning&&!sync.card.blocked){
+          syncOpts={
+            beforeEdit:()=>sync.beforeEdit([]),
+            syncSave:state=>sync.save({focus:state}),
+          };
+        }else if(memoryBinding()){
+          const baseMirror=new Mirror(owner,baseCard);
+          await baseMirror.inspect();
+          if(!baseMirror.blocked&&baseMirror.manifest&&!baseMirror.manifest.busy){
+            syncOpts={
+              syncSave:async state=>{await baseMirror.patch([{name:'focus',value:state}]);},
+            };
+          }
+        }
+      }catch{
+        // Offline or PG unavailable: continue with local union merge cleanly.
+      }
+      if(disposed||!live()||layer.hidden)return;
+      try{
+        let res;
+        try{
+          res=await syncWorldProfilesWithFocus({owner,baseCard,localRegistry:getCardProfileRegistry(baseCard),...syncOpts});
+        }catch{
+          res=await syncWorldProfilesWithFocus({owner,baseCard,localRegistry:getCardProfileRegistry(baseCard)});
+        }
+        if(disposed||!live()||layer.hidden)return;
+        if(res.changedLocal){
+          saveCardProfileRegistry(baseCard,res.merged);
+          updateProfileButton();
+          openOpts?.onProfilesChanged?.();
+          if(!feedbackText){
+            feedbackErr=false;
+            feedbackText='已从跨设备同步记录合并世界观档案。';
+          }
+          renderPanel();
+        }
+      }catch{
+        // Non-blocking: ignore sync errors while keeping local profiles usable.
+      }
+    })();
+  }
+  function prepareSwapRestore(){
+    const activeBase=resolveActiveBaseline();
+    if(!activeBase||!scan)return;
+    const editableBookSet=new Set(set.books.filter(b=>b.selected&&!b.embedded&&b.role!=='角色卡').map(b=>b.name));
+    const selectedBookNames=set.books.filter(b=>b.selected).map(b=>b.name);
+    swapRestorePlan=computeBaselineRestorePlan(activeBase,scan.rawEntries??[],editableBookSet,{currentBooks:selectedBookNames});
+    renderDiffBanner();
+    const dlg=dialog.querySelector<HTMLElement>('.at-swap-restore-dialog');
+    dlg?.scrollIntoView({block:'nearest'});
+    dlg?.querySelector<HTMLButtonElement>('[data-do="swapRestoreCancel"]')?.focus();
+  }
+  async function confirmSwapRestore(){
+    if(!swapRestorePlan||!swapRestorePlan.hasChanges)return;
+    const planToRun=swapRestorePlan;
+    const res=await restoreBooksFromBaselinePlan(planToRun);
+    check();
+    swapRestorePlan=null;
+    await rescan();
+    status(`已自动导出备份并恢复 ${res.restoredBooks.length} 本世界书（共调整 ${res.totalUpdated} 条开关），已重新扫描校验。`);
+  }
+  async function finalizeIncrementalSync(force=false){
+    if(!scan||!currentDiff?.hasBaseline)return;
+    if(scan.errors.length)throw Error('有世界书读取失败，请先修复或取消勾选失败书源后再同步。');
+    const approvedActiveUnits=approvedUnits();
+    if(!approvedActiveUnits.length){
+      throw Error('当前启用范围没有已确认的有效片段，无法热更新资料包。请先确认片段或恢复世界书开关。');
+    }
+    // Step B: Ghost eviction — prune stale unit hashes from focus pins/adopted while keeping cache warm and never deleting line.*.
+    const staleSet=new Set(currentDiff.staleUnitHashes);
+    if(staleSet.size>0){
+      const nextPins=focus.pins.filter(h=>!staleSet.has(h));
+      const nextAdopted=(focus.adopted||[]).filter(h=>!staleSet.has(h));
+      if(nextPins.length!==focus.pins.length||nextAdopted.length!==(focus.adopted||[]).length){
+        focus.pins=nextPins;
+        focus.adopted=nextAdopted;
+        await remember();
+        check();
+      }
+    }
+    // Step C: Fresh pack from active approved units -> validate -> PG /atlas -> persist refreshed baseline -> hot-update chat.
+    const include=!supplement&&focus.enabled&&tick('brief').checked?brief:[];
+    const d=buildPackDraft(approvedActiveUnits,include,undefined);
+    const text=encodeWorld(d);
+    const checkedPack=validatePackText(text);
+    if(!checkedPack.ok){
+      throw Error('资料包校验未通过 · '+checkedPack.errors.slice(0,3).map(e=>e.path+' '+e.message).join(' / '));
+    }
+    const pgConnected=!!sync||!!memoryBinding();
+    let savedToPg=false;
+    try{
+      await sync?.beforeEdit(approvedActiveUnits.map(u=>u.hash));check();
+      if(new Blob([text]).size>64*1024*1024)throw Error('资料包超过 64 MiB，请缩小来源后再保存。');
+      const res=await database(force?{action:'save',text,force:true}:{action:'save',text});
+      if(res.digest!==sha256(JSON.stringify(text)))throw Error('数据库返回的校验值不一致，请重新载入核对。');
+      try{await timeIndex(owner,text,d.checks);}catch{/* timeIndex failure should not block baseline/hot-update */}
+      savedToPg=true;
+    }catch(e){
+      if(!force&&isAtlasDowngradeError(e)){
+        const cur:AtlasPackCounts|undefined=e.current??(e.data?.current as AtlasPackCounts|undefined);
+        const inc:AtlasPackCounts|undefined=e.incoming??(e.data?.incoming as AtlasPackCounts|undefined);
+        const reasonText=e.serverMessage||(typeof e.data?.message==='string'&&e.data.message)||'新资料包比当前数据库版本明显更小，已触发防降级保护。';
+        status('增量同步已暂停：检测到资料库降级风险，请核对新旧条数后确认是否强制覆盖。',true);
+        ask('检测到资料库降级风险 · 确认覆盖？',[
+          reasonText,
+          formatPackCounts('当前数据库版本',cur),
+          formatPackCounts('本次准备写入',inc),
+          '如确系有意精简世界书或停用部分条目，可点击下方按钮强制覆盖并继续热更新；否则请返回取消，数据库保持原完整版本。'
+        ].join('\n'),'确认强制覆盖数据库',()=>finalizeIncrementalSync(true));
+        return;
+      }
+      if(pgConnected){
+        showErrorBanner(e,'增量同步保存到数据库失败',[{label:'改为生成本地草稿',attr:'data-do="draftQuick"',primary:true}]);
+        status(formatFooterError(e),true);
+        return;
+      }
+    }
+    const nextBaseline=buildCurrentBaseline(approvedActiveUnits);
+    let savedBaseline=nextBaseline;
+    if(nextBaseline){
+      savedBaseline=await persistBaselineToPeriod(nextBaseline);
+      swapConfirmed=false;
+      swapRestorePlan=null;
+      computeDiffForCurrentScan(savedBaseline);
+      draw();
+    }
+    clearErrorBanner();
+    if(host.getCampaign()?.enabled&&onSavedToDb){
+      close();
+      onSavedToDb(text,{profileId:activeProfileId,baseline:savedBaseline});
+      return;
+    }
+    status(savedToPg
+      ?`增量同步已完成（0 费用热更新）并保存至数据库 · 共 ${d.world.entities.length-1} 个实体、${d.world.events.length} 个事件，基线已刷新。`
+      :`增量同步已完成（0 费用打包）并刷新世界书基线 · 共 ${d.world.entities.length-1} 个实体、${d.world.events.length} 个事件。`);
+  }
+  async function runIncrementalSync(){
+    if(!scan||!currentDiff?.hasBaseline)return;
+    if(scan.errors.length)throw Error('有世界书读取失败，请先修复或取消勾选失败书源后再同步。');
+    if(currentDiff.suspectedWorldSwap&&!swapConfirmed){
+      pane(0);
+      const banner=dialog.querySelector<HTMLElement>('#at-diff-banner');
+      banner?.scrollIntoView({block:'nearest',behavior:'smooth'});
+      banner?.querySelector<HTMLButtonElement>('[data-do="swapRestore"]')?.focus();
+      status('检测到疑似切换世界观，已拦截直接增量同步，请先在上方横幅中选择处理方式。',true);
+      return;
+    }
+    recomputeModifiedBypass();
+    const {deltaUnits,unapprovedDelta}=computeIncrementalDelta();
+    if(deltaUnits.length>0){
+      prepare(undefined,'normal',deltaUnits,{incremental:true});
+      return;
+    }
+    if(unapprovedDelta.length>0){
+      showFilter('todo');
+      selected=unapprovedDelta[0];
+      drawList();drawEditor();
+      status(`变动片段中有 ${unapprovedDelta.length} 段已完成终审但尚未确认，请点击「一键通过已终审」或逐段确认后再热更新。`);
+      return;
+    }
+    await finalizeIncrementalSync(false);
   }
   async function database(body:{action:'read'|'save';text?:string;force?:boolean}){
     check();status('正在连接本机资料库…');
@@ -2322,6 +3140,11 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       }
     };
 
+    wrap.oninput=ev=>{
+      const target=ev.target as HTMLElement|null;
+      if(target)setFieldError(target,'');
+    };
+
     wrap.onclick=ev=>{
       const el=(ev.target as HTMLElement).closest<HTMLButtonElement>('[data-alias-act]');
       if(!el)return;
@@ -2613,12 +3436,15 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       text.append(remove);
     }
   }
+  function buildPackDraft(selectedUnits:Unit[],includeBrief:typeof brief,baseDraft?:Draft){
+    return atlasDraft(set.title,selectedUnits,cache,includeBrief,origin,baseDraft,aliases);
+  }
   function compile(save:boolean,subset?:Unit[]){
     if(!units.length||scan?.errors.length)return;
     const include=!subset&&!supplement&&focus.enabled&&tick('brief').checked?brief:[];
     const selectedUnits=subset||approvedUnits();
     if(!selectedUnits.length)throw Error('请先确认要使用的片段。');
-    const d=atlasDraft(set.title,selectedUnits,cache,include,origin,supplement?.base,aliases),w=d.world,text=encodeWorld(d);
+    const d=buildPackDraft(selectedUnits,include,supplement?.base),w=d.world,text=encodeWorld(d);
     const performSave=async(force=false)=>{
       await sync?.beforeEdit(selectedUnits.map(u=>u.hash));check();
       if(new Blob([text]).size>64*1024*1024)throw Error('资料包超过 64 MiB，请缩小来源后再保存。');
@@ -2644,6 +3470,18 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       }
       if(res.digest!==sha256(JSON.stringify(text)))throw Error('数据库返回的校验值不一致，请重新载入核对。');
       try{await timeIndex(owner,text,d.checks);}catch{status('资料已入库，本机未能保存时间来源标记。',true);return;}
+      let savedBaseline:WorldbookBaseline|undefined;
+      if(!supplement){
+        const nextBaseline=buildCurrentBaseline(selectedUnits);
+        if(nextBaseline){
+          try{
+            savedBaseline=await persistBaselineToPeriod(nextBaseline);
+            swapConfirmed=false;swapRestorePlan=null;
+            computeDiffForCurrentScan(savedBaseline);
+            renderDiffBanner();
+          }catch{/* non-blocking baseline persistence */}
+        }
+      }
       clearErrorBanner();
       status('资料已保存到数据库 · 可在本角色卡点击「载入已有资料库」，或同步到当前聊天。');
       if(host.getCampaign()?.enabled&&onSavedToDb){
@@ -2651,7 +3489,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
           '本次共保存 '+(w.entities.length-1)+' 个实体、'+(w.relations?.length||0)+' 组关系、'+w.events.length+' 个历史事件到 PostgreSQL 资料库。',
           '当前聊天绑定的仍是旧历史包，所以世界线里的原作人物/关系和查库结果还看不到新保存的设定。',
           '点击「同步设定与人物到当前聊天」将打开安全差异预览并先导出备份，不会覆盖已游玩的聊天记录或原作顺位。不点则仅保留在数据库中。'
-        ].join('\n'),'同步设定与人物到当前聊天',()=>{close();onSavedToDb(text);});
+        ].join('\n'),'同步设定与人物到当前聊天',()=>{close();onSavedToDb(text,{profileId:activeProfileId,baseline:savedBaseline});});
       }
     };
     ask(save?'保存此卡资料到 PostgreSQL':'送入世界线工作台',[
@@ -2664,9 +3502,15 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       supplement?'将补入当前草稿，保留已有编辑和其余简线。需要重新导出或保存新版本。':include.length?'附带 '+include.length+' 条简线，包括范围外的标题、时间和原文短摘。仅供作者浏览，不作为已发生事实。请先用「看简略时间线」核对，或取消勾选附带简线。':'不附带范围外内容。',
       save?'成品只包含已确认的资料和来源。引文、审查意见和时间标记单独用于作者核对。':'将创建独立草稿。请在工作台核对推定时间，检查与导出后再按需启用。',
       '不会替换当前聊天、改写角色卡或原世界书。'
-    ].join('\n'),supplement?'确认补入':include.length?(save?'确认含简线保存':'生成含简线草稿'):save?'确认保存':'生成草稿',async()=>{
-      if(!save){close();receive(d);return;}
-      await performSave(false);
+    ].join('\n'),supplement?'确认补入':include.length?(save?'确认含简线保存':'生成含简线草稿'):save?'确认保存':'生成草稿',()=>{
+      if(!save){
+        if(!supplement){
+          const nextBaseline=buildCurrentBaseline(selectedUnits);
+          if(nextBaseline)void persistBaselineToPeriod(nextBaseline).catch(()=>{/* non-blocking */});
+        }
+        close();receive(d);return;
+      }
+      return performSave(false);
     });
   }
   function resolveConflict(local:boolean){
@@ -2710,7 +3554,59 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     selectAll:()=>select('all'),reverse:()=>select('reverse'),selectNone:()=>select('clear'),selectPeopleOrg,
     acceptMany:()=>batchEdit('accept'),deleteMany:()=>batchEdit('delete'),restoreMany:()=>batchEdit('restore'),
     writeMany:()=>{flushFind();return compile(true,approvedUnits().filter(u=>picked.has(u.hash)));},
-    fast,coverageCheck:showCoverage,aliases:openAliasesModal,includeChatBooks:()=>guard(async()=>{
+    fast,coverageCheck:showCoverage,aliases:openAliasesModal,profiles:openProfilesModal,
+    incrementalSync:runIncrementalSync,
+    swapRestore:prepareSwapRestore,
+    swapRestoreConfirm:confirmSwapRestore,
+    swapRestoreCancel:()=>{swapRestorePlan=null;renderDiffBanner();},
+    swapProfile:openProfilesModal,
+    swapContinue:async()=>{swapConfirmed=true;swapRestorePlan=null;renderDiffBanner();await runIncrementalSync();},
+    toggleEjsInclude:async()=>{
+      const box=dialog.querySelector<HTMLInputElement>('#at-include-ejs');
+      if(!box)return;
+      box.checked=!box.checked;
+      syncBookSummary();reset();await rescan();
+    },
+    selectEjsOnly:async()=>{
+      const box=dialog.querySelector<HTMLInputElement>('#at-include-ejs');
+      const disBox=dialog.querySelector<HTMLInputElement>('#at-include-disabled');
+      if(box&&!box.checked&&!disBox?.checked){
+        box.checked=true;
+        syncBookSummary();reset();await rescan();
+      }
+      if(!live())return;
+      if(findTimer!==undefined){clearTimeout(findTimer);findTimer=undefined;}
+      picked.clear();
+      find<HTMLSelectElement>('#at-filter').value='ejs_ref';
+      tick('find').value='';
+      page=0;
+      drawList();
+      select('all');
+      list.scrollTop=0;
+      pane(1);
+      status(lastShownCount
+        ?`已筛选脚本引用条目（共 ${lastShownCount} 段${filtered.length?'，已勾选 '+filtered.length+' 段可批量操作片段':''}）。`
+        :disBox?.checked&&scan?.ejsRefs?.count
+          ?'当前已勾选「临时包含已停用条目」，脚本引用条目已全部并入常规列表；如需单独筛选，请先取消勾选「临时包含已停用条目」。'
+          :'当前扫描结果中没有标记为脚本引用的停用条目。');
+    },
+    groupsAll:()=>{
+      if(!groupSummary?.shouldShowBar)return;
+      groupSelectedKeys=null;
+      applyGroupSelection();
+      status('已全选全部 '+groupSummary.groups.length+' 个标题分组（共 '+units.length+' 段）。');
+    },
+    groupsNone:()=>{
+      if(!groupSummary?.shouldShowBar)return;
+      groupSelectedKeys=new Set();
+      applyGroupSelection();
+      status('已清空标题分组选择；点选任意分组芯片即可按组解析。');
+    },
+    groupsMore:()=>{
+      groupsExpanded=!groupsExpanded;
+      renderGroupsBar();
+    },
+    includeChatBooks:()=>guard(async()=>{
       let changed=false;
       set.books.forEach((b,i)=>{
         if(b.role==='本聊天'&&!b.selected){
@@ -2863,7 +3759,7 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
       el.checked=focus[k];
       void run(()=>guard(()=>{focus[k]=checked;return applyFocus();}));return;
     }
-    if(el.id==='at-include-disabled'||el.id==='at-extract-initvar'){
+    if(el.id==='at-include-disabled'||el.id==='at-extract-initvar'||el.id==='at-include-ejs'){
       void run(()=>guard(async()=>{reset();await rescan();}));return;
     }
     if(!el.hasAttribute('data-book'))return;
@@ -2897,13 +3793,28 @@ export async function openAtlas(host:StHost,engine:CanonEngine,receive:(d:Draft)
     if(n!==undefined){pane(+n);return;}
     if(el.dataset.drop!==undefined){void run(()=>guard(()=>{focus.ranges.splice(Number(el.dataset.drop),1);return applyFocus();}));return;}
     if(unit){void run(()=>guard(()=>{selected=scan?.units.find(u=>u.hash===unit);drawList();drawEditor();pane(2);}));return;}
-    if(op&&actions[op])void run(()=>['approve','add','next','prev','saveChannel','exportPrefs','resetPrefs','coverageCheck','aliases','dismissError','clearFilter','selectPeopleOrg','gotoApply','gotoStep1','showDone','reportQuick'].includes(op)?actions[op]():guard(actions[op]));
+    if(op==='toggleGroup'){
+      const gKey=el.dataset.groupKey||'';
+      if(gKey)void run(()=>guard(()=>toggleGroupFilter(gKey)));
+      return;
+    }
+    if(op&&actions[op])void run(()=>['approve','add','next','prev','saveChannel','exportPrefs','resetPrefs','coverageCheck','aliases','profiles','swapProfile','swapRestore','swapRestoreCancel','groupsMore','dismissError','clearFilter','selectPeopleOrg','gotoApply','gotoStep1','showDone','reportQuick'].includes(op)?actions[op]():guard(actions[op]));
   };
   dialog.oncancel=e=>{e.preventDefault();if(task.running)task.fold();else if(ac)ac.abort();else if(!layer.hidden)dismiss();else void run(()=>guard(close));};
   dialog.onclose=()=>{if(!task.folded&&!dialog.open){onLayerDismiss?.();onLayerDismiss=undefined;ac?.abort();}};
   dialog.addEventListener('ce-leave',()=>{onLayerDismiss?.();onLayerDismiss=undefined;ac?.abort();});
   document.body.append(dialog);dialog.showModal();pane(0);await run(rescan);
   if(openOpts?.initialView==='aliases'&&live()){step('apply');openAliasesModal();}
+  else if(openOpts?.initialView==='profiles'&&live()){openProfilesModal();}
+  else if(openOpts?.autoIncremental&&live()){
+    pane(0);
+    const diffEl=dialog.querySelector<HTMLElement>('#at-diff-banner');
+    if(diffEl&&!diffEl.hidden){
+      diffEl.classList.add('is-highlighted');
+      diffEl.scrollIntoView({block:'nearest',behavior:'smooth'});
+      diffEl.querySelector<HTMLButtonElement>('button')?.focus();
+    }
+  }
   let interacted=false;
   dialog.addEventListener('input',()=>{interacted=true;});
   job?.poll();

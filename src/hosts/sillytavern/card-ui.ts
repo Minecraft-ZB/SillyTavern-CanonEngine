@@ -5,6 +5,42 @@ import {symbol} from './symbol';
 import {mappedClock,catalog,emptyProfile,fieldId,frame,groupFor,groups,localValue,mappingKey,pathOf,pointer,
   readCard,sources,validPart,validTag,valueAt,verifyProfile,type Field,type Group,type Profile} from './card-map';
 import {clearFieldErrors,ensureFeedbackStyle,renderEmptyState,setFieldError} from './ui-feedback';
+import {
+  formatProfileLabel,
+  getCardProfileRegistry,
+  resolveActiveProfileId,
+  type CardWorldProfileRegistry,
+} from './world-profiles';
+
+export interface BridgeProfileBanner {
+  profileId: string;
+  name: string;
+  isDefault: boolean;
+  badgeText: string;
+  confirmText: string;
+}
+
+/** Resolve subtle World Profile context banner for Bridge Center (empty on single-world default cards). */
+export function resolveBridgeProfileBanner(opts: {
+  baseCardKey: string;
+  boundCampaign?: { storageVersion?: number; worldProfileId?: string } | null;
+  registries?: Record<string, CardWorldProfileRegistry>;
+}): BridgeProfileBanner {
+  const reg = getCardProfileRegistry(opts.baseCardKey, opts.registries);
+  const profileId = resolveActiveProfileId({
+    baseCardKey: opts.baseCardKey,
+    boundCampaign: opts.boundCampaign,
+    registries: opts.registries,
+  });
+  const label = formatProfileLabel(opts.baseCardKey, profileId, opts.registries);
+  if (label.isDefault && reg.profiles.length === 0) {
+    return { profileId, name: label.name, isDefault: true, badgeText: '', confirmText: '' };
+  }
+  const text = label.isDefault
+    ? `当前世界观档案：${label.name}（与自定义世界观档案独立保存）`
+    : `当前世界观档案：${label.name}（与默认档独立保存）`;
+  return { profileId, name: label.name, isDefault: label.isDefault, badgeText: text, confirmText: text };
+}
 
 function ensureBridgeExtraStyle(){
   if(typeof document==='undefined'||document.getElementById('ce-bridge-extra-style'))return;
@@ -17,7 +53,8 @@ function ensureBridgeExtraStyle(){
 #ce-bridge .cb-reset-layer h3{margin:0;font-size:17px;color:var(--ce-bad)}
 #ce-bridge .cb-reset-layer p{margin:0;color:var(--ce-muted);font-size:13.5px;line-height:1.6}
 #ce-bridge button.cb-danger{background:var(--ce-error);color:var(--ce-bad);border-color:#9e4b5a;font-weight:700}
-#ce-bridge button.cb-danger:hover:not(:disabled){background:#572b38;border-color:var(--ce-bad)}`;
+#ce-bridge button.cb-danger:hover:not(:disabled){background:#572b38;border-color:var(--ce-bad)}
+#ce-bridge .cb-world-profile{display:block;color:var(--ce-accent);font-size:12px;margin-top:2px}`;
   document.head.appendChild(st);
 }
 
@@ -49,9 +86,19 @@ export function openCardBridge(host:StHost,engine:CanonEngine,settings:()=>StSet
   let sample=frame(start),extra=host.promptPolicy?.().status||'',data=catalog(sample,extra);
   const fresh=()=>settings()===store&&host.chatId()===chat&&mappingKey(ctx())===key;
   const label=String(start.characters[start.characterId]?.name||'角色卡');
+  const avatar=start.characters?.[start.characterId]?.avatar;
+  const baseCardKey=!start.groupId&&typeof avatar==='string'&&avatar?sha256('card/'+avatar):'';
+  const profileBanner=resolveBridgeProfileBanner({
+    baseCardKey,
+    boundCampaign:host.getCampaign?.(),
+    registries:store.worldProfiles,
+  });
+  const profileBadgeHtml=profileBanner.badgeText
+    ?`<small class="cb-world-profile" id="cb-profile">${esc(profileBanner.badgeText)}</small>`
+    :'';
   dialog.innerHTML=`<header><b>${symbol('graph')} 变量桥接中心</b><button type="button" data-do="refresh">${symbol('refresh')} 重新读取</button>
     <button type="button" data-do="close" aria-label="关闭">${symbol('close')}</button></header>
-    <div class="cb-id"><div><b>${esc(label)}</b><span id="cb-frame"></span></div>
+    <div class="cb-id"><div><b>${esc(label)}</b><span id="cb-frame"></span>${profileBadgeHtml}</div>
       <label class="cb-switch"><input id="cb-enable" type="checkbox">启用本卡桥接</label></div>
     <nav><button type="button" data-tab="0">可用字段</button><button type="button" data-tab="1">映射与分工</button></nav>
     <main>
@@ -286,6 +333,7 @@ export function openCardBridge(host:StHost,engine:CanonEngine,settings:()=>StSet
       const shared=b?.rows.filter(r=>r.shared)||[];
       el('.cb-check').textContent=[
         '时钟 · '+(mappedClock(ctx(),p)||'沿用世界织机')+' · 只读取日期和时刻',
+        profileBanner.confirmText,
         label+' · 当前账户下该卡的所有聊天、分支与检查点。只保存字段路径、名称和选项。',
         b?'启用 '+b.rows.length+' 个字段 · 本条缺失 '+b.rows.filter(r=>r.value===undefined).length+' 个。':'桥接关闭。恢复世界织机原有的资产视图和结算规则，请核对旧账。',
         b?'玩家资金与借贷由'+(p.money?'原卡':'世界织机')+'维护，物品与装备由'+(p.items?'原卡':'世界织机')+'维护。':'',
@@ -306,7 +354,9 @@ export function openCardBridge(host:StHost,engine:CanonEngine,settings:()=>StSet
     try{
       store.cardBridges={...previous,[key]:structuredClone(p)};
       try{ctx().saveSettingsDebounced();}catch(e){store.cardBridges=previous;throw e;}
-      saved=JSON.stringify(p);layer(false);refresh();status(p.enabled?'已应用本卡桥接 · 已请求酒馆保存设置。':'已关闭本卡桥接 · 已请求酒馆保存设置。');
+      saved=JSON.stringify(p);layer(false);refresh();
+      const scopeTag=profileBanner.badgeText&&!profileBanner.isDefault?`（${profileBanner.name}）`:'';
+      status(p.enabled?`已应用本卡桥接${scopeTag} · 已请求酒馆保存设置。`:`已关闭本卡桥接${scopeTag} · 已请求酒馆保存设置。`);
     }finally{
       confirmBtn.textContent=prevLabel||'确认保存';
       setBusy(false);

@@ -2,12 +2,13 @@
 // Layer 1 strictly scans `person` entities for duplicate candidates while keeping the data model
 // extensible for `organization` and `place`. All persistence uses read-merge-write on `periods:`
 // so sibling `focus`, `size`, and `aliases` fields never overwrite each other.
-import { hasIndependentMindCue, hasLinkedMindCue, hasSecretGuiseCue, INDEPENDENT_MIND_RE, isAliasSecretGuised, isUnsafePackAlias, LINKED_MIND_RE, normalizeName, SECRET_GUISE_RE, type IdentityLinkMode, type IdentityLinkSecrecy } from '../../core';
+import { hasIndependentMindCue, hasLinkedMindCue, hasSecretGuiseCue, INDEPENDENT_MIND_RE, isAliasSecretGuised, isUnsafePackAlias, LINKED_MIND_RE, normalizeName, sanitizeWorldbookBaseline, SECRET_GUISE_RE, type IdentityLinkMode, type IdentityLinkSecrecy, type WorldbookBaseline } from '../../core';
 import { clean } from './monitor-model';
 import { emptyFocus, type Focus } from './atlas-outline';
 import type { Cache, Size } from './atlas-pipeline';
 import type { Unit } from './atlas-source';
 import { localRecord } from './world-files';
+import { mergeWorldProfileRegistries, sanitizeWorldProfileRegistry, serializeRegistryForFocusSync, type CardWorldProfileRegistry } from './world-profiles';
 
 export { SECRET_GUISE_RE, hasSecretGuiseCue, LINKED_MIND_RE, hasLinkedMindCue, INDEPENDENT_MIND_RE, hasIndependentMindCue, type IdentityLinkMode, type IdentityLinkSecrecy };
 
@@ -62,6 +63,8 @@ export interface CardPeriodState {
   focus: Focus;
   size?: Size;
   aliases?: AliasMergeConfig;
+  worldBaseline?: WorldbookBaseline;
+  worldProfiles?: CardWorldProfileRegistry;
   [extra: string]: unknown;
 }
 
@@ -845,23 +848,43 @@ export async function readCardPeriodState(
   if (!owner || !card) return undefined;
   const raw = await reader<CardPeriodState>(owner, cardPeriodKey(owner, card), 'read');
   if (!raw || typeof raw !== 'object') return undefined;
-  return {
+  const out: CardPeriodState = {
     ...raw,
     focus: validFocusShape(raw.focus),
     ...(raw.aliases ? { aliases: normalizeAliasConfig(raw.aliases) } : {}),
   };
+  if (raw.worldBaseline !== undefined) {
+    const cleanBaseline = sanitizeWorldbookBaseline(raw.worldBaseline);
+    if (cleanBaseline) out.worldBaseline = cleanBaseline;
+    else delete out.worldBaseline;
+  }
+  if (raw.worldProfiles !== undefined) {
+    const cleanProfiles = sanitizeWorldProfileRegistry(raw.worldProfiles);
+    if (cleanProfiles.profiles.length > 0) out.worldProfiles = cleanProfiles;
+    else delete out.worldProfiles;
+  }
+  return out;
 }
+
+export type CardPeriodPatch = Omit<
+  Partial<Pick<CardPeriodState, 'focus' | 'size' | 'aliases' | 'worldBaseline' | 'worldProfiles'>>,
+  'worldBaseline' | 'worldProfiles'
+> & {
+  worldBaseline?: WorldbookBaseline | null;
+  worldProfiles?: CardWorldProfileRegistry | null;
+};
 
 /**
  * Safe read-merge-write update for `periods:atlas-v1:<owner>:<card>`.
- * Always preserves sibling fields (`focus`, `size`, `aliases`, etc.) so editing focus ranges
- * never erases alias rules and editing alias rules never erases focus ranges.
+ * Always preserves sibling fields (`focus`, `size`, `aliases`, `worldBaseline`, `worldProfiles`, etc.) so editing focus ranges
+ * never erases alias rules, baselines, or world profiles and vice versa.
+ * Ensures `worldBaseline` and `worldProfiles` are credential-safe and size-capped before writing locally or to `syncSave`.
  * Rolls back local write (including deleting a newly created record) if `syncSave` fails.
  */
 export async function updateCardPeriodState(
   owner: string,
   card: string,
-  patch: Partial<Pick<CardPeriodState, 'focus' | 'size' | 'aliases'>>,
+  patch: CardPeriodPatch,
   opts: {
     reader?: RecordReader;
     writer?: RecordWriter;
@@ -888,6 +911,34 @@ export async function updateCardPeriodState(
     next.aliases = normalizeAliasConfig(base.aliases as Partial<AliasMergeConfig>);
   }
 
+  if ('worldBaseline' in patch) {
+    if (patch.worldBaseline === undefined || patch.worldBaseline === null) {
+      delete next.worldBaseline;
+    } else {
+      const cleanBaseline = sanitizeWorldbookBaseline(patch.worldBaseline);
+      if (cleanBaseline) next.worldBaseline = cleanBaseline;
+      else delete next.worldBaseline;
+    }
+  } else if (base.worldBaseline !== undefined) {
+    const cleanBaseline = sanitizeWorldbookBaseline(base.worldBaseline);
+    if (cleanBaseline) next.worldBaseline = cleanBaseline;
+    else delete next.worldBaseline;
+  }
+
+  if ('worldProfiles' in patch) {
+    if (patch.worldProfiles === undefined || patch.worldProfiles === null) {
+      delete next.worldProfiles;
+    } else {
+      const serialized = serializeRegistryForFocusSync(patch.worldProfiles);
+      if (serialized) next.worldProfiles = serialized;
+      else delete next.worldProfiles;
+    }
+  } else if (base.worldProfiles !== undefined) {
+    const serialized = serializeRegistryForFocusSync(base.worldProfiles as CardWorldProfileRegistry);
+    if (serialized) next.worldProfiles = serialized;
+    else delete next.worldProfiles;
+  }
+
   await writer(owner, key, 'write', next);
   if (opts.syncSave) {
     try {
@@ -902,6 +953,56 @@ export async function updateCardPeriodState(
     }
   }
   return next;
+}
+
+/**
+ * Union-merge local world profiles with the synced `periods:atlas-v1:<owner>:<baseCard>` focus record.
+ * Never silently drops unpushed local profiles or unseen remote profiles; writes back sanitized `worldProfiles`
+ * via `updateCardPeriodState` only when the remote/persisted record needs updating.
+ */
+export async function syncWorldProfilesWithFocus(opts: {
+  owner: string;
+  baseCard: string;
+  localRegistry: CardWorldProfileRegistry;
+  reader?: RecordReader;
+  writer?: RecordWriter;
+  deleter?: RecordDeleter;
+  beforeEdit?: () => Promise<void>;
+  syncSave?: (state: CardPeriodState) => Promise<void>;
+}): Promise<{ merged: CardWorldProfileRegistry; changedLocal: boolean; pushedRemote: boolean }> {
+  const cleanLocal = sanitizeWorldProfileRegistry(opts.localRegistry);
+  if (!opts.owner || !opts.baseCard) {
+    return { merged: cleanLocal, changedLocal: false, pushedRemote: false };
+  }
+  const periodState = await readCardPeriodState(opts.owner, opts.baseCard, opts.reader);
+  const remoteProfiles = periodState?.worldProfiles;
+  const cleanRemote: CardWorldProfileRegistry = remoteProfiles
+    ? sanitizeWorldProfileRegistry(remoteProfiles)
+    : { version: 1, profiles: [] };
+
+  const merged = mergeWorldProfileRegistries(cleanLocal, cleanRemote);
+  const changedLocal = JSON.stringify(cleanLocal) !== JSON.stringify(merged);
+
+  const serializedRemote = remoteProfiles ? serializeRegistryForFocusSync(remoteProfiles) : undefined;
+  const serializedMerged = serializeRegistryForFocusSync(merged);
+  const remoteNeedsWrite = JSON.stringify(serializedRemote ?? null) !== JSON.stringify(serializedMerged ?? null);
+
+  if (remoteNeedsWrite) {
+    await updateCardPeriodState(
+      opts.owner,
+      opts.baseCard,
+      { worldProfiles: serializedMerged ?? null },
+      {
+        reader: opts.reader,
+        writer: opts.writer,
+        deleter: opts.deleter,
+        beforeEdit: opts.beforeEdit,
+        syncSave: opts.syncSave,
+      },
+    );
+  }
+
+  return { merged, changedLocal, pushedRemote: remoteNeedsWrite };
 }
 
 // ---------------------------------------------------------------------------------------------

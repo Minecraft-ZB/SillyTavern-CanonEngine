@@ -498,7 +498,8 @@ describe('M16 Wave 2 Stream A · Asset UI helpers, holds, external debts & InitV
       expect(src).not.toMatch(/\bwindow\.(?:confirm|prompt)\b|\b(?:confirm|prompt)\s*\(/);
     }
     expect(assetUiSrc).not.toMatch(/\bacc\s*\(/);
-    expect(workshopSrc).toContain('includeInitVar:true');
+    expect(workshopSrc).toContain('resolveWorkshopSqlSyncScanOptions');
+    expect(workshopSrc).toContain('includeInitVar: Boolean(baseline?.extractInitVar)');
     expect(workshopSrc).toMatch(/target\?:\s*\{account\?:boolean;item\?:string;tab\?:number;holds\?:boolean\}/);
 
     for (const token of [

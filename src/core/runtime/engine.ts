@@ -97,9 +97,19 @@ import {
   type ReducedLivingWorld,
 } from './living-world';
 import { ENGINE_RELEASE, STORAGE_VERSION } from './types';
+import { hasSensitiveCredentialInBaseline, sanitizeWorldbookBaseline, type WorldbookBaseline } from './world-baseline';
 import { oocNote, splitOoc } from './ooc';
 import { memoKey, PackMemo } from './memo';
 import { membershipView, namesView, natureView, playerVisible, relationsView, type MembershipView, type NamesViewData, type NatureViewData, type RelationsViewData } from './views';
+
+const WORLD_PROFILE_ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/;
+function normalizeCampaignWorldProfileId(id: string | undefined | null): string | undefined {
+  if (typeof id !== 'string') return undefined;
+  const trimmed = id.trim().toLowerCase();
+  if (!trimmed || trimmed === 'default') return undefined;
+  if (!WORLD_PROFILE_ID_RE.test(trimmed) || hasSensitiveCredentialInBaseline(trimmed)) return undefined;
+  return trimmed;
+}
 
 /** A Persona read before this release lacks what the profile has since (1.47.0: the player character's abilities,
  *  in the same aspects as anyone's; 1.48.0: a power with its uses): the 身份 page offers to read it again. */
@@ -789,7 +799,7 @@ export class CanonEngine {
   }
 
   /** Create the chat's binding: pinned snapshot + bootstrap seed. Existing chats are interpreted afterwards by reconcile(). */
-  async bind(packText: string, opts: { startTick: number; originDate?: { y: number; m: number; d: number } | null; startLabel?: string; mode: 'new' | 'existing' }): Promise<{ unresolved: string[]; pending: string[]; examined: number }> {
+  async bind(packText: string, opts: { startTick: number; originDate?: { y: number; m: number; d: number } | null; startLabel?: string; mode: 'new' | 'existing'; worldProfileId?: string; worldBaseline?: WorldbookBaseline }): Promise<{ unresolved: string[]; pending: string[]; examined: number }> {
     const chat=this.host.chatId(),integrity=this.host.integrity(),epoch=this.epoch,original=this.campaign();
     const verify=()=>{
       if(this.epoch!==epoch||this.host.chatId()!==chat||this.host.integrity()!==integrity||this.campaign()!==original)
@@ -797,7 +807,7 @@ export class CanonEngine {
     };
     return this.change(() => {verify();return this.bindNow(packText, opts,verify);});
   }
-  private async bindNow(packText: string, opts: { startTick: number; originDate?: { y: number; m: number; d: number } | null; startLabel?: string; mode: 'new' | 'existing' },verify:()=>void): Promise<{ unresolved: string[]; pending: string[]; examined: number }> {
+  private async bindNow(packText: string, opts: { startTick: number; originDate?: { y: number; m: number; d: number } | null; startLabel?: string; mode: 'new' | 'existing'; worldProfileId?: string; worldBaseline?: WorldbookBaseline },verify:()=>void): Promise<{ unresolved: string[]; pending: string[]; examined: number }> {
     if (!this.host.chatId()) throw new EngineError('incompatible_adapter', 'No chat is open. Open a character chat first, then enable 世界织机 for it.');
     if (this.host.isGroup()) throw new EngineError('incompatible_adapter', 'Group chats are not supported yet (no validated designated-GM adapter). 世界织机 was not activated.');
     const r = validatePackText(packText);
@@ -807,6 +817,8 @@ export class CanonEngine {
     const boot = buildBootstrap(L, opts.startTick);
     const entries = this.host.readTranscript();
     const prev = this.campaign();
+    const cleanProfileId = normalizeCampaignWorldProfileId(opts.worldProfileId);
+    const cleanBaseline = opts.worldBaseline !== undefined ? sanitizeWorldbookBaseline(opts.worldBaseline) : undefined;
     const data: CampaignData = {
       storageVersion: STORAGE_VERSION,
       engineVersion: ENGINE_RELEASE,
@@ -839,6 +851,8 @@ export class CanonEngine {
       configRevisions: [{ at: this.host.now(), summary: `bound ${L.pack.pack_id}@${L.pack.pack_version} at ${formatTick(opts.startTick)}` }],
       // the world reacts to the player: part of every chat bound from 1.4.0 (the Persona is read at the first turn)
       integration: { since: ENGINE_RELEASE },
+      ...(cleanProfileId ? { worldProfileId: cleanProfileId } : {}),
+      ...(cleanBaseline ? { worldBaseline: cleanBaseline } : {}),
     };
     verify();
     this.host.setCampaign(data);
@@ -846,6 +860,34 @@ export class CanonEngine {
     await this.host.save();
     this.emit();
     return { unresolved: data.binding.unresolved, pending: boot.pending, examined: entries.length };
+  }
+
+  /** Set or clear the bound world profile ID for this campaign (omitted/'default'/invalid clears the field). */
+  async setWorldProfile(profileId: string | undefined): Promise<void> {
+    return this.change(async () => {
+      const c = this.campaign();
+      if (!c) return;
+      const next = normalizeCampaignWorldProfileId(profileId);
+      if (next) c.worldProfileId = next;
+      else delete c.worldProfileId;
+      c.configRevisions.push({ at: this.host.now(), summary: next ? `world profile set to ${next}` : 'world profile reset to default' });
+      await this.host.save();
+      this.emit();
+    });
+  }
+
+  /** Set or clear the captured worldbook baseline snapshot for this campaign (sanitized before persistence). */
+  async setWorldBaseline(baseline: WorldbookBaseline | undefined): Promise<void> {
+    return this.change(async () => {
+      const c = this.campaign();
+      if (!c) return;
+      const clean = baseline !== undefined ? sanitizeWorldbookBaseline(baseline) : undefined;
+      if (clean) c.worldBaseline = clean;
+      else delete c.worldBaseline;
+      c.configRevisions.push({ at: this.host.now(), summary: clean ? `worldbook baseline updated (${clean.entries.length} entries)` : 'worldbook baseline cleared' });
+      await this.host.save();
+      this.emit();
+    });
   }
 
   async setEnabled(enabled: boolean) {
@@ -4305,12 +4347,31 @@ export class CanonEngine {
   // ---------------------------------------------------------------------------------------------
   // Pack update (explicit, reviewed)
 
-  diffPack(newText: string): { ok: boolean; errors: LintIssue[]; changed: string[]; deleted: string[]; added: string[]; hardChanged: string[]; identityLinksChanged?: { added: string[]; removed: string[]; modified: string[] } } {
+  diffPack(newText: string): {
+    ok: boolean;
+    errors: LintIssue[];
+    changed: string[];
+    deleted: string[];
+    added: string[];
+    hardChanged: string[];
+    identityLinksChanged?: { added: string[]; removed: string[]; modified: string[] };
+    entityDelta?: { before: number; after: number; added: number; removed: number };
+    relationDelta?: { before: number; after: number };
+  } {
     const c = this.campaign();
     const r = validatePackText(newText);
     if (!r.ok || !r.loaded || !c) return { ok: false, errors: r.errors, changed: [], deleted: [], added: [], hardChanged: [] };
     // an old pack this version does not read cannot be compared: every event of the new one is new to the chat
-    if (this.packUnreadable) return { ok: true, errors: [], changed: [], deleted: [], added: r.loaded.pack.events.map((e) => e.id), hardChanged: [...r.loaded.hardEvents] };
+    if (this.packUnreadable) {
+      const afterEnts = r.loaded.pack.entities.filter((e) => e.kind !== 'world').length;
+      return {
+        ok: true, errors: [], changed: [], deleted: [],
+        added: r.loaded.pack.events.map((e) => e.id),
+        hardChanged: [...r.loaded.hardEvents],
+        entityDelta: { before: 0, after: afterEnts, added: afterEnts, removed: 0 },
+        relationDelta: { before: 0, after: (r.loaded.pack.relations || []).length },
+      };
+    }
     const oldPack = this.pack();
     const oldEv = new Map(oldPack.pack.events.map((e) => [e.id, e]));
     const newEv = new Map(r.loaded.pack.events.map((e) => [e.id, e]));
@@ -4330,15 +4391,26 @@ export class CanonEngine {
     }
     for (const k of r.loaded.identityLinks.keys()) if (!oldPack.identityLinks.has(k)) ilAdded.push(k);
     const hasIlDiff = ilAdded.length || ilRemoved.length || ilModified.length;
+    const oldEntIds = new Set(oldPack.pack.entities.filter((e) => e.kind !== 'world').map((e) => e.id));
+    const newEntIds = new Set(r.loaded.pack.entities.filter((e) => e.kind !== 'world').map((e) => e.id));
+    let entAdded = 0, entRemoved = 0;
+    for (const id of newEntIds) if (!oldEntIds.has(id)) entAdded++;
+    for (const id of oldEntIds) if (!newEntIds.has(id)) entRemoved++;
+    const entityDelta = { before: oldEntIds.size, after: newEntIds.size, added: entAdded, removed: entRemoved };
+    const relationDelta = { before: (oldPack.pack.relations || []).length, after: (r.loaded.pack.relations || []).length };
     return {
       ok: true, errors: [], changed, deleted, added, hardChanged,
       ...(hasIlDiff ? { identityLinksChanged: { added: ilAdded, removed: ilRemoved, modified: ilModified } } : {}),
+      entityDelta,
+      relationDelta,
     };
   }
 
   /** Apply a reviewed pack update as a new binding revision (caller ensures a backup was exported). */
-  async applyPackUpdate(newText: string): Promise<void> { return this.change(() => this.applyPackUpdateNow(newText)); }
-  private async applyPackUpdateNow(newText: string): Promise<void> {
+  async applyPackUpdate(newText: string, opts?: { worldProfileId?: string; worldBaseline?: WorldbookBaseline }): Promise<void> {
+    return this.change(() => this.applyPackUpdateNow(newText, opts));
+  }
+  private async applyPackUpdateNow(newText: string, opts?: { worldProfileId?: string; worldBaseline?: WorldbookBaseline }): Promise<void> {
     const c = this.campaign();
     if (!c) return;
     const r = validatePackText(newText);
@@ -4349,6 +4421,16 @@ export class CanonEngine {
     else c.packSnapshot = deepClone(r.loaded.pack);
     c.packHash = r.loaded.hash;
     c.packVersion = r.loaded.pack.pack_version;
+    if (opts && 'worldProfileId' in opts) {
+      const nextProfileId = normalizeCampaignWorldProfileId(opts.worldProfileId);
+      if (nextProfileId) c.worldProfileId = nextProfileId;
+      else delete c.worldProfileId;
+    }
+    if (opts && 'worldBaseline' in opts) {
+      const cleanBaseline = opts.worldBaseline !== undefined ? sanitizeWorldbookBaseline(opts.worldBaseline) : undefined;
+      if (cleanBaseline) c.worldBaseline = cleanBaseline;
+      else delete c.worldBaseline;
+    }
     if (c.playerIdentity) {
       const migrated = resolveUpdatedPlayerIdentity(oldPackHash, r.loaded, prevState, c.playerIdentity);
       if (migrated) c.playerIdentity = migrated;

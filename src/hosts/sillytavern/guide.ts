@@ -5,11 +5,28 @@ import {chatOnlyWorld} from './world-draft';
 import {matches} from './checkpoint';
 import type {StSettings} from './settings';
 import {symbol} from './symbol';
+import {getCardProfileRegistry,type CardWorldProfileRegistry} from './world-profiles';
 
 type Actions={
   settings():StSettings;refresh():void;studio():void;bridge():void;
   bind(text:string):void;profiles():string;applyProfile(id:string):void;
+  multiWorldHint?:boolean|(()=>boolean);
 };
+
+export const GUIDE_MULTI_WORLD_NOTE=
+  '多世界观 / MOD 角色卡提示：如果这张卡包含多个世界观、MOD 或开局选项，建议先在角色卡开局里选好要玩的世界，再选择或新建对应的「世界观档案」，最后再进行世界书解析与绑定，避免不同世界的设定混在一起。';
+
+/** Decide whether to show the optional multi-world anti-footgun note in Guide Steps 2–3. */
+export function shouldShowGuideMultiWorldHint(opts:{
+  baseCardKey:string;
+  worldProfiles?:Record<string,CardWorldProfileRegistry>;
+  multiWorldHint?:boolean;
+}):boolean{
+  if(opts.multiWorldHint===true)return true;
+  if(opts.multiWorldHint===false)return false;
+  if(!opts.baseCardKey)return false;
+  return getCardProfileRegistry(opts.baseCardKey,opts.worldProfiles).profiles.length>=1;
+}
 const escape=(s:unknown)=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const button=(act:string,text:string,primary=false)=>`<button type="button" data-guide="${act}" class="${primary?'cg-primary':''}">${text}</button>`;
 const note=(text:string,warn=false)=>`<aside class="${warn?'cg-cost':''}">${text}</aside>`;
@@ -66,7 +83,7 @@ export function createGuide(host:StHost,engine:CanonEngine,a:Actions){
     }
     timer=setTimeout(ready,950);
   }
-  function open(at?:number){
+  function open(at?:number,opts?:{multiWorldHint?:boolean}){
     const key=guideKey(host);
     if(!key||dialog)return;
     clearTimeout(timer);
@@ -103,6 +120,17 @@ export function createGuide(host:StHost,engine:CanonEngine,a:Actions){
       const labels=titles.map((t,i)=>camp&&i===3?(paused?'恢复引擎':'查看状态'):t);
       el('nav').innerHTML=labels.map((t,i)=>`<button data-step="${i}" aria-current="${step===i?'step':'false'}"><span>${i+1}</span>${t}</button>`).join('');
       let heading='',body='';
+      const explicitHint=opts?.multiWorldHint!==undefined
+        ?opts.multiWorldHint
+        :typeof a.multiWorldHint==='function'
+          ?a.multiWorldHint()
+          :a.multiWorldHint;
+      const baseCardKey=!host.isGroup()&&typeof card?.avatar==='string'&&card.avatar?sha256('card/'+card.avatar):'';
+      const multiWorldAside=shouldShowGuideMultiWorldHint({
+        baseCardKey,
+        worldProfiles:settings.worldProfiles,
+        multiWorldHint:explicitHint,
+      })?`<aside data-guide-note="multi-world">${GUIDE_MULTI_WORLD_NOTE}</aside>`:'';
       if(step===0){
         heading=paused?'这里有进度，引擎已暂停':camp?'查看这局的使用方法':old?'想让世界织机接着记这段故事吗？':'用世界织机记录这段故事';
         body=`<p>世界织机能整理人物、事件和时间线，帮模型记住前面发生的事。${paused?'这局已经有资料，不用重做。':'可以先看完教程，再决定要不要开启。'}</p>`+
@@ -120,6 +148,7 @@ export function createGuide(host:StHost,engine:CanonEngine,a:Actions){
       }else if(step===2){
         heading=camp?'这局已经有历史包':'资料很多，先试一小段';
         body=`<p>历史包是世界织机能读懂的人物、事件和时间表。${camp?'查看草稿不会替换本局资料。':'已经有这张卡的历史包，可以直接去第 4 步。'}</p>`+
+          multiWorldAside+
           steps('点下方「打开世界线工作台」，在「素材」里点 <b>世界解析中心</b>。它会在本机扫描世界书，也就是卡作者写的设定集。','点 <b>粗读世界书</b>，选你想玩的时间，点「加入精读范围」。没有日期就点「看未定时间」，也可回到「全书精读」选单段。','在「解析结果」选一段有剧情的原文，点 <b>仅处理此段</b>。先看用哪个模型、发哪些内容、要发几次，再决定是否确认。')+
           note('本机粗读免费。「AI 粗读未定资料」和「解析并终审」会把资料发给模型，可能收费。先把「这轮最多处理几组」填 1。看不懂的选项，点「用法说明」再点它。',true)+
           `<div class="cg-actions">${button('studio','打开世界线工作台')}</div>
@@ -134,7 +163,8 @@ export function createGuide(host:StHost,engine:CanonEngine,a:Actions){
         }else{
           const packs=listLibrary();
           heading='把历史包用到这段聊天';
-          body=steps('选对应作品的历史包。列表里可能还有其他角色卡的资料，请核对名称和版本。','预览时检查开局时间。选<b>这段聊天开始时</b>的故事时间，不是今天的现实日期。第 0 天通常不用改。','准备好后点「确认绑定」。看完结果再选「保留绑定」。只保存草稿或存入资料库不会开启引擎。')+
+          body=multiWorldAside+
+            steps('选对应作品的历史包。列表里可能还有其他角色卡的资料，请核对名称和版本。','预览时检查开局时间。选<b>这段聊天开始时</b>的故事时间，不是今天的现实日期。第 0 天通常不用改。','准备好后点「确认绑定」。看完结果再选「保留绑定」。只保存草稿或存入资料库不会开启引擎。')+
             note((old?'本局有 '+count+' 条消息。确认绑定会检查已有剧情，可能发送大量内容给模型。':'确认绑定会在本聊天保存进度，并可能调用模型。')+'「只用聊天建档」可跳过历史包，之后再补原作线。点预览不会绑定。',true)+
             (packs.length?`<label>历史包库<select id="cg-pack"><option value="">请选择本卡的历史包</option>${packs.map(p=>`<option value="${escape(p.hash)}">${escape(p.title)} · v${escape(p.version)}</option>`).join('')}</select></label>`:'<p>历史包库里还没有作品。可回第 3 步制作，或选本地的 .canon.json 文件。</p>')+
             `<div class="cg-actions">${packs.length?button('pack','预览所选历史包'):''}${button('file','选本地历史包')}${button('sandbox','只用聊天建档')}<input type="file" accept=".json,application/json" hidden></div>`+

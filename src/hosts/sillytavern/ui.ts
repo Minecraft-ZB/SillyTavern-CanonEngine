@@ -3,7 +3,7 @@ import {reviewChannel,reviewModels} from './alignment-channel';
 import {reviewBooks} from './alignment-books';
 import { openPrompts, activePrompts } from './prompt-ui';
 import { savePage, scopeKeys } from './prompt-book';
-import { openLoreManager } from './lore-manager';
+import { loadMountedLoreEntries, openLoreManager } from './lore-manager';
 import { openCheckup } from './checkup-ui';
 import {mountOverview} from './overview';
 import {readAssetReference} from './asset-reference';
@@ -14,7 +14,7 @@ import {createGuide,chatSize,guideKey} from './guide';
 import {mappedClock,mappingKey,readCard,guardCardText} from './card-map';
 // Small persistent UI: status pill near the composer, settings drawer, binding wizard,
 // on-demand inspector (spoilers behind a toggle), per-variant banners and conflict markers.
-import { VOICE_KINDS, playerVoice, labelForError, formatUsd, interpretationsFor, baseKey, parseTickLabel, parseDateLabel, parseOriginLabel, formatTick, parseLeapTime, DEFAULT_NARRATIVE_PACING, NARRATIVE_PACINGS, normalizePacing, DEFAULT_LIVING_WORLD_MODE, LIVING_WORLD_MODES, normalizeLivingWorldMode, t, setLang, getLang, COPILOT_GUIDE_EN, COPILOT_GUIDE_ZH, GraphPanel, packGraph, currentGraph, createInspector, validatePackText, type CanonEngine, type EngineSettings, type LivingWorldMode, type LoadedPack, type NarrativePacing, type NextDockResult, timelineData } from '../../core';
+import { VOICE_KINDS, playerVoice, labelForError, formatUsd, interpretationsFor, baseKey, parseTickLabel, parseDateLabel, parseOriginLabel, formatTick, parseLeapTime, DEFAULT_NARRATIVE_PACING, NARRATIVE_PACINGS, normalizePacing, DEFAULT_LIVING_WORLD_MODE, LIVING_WORLD_MODES, normalizeLivingWorldMode, t, setLang, getLang, COPILOT_GUIDE_EN, COPILOT_GUIDE_ZH, GraphPanel, packGraph, currentGraph, createInspector, validatePackText, buildWorldbookBaseline, detectMultiWorldCardHint, sanitizeWorldbookBaseline, type CanonEngine, type EngineSettings, type LivingWorldMode, type LoadedPack, type NarrativePacing, type NextDockResult, type WorldbookBaseline, timelineData } from '../../core';
 import type { StHost } from './st';
 import { diagnosticReport } from '../../core';
 import { ctx, NS, gen } from './st';
@@ -31,7 +31,26 @@ import {openAtlas} from './atlas-ui';
 import type {Draft} from './world-draft';
 import {openWorldStudio} from './world-studio';
 import {applyLocal} from './workshop-session';
-import {ensureFeedbackStyle,renderErrorCard} from './ui-feedback';
+import {clearFieldErrors,ensureFeedbackStyle,renderErrorCard,setFieldError} from './ui-feedback';
+import {activeWorldProfileId,baseCardKey,cardKey} from './atlas-source';
+import {readCardPeriodState,syncWorldProfilesWithFocus,updateCardPeriodState} from './atlas-aliases';
+import {openSync} from './atlas-sync';
+import {account} from './world-files';
+import {
+  DEFAULT_WORLD_PROFILE_ID,
+  createProfileInRegistry,
+  deriveProfileCardKey,
+  formatProfileLabel,
+  getCardProfileRegistry,
+  listCardProfiles,
+  registerMissingProfileInRegistry,
+  removeProfileFromRegistry,
+  renameProfileInRegistry,
+  resolveActiveProfileId,
+  saveCardProfileRegistry,
+  setLastSelectedProfile,
+  type CardWorldProfileRegistry,
+} from './world-profiles';
 export { t };
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -46,6 +65,9 @@ let guide:ReturnType<typeof createGuide>|undefined;
 export function leaveGuide(){
   guide?.cancel();
   document.getElementById('ce-binding')?.remove();
+  const wp = document.getElementById('ce-world-profiles') as HTMLDialogElement | null;
+  wp?.close?.();
+  wp?.remove();
 }
 export function suggestGuide(){guide?.schedule();}
 export function stopSuggestion(){guide?.stop();}
@@ -364,7 +386,7 @@ function mountTopButton() {
   };
   graphPanel.onOpenAtlas = (opts) => {
     if (graphPanel?.isOpen()) graphPanel.toggle(false);
-    void openAtlas(H, E, studio, undefined, undefined, (text) => void updateOrRelink(text), opts?.view ? { initialView: opts.view } : undefined).catch((e) => reportError('atlas', e));
+    openAtlasPanel(opts?.view ? { initialView: opts.view } : undefined);
   };
   graphPanel.onOpenCheckup = () => {
     if (graphPanel?.isOpen()) graphPanel.toggle(false);
@@ -441,14 +463,35 @@ function studio(draft?:Draft){
   }},draft);
 }
 
+function openAtlasPanel(openOpts?: Parameters<typeof openAtlas>[6]){
+  void openAtlas(
+    H,
+    E,
+    studio,
+    undefined,
+    undefined,
+    (text,meta)=>void updateOrRelink(text,meta),
+    {
+      ...openOpts,
+      onProfilesChanged:()=>{
+        const hub=document.querySelector<HTMLDialogElement>('#ce-hub');
+        if(hub?.open)renderHubContent(hub);
+        refreshUi();
+      },
+    },
+  ).catch(e=>reportError('atlas',e));
+}
+
 function openCheckupPanel(){
   void openCheckup(H,E,{
     settings:getSettings,
     saveSettings:()=>ctx().saveSettingsDebounced?.(),
     openBridge:()=>openCardBridge(H,E,getSettings,refreshUi),
     openLoreManager:()=>openLorePanel(),
-    onSyncPack:text=>void updateOrRelink(text),
+    onSyncPack:(text,meta)=>void updateOrRelink(text,meta),
     onChanged:refreshUi,
+    openAtlasIncremental:opts=>openAtlasPanel({initialView:opts?.initialView,autoIncremental:opts?.autoIncremental}),
+    openProfiles:()=>void openWorldProfilesDialog().catch(e=>reportError('world-profiles',e)),
   }).catch(e=>reportError('checkup',e));
 }
 function openLorePanel(){
@@ -496,6 +539,13 @@ function renderHubContent(dialog: HTMLDialogElement){
   const lwNsfw=!!(E.nsfwMode?.()??camp?.nsfwMode);
   const lwUnread=camp?.enabled&&!lwNsfw&&lwMode!=='off'?livingWorldUnreadCount():0;
   const lwModeLabel=isEn?LIVING_WORLD_META[lwMode].en:LIVING_WORLD_META[lwMode].zh;
+  const baseCard = baseCardKey();
+  const wpReg = baseCard ? getCardProfileRegistry(baseCard, getSettings().worldProfiles) : { version: 1 as const, profiles: [] };
+  const wpActiveId = baseCard ? activeWorldProfileId() : DEFAULT_WORLD_PROFILE_ID;
+  const wpLabel = baseCard ? formatProfileLabel(baseCard, wpActiveId, getSettings().worldProfiles) : null;
+  const profileHint = baseCard && (wpReg.profiles.length > 0 || wpActiveId !== DEFAULT_WORLD_PROFILE_ID) && wpLabel
+    ? `<button type="button" class="ch-profile-hint" data-jump="profiles"><span>世界观档案：<b>${esc(wpLabel.name)}</b></span> <span>· 切换 / 管理</span></button>`
+    : '';
   const pacingBar=camp?.enabled
     ? `<section class="ch-pacing" aria-label="${isEn?'Narrative pacing':'叙事节奏'}">
         <span class="ch-pacing-lbl">${isEn?'Pacing':'叙事节奏'}</span>
@@ -536,7 +586,7 @@ function renderHubContent(dialog: HTMLDialogElement){
     ${monitor?act('overview','展开本局速览','overview','查看时间、在场人物与随身背包')
       +act('power',overview?.enabled?'关闭悬浮速览窗':'开启悬浮速览窗','overview-switch',overview?.enabled?'当前已常驻显示在屏幕侧边':'打开常驻侧边悬浮速览'):''}`;
   dialog.innerHTML=`<header><b>世界织机</b><span>${camp?.enabled?'已启用 · 本局':'未启用'}</span><button type="button" data-act="close" aria-label="关闭">${symbol('close')}</button></header>
-    ${pacingBar}${pulseHint}${topicHint}
+    ${profileHint}${pacingBar}${pulseHint}${topicHint}
     ${camp?.enabled
       ? `<div class="ch-main">${playButtons}</div><h4>世界书与资料准备</h4><div>${setupButtons}</div><h4>偏好与悬浮工具</h4><div>${prefsButtons}</div>`
       : `<div class="ch-main">${setupButtons}</div>${camp?`<h4>当前本局</h4><div>${playButtons}</div>`:''}<h4>偏好与悬浮工具</h4><div>${prefsButtons}</div>`}`;
@@ -580,13 +630,22 @@ function mountStatus() {
       }
       return;
     }
+    const jumpBtn = (ev.target as HTMLElement).closest('[data-jump]') as HTMLElement | null;
+    if (jumpBtn) {
+      const jump = jumpBtn.dataset.jump;
+      if (jump === 'profiles') {
+        if (hub.open) hub.close();
+        void openWorldProfilesDialog().catch((err) => reportError('world-profiles', err));
+        return;
+      }
+    }
     const b = (ev.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
     if (!b) return;
     const act = b.dataset.act;
     if(act==='hub'){showHub();return;}
     if(hub.open)hub.close();
     if(act==='inspect-decisions'){openInspectorTab('decisions');return;}
-    if(act==='atlas')void openAtlas(H,E,studio,undefined,undefined,text=>void updateOrRelink(text)).catch(e=>reportError('atlas',e));
+    if(act==='atlas')openAtlasPanel();
     if (act === 'prompts') openPrompts(H,E,getSettings);
     if (act === 'studio') studio();
     if (act === 'guide') guide?.open();
@@ -893,6 +952,14 @@ function renderSettings() {
   chat.push(`<div class="canon-btns"><button type="button" class="menu_button canon-btn" data-act="guide" ${guideKey(H)?'':'disabled'}>新手教程</button>
     <label><input type="checkbox" data-set="guideOff" ${s.guideOff?'checked':''}> 关闭所有聊天的教程自动提示</label></div>`);
   chat.push('<div class="canon-btns"><button type="button" class="menu_button canon-btn" data-act="studio">世界线工作台</button><button type="button" class="menu_button canon-btn" data-act="bridge">角色卡兼容与变量桥接中心</button></div>');
+  const wpBase = baseCardKey();
+  if (wpBase) {
+    const wpReg = getCardProfileRegistry(wpBase, s.worldProfiles);
+    const wpActiveId = activeWorldProfileId();
+    const wpLabel = formatProfileLabel(wpBase, wpActiveId, s.worldProfiles);
+    const wpMulti = wpReg.profiles.length > 0 || wpActiveId !== DEFAULT_WORLD_PROFILE_ID;
+    chat.push(`<div class="canon-frow canon-wp-row${wpMulti ? ' is-multi' : ''}"><span class="canon-lbl">世界观档案：<b class="canon-wp-name">${esc(wpLabel.name)}</b></span><button type="button" class="menu_button canon-btn canon-wp-btn" data-jump="profiles">管理 / 切换档案</button></div>`);
+  }
   if (!H.chatId()) {
     chat.push(`<div class="canon-hint">${t('noChat')}</div>`);
     if (lib.length) chat.push(`<details class="canon-lib"><summary>${t('library')} (${lib.length}) ${tip('libraryTip')}</summary>${libRows('none')}</details>`);
@@ -1118,6 +1185,14 @@ function installTips() {
 
 let fileMode: 'enable' | 'import' | 'update' = 'enable';
 async function onSettingsClick(ev: Event) {
+  const jumpBtn = (ev.target as HTMLElement).closest('[data-jump]') as HTMLElement | null;
+  if (jumpBtn) {
+    const jump = jumpBtn.dataset.jump;
+    if (jump === 'profiles') {
+      void openWorldProfilesDialog().catch((err) => reportError('world-profiles', err));
+      return;
+    }
+  }
   const b = (ev.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
   if (!b) return;
   const act = b.dataset.act;
@@ -1289,13 +1364,20 @@ function openBindWizard(text: string) {
   const startDefault = formatTick(defTick, origin0).replace(/ \(D-?\d+\)$/, '');
   const originDefault = origin0 ? `${origin0.y}-${String(origin0.m).padStart(2, '0')}-${String(origin0.d).padStart(2, '0')}` : '';
   const evOptions = E.previewEvents(text).map((e) => `<option value="${e.lo - 1}">${esc(e.title)} (${esc(formatTick(e.lo, origin0))})</option>`).join('');
+  const wpBase = baseCardKey();
+  const initialReg = wpBase ? getCardProfileRegistry(wpBase, getSettings().worldProfiles) : { version: 1 as const, profiles: [] };
+  const initialActiveWpId = wpBase ? activeWorldProfileId() : DEFAULT_WORLD_PROFILE_ID;
+  const initialWpLabel = wpBase ? formatProfileLabel(wpBase, initialActiveWpId, getSettings().worldProfiles) : null;
+  const showInitialWp = !!wpBase && (initialReg.profiles.length > 0 || initialActiveWpId !== DEFAULT_WORLD_PROFILE_ID);
   const el = modal(`<h3>${t('wizardTitle')}</h3>
     <div><b>${esc(S.title)}</b> v${esc(S.version)} <small>(${esc(S.packId)}, ${esc(S.hash.slice(0, 12))})</small></div>
     <div>${t('validation')}: <b>${t('ok')}</b> · ${t('coverage')}: ${esc(S.coverage)} · ${t('hardCount')}: ${S.hardCount}</div>
+    <div class="canon-note canon-bind-profile"${showInitialWp && initialWpLabel ? '' : ' hidden'}>${showInitialWp && initialWpLabel ? `当前世界观档案：<b>${esc(initialWpLabel.name)}</b>` : ''}</div>
     ${p.warnings.length ? `<details><summary>${t('warnings')} (${p.warnings.length})</summary><ul class="canon-list">${p.warnings.map((w) => `<li>${esc(w.path)} ${esc(w.message)}</li>`).join('')}</ul></details>` : ''}
     ${horae && (horae.date || horae.time) ? `<div class="canon-note">${t('horaeDetected')}: ${esc(horae.date || '')} ${esc(horae.time || '')} ${esc(horae.location || '')}</div>` : ''}
     ${existing ? `<div class="canon-note">${t('existingChat')}</div>` : ''}
     <div class="canon-note warn">${esc(intendedChat)} · ${chatLen} 条消息。确认后会写入本局。${existing?'如有玩家人设，将先让模型读取人设，再分析旧消息，可能产生多次模型费用。':''}开局时间按第一段剧情填写。</div>
+    <div class="canon-note warn canon-multiworld-hint" hidden></div>
     <label>${t('startTime')} <input class="text_pole canon-start" value="${esc(startDefault)}" placeholder="${esc(t('startPlaceholder'))}"></label>
     <label>${t('startBefore')} <select class="canon-start-ev"><option value="">—</option>${evOptions}</select></label>
     <label>${t('originDate')} <input class="text_pole canon-origin" placeholder="YYYY-MM-DD" value="${esc(originDefault)}"></label>
@@ -1303,6 +1385,49 @@ function openBindWizard(text: string) {
     <div class="canon-row"><button class="menu_button canon-confirm">${t('confirmBind')}</button><button class="menu_button" data-close>${t('close')}</button></div>
     <div class="canon-wizard-status"></div>`);
   el.id='ce-binding';
+  const bindProfileEl = el.querySelector<HTMLElement>('.canon-bind-profile');
+  const syncBindProfile = () => {
+    if (!bindProfileEl || !el.isConnected) return;
+    const baseNow = baseCardKey();
+    if (!baseNow) { bindProfileEl.hidden = true; return; }
+    const regNow = getCardProfileRegistry(baseNow, getSettings().worldProfiles);
+    const activeNow = activeWorldProfileId();
+    const labelNow = formatProfileLabel(baseNow, activeNow, getSettings().worldProfiles);
+    if (regNow.profiles.length > 0 || activeNow !== DEFAULT_WORLD_PROFILE_ID) {
+      bindProfileEl.innerHTML = `当前世界观档案：<b>${esc(labelNow.name)}</b>`;
+      bindProfileEl.hidden = false;
+    } else {
+      bindProfileEl.innerHTML = '';
+      bindProfileEl.hidden = true;
+    }
+  };
+  const mwHintEl = el.querySelector<HTMLElement>('.canon-multiworld-hint');
+  let cachedMounted: Awaited<ReturnType<typeof loadMountedLoreEntries>> | null = null;
+  void (async () => {
+    try {
+      const loaded = await loadMountedLoreEntries();
+      if (!el.isConnected || H.chatId() !== intendedChat || guideKey(H) !== intendedCard) return;
+      cachedMounted = loaded;
+      const baseNow = baseCardKey();
+      const regNow = baseNow ? getCardProfileRegistry(baseNow, getSettings().worldProfiles) : { version: 1 as const, profiles: [] };
+      const hint = detectMultiWorldCardHint({
+        profileCount: regNow.profiles.length + 1,
+        entries: loaded.items.map((item) => ({ title: item.title, enabled: !item.sourceDisabled })),
+      });
+      if (hint.likelyMultiWorld && mwHintEl) {
+        mwHintEl.innerHTML = `<span>检测到此角色卡可能包含多世界观或大量停用分支条目：建议先在开场完成世界/MOD 选择，再确认对应的世界观档案后启用。</span><button type="button" class="menu_button canon-btn" data-jump="profiles">切换 / 管理世界观档案</button>`;
+        mwHintEl.hidden = false;
+      }
+    } catch {
+      /* 0-cost hint check must never block binding */
+    }
+  })();
+  el.addEventListener('click', (ev) => {
+    const jb = (ev.target as HTMLElement).closest('[data-jump]') as HTMLElement | null;
+    if (jb && jb.dataset.jump === 'profiles') {
+      void openWorldProfilesDialog({ onChanged: syncBindProfile }).catch((err) => reportError('world-profiles', err));
+    }
+  });
   el.querySelector('.canon-start-ev')!.addEventListener('change', (ev) => {
     const v = (ev.target as HTMLSelectElement).value;
     if (!v) return;
@@ -1323,7 +1448,51 @@ function openBindWizard(text: string) {
     try {
       el.querySelector<HTMLButtonElement>('.canon-confirm')!.disabled=true;
       status.textContent = t('rebuilding');
-      const res = await E.bind(text, { startTick, originDate: o ? { y: Number(o[1]), m: Number(o[2]), d: Number(o[3]) } : null, mode: existing ? 'existing' : 'new' });
+      const resolvedProfileId = activeWorldProfileId();
+      let worldBaseline: WorldbookBaseline | undefined;
+      try {
+        const owner = account();
+        const effKey = cardKey(resolvedProfileId);
+        if (owner && effKey) {
+          const periodState = await readCardPeriodState(owner, effKey);
+          worldBaseline = sanitizeWorldbookBaseline(periodState?.worldBaseline);
+        }
+      } catch {
+        worldBaseline = undefined;
+      }
+      if (!worldBaseline) {
+        try {
+          const loaded = cachedMounted ?? (await loadMountedLoreEntries());
+          if (loaded.books.length > 0 || loaded.items.length > 0) {
+            worldBaseline = buildWorldbookBaseline({
+              profileId: resolvedProfileId,
+              books: loaded.books.map((b) => b.name),
+              includeDisabled: false,
+              extractInitVar: false,
+              entries: loaded.items.map((item) => ({
+                book: item.book,
+                uid: item.uid,
+                title: item.title,
+                keys: item.keys,
+                content: item.content,
+                enabled: !item.sourceDisabled,
+              })),
+            });
+          }
+        } catch {
+          worldBaseline = undefined;
+        }
+      }
+      if(!el.isConnected||H.chatId()!==intendedChat||guideKey(H)!==intendedCard||H.getCampaign()){
+        el.remove();toast('warning','当前聊天或绑定已变化，请重新打开启用向导。');return;
+      }
+      const res = await E.bind(text, {
+        startTick,
+        originDate: o ? { y: Number(o[1]), m: Number(o[2]), d: Number(o[3]) } : null,
+        mode: existing ? 'existing' : 'new',
+        ...(resolvedProfileId !== DEFAULT_WORLD_PROFILE_ID ? { worldProfileId: resolvedProfileId } : {}),
+        ...(worldBaseline ? { worldBaseline } : {}),
+      });
       if(H.chatId()!==intendedChat||guideKey(H)!==intendedCard)return;
       getLock()?.setCampaign(E.campaign()!.sessionId);
       await E.reconcile('binding');
@@ -1353,24 +1522,65 @@ function parseCoverageStart(cov: string): number {
   return parseTickLabel(m) ?? 0;
 }
 
+type PackUpdateMeta = { profileId?: string; baseline?: WorldbookBaseline };
+
+function toEnginePackUpdateOpts(meta?: PackUpdateMeta): { worldProfileId?: string; worldBaseline?: WorldbookBaseline } | undefined {
+  if (!meta) return undefined;
+  const out: { worldProfileId?: string; worldBaseline?: WorldbookBaseline } = {};
+  if (meta.profileId !== undefined) out.worldProfileId = meta.profileId === DEFAULT_WORLD_PROFILE_ID ? undefined : meta.profileId;
+  if (meta.baseline !== undefined) out.worldBaseline = meta.baseline;
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** 更新历史包 with the chat's own pack (same hash) while it is missing from the library reconnects it; anything else
  *  is a pack update. */
-async function updateOrRelink(text: string) {
+async function updateOrRelink(text: string, meta?: PackUpdateMeta) {
   const c = E.campaign();
   const p = E.previewPack(text);
   if (c && p.ok && p.summary?.hash === c.packHash) {
-    if (E.packMissing()) { await E.relinkPack(text); toast('info', t('packRelinked')); }
-    else toast('info', t('packSame'));
+    const syncMeta = async () => {
+      let updated = false;
+      if (meta?.baseline) {
+        await E.setWorldBaseline(meta.baseline);
+        updated = true;
+      }
+      if (meta?.profileId !== undefined) {
+        const nextPid = meta.profileId === DEFAULT_WORLD_PROFILE_ID ? undefined : meta.profileId;
+        if ((c.worldProfileId || undefined) !== nextPid) {
+          await E.setWorldProfile(nextPid);
+          updated = true;
+        }
+      }
+      return updated;
+    };
+    if (E.packMissing()) {
+      await E.relinkPack(text);
+      const updated = await syncMeta();
+      toast('info', t('packRelinked'));
+      if (updated) refreshUi();
+    } else {
+      const updated = await syncMeta();
+      toast('info', updated ? '资料包内容无变动，已更新本局世界书基线与档案关联。' : t('packSame'));
+      if (updated) refreshUi();
+    }
     return;
   }
   if (E.packMissing()) { toast('error', t('packMissingOther')); return; }
-  openUpdateWizard(text);
+  openUpdateWizard(text, meta);
 }
 
-function openUpdateWizard(text: string) {
+function openUpdateWizard(text: string, meta?: PackUpdateMeta) {
   const d = E.diffPack(text);
   if (!d.ok) { modal(`<div class="canon-note err">${d.errors.map((e) => esc(e.message)).join('<br>')}</div><button class="menu_button" data-close>${t('close')}</button>`); return; }
+  const entityLine = d.entityDelta
+    ? `<div>实体：${d.entityDelta.before} → ${d.entityDelta.after}（+${d.entityDelta.added} / -${d.entityDelta.removed}）</div>`
+    : '';
+  const relationLine = d.relationDelta
+    ? `<div>关系：${d.relationDelta.before} → ${d.relationDelta.after}</div>`
+    : '';
   const el = modal(`<h3>${t('updatePack')}</h3><div class="canon-note">${t('updatePreview')}</div>
+    <div class="canon-note">未变楼层 0 费用命中缓存；仅当改版推翻了已发生楼层引用的事实时可能触发局部定向复核。</div>
+    ${entityLine}${relationLine}
     <div>changed: ${esc(d.changed.join(', ') || '—')}</div><div>deleted: ${esc(d.deleted.join(', ') || '—')}</div><div>added: ${esc(d.added.join(', ') || '—')}</div>
     <div><b>HARD contract changes:</b> ${esc(d.hardChanged.join(', ') || '—')}</div>
     <div class="canon-row"><button class="menu_button canon-exp">${t('exportBackup')}</button><button class="menu_button canon-apply" disabled>${t('applyUpdate')}</button><button class="menu_button" data-close>${t('close')}</button></div>`);
@@ -1379,9 +1589,573 @@ function openUpdateWizard(text: string) {
     (el.querySelector('.canon-apply') as HTMLButtonElement).disabled = false;
   });
   el.querySelector('.canon-apply')!.addEventListener('click', async () => {
-    try { await E.applyPackUpdate(text); el.remove(); } catch (e) { reportError('pack', e); }
+    try { await E.applyPackUpdate(text, toEnginePackUpdateOpts(meta)); el.remove(); } catch (e) { reportError('pack', e); }
     refreshUi();
   });
+}
+
+async function hasActiveProfileJob(derivedSpace: string): Promise<boolean> {
+  if (!memoryBinding() || !derivedSpace) return false;
+  try {
+    const resp = await fetch('/api/plugins/canon-memory/jobs', {
+      method: 'POST',
+      headers: ctx().getRequestHeaders?.() ?? { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(8000),
+      body: JSON.stringify({ space: derivedSpace, action: 'status' }),
+    });
+    if (!resp.ok) return false;
+    const data = await resp.json();
+    const phase = String(data?.job?.phase || '');
+    return ['running', 'pausing', 'cancelling', 'paused'].includes(phase);
+  } catch {
+    return false;
+  }
+}
+
+async function pushProfilesToBaseFocus(baseCard: string, registry: CardWorldProfileRegistry): Promise<void> {
+  const binding = memoryBinding();
+  const owner = account();
+  if (!binding || !owner || !baseCard) return;
+  let sync: Awaited<ReturnType<typeof openSync>> | undefined;
+  try {
+    sync = await openSync(owner, baseCard, binding);
+  } catch {
+    sync = undefined;
+  }
+  try {
+    const canSync = !!(sync && !sync.warning && !sync.card.blocked && sync.card.manifest);
+    await updateCardPeriodState(
+      owner,
+      baseCard,
+      { worldProfiles: registry.profiles.length > 0 ? registry : null },
+      {
+        beforeEdit: () => (canSync ? sync!.beforeEdit([]) : Promise.resolve()),
+        syncSave: (state) => (canSync ? sync!.save({ focus: state }) : Promise.resolve()),
+      },
+    );
+  } catch {
+    /* best-effort focus sync: local settings already persisted */
+  } finally {
+    sync?.destroy();
+  }
+}
+
+async function mergeProfilesWithBaseFocus(baseCard: string, localReg: CardWorldProfileRegistry): Promise<{ merged: CardWorldProfileRegistry; changedLocal: boolean }> {
+  const binding = memoryBinding();
+  const owner = account();
+  if (!binding || !owner || !baseCard) return { merged: localReg, changedLocal: false };
+  let sync: Awaited<ReturnType<typeof openSync>> | undefined;
+  try {
+    sync = await openSync(owner, baseCard, binding);
+  } catch {
+    sync = undefined;
+  }
+  try {
+    const canSync = !!(sync && !sync.warning && !sync.card.blocked && sync.card.manifest);
+    const res = await syncWorldProfilesWithFocus({
+      owner,
+      baseCard,
+      localRegistry: localReg,
+      beforeEdit: () => (canSync ? sync!.beforeEdit([]) : Promise.resolve()),
+      syncSave: (state) => (canSync ? sync!.save({ focus: state }) : Promise.resolve()),
+    });
+    return { merged: res.merged, changedLocal: res.changedLocal };
+  } catch {
+    return { merged: localReg, changedLocal: false };
+  } finally {
+    sync?.destroy();
+  }
+}
+
+/** Standalone zero-native-dialog World Profile manager for multi-world / MOD character cards. */
+export async function openWorldProfilesDialog(opts?: { onChanged?: () => void }): Promise<void> {
+  if (document.getElementById('ce-world-profiles')) return;
+  ensureFeedbackStyle();
+  const baseCard = baseCardKey();
+  const intendedChat = H?.chatId?.() || '';
+  const ch = ctx()?.characters?.[ctx()?.characterId];
+  const cardTitle = String(ch?.name || ctx()?.name2 || '').trim();
+
+  const dialog = document.createElement('dialog');
+  dialog.id = 'ce-world-profiles';
+  dialog.setAttribute('aria-label', '世界观档案管理');
+  dialog.setAttribute('aria-labelledby', 'wp-title');
+  dialog.innerHTML = `<header>
+    ${symbol('graph')}
+    <div class="wp-head-title">
+      <b id="wp-title">世界观档案管理</b>
+      ${cardTitle ? `<small class="wp-card-sub">${esc(cardTitle)}</small>` : ''}
+    </div>
+    <button type="button" class="wp-close" data-wp="close" aria-label="关闭世界观档案管理">${symbol('close')}</button>
+  </header>
+  <main class="wp-main"></main>
+  <div class="wp-status" role="status"></div>
+  <footer>
+    <button type="button" class="wp-btn" data-wp="close">关闭</button>
+  </footer>`;
+
+  const main = dialog.querySelector<HTMLElement>('.wp-main')!;
+  const statusEl = dialog.querySelector<HTMLElement>('.wp-status')!;
+
+  let busy = false;
+  let disposed = false;
+  let mutatedLocally = false;
+  let editingId: string | null = null;
+  let renameDraftName = '';
+  let renameDraftNote = '';
+  let pendingSwitchId: string | null = null;
+  let pendingDeleteId: string | null = null;
+  let createDraftName = '';
+  let createDraftNote = '';
+  let recoverDraftName = '';
+  let inlineErr: { scope: 'create' | 'rename' | 'switch' | 'delete' | 'recover'; message: string } | null = null;
+
+  const setStatus = (msg: string, isError = false) => {
+    statusEl.textContent = msg;
+    statusEl.classList.toggle('is-error', isError);
+  };
+
+  const notifyChanged = () => {
+    const hub = document.querySelector<HTMLDialogElement>('#ce-hub');
+    if (hub?.open) renderHubContent(hub);
+    refreshUi();
+    opts?.onChanged?.();
+  };
+
+  const closeDialog = () => {
+    if (busy) return;
+    if (typeof dialog.close === 'function' && dialog.open) dialog.close();
+    else {
+      disposed = true;
+      dialog.remove();
+    }
+  };
+
+  dialog.oncancel = (ev) => {
+    if (busy) ev.preventDefault();
+  };
+  dialog.onclose = () => {
+    disposed = true;
+    dialog.remove();
+  };
+  dialog.addEventListener('click', (ev) => {
+    if (ev.target === dialog && !busy) closeDialog();
+  });
+
+  const render = () => {
+    if (disposed) return;
+    if (!baseCard) {
+      main.innerHTML = '<p class="wp-empty">请在单人角色卡中管理世界观档案（群聊或未打开角色卡暂不支持）。</p>';
+      return;
+    }
+    const camp = E?.campaign?.() ?? null;
+    const allRegs = getSettings?.()?.worldProfiles;
+    const profiles = listCardProfiles(baseCard, allRegs);
+    const activeId = resolveActiveProfileId({
+      baseCardKey: baseCard,
+      boundCampaign: camp,
+      registries: allRegs,
+    });
+    const boundId = camp ? (camp.worldProfileId || DEFAULT_WORLD_PROFILE_ID) : null;
+    const rawBoundId = camp?.worldProfileId;
+    const boundLabel = rawBoundId ? formatProfileLabel(baseCard, rawBoundId, allRegs) : null;
+    if (rawBoundId && boundLabel?.missingFromRegistry && !recoverDraftName) {
+      recoverDraftName = boundLabel.name;
+    }
+
+    const missingHtml = rawBoundId && boundLabel?.missingFromRegistry
+      ? `<section class="wp-missing-banner" role="alert">
+          <div class="wp-missing-text">
+            <strong>本局绑定了尚未收录的世界观档案</strong>
+            <p>档案标识 <code>${esc(rawBoundId)}</code> 未出现在本机档案表（可能来自跨设备同步）。补录后可正常命名、切换与管理。</p>
+          </div>
+          <div class="wp-missing-form">
+            <input type="text" id="wp-recover-name" class="wp-input" maxlength="48" value="${esc(recoverDraftName)}" placeholder="输入补录后的档案名称" aria-label="补录档案名称">
+            <button type="button" class="wp-btn wp-primary" data-wp="recover" data-id="${esc(rawBoundId)}" ${busy ? 'disabled' : ''}>补录到本机档案表</button>
+          </div>
+        </section>`
+      : '';
+
+    const listHtml = profiles.map((p) => {
+      const isActive = p.id === activeId;
+      const isBound = !!boundId && p.id === boundId;
+      const isRenaming = !p.isDefault && editingId === p.id;
+      const isConfirmSwitch = !!camp && pendingSwitchId === p.id;
+      const isConfirmDelete = !p.isDefault && pendingDeleteId === p.id;
+      const deleteBlockedBound = isBound;
+      const deleteDisabled = p.isDefault || deleteBlockedBound || busy;
+      const deleteTitle = p.isDefault
+        ? '默认世界观档案不可删除'
+        : deleteBlockedBound
+          ? '当前本局已绑定此档案，无法删除'
+          : '仅从档案列表移除，不会删除 PostgreSQL 资料库数据';
+
+      const renameBox = isRenaming
+        ? `<div class="wp-inline-box wp-rename-box">
+            <label class="wp-field"><span>新名称</span><input type="text" id="wp-rename-name" class="wp-input wp-rename-name" maxlength="48" value="${esc(renameDraftName)}" autocomplete="off"></label>
+            <label class="wp-field"><span>备注（可选）</span><input type="text" id="wp-rename-note" class="wp-input wp-rename-note" maxlength="160" value="${esc(renameDraftNote)}" autocomplete="off"></label>
+            <div class="wp-inline-actions">
+              <button type="button" class="wp-btn wp-primary" data-wp="rename-save" data-id="${esc(p.id)}" ${busy ? 'disabled' : ''}>保存</button>
+              <button type="button" class="wp-btn" data-wp="rename-cancel" ${busy ? 'disabled' : ''}>取消</button>
+            </div>
+          </div>`
+        : '';
+
+      const switchConfirmBox = isConfirmSwitch
+        ? `<div class="wp-inline-box wp-confirm-box" role="alertdialog" aria-label="确认切换世界观档案">
+            <p>切换本局关联的世界观档案，不会清空本局剧情记录，确定切换？</p>
+            <span class="wp-err" data-wp-err="switch" role="alert"${inlineErr?.scope === 'switch' ? '' : ' hidden'}>${inlineErr?.scope === 'switch' ? esc(inlineErr.message) : ''}</span>
+            <div class="wp-inline-actions">
+              <button type="button" class="wp-btn wp-primary" data-wp="switch-confirm" data-id="${esc(p.id)}" ${busy ? 'disabled' : ''}>确认切换</button>
+              <button type="button" class="wp-btn" data-wp="switch-cancel" ${busy ? 'disabled' : ''}>取消</button>
+            </div>
+          </div>`
+        : '';
+
+      const deleteConfirmBox = isConfirmDelete
+        ? `<div class="wp-inline-box wp-confirm-box is-danger" role="alertdialog" aria-label="确认移除世界观档案">
+            <p>仅从本机及同步档案表中移除「${esc(p.name)}」，不会删除 PostgreSQL 资料库中的已解析数据。确定移除？</p>
+            <span class="wp-err" data-wp-err="delete" role="alert"${inlineErr?.scope === 'delete' ? '' : ' hidden'}>${inlineErr?.scope === 'delete' ? esc(inlineErr.message) : ''}</span>
+            <div class="wp-inline-actions">
+              <button type="button" class="wp-btn wp-danger" data-wp="delete-confirm" data-id="${esc(p.id)}" ${busy ? 'disabled' : ''}>确认移除</button>
+              <button type="button" class="wp-btn" data-wp="delete-cancel" ${busy ? 'disabled' : ''}>取消</button>
+            </div>
+          </div>`
+        : '';
+
+      return `<article class="wp-card${isActive ? ' is-active' : ''}${isBound ? ' is-bound' : ''}" data-profile-id="${esc(p.id)}">
+        <div class="wp-card-head">
+          <div class="wp-card-name">
+            <strong>${esc(p.name)}</strong>
+            ${isActive ? '<span class="wp-badge is-active">当前使用</span>' : ''}
+            ${isBound ? '<span class="wp-badge is-bound">本局已绑定</span>' : ''}
+            ${p.isDefault ? '<span class="wp-badge is-default">默认</span>' : ''}
+          </div>
+          <div class="wp-card-actions">
+            ${isActive
+              ? '<button type="button" class="wp-btn" disabled>当前使用</button>'
+              : `<button type="button" class="wp-btn wp-primary" data-wp="switch" data-id="${esc(p.id)}" ${busy ? 'disabled' : ''}>切换</button>`}
+            ${!p.isDefault ? `<button type="button" class="wp-btn" data-wp="rename-start" data-id="${esc(p.id)}" ${busy ? 'disabled' : ''}>重命名</button>` : ''}
+            <button type="button" class="wp-btn wp-danger" data-wp="delete-start" data-id="${esc(p.id)}" ${deleteDisabled ? 'disabled' : ''} title="${esc(deleteTitle)}">删除</button>
+          </div>
+        </div>
+        ${p.note ? `<p class="wp-note">${esc(p.note)}</p>` : p.isDefault ? '<p class="wp-note">内置默认档案，与单世界观角色卡及历史存档 100% 兼容。</p>' : ''}
+        ${!p.isDefault && deleteBlockedBound ? '<small class="wp-hint">当前本局已绑定此档案，暂不可删除；如需移除请先切换本局关联档案。</small>' : ''}
+        ${renameBox}${switchConfirmBox}${deleteConfirmBox}
+      </article>`;
+    }).join('');
+
+    main.innerHTML = `${missingHtml}
+      <p class="wp-intro">为多世界观 / MOD 角色卡划分独立的解析资料空间与变量桥接配置。移除档案仅清理列表条目，绝不删除 PostgreSQL 中的已解析数据。</p>
+      <form class="wp-create" id="wp-create-form" novalidate>
+        <div class="wp-create-head">新建世界观档案</div>
+        <div class="wp-create-fields">
+          <label class="wp-field">
+            <span>档案名称</span>
+            <input type="text" id="wp-create-name" class="wp-input" maxlength="48" value="${esc(createDraftName)}" placeholder="例如：冬木篇 / 异世界 MOD" autocomplete="off">
+          </label>
+          <label class="wp-field">
+            <span>备注（可选）</span>
+            <input type="text" id="wp-create-note" class="wp-input" maxlength="160" value="${esc(createDraftNote)}" placeholder="选填：对应的世界书组合或分支说明" autocomplete="off">
+          </label>
+        </div>
+        <div class="wp-create-foot">
+          <button type="submit" class="wp-btn wp-primary" ${busy ? 'disabled' : ''}>新建档案</button>
+        </div>
+      </form>
+      <section class="wp-list" aria-label="世界观档案列表">${listHtml}</section>`;
+
+    const attachFieldErr = (input: HTMLInputElement | null, msg: string) => {
+      if (!input) return;
+      setFieldError(input, msg);
+      const errNode = input.nextElementSibling as HTMLElement | null;
+      if (errNode?.classList?.contains('ce-field-err')) errNode.classList.add('wp-err');
+    };
+    if (inlineErr?.scope === 'create') {
+      const targetSel = inlineErr.message.includes('备注') ? '#wp-create-note' : '#wp-create-name';
+      attachFieldErr(main.querySelector<HTMLInputElement>(targetSel), inlineErr.message);
+    } else if (inlineErr?.scope === 'rename') {
+      const targetSel = inlineErr.message.includes('备注') ? '#wp-rename-note' : '#wp-rename-name';
+      attachFieldErr(main.querySelector<HTMLInputElement>(targetSel), inlineErr.message);
+    } else if (inlineErr?.scope === 'recover') {
+      attachFieldErr(main.querySelector<HTMLInputElement>('#wp-recover-name'), inlineErr.message);
+    }
+  };
+
+  main.addEventListener('input', (ev) => {
+    const tgt = ev.target as HTMLInputElement | null;
+    if (!tgt) return;
+    if (tgt.id === 'wp-create-name' || tgt.id === 'wp-create-note') {
+      if (tgt.id === 'wp-create-name') createDraftName = tgt.value;
+      else createDraftNote = tgt.value;
+      if (inlineErr?.scope === 'create') {
+        inlineErr = null;
+        clearFieldErrors(tgt.closest('form') || main);
+      }
+    } else if (tgt.id === 'wp-rename-name' || tgt.id === 'wp-rename-note') {
+      if (tgt.id === 'wp-rename-name') renameDraftName = tgt.value;
+      else renameDraftNote = tgt.value;
+      if (inlineErr?.scope === 'rename') {
+        inlineErr = null;
+        clearFieldErrors(tgt.closest('.wp-rename-box') || main);
+      }
+    } else if (tgt.id === 'wp-recover-name') {
+      recoverDraftName = tgt.value;
+      if (inlineErr?.scope === 'recover') {
+        inlineErr = null;
+        clearFieldErrors(tgt.closest('.wp-missing-banner') || main);
+      }
+    }
+  });
+
+  main.addEventListener('submit', async (ev) => {
+    const form = (ev.target as HTMLElement | null)?.closest('#wp-create-form');
+    if (!form) return;
+    ev.preventDefault();
+    if (busy || !baseCard) return;
+    const nameInput = form.querySelector<HTMLInputElement>('#wp-create-name');
+    const noteInput = form.querySelector<HTMLInputElement>('#wp-create-note');
+    createDraftName = nameInput?.value ?? createDraftName;
+    createDraftNote = noteInput?.value ?? createDraftNote;
+    clearFieldErrors(form);
+    const curReg = getCardProfileRegistry(baseCard, getSettings().worldProfiles);
+    const res = createProfileInRegistry(curReg, baseCard, {
+      name: createDraftName,
+      note: createDraftNote.trim() ? createDraftNote : undefined,
+    });
+    if (!res.ok) {
+      inlineErr = { scope: 'create', message: res.error };
+      render();
+      main.querySelector<HTMLInputElement>('#wp-create-name')?.focus();
+      return;
+    }
+    inlineErr = null;
+    mutatedLocally = true;
+    saveCardProfileRegistry(baseCard, res.registry);
+    createDraftName = '';
+    createDraftNote = '';
+    setStatus(`已新建世界观档案「${res.profile.name}」。`);
+    render();
+    notifyChanged();
+    void pushProfilesToBaseFocus(baseCard, res.registry);
+  });
+
+  dialog.addEventListener('click', async (ev) => {
+    const btn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-wp]');
+    if (!btn || btn.disabled) return;
+    const act = btn.dataset.wp;
+    const id = btn.dataset.id || '';
+    if (act === 'close') {
+      closeDialog();
+      return;
+    }
+    if (busy || !baseCard) return;
+
+    if (act === 'recover') {
+      const recInput = main.querySelector<HTMLInputElement>('#wp-recover-name');
+      recoverDraftName = recInput?.value ?? recoverDraftName;
+      const curReg = getCardProfileRegistry(baseCard, getSettings().worldProfiles);
+      const res = registerMissingProfileInRegistry(curReg, id, recoverDraftName);
+      if (!res.ok) {
+        inlineErr = { scope: 'recover', message: res.error };
+        render();
+        main.querySelector<HTMLInputElement>('#wp-recover-name')?.focus();
+        return;
+      }
+      inlineErr = null;
+      mutatedLocally = true;
+      saveCardProfileRegistry(baseCard, res.registry);
+      recoverDraftName = '';
+      setStatus(`已将档案「${res.profile.name}」补录到本机档案表。`);
+      render();
+      notifyChanged();
+      void pushProfilesToBaseFocus(baseCard, res.registry);
+      return;
+    }
+
+    if (act === 'rename-start') {
+      const profiles = listCardProfiles(baseCard, getSettings().worldProfiles);
+      const target = profiles.find((p) => p.id === id);
+      if (!target || target.isDefault) return;
+      editingId = id;
+      renameDraftName = target.name;
+      renameDraftNote = target.note || '';
+      pendingSwitchId = null;
+      pendingDeleteId = null;
+      inlineErr = null;
+      render();
+      main.querySelector<HTMLInputElement>('#wp-rename-name')?.focus();
+      return;
+    }
+
+    if (act === 'rename-cancel') {
+      editingId = null;
+      inlineErr = null;
+      render();
+      return;
+    }
+
+    if (act === 'rename-save') {
+      const nameInput = main.querySelector<HTMLInputElement>('#wp-rename-name');
+      const noteInput = main.querySelector<HTMLInputElement>('#wp-rename-note');
+      renameDraftName = nameInput?.value ?? renameDraftName;
+      renameDraftNote = noteInput?.value ?? renameDraftNote;
+      const curReg = getCardProfileRegistry(baseCard, getSettings().worldProfiles);
+      const res = renameProfileInRegistry(curReg, id, {
+        name: renameDraftName,
+        note: renameDraftNote,
+      });
+      if (!res.ok) {
+        inlineErr = { scope: 'rename', message: res.error };
+        render();
+        main.querySelector<HTMLInputElement>('#wp-rename-name')?.focus();
+        return;
+      }
+      editingId = null;
+      inlineErr = null;
+      mutatedLocally = true;
+      saveCardProfileRegistry(baseCard, res.registry);
+      setStatus(`已更新世界观档案「${res.profile.name}」。`);
+      render();
+      notifyChanged();
+      void pushProfilesToBaseFocus(baseCard, res.registry);
+      return;
+    }
+
+    if (act === 'switch') {
+      const camp = E?.campaign?.() ?? null;
+      const label = formatProfileLabel(baseCard, id, getSettings().worldProfiles);
+      if (!camp) {
+        mutatedLocally = true;
+        setLastSelectedProfile(baseCard, id);
+        pendingSwitchId = null;
+        pendingDeleteId = null;
+        editingId = null;
+        inlineErr = null;
+        setStatus(`已切换当前工作档案为「${label.name}」。`);
+        render();
+        notifyChanged();
+        return;
+      }
+      pendingSwitchId = id;
+      pendingDeleteId = null;
+      editingId = null;
+      inlineErr = null;
+      render();
+      main.querySelector<HTMLElement>('.wp-confirm-box')?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+
+    if (act === 'switch-cancel') {
+      pendingSwitchId = null;
+      inlineErr = null;
+      render();
+      return;
+    }
+
+    if (act === 'switch-confirm') {
+      if (E.isBusy() || E.status.phase === 'reconciling') {
+        inlineErr = { scope: 'switch', message: '本局正在生成或整理记录，请等本轮结束后再切换世界观档案。' };
+        setStatus(inlineErr.message, true);
+        render();
+        return;
+      }
+      if (H.chatId() !== intendedChat || baseCardKey() !== baseCard) {
+        inlineErr = { scope: 'switch', message: '当前聊天或角色卡已变化，请关闭后重新打开。' };
+        setStatus(inlineErr.message, true);
+        render();
+        return;
+      }
+      busy = true;
+      inlineErr = null;
+      setStatus('正在切换本局关联的世界观档案…');
+      render();
+      try {
+        await E.setWorldProfile(id === DEFAULT_WORLD_PROFILE_ID ? undefined : id);
+        const label = formatProfileLabel(baseCard, id, getSettings().worldProfiles);
+        pendingSwitchId = null;
+        setStatus(`已将本局关联的世界观档案切换为「${label.name}」（本局剧情记录未受影响）。`);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        inlineErr = { scope: 'switch', message: msg };
+        setStatus(msg, true);
+      } finally {
+        busy = false;
+        render();
+        notifyChanged();
+      }
+      return;
+    }
+
+    if (act === 'delete-start') {
+      if (!id || id === DEFAULT_WORLD_PROFILE_ID) return;
+      pendingDeleteId = id;
+      pendingSwitchId = null;
+      editingId = null;
+      inlineErr = null;
+      render();
+      main.querySelector<HTMLElement>('.wp-confirm-box')?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+
+    if (act === 'delete-cancel') {
+      pendingDeleteId = null;
+      inlineErr = null;
+      render();
+      return;
+    }
+
+    if (act === 'delete-confirm') {
+      const boundProfileId = E?.campaign?.()?.worldProfileId;
+      const curReg = getCardProfileRegistry(baseCard, getSettings().worldProfiles);
+      const targetName = formatProfileLabel(baseCard, id, getSettings().worldProfiles).name;
+      busy = true;
+      inlineErr = null;
+      setStatus('正在检查该档案的后台解析任务状态…');
+      render();
+      try {
+        const hasActiveJob = await hasActiveProfileJob(deriveProfileCardKey(baseCard, id));
+        const res = removeProfileFromRegistry(curReg, id, { boundProfileId, hasActiveJob });
+        if (!res.ok) {
+          inlineErr = { scope: 'delete', message: res.error };
+          setStatus(res.error, true);
+          return;
+        }
+        mutatedLocally = true;
+        saveCardProfileRegistry(baseCard, res.registry);
+        pendingDeleteId = null;
+        setStatus(`已移除世界观档案「${targetName}」（PostgreSQL 资料库中的已解析数据已保留）。`);
+        void pushProfilesToBaseFocus(baseCard, res.registry);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        inlineErr = { scope: 'delete', message: msg };
+        setStatus(msg, true);
+      } finally {
+        busy = false;
+        render();
+        notifyChanged();
+      }
+    }
+  });
+
+  render();
+  document.body.append(dialog);
+  if (typeof dialog.showModal === 'function') dialog.showModal();
+  else dialog.open = true;
+
+  if (baseCard && memoryBinding()) {
+    const localReg = getCardProfileRegistry(baseCard, getSettings().worldProfiles);
+    void mergeProfilesWithBaseFocus(baseCard, localReg).then(({ merged, changedLocal }) => {
+      if (disposed || mutatedLocally || !changedLocal) return;
+      saveCardProfileRegistry(baseCard, merged);
+      setStatus('已同步其他设备的世界观档案列表。');
+      render();
+      notifyChanged();
+    });
+  }
 }
 
 // ---------------------------------------------------------------------------------------------

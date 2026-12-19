@@ -1,4 +1,5 @@
 import {sha256,type CardBridge,type SourceEntry} from '../../core';
+import {deriveProfileCardKey,resolveActiveProfileId,type CardWorldProfileRegistry} from './world-profiles';
 
 type Source='mvu'|'message'|'panel';
 export type Group='status'|'money'|'items';
@@ -8,9 +9,23 @@ export type Binding=Field & {label:string;group:Group;share:boolean};
 export type Profile={clock?:string;enabled:boolean;money:boolean;items:boolean;fields:Binding[]};
 export const emptyProfile=():Profile=>({enabled:false,money:false,items:false,fields:[]});
 export const sources={mvu:'MVU · stat_data',message:'其他楼层变量',panel:'文本状态栏'};
-export const mappingKey=(c:any)=>{
-  const avatar=c.characters?.[c.characterId]?.avatar;
-  return !c.groupId&&typeof avatar==='string'&&avatar?sha256('card/'+avatar):'';
+export const mappingKey=(c:any,profileId?:string):string=>{
+  const avatar=c?.characters?.[c?.characterId]?.avatar;
+  const base=!c?.groupId&&typeof avatar==='string'&&avatar?sha256('card/'+avatar):'';
+  if(!base)return '';
+  const hasChat=typeof c?.getCurrentChatId==='function'?!!c.getCurrentChatId():true;
+  const rawBound=hasChat?c?.chatMetadata?.canonEngine:null;
+  const boundCampaign=rawBound&&typeof rawBound==='object'?rawBound:null;
+  const rawRegistries=c?.extensionSettings?.canonEngine?.worldProfiles;
+  const registries:Record<string,CardWorldProfileRegistry>=
+    rawRegistries&&typeof rawRegistries==='object'?rawRegistries:{};
+  const resolvedId=resolveActiveProfileId({
+    baseCardKey:base,
+    boundCampaign,
+    registries,
+    explicitProfileId:profileId,
+  });
+  return deriveProfileCardKey(base,resolvedId);
 };
 const forbidden=/^(__proto__|prototype|constructor)$|password|api[_ -]?key|token|cookie|credential|secret[_ -]?id|authorization|私钥|密码|密钥|凭据|令牌|session[_ -]?id/i;
 const unsafe=/[<>]|\{\{|\}\}|\[CANON_ENGINE_TASK:|(?:sk-|ghp_|github_pat_)[a-z0-9_-]{10,}|https?:\/\/|bearer\s+\S+|data:\w+\/|[\u0000-\u0008\u000b\u000c\u000e-\u001f]/i;

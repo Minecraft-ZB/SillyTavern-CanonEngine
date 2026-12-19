@@ -1,5 +1,5 @@
 /* Canon Engine • shared palette, scoped to the extension. */
-:where(.canon-status,#canon-engine-settings,.canon-graph-panel,.canon-inspector,.ci-big,.canon-report,.canon-modal-backdrop,.canon-tip,#ce-guide,#ce-bridge,#ce-workshop,#ce-monitor,#ce-recall,#ce-overview,#ce-prompts,#ce-lore-manager,#ce-checkup,:is(#ce-studio,#ce-atlas),#ce-atlas){
+:where(.canon-status,#canon-engine-settings,.canon-graph-panel,.canon-inspector,.ci-big,.canon-report,.canon-modal-backdrop,.canon-tip,#ce-guide,#ce-bridge,#ce-workshop,#ce-monitor,#ce-recall,#ce-overview,#ce-prompts,#ce-lore-manager,#ce-checkup,:is(#ce-studio,#ce-atlas),#ce-atlas,#ce-world-profiles){
   --ce-bg:#101116; --ce-panel:#181a22; --ce-card:#1d202b; --ce-raised:#282b39;
   --ce-line:#353947; --ce-border:#484c60; --ce-ink:#f4f5fa; --ce-muted:#b0b5c9;
   --ce-accent:#b8b5ff; --ce-on:#201b46; --ce-selected:#333251; --ce-control:#13151d;
@@ -7,10 +7,10 @@
   --ce-font:system-ui,"Segoe UI","Microsoft YaHei",sans-serif;
   font-family:var(--ce-font); color-scheme:dark; text-shadow:none; accent-color:var(--ce-accent);
 }
-:is(.canon-status,#canon-engine-settings,.canon-graph-panel,.canon-inspector,.canon-report,.canon-modal-backdrop,#ce-workshop,#ce-monitor,#ce-recall,#ce-overview,#ce-prompts,:is(#ce-studio,#ce-atlas),#ce-atlas) :is(button,summary,select,input,textarea,[tabindex]):focus-visible{
+:is(.canon-status,#canon-engine-settings,.canon-graph-panel,.canon-inspector,.canon-report,.canon-modal-backdrop,#ce-workshop,#ce-monitor,#ce-recall,#ce-overview,#ce-prompts,:is(#ce-studio,#ce-atlas),#ce-atlas,#ce-world-profiles) :is(button,summary,select,input,textarea,[tabindex]):focus-visible{
   outline:2px solid var(--ce-accent);outline-offset:-2px;
 }
-:is(.canon-status,#canon-engine-settings,.canon-inspector,.canon-report,.canon-modal-backdrop,#ce-workshop,#ce-monitor,#ce-recall,#ce-overview,#ce-prompts,:is(#ce-studio,#ce-atlas),#ce-atlas) :is(button,summary,select){
+:is(.canon-status,#canon-engine-settings,.canon-inspector,.canon-report,.canon-modal-backdrop,#ce-workshop,#ce-monitor,#ce-recall,#ce-overview,#ce-prompts,:is(#ce-studio,#ce-atlas),#ce-atlas,#ce-world-profiles) :is(button,summary,select){
   touch-action:manipulation;cursor:pointer;
 }
 .ce-symbol{display:block;flex:none;width:18px;height:18px;pointer-events:none}
@@ -2439,7 +2439,7 @@ dialog.ce-confirm-dialog footer button.ce-confirm-ok{background:var(--ce-accent)
 #ce-lore-manager button:disabled,#ce-checkup button:disabled{opacity:.45;cursor:default}
 button.ce-lm-primary,button.ce-ck-primary{background:var(--ce-accent)!important;color:var(--ce-on)!important;border-color:var(--ce-accent)!important;font-weight:700}
 .ce-lm-banner,.ce-ck-banner{
-  padding:10px 18px;background:#17292a;border-bottom:1px solid #2b5452;color:#b8ebe4;font-size:13px;
+  padding:10px 18px;background:color-mix(in srgb,var(--ce-good) 14%,var(--ce-panel));border-bottom:1px solid color-mix(in srgb,var(--ce-good) 38%,var(--ce-line));color:var(--ce-ink);font-size:13px;
 }
 .ce-lm-summary{
   display:flex;flex-wrap:wrap;gap:8px 18px;padding:10px 18px;background:var(--ce-card);
@@ -2484,7 +2484,7 @@ button.ce-lm-primary,button.ce-ck-primary{background:var(--ce-accent)!important;
   padding:12px 18px;border-top:1px solid var(--ce-line);background:var(--ce-panel);
 }
 .ce-lm-actions,.ce-ck-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.ce-lm-err,.ce-ck-err{color:#ffb4ab}
+.ce-lm-err,.ce-ck-err{color:var(--ce-bad)}
 .ce-lm-empty,.ce-ck-loading{color:var(--ce-muted);text-align:center;padding:32px 12px}
 
 .ce-ck-list{
@@ -2495,18 +2495,18 @@ button.ce-lm-primary,button.ce-ck-primary{background:var(--ce-accent)!important;
   background:var(--ce-card);border:1px solid var(--ce-line);border-radius:12px;padding:14px 16px;
   display:flex;flex-direction:column;gap:8px;
 }
-.ce-ck-card.ce-ck-warn{border-color:#8a6c31;background:#272116}
-.ce-ck-card.ce-ck-info{border-color:#3a5c7d;background:#162330}
-.ce-ck-card.ce-ck-ok{border-color:#2a5a44;background:#13241d}
+.ce-ck-card.ce-ck-warn{border-color:color-mix(in srgb,var(--ce-caution) 52%,var(--ce-line));background:color-mix(in srgb,var(--ce-caution) 12%,var(--ce-card))}
+.ce-ck-card.ce-ck-info{border-color:color-mix(in srgb,var(--ce-accent) 46%,var(--ce-line));background:color-mix(in srgb,var(--ce-accent) 10%,var(--ce-card))}
+.ce-ck-card.ce-ck-ok{border-color:color-mix(in srgb,var(--ce-good) 44%,var(--ce-line));background:color-mix(in srgb,var(--ce-ok) 58%,var(--ce-card))}
 .ce-ck-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .ce-ck-badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:700}
-.ce-ck-warn .ce-ck-badge{background:#43351d;color:#f1c97a}
-.ce-ck-info .ce-ck-badge{background:#1b334a;color:#8cc8ff}
-.ce-ck-ok .ce-ck-badge{background:#173525;color:#8ee4b5}
+.ce-ck-warn .ce-ck-badge{background:color-mix(in srgb,var(--ce-caution) 20%,var(--ce-card));color:var(--ce-caution)}
+.ce-ck-info .ce-ck-badge{background:color-mix(in srgb,var(--ce-accent) 18%,var(--ce-card));color:var(--ce-accent)}
+.ce-ck-ok .ce-ck-badge{background:color-mix(in srgb,var(--ce-good) 20%,var(--ce-card));color:var(--ce-good)}
 .ce-ck-card p{margin:0;color:var(--ce-muted);font-size:13px}
 .ce-ck-foot{margin-top:auto;padding-top:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .ce-ck-pick{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;color:var(--ce-ink)}
-.ce-ck-done{font-size:12px;color:#8ee4b5;font-weight:600}
+.ce-ck-done{font-size:12px;color:var(--ce-good);font-weight:600}
 
 /* v1.92.0: 5-step Atlas IA cards, button hierarchy, empty/error states, inline validation & mobile polish */
 #ce-atlas button{border-color:var(--ce-border)}
@@ -2598,7 +2598,7 @@ button.ce-lm-primary,button.ce-ck-primary{background:var(--ce-accent)!important;
 #canon-report .canon-report-raw .canon-report-text{border-top:1px solid var(--ce-line);border-radius:0 0 10px 10px;flex:1;min-height:140px}
 
 /* Unified disabled primary-button contrast across all centers */
-:is(#ce-atlas button.ws-primary,#ce-studio button.ws-primary,#ce-original-order button.oo-primary,#ce-prompts button.cp-primary,#ce-lore-manager button.ce-lm-primary,#ce-checkup button.ce-ck-primary,#ce-bridge button.cb-primary,#ce-player-identity button.pi-primary):disabled{
+:is(#ce-atlas button.ws-primary,#ce-studio button.ws-primary,#ce-original-order button.oo-primary,#ce-prompts button.cp-primary,#ce-lore-manager button.ce-lm-primary,#ce-checkup button.ce-ck-primary,#ce-bridge button.cb-primary,#ce-player-identity button.pi-primary,#ce-world-profiles button.wp-primary):disabled{
   background:var(--ce-raised)!important;color:var(--ce-muted)!important;border-color:var(--ce-line)!important;opacity:.85;
 }
 
@@ -5037,5 +5037,1129 @@ button.ce-lm-primary,button.ce-ck-primary{background:var(--ce-accent)!important;
     min-height: 26px;
     padding: 2px 6px;
     font-size: 11.5px;
+  }
+}
+
+/* ============================================================================
+ * M19 Multi-World Profiles, Worldbook Drift/Swap Guard, EJS Refs & Group Chips
+ * 100% --ce-* CSS tokens + color-mix(in srgb, ...) for Dark & Light themes
+ * ============================================================================ */
+
+/* 1. #ce-atlas M19 header profile button, diff/swap banner, EJS bar, group chips & profiles layer */
+#ce-atlas #at-profile-btn,
+#ce-atlas .at-profile-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+  max-width: 220px;
+  min-height: 32px;
+  padding: 4px 10px;
+  margin: 0;
+  border-radius: 999px;
+  border: 1px solid var(--ce-line);
+  background: var(--ce-card);
+  color: var(--ce-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: border-color .14s ease, background-color .14s ease, color .14s ease;
+}
+#ce-atlas #at-profile-btn:hover,
+#ce-atlas .at-profile-btn:hover {
+  border-color: var(--ce-accent);
+  background: var(--ce-raised);
+  color: var(--ce-ink);
+}
+#ce-atlas #at-profile-btn[data-multi-profile="1"],
+#ce-atlas .at-profile-btn[data-multi-profile="1"] {
+  background: color-mix(in srgb, var(--ce-accent) 18%, var(--ce-selected));
+  border-color: color-mix(in srgb, var(--ce-accent) 56%, var(--ce-border));
+  color: var(--ce-accent);
+  font-weight: 700;
+}
+#ce-atlas #at-profile-btn[data-multi-profile="1"]:hover,
+#ce-atlas .at-profile-btn[data-multi-profile="1"]:hover {
+  background: color-mix(in srgb, var(--ce-accent) 26%, var(--ce-selected));
+  border-color: var(--ce-accent);
+  color: var(--ce-ink);
+}
+
+#ce-atlas #at-diff-banner[hidden],
+#ce-atlas #at-ejs-bar[hidden],
+#ce-atlas #at-groups-wrap[hidden],
+#ce-atlas #at-groups-more[hidden] {
+  display: none !important;
+}
+
+#ce-atlas #at-diff-banner,
+#ce-atlas .at-diff-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: 11px;
+  border: 1px solid color-mix(in srgb, var(--ce-accent) 46%, var(--ce-line));
+  border-left: 3.5px solid var(--ce-accent);
+  background: color-mix(in srgb, var(--ce-selected) 56%, var(--ce-card));
+  color: var(--ce-ink);
+  font-size: 13px;
+  line-height: 1.5;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+#ce-atlas #at-diff-banner.at-diff-swap,
+#ce-atlas .at-diff-banner.at-diff-swap {
+  border-color: color-mix(in srgb, var(--ce-bad) 54%, var(--ce-caution));
+  border-left-color: var(--ce-bad);
+  background: color-mix(in srgb, var(--ce-error) 52%, var(--ce-card));
+}
+#ce-atlas #at-diff-banner.is-highlighted,
+#ce-atlas .at-diff-banner.is-highlighted {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ce-accent) 44%, transparent);
+}
+#ce-atlas #at-diff-banner .at-diff-head,
+#ce-atlas .at-diff-banner .at-diff-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+#ce-atlas #at-diff-banner .at-diff-warn,
+#ce-atlas .at-diff-banner .at-diff-warn {
+  display: block;
+  color: var(--ce-caution);
+  font-weight: 600;
+}
+#ce-atlas #at-diff-banner strong,
+#ce-atlas .at-diff-banner strong {
+  color: var(--ce-ink);
+  font-size: 13.5px;
+}
+#ce-atlas #at-diff-banner small,
+#ce-atlas .at-diff-banner small,
+#ce-atlas #at-diff-banner p,
+#ce-atlas .at-diff-banner p {
+  margin: 0;
+  color: color-mix(in srgb, var(--ce-ink) 84%, var(--ce-muted));
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+#ce-atlas #at-diff-banner :is(.at-diff-actions, .ws-pair, .ws-row),
+#ce-atlas .at-diff-banner :is(.at-diff-actions, .ws-pair, .ws-row) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+}
+#ce-atlas #at-diff-banner button,
+#ce-atlas .at-diff-banner button {
+  width: auto;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 6px 11px;
+  font-size: 12.5px;
+  white-space: normal;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+#ce-atlas #at-diff-banner [role="alertdialog"],
+#ce-atlas .at-diff-banner [role="alertdialog"] {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--ce-bad) 48%, var(--ce-line));
+  background: color-mix(in srgb, var(--ce-panel) 88%, var(--ce-error));
+  min-width: 0;
+  max-width: 100%;
+}
+
+#ce-atlas #at-ejs-bar,
+#ce-atlas .at-ejs-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--ce-caution) 42%, var(--ce-line));
+  border-left: 3px solid var(--ce-caution);
+  background: color-mix(in srgb, var(--ce-caution) 10%, var(--ce-card));
+  color: var(--ce-ink);
+  font-size: 12.5px;
+  line-height: 1.5;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+#ce-atlas #at-ejs-bar .at-ejs-head,
+#ce-atlas .at-ejs-bar .at-ejs-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  width: 100%;
+  min-width: 0;
+}
+#ce-atlas #at-ejs-bar .at-ejs-hint,
+#ce-atlas .at-ejs-bar .at-ejs-hint {
+  display: block;
+  color: var(--ce-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+#ce-atlas #at-ejs-bar :is(.at-ejs-actions, .ws-pair, .ws-row),
+#ce-atlas .at-ejs-bar :is(.at-ejs-actions, .ws-pair, .ws-row) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+#ce-atlas #at-ejs-bar button,
+#ce-atlas .at-ejs-bar button {
+  width: auto;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 5px 10px;
+  font-size: 12px;
+  white-space: normal;
+}
+#ce-atlas .at-badge-ejs {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  align-self: flex-start;
+  width: fit-content;
+  max-width: max-content;
+  padding: 1px 7px;
+  margin-inline-start: 0;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.4;
+  white-space: nowrap;
+  vertical-align: middle;
+  background: color-mix(in srgb, var(--ce-caution) 18%, var(--ce-card));
+  color: var(--ce-caution);
+  border: 1px solid color-mix(in srgb, var(--ce-caution) 46%, var(--ce-line));
+}
+
+#ce-atlas #at-groups-wrap,
+#ce-atlas .at-groups {
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ce-line);
+  background: var(--ce-card);
+  color: var(--ce-ink);
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+#ce-atlas #at-groups-wrap > summary,
+#ce-atlas .at-groups > summary {
+  color: var(--ce-accent);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  min-height: 28px;
+}
+#ce-atlas .at-groups-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+  min-width: 0;
+  max-width: 100%;
+}
+#ce-atlas .at-groups-actions button {
+  width: auto;
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 12px;
+  white-space: normal;
+}
+#ce-atlas .at-group-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+#ce-atlas .at-group-chips button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: auto;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--ce-line);
+  background: var(--ce-control);
+  color: var(--ce-muted);
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  transition: border-color .14s ease, background-color .14s ease, color .14s ease;
+}
+#ce-atlas .at-group-chips button:hover {
+  border-color: var(--ce-accent);
+  background: var(--ce-raised);
+  color: var(--ce-ink);
+}
+#ce-atlas .at-group-chips button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--ce-accent) 18%, var(--ce-card));
+  border-color: color-mix(in srgb, var(--ce-accent) 62%, var(--ce-border));
+  color: var(--ce-ink);
+  font-weight: 650;
+}
+
+#ce-atlas .ws-layer article:has(.at-profiles-layer) {
+  display: flex;
+  flex-direction: column;
+  width: min(760px, 100%);
+  max-height: calc(96dvh - 28px);
+  padding: 16px;
+}
+#ce-atlas .ws-layer article:has(.at-profiles-layer) .ws-message {
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  margin: 10px 0;
+  padding-inline-end: 4px;
+  white-space: normal;
+}
+#ce-atlas .ws-layer article:has(.at-profiles-layer) .ws-options {
+  border-top: 1px solid var(--ce-line);
+  padding-top: 10px;
+}
+#ce-atlas .at-profiles-layer {
+  display: grid;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--ce-ink);
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+#ce-atlas .at-profiles-layer * {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+#ce-atlas .at-profiles-layer :is(form, .at-prof-create, .at-prof-card, .at-prof-missing, article) {
+  display: grid;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ce-line);
+  background: var(--ce-card);
+}
+#ce-atlas .at-profiles-layer :is(.at-prof-card.is-active, article.is-active) {
+  border-color: color-mix(in srgb, var(--ce-accent) 60%, var(--ce-border));
+  background: color-mix(in srgb, var(--ce-selected) 48%, var(--ce-card));
+}
+#ce-atlas .at-profiles-layer :is(.at-prof-missing, [role="alert"].at-prof-banner) {
+  border-color: color-mix(in srgb, var(--ce-caution) 52%, var(--ce-line));
+  border-left: 3px solid var(--ce-caution);
+  background: color-mix(in srgb, var(--ce-caution) 10%, var(--ce-card));
+}
+#ce-atlas .at-profiles-layer :is(input[type="text"], input:not([type]), textarea) {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--ce-border);
+  background: var(--ce-control);
+  color: var(--ce-ink);
+  font: 400 13.5px/1.4 var(--ce-font);
+}
+#ce-atlas .at-profiles-layer .ws-audit.at-prof-bound-note {
+  display: block;
+  color: var(--ce-ink);
+  border-left-color: var(--ce-accent);
+  line-height: 1.55;
+}
+#ce-atlas .at-profiles-layer h4 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ce-accent);
+}
+#ce-atlas .at-profiles-layer .at-prof-create-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 8px 10px;
+}
+#ce-atlas .at-profiles-layer .at-prof-list-wrap {
+  display: grid;
+  gap: 8px;
+}
+#ce-atlas .at-profiles-layer .at-prof-list {
+  display: grid;
+  gap: 8px;
+}
+#ce-atlas .at-profiles-layer .at-prof-head {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+#ce-atlas .at-profiles-layer .at-prof-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+#ce-atlas .at-profiles-layer .at-prof-note {
+  color: var(--ce-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+#ce-atlas .at-profiles-layer .at-prof-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1.4;
+  white-space: nowrap;
+  background: var(--ce-raised);
+  color: var(--ce-muted);
+  border: 1px solid var(--ce-line);
+}
+#ce-atlas .at-profiles-layer .at-prof-badge.is-active {
+  background: color-mix(in srgb, var(--ce-accent) 22%, var(--ce-card));
+  color: var(--ce-accent);
+  border-color: color-mix(in srgb, var(--ce-accent) 52%, var(--ce-line));
+}
+#ce-atlas .at-profiles-layer .at-prof-badge.is-bound {
+  background: color-mix(in srgb, var(--ce-good) 20%, var(--ce-card));
+  color: var(--ce-good);
+  border-color: color-mix(in srgb, var(--ce-good) 48%, var(--ce-line));
+}
+#ce-atlas .at-profiles-layer :is(.at-prof-actions, .ws-row) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+#ce-atlas .at-profiles-layer button {
+  width: auto;
+  min-height: 34px;
+  padding: 5px 11px;
+  font-size: 12.5px;
+  white-space: normal;
+}
+#ce-atlas .at-profiles-layer [role="alertdialog"] {
+  display: grid;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--ce-bad) 48%, var(--ce-line));
+  background: color-mix(in srgb, var(--ce-error) 52%, var(--ce-panel));
+}
+
+/* 2. #ce-world-profiles standalone dialog (patterned on #ce-player-identity, 100% --ce-* tokens) */
+dialog#ce-world-profiles {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(680px, calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+  max-width: none;
+  height: auto;
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--ce-border);
+  border-radius: 16px;
+  background: var(--ce-panel);
+  box-shadow: 0 24px 80px color-mix(in srgb, var(--ce-bg) 72%, transparent);
+  color: var(--ce-ink);
+  font: 14px/1.55 var(--ce-font);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+#ce-world-profiles::backdrop {
+  background: color-mix(in srgb, var(--ce-bg) 74%, transparent);
+  backdrop-filter: blur(4px);
+}
+#ce-world-profiles[open] {
+  display: flex;
+  flex-direction: column;
+}
+#ce-world-profiles,
+#ce-world-profiles * {
+  box-sizing: border-box;
+  min-width: 0;
+  text-shadow: none;
+}
+#ce-world-profiles [hidden] {
+  display: none !important;
+}
+#ce-world-profiles header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px 10px 18px;
+  border-bottom: 1px solid var(--ce-line);
+  background: var(--ce-panel);
+  flex: none;
+}
+#ce-world-profiles header > svg {
+  color: var(--ce-accent);
+  flex: none;
+}
+#ce-world-profiles .wp-head-title {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+#ce-world-profiles .wp-head-title b {
+  font-size: 16.5px;
+  line-height: 1.3;
+  color: var(--ce-ink);
+}
+#ce-world-profiles .wp-card-sub {
+  font-size: 12px;
+  color: var(--ce-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#ce-world-profiles .wp-close {
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  min-height: 40px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ce-ink);
+  flex: none;
+}
+#ce-world-profiles .wp-close:hover {
+  border-color: var(--ce-accent);
+  background: var(--ce-raised);
+}
+#ce-world-profiles .wp-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  scrollbar-width: thin;
+}
+#ce-world-profiles .wp-intro,
+#ce-world-profiles .wp-empty {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ce-muted);
+  line-height: 1.55;
+}
+#ce-world-profiles .wp-missing-banner {
+  display: grid;
+  gap: 8px;
+  padding: 12px 13px;
+  border-radius: 11px;
+  border: 1px solid color-mix(in srgb, var(--ce-caution) 52%, var(--ce-line));
+  border-left: 3.5px solid var(--ce-caution);
+  background: color-mix(in srgb, var(--ce-caution) 10%, var(--ce-card));
+}
+#ce-world-profiles .wp-missing-text strong {
+  display: block;
+  font-size: 13.5px;
+  color: var(--ce-ink);
+}
+#ce-world-profiles .wp-missing-text p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: var(--ce-muted);
+}
+#ce-world-profiles .wp-missing-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+#ce-world-profiles .wp-missing-form .wp-input {
+  flex: 1 1 200px;
+}
+#ce-world-profiles .wp-create {
+  display: grid;
+  gap: 9px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--ce-line);
+  background: var(--ce-card);
+}
+#ce-world-profiles .wp-create-head {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ce-accent);
+}
+#ce-world-profiles .wp-create-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 10px;
+}
+#ce-world-profiles .wp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--ce-muted);
+}
+#ce-world-profiles .wp-input {
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--ce-border);
+  background: var(--ce-control);
+  color: var(--ce-ink);
+  font: 400 13.5px/1.4 var(--ce-font);
+}
+#ce-world-profiles .wp-input:focus {
+  border-color: var(--ce-accent);
+}
+#ce-world-profiles .wp-create-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+#ce-world-profiles .wp-create-foot .wp-err {
+  margin-right: auto;
+}
+#ce-world-profiles .wp-err {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ce-bad);
+  line-height: 1.45;
+}
+#ce-world-profiles .wp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+#ce-world-profiles .wp-card {
+  display: grid;
+  gap: 7px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--ce-line);
+  background: var(--ce-card);
+}
+#ce-world-profiles .wp-card.is-active {
+  border-color: color-mix(in srgb, var(--ce-accent) 62%, var(--ce-border));
+  background: color-mix(in srgb, var(--ce-selected) 46%, var(--ce-card));
+}
+#ce-world-profiles .wp-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#ce-world-profiles .wp-card-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 180px;
+}
+#ce-world-profiles .wp-card-name strong {
+  font-size: 14.5px;
+  color: var(--ce-ink);
+}
+#ce-world-profiles .wp-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1.45;
+  white-space: nowrap;
+  border: 1px solid var(--ce-line);
+  background: var(--ce-raised);
+  color: var(--ce-muted);
+}
+#ce-world-profiles .wp-badge.is-active {
+  background: color-mix(in srgb, var(--ce-accent) 20%, var(--ce-selected));
+  border-color: color-mix(in srgb, var(--ce-accent) 56%, var(--ce-border));
+  color: var(--ce-accent);
+}
+#ce-world-profiles .wp-badge.is-bound {
+  background: color-mix(in srgb, var(--ce-good) 16%, var(--ce-ok));
+  border-color: color-mix(in srgb, var(--ce-good) 48%, var(--ce-line));
+  color: var(--ce-good);
+}
+#ce-world-profiles .wp-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+#ce-world-profiles .wp-note {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ce-muted);
+  line-height: 1.5;
+}
+#ce-world-profiles .wp-hint {
+  font-size: 12px;
+  color: var(--ce-caution);
+  line-height: 1.45;
+}
+#ce-world-profiles .wp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin: 0;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--ce-border);
+  background: var(--ce-raised);
+  color: var(--ce-ink);
+  font: 600 13px/1.3 var(--ce-font);
+  white-space: normal;
+  max-width: 100%;
+  transition: border-color .14s ease, background-color .14s ease;
+}
+#ce-world-profiles .wp-btn:hover:not(:disabled) {
+  border-color: var(--ce-accent);
+  background: var(--ce-selected);
+}
+#ce-world-profiles .wp-btn:disabled {
+  opacity: .5;
+  cursor: default;
+}
+#ce-world-profiles .wp-btn.wp-primary {
+  background: var(--ce-accent);
+  border-color: var(--ce-accent);
+  color: var(--ce-on);
+  font-weight: 700;
+}
+#ce-world-profiles .wp-btn.wp-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ce-accent) 88%, var(--ce-ink));
+  border-color: var(--ce-accent);
+  color: var(--ce-on);
+}
+#ce-world-profiles .wp-btn.wp-danger {
+  color: var(--ce-bad);
+  background: color-mix(in srgb, var(--ce-error) 76%, var(--ce-raised));
+  border-color: color-mix(in srgb, var(--ce-bad) 45%, var(--ce-border));
+}
+#ce-world-profiles .wp-btn.wp-danger:hover:not(:disabled) {
+  border-color: var(--ce-bad);
+  background: var(--ce-error);
+}
+#ce-world-profiles .wp-inline-box {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--ce-accent) 44%, var(--ce-line));
+  background: color-mix(in srgb, var(--ce-panel) 84%, var(--ce-selected));
+}
+#ce-world-profiles .wp-confirm-box p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ce-ink);
+  line-height: 1.5;
+}
+#ce-world-profiles .wp-confirm-box.is-danger {
+  border-color: color-mix(in srgb, var(--ce-bad) 52%, var(--ce-line));
+  background: color-mix(in srgb, var(--ce-error) 56%, var(--ce-panel));
+}
+#ce-world-profiles .wp-inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+#ce-world-profiles .wp-status:not(:empty) {
+  padding: 9px 18px;
+  border-top: 1px solid var(--ce-line);
+  background: color-mix(in srgb, var(--ce-ok) 72%, var(--ce-panel));
+  color: var(--ce-good);
+  font-size: 13px;
+  font-weight: 600;
+  flex: none;
+}
+#ce-world-profiles .wp-status.is-error {
+  background: color-mix(in srgb, var(--ce-error) 78%, var(--ce-panel));
+  color: var(--ce-bad);
+}
+#ce-world-profiles footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 18px;
+  border-top: 1px solid var(--ce-line);
+  background: var(--ce-panel);
+  flex: none;
+}
+
+/* 3. #ce-hub .ch-profile-hint, #canon-engine-settings .canon-wp-row & #ce-binding .canon-multiworld-hint */
+#ce-hub .ch-profile-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 38px;
+  padding: 7px 11px;
+  margin: 0 0 10px;
+  gap: 8px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--ce-accent) 48%, var(--ce-line));
+  border-left: 3px solid var(--ce-accent);
+  background: color-mix(in srgb, var(--ce-selected) 68%, var(--ce-card));
+  color: var(--ce-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#ce-hub .ch-profile-hint:hover {
+  border-color: var(--ce-accent);
+  background: color-mix(in srgb, var(--ce-selected) 90%, var(--ce-raised));
+}
+#ce-hub .ch-profile-hint b {
+  color: var(--ce-accent);
+  font-weight: 700;
+}
+#ce-hub .ch-profile-hint span:last-child {
+  margin-left: auto;
+  color: var(--ce-accent);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+#canon-engine-settings .canon-wp-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 6px 9px;
+  margin: 6px 0;
+  border-radius: 9px;
+  border: 1px solid var(--ce-line);
+  background: var(--ce-card);
+}
+#canon-engine-settings .canon-wp-row.is-multi {
+  border-color: color-mix(in srgb, var(--ce-accent) 52%, var(--ce-line));
+  background: color-mix(in srgb, var(--ce-selected) 52%, var(--ce-card));
+}
+#canon-engine-settings .canon-wp-row .canon-wp-name {
+  color: var(--ce-ink);
+}
+#canon-engine-settings .canon-wp-row.is-multi .canon-wp-name {
+  color: var(--ce-accent);
+}
+#canon-engine-settings .canon-wp-row .canon-wp-btn {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 12.5px;
+}
+
+.canon-modal .canon-multiworld-hint:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.canon-modal .canon-multiworld-hint[hidden],
+.canon-modal .canon-bind-profile[hidden] {
+  display: none !important;
+}
+
+/* 4. #ce-checkup M19 profile pill, swap guard, inline actions, confirm dialog & baseline bar */
+#ce-checkup .ce-ck-profile-pill {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.4;
+  background: color-mix(in srgb, var(--ce-accent) 16%, var(--ce-card));
+  color: var(--ce-accent);
+  border: 1px solid color-mix(in srgb, var(--ce-accent) 44%, var(--ce-line));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#ce-checkup .ce-ck-card.ce-ck-swap {
+  border-color: color-mix(in srgb, var(--ce-bad) 58%, var(--ce-caution));
+  border-left: 4px solid var(--ce-bad);
+  background: color-mix(in srgb, var(--ce-error) 52%, var(--ce-card));
+}
+#ce-checkup .ce-ck-swap .ce-ck-badge {
+  background: color-mix(in srgb, var(--ce-bad) 20%, var(--ce-card));
+  color: var(--ce-bad);
+  border: 1px solid color-mix(in srgb, var(--ce-bad) 46%, var(--ce-line));
+}
+#ce-checkup .ce-ck-inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+#ce-checkup .ce-ck-inline-actions button {
+  flex: 0 1 auto;
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+#ce-checkup .ce-ck-confirm {
+  margin-top: 6px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--ce-bad) 52%, var(--ce-line));
+  background: color-mix(in srgb, var(--ce-panel) 88%, var(--ce-error));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+#ce-checkup .ce-ck-confirm-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ce-ink);
+}
+#ce-checkup .ce-ck-confirm-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: 12.5px;
+  color: var(--ce-ink);
+  font-variant-numeric: tabular-nums;
+}
+#ce-checkup .ce-ck-confirm-counts span {
+  padding: 2px 8px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--ce-raised) 82%, var(--ce-panel));
+  border: 1px solid var(--ce-line);
+}
+#ce-checkup .ce-ck-confirm-note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ce-muted);
+}
+#ce-checkup .ce-ck-baseline-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ce-card) 86%, var(--ce-panel));
+  border: 1px dashed var(--ce-border);
+  color: var(--ce-muted);
+  font-size: 12.5px;
+  min-width: 0;
+  max-width: 100%;
+}
+#ce-checkup .ce-ck-baseline-bar button {
+  min-height: 34px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  flex: 0 0 auto;
+  max-width: 100%;
+  white-space: normal;
+}
+
+/* 5. M19 Responsive Breakpoints (900px, 600px, 450px, 320px & short landscape 844x390) */
+@media (max-width: 960px), (max-height: 525px) {
+  #ce-atlas > header {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  #ce-atlas #at-profile-btn,
+  #ce-atlas .at-profile-btn {
+    min-height: 36px;
+    max-width: 150px;
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 900px), (pointer: coarse) {
+  #ce-hub .ch-profile-hint {
+    min-height: 44px;
+  }
+}
+@media (max-width: 640px) {
+  #ce-checkup .ce-ck-inline-actions button {
+    flex: 1 1 100%;
+    min-height: 40px;
+  }
+  #ce-checkup .ce-ck-baseline-bar button {
+    width: 100%;
+    min-height: 40px;
+  }
+}
+@media (max-width: 600px) {
+  dialog#ce-world-profiles {
+    width: calc(100vw - 12px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+    max-height: calc(100dvh - 12px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    border-radius: 14px;
+  }
+  #ce-world-profiles header {
+    padding: 8px 10px 8px 12px;
+    gap: 8px;
+  }
+  #ce-world-profiles .wp-main {
+    padding: 10px 12px;
+  }
+  #ce-world-profiles .wp-create-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #ce-world-profiles .wp-input {
+    font-size: 16px;
+    min-height: 42px;
+  }
+  #ce-world-profiles .wp-btn {
+    min-height: 40px;
+  }
+  #ce-world-profiles footer,
+  #ce-world-profiles .wp-status:not(:empty) {
+    padding: 8px 12px;
+  }
+}
+@media (max-width: 450px) {
+  #ce-atlas > header {
+    gap: 6px;
+    padding-inline: 8px;
+  }
+  #ce-atlas > header b {
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex: 0 1 auto;
+    margin-inline-end: 2px;
+  }
+  #ce-atlas #at-profile-btn,
+  #ce-atlas .at-profile-btn {
+    max-width: 108px;
+    padding: 3px 7px;
+    min-height: 34px;
+    font-size: 11.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 0 1 auto;
+  }
+  #ce-atlas > header button[data-do="help"] {
+    padding: 4px 7px;
+    min-height: 34px;
+    font-size: 11.5px;
+    white-space: nowrap;
+    flex: 0 0 auto;
+  }
+  #ce-atlas > header button[data-do="close"] {
+    padding: 4px 6px;
+    min-width: 32px;
+    min-height: 34px;
+    flex: 0 0 auto;
+  }
+  #ce-atlas #at-diff-banner button,
+  #ce-atlas .at-diff-banner button,
+  #ce-atlas #at-ejs-bar button,
+  #ce-atlas .at-ejs-bar button {
+    flex: 1 1 100%;
+    width: 100%;
+    min-height: 40px;
+  }
+  #ce-world-profiles .wp-card-actions {
+    width: 100%;
+  }
+  #ce-world-profiles .wp-card-actions .wp-btn,
+  #ce-world-profiles .wp-inline-actions .wp-btn,
+  #ce-world-profiles .wp-missing-form .wp-btn {
+    flex: 1 1 auto;
+  }
+}
+@media (max-width: 360px) {
+  #ce-atlas > header {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  #ce-atlas > header b {
+    font-size: 12.5px;
+    margin-inline-end: 0;
+  }
+  #ce-atlas #at-profile-btn,
+  #ce-atlas .at-profile-btn {
+    max-width: 96px;
+    padding: 3px 6px;
+    font-size: 11px;
+  }
+  #ce-atlas > header button[data-do="help"] {
+    padding: 3px 6px;
+    font-size: 11px;
+  }
+}
+@media (max-height: 450px) {
+  dialog#ce-world-profiles {
+    max-height: calc(100dvh - 10px);
+  }
+  #ce-world-profiles header {
+    padding-block: 6px;
+  }
+  #ce-world-profiles .wp-main {
+    padding-block: 8px;
+    gap: 8px;
+  }
+  #ce-world-profiles footer {
+    padding-block: 6px;
   }
 }

@@ -1,9 +1,17 @@
 import {
+  buildWorldbookBaseline,
+  computeBaselineRestorePlan,
+  diffWorldbookBaseline,
+  sanitizeWorldbookBaseline,
   validatePackText,
+  type BaselineRestorePlan,
   type CanonEngine,
   type PromptMode,
+  type WorldbookBaseline,
+  type WorldbookDiff,
+  type WorldbookRawEntryInput,
 } from '../../core';
-import { cardKey } from './atlas-source';
+import { activeWorldProfileId, baseCardKey, cardKey } from './atlas-source';
 import { checkpointScope, liveBuild, memoryBinding, post } from './checkpoint';
 import {
   buildLoreMutePreset,
@@ -12,6 +20,7 @@ import {
   extractOriginalSources,
   extractPackSources,
   loadMountedLoreEntries,
+  restoreBooksFromBaselinePlan,
   type ClassifiedLoreRow,
 } from './lore-manager';
 import { policyFor, savePage, scopeKeys } from './prompt-book';
@@ -20,10 +29,12 @@ import { ctx, type StHost } from './st';
 import { detectExtraWrapperTags, parseExcludeTags } from './story';
 import { symbol } from './symbol';
 import { ensureFeedbackStyle, renderErrorCard } from './ui-feedback';
+import { formatProfileLabel, getCardProfileRegistry } from './world-profiles';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 export type CheckupId =
+  | 'worldbook_drift'
   | 'prompt_mode'
   | 'extra_tags'
   | 'player_identity'
@@ -54,6 +65,7 @@ export interface CheckupInput {
   campaignPackEntities?: number;
   loreRows: readonly ClassifiedLoreRow[];
   loreAppliesOverrides?: boolean;
+  worldbookDiff?: WorldbookDiff | null;
 }
 
 const esc = (v: unknown) =>
@@ -64,9 +76,61 @@ const esc = (v: unknown) =>
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
 
-/** Pure deterministic 6-point checkup detector (0 model calls). */
+/** Pure deterministic checkup detector (0 model calls; emits 6 legacy items, or 7 when a worldbook baseline exists). */
 export function collectCheckupItems(input: CheckupInput): CheckupItem[] {
   const items: CheckupItem[] = [];
+
+  // 0. Optional M19 worldbook baseline drift & swap guard (emitted ONLY when hasBaseline === true)
+  const diff = input.worldbookDiff;
+  if (diff?.hasBaseline === true) {
+    const unreadableNote = diff.unreadableBooks.length
+      ? `（另有 ${diff.unreadableBooks.length} 本世界书读取失败，已跳过对比。）`
+      : '';
+    if (diff.suspectedWorldSwap) {
+      const parts: string[] = [
+        `原基线停用/移除 ${diff.disabledOrRemoved.length} 条`,
+        `新增/新开启 ${diff.addedOrEnabled.length} 条`,
+      ];
+      if (diff.modified.length > 0) parts.push(`内容改版 ${diff.modified.length} 条`);
+      if (diff.missingBooks.length > 0) {
+        const preview = diff.missingBooks.slice(0, 3).join('、');
+        const more = diff.missingBooks.length > 3 ? ' 等' : '';
+        parts.push(`缺少基线书 ${diff.missingBooks.length} 本（${preview}${more}）`);
+      }
+      items.push({
+        id: 'worldbook_drift',
+        severity: 'warn',
+        title: `疑似世界书已被其他存档切换（变动约 ${Math.round(diff.changeRatio * 100)}%）`,
+        detail: `纯本机 0 费用基线对比检测到大规模变动：${parts.join('、')}。若只是其他存档切换了世界书开关，可直接一键恢复本局世界书开关（改写前自动下载备份），或切换/新建世界观档案。${unreadableNote}`,
+        actionLabel: '处理世界书串台',
+        autoFixable: false,
+        defaultSelected: false,
+      });
+    } else if (diff.changeCount > 0 || diff.missingBooks.length > 0) {
+      const missingPart = diff.missingBooks.length
+        ? `、未挂载基线书 ${diff.missingBooks.length} 本（${diff.missingBooks.slice(0, 3).join('、')}${diff.missingBooks.length > 3 ? ' 等' : ''}）`
+        : '';
+      items.push({
+        id: 'worldbook_drift',
+        severity: 'warn',
+        title: `世界书相对本局基线有变动（+${diff.addedOrEnabled.length} / ~${diff.modified.length} / -${diff.disabledOrRemoved.length}）`,
+        detail: `纯本机 0 费用基线对比检测到变动（新增/启用 ${diff.addedOrEnabled.length} 条、改版 ${diff.modified.length} 条、停用/移除 ${diff.disabledOrRemoved.length} 条${missingPart}）。可一键增量同步到本局，仅解析变动条目，未变条目 0 费用复用缓存。${unreadableNote}`,
+        actionLabel: '一键增量同步到本局',
+        autoFixable: false,
+        defaultSelected: false,
+      });
+    } else {
+      items.push({
+        id: 'worldbook_drift',
+        severity: 'ok',
+        title: '世界书基线一致（无新增/改版/停用漂移）',
+        detail: `当前启用世界书与本局基线完全一致。${unreadableNote}`,
+        actionLabel: '',
+        autoFixable: false,
+        defaultSelected: false,
+      });
+    }
+  }
 
   // 1. Prompt mode vs structured preset tags
   if (input.hasStructuredTags && input.promptMode === 'legacy') {
@@ -262,8 +326,10 @@ export interface CheckupDeps {
   saveSettings: () => void;
   openBridge: () => void;
   openLoreManager: () => void;
-  onSyncPack: (text: string) => void;
+  onSyncPack: (text: string, meta?: { profileId?: string; baseline?: WorldbookBaseline }) => void;
   onChanged: () => void;
+  openAtlasIncremental?: (opts?: { initialView?: 'profiles'; autoIncremental?: boolean }) => void;
+  openProfiles?: () => void;
 }
 
 function ensureCheckupStyle() {
@@ -272,10 +338,22 @@ function ensureCheckupStyle() {
   st.id = 'ce-ck-extra-style';
   st.textContent = `
 #ce-checkup .ce-ck-full{grid-column:1/-1}
-#ce-checkup .ce-ck-all-ok{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:14px 16px;border-radius:12px;border:1px solid rgba(118,224,187,.55);border-left:4px solid var(--ce-good);background:linear-gradient(180deg,rgba(25,58,49,.92),rgba(18,40,35,.95))}
-#ce-checkup .ce-ck-all-ok-badge{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;background:rgba(118,224,187,.2);color:var(--ce-good);border:1px solid rgba(118,224,187,.45);white-space:nowrap}
+#ce-checkup .ce-ck-profile-pill{display:inline-flex;align-items:center;max-width:100%;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600;line-height:1.4;background:color-mix(in srgb,var(--ce-accent) 16%,var(--ce-card));color:var(--ce-accent);border:1px solid color-mix(in srgb,var(--ce-accent) 42%,var(--ce-line))}
+#ce-checkup .ce-ck-card.ce-ck-swap{border-color:color-mix(in srgb,var(--ce-bad) 58%,var(--ce-caution));border-left:4px solid var(--ce-bad);background:color-mix(in srgb,var(--ce-error) 55%,var(--ce-card))}
+#ce-checkup .ce-ck-swap .ce-ck-badge{background:color-mix(in srgb,var(--ce-bad) 20%,var(--ce-card));color:var(--ce-bad)}
+#ce-checkup .ce-ck-inline-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:100%}
+#ce-checkup .ce-ck-inline-actions button{flex:0 1 auto;max-width:100%;white-space:normal;text-align:center}
+#ce-checkup .ce-ck-confirm{margin-top:6px;padding:12px 14px;border-radius:10px;border:1px solid color-mix(in srgb,var(--ce-bad) 52%,var(--ce-line));background:color-mix(in srgb,var(--ce-panel) 88%,var(--ce-error));display:flex;flex-direction:column;gap:8px}
+#ce-checkup .ce-ck-confirm-title{margin:0;font-size:14px;font-weight:700;color:var(--ce-ink)}
+#ce-checkup .ce-ck-confirm-counts{display:flex;flex-wrap:wrap;gap:6px 10px;font-size:12.5px;color:var(--ce-ink);font-variant-numeric:tabular-nums}
+#ce-checkup .ce-ck-confirm-counts span{padding:2px 8px;border-radius:7px;background:color-mix(in srgb,var(--ce-raised) 82%,var(--ce-panel));border:1px solid var(--ce-line)}
+#ce-checkup .ce-ck-confirm-note{margin:0;font-size:12.5px;line-height:1.5;color:var(--ce-muted)}
+#ce-checkup .ce-ck-baseline-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;padding:10px 14px;border-radius:10px;background:color-mix(in srgb,var(--ce-card) 86%,var(--ce-panel));border:1px dashed var(--ce-border);color:var(--ce-muted);font-size:12.5px}
+#ce-checkup .ce-ck-baseline-bar button{min-height:34px;padding:6px 12px;font-size:12.5px;flex:0 0 auto}
+#ce-checkup .ce-ck-all-ok{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:14px 16px;border-radius:12px;border:1px solid color-mix(in srgb,var(--ce-good) 55%,transparent);border-left:4px solid var(--ce-good);background:color-mix(in srgb,var(--ce-ok) 88%,var(--ce-card))}
+#ce-checkup .ce-ck-all-ok-badge{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;background:color-mix(in srgb,var(--ce-good) 20%,var(--ce-card));color:var(--ce-good);border:1px solid color-mix(in srgb,var(--ce-good) 45%,transparent);white-space:nowrap}
 #ce-checkup .ce-ck-all-ok strong{display:block;font-size:15.5px;color:var(--ce-good)}
-#ce-checkup .ce-ck-all-ok p{margin:3px 0 0;font-size:13px;color:#d6f5ea}
+#ce-checkup .ce-ck-all-ok p{margin:3px 0 0;font-size:13px;color:var(--ce-ink)}
 #ce-checkup .ce-ck-skel-head{grid-column:1/-1;padding:10px 14px;border-radius:10px;background:var(--ce-card);border:1px solid var(--ce-line);color:var(--ce-muted);font-size:13px}
 #ce-checkup .ce-ck-skel-card{height:120px;border-radius:12px;border:1px solid var(--ce-line);background:linear-gradient(90deg,var(--ce-card) 25%,var(--ce-raised) 50%,var(--ce-card) 75%);background-size:200% 100%;animation:ce-ck-shimmer 1.4s ease infinite}
 @keyframes ce-ck-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
@@ -283,6 +361,8 @@ function ensureCheckupStyle() {
   #ce-checkup header,#ce-checkup .ce-ck-banner,#ce-checkup .ce-ck-list,#ce-checkup footer{padding-inline:12px}
   #ce-checkup .ce-ck-actions{width:100%}
   #ce-checkup .ce-ck-actions button{flex:1 1 auto}
+  #ce-checkup .ce-ck-inline-actions button{flex:1 1 100%;min-height:40px}
+  #ce-checkup .ce-ck-baseline-bar button{width:100%;min-height:40px}
 }`;
   document.head.appendChild(st);
 }
@@ -318,18 +398,28 @@ export async function openCheckup(host: StHost, engine: CanonEngine, deps: Check
   </footer>`;
 
   const find = <T extends HTMLElement = HTMLElement>(sel: string) => d.querySelector<T>(sel)!;
+  const brandEl = find('.ce-ck-brand');
   const listEl = find('#ce-ck-list');
   const statusEl = find('#ce-ck-status');
   const applyBtn = find<HTMLButtonElement>('[data-ck="apply"]');
   const rescanBtn = find<HTMLButtonElement>('[data-ck="rescan"]');
 
+  type MountedLoreResult = Awaited<ReturnType<typeof loadMountedLoreEntries>>;
+
   let busy = false;
-  let busyMode: '' | 'scan' | 'apply' = '';
+  let busyMode: '' | 'scan' | 'apply' | 'baseline' | 'restore' = '';
   let disposed = false;
   let scanAc: AbortController | null = null;
   let scanError: unknown = null;
   let applyError: unknown = null;
+  let applyErrorTitle = '应用所选修复失败';
+  let applyErrorRetryable = true;
   let subsystemErrors: { title: string; err: unknown }[] = [];
+  let lastMounted: MountedLoreResult | null = null;
+  let lastRawEntries: WorldbookRawEntryInput[] = [];
+  let lastWorldDiff: WorldbookDiff | null = null;
+  let lastBaseline: WorldbookBaseline | undefined = undefined;
+  let pendingRestorePlan: BaselineRestorePlan | null = null;
   let lastScan: {
     items: CheckupItem[];
     extraTags: string[];
@@ -340,11 +430,52 @@ export async function openCheckup(host: StHost, engine: CanonEngine, deps: Check
   } | null = null;
   const selected = new Set<CheckupId>();
 
+  const resolveProfileInfo = () => {
+    try {
+      const base = baseCardKey();
+      const curCamp = host.getCampaign();
+      const explicitProfileId = curCamp?.worldProfileId
+        ? curCamp.worldProfileId
+        : curCamp && typeof curCamp.storageVersion === 'number' && curCamp.storageVersion > 0
+          ? 'default'
+          : undefined;
+      const activeProfileId = activeWorldProfileId(undefined, explicitProfileId ?? null);
+      const registries = deps.settings?.()?.worldProfiles;
+      const registry = getCardProfileRegistry(base, registries);
+      const label = formatProfileLabel(base, activeProfileId, registries);
+      const showPill = registry.profiles.length > 0 || activeProfileId !== 'default';
+      return { base, activeProfileId, registry, label, showPill };
+    } catch {
+      return {
+        base: '',
+        activeProfileId: 'default',
+        registry: { version: 1 as const, profiles: [] },
+        label: { name: '默认世界观', missingFromRegistry: false, isDefault: true },
+        showPill: false,
+      };
+    }
+  };
+
+  const syncProfilePill = () => {
+    const info = resolveProfileInfo();
+    const existing = brandEl.querySelector<HTMLElement>('.ce-ck-profile-pill');
+    if (!info.showPill) {
+      existing?.remove();
+      return;
+    }
+    const pill = existing ?? document.createElement('span');
+    pill.className = 'ce-ck-profile-pill';
+    pill.textContent = `档案：${info.label.name}`;
+    if (!existing) brandEl.appendChild(pill);
+  };
+  syncProfilePill();
+
   const cleanup = () => {
     if (disposed) return;
     disposed = true;
     scanAc?.abort();
     scanAc = null;
+    pendingRestorePlan = null;
     if (activeLeaveCheckup === cleanup) activeLeaveCheckup = undefined;
     try { d.close?.(); } catch { /* ignore */ }
     d.remove();
@@ -373,7 +504,7 @@ export async function openCheckup(host: StHost, engine: CanonEngine, deps: Check
         : '当前无可自动修复项';
   }
 
-  function setBusy(next: boolean, mode: '' | 'scan' | 'apply' = '') {
+  function setBusy(next: boolean, mode: '' | 'scan' | 'apply' | 'baseline' | 'restore' = '') {
     busy = next;
     busyMode = next ? mode : '';
     const buttons = d.querySelectorAll<HTMLButtonElement>('button');
@@ -383,11 +514,24 @@ export async function openCheckup(host: StHost, engine: CanonEngine, deps: Check
       checks.forEach((c) => { c.disabled = true; });
       rescanBtn.textContent = busyMode === 'scan' ? '正在体检…' : '重新体检';
       if (busyMode === 'apply') applyBtn.textContent = '正在应用修复…';
+      if (busyMode === 'baseline') {
+        const capBtn = d.querySelector<HTMLButtonElement>('[data-ck="captureBaseline"]');
+        if (capBtn) capBtn.textContent = '正在捕获基线…';
+      }
+      if (busyMode === 'restore') {
+        const cfmBtn = d.querySelector<HTMLButtonElement>('[data-ck="swapRestoreConfirm"]');
+        if (cfmBtn) cfmBtn.textContent = '正在备份并恢复…';
+      }
       return;
     }
     buttons.forEach((b) => { b.disabled = false; });
     checks.forEach((c) => { c.disabled = false; });
     rescanBtn.textContent = '重新体检';
+    const cfmBtn = d.querySelector<HTMLButtonElement>('[data-ck="swapRestoreConfirm"]');
+    if (cfmBtn) {
+      cfmBtn.textContent = '下载备份并恢复开关';
+      if (pendingRestorePlan && !pendingRestorePlan.hasChanges) cfmBtn.disabled = true;
+    }
     syncApplyButton();
   }
 
@@ -395,6 +539,43 @@ export async function openCheckup(host: StHost, engine: CanonEngine, deps: Check
     listEl.innerHTML =
       `<div class="ce-ck-skel-head" role="status" aria-live="polite">正在检查当前聊天的正文方案、额外包裹标签、玩家身份、变量桥接、SQL 资料库与世界书（0 模型费用）…</div>` +
       Array.from({ length: 6 }, () => '<div class="ce-ck-skel-card" aria-hidden="true"></div>').join('');
+  }
+
+  function renderRestoreConfirm(plan: BaselineRestorePlan): string {
+    const notes: string[] = [];
+    if (plan.editableBooks.length > 0) {
+      const bookSummary = plan.editableBooks
+        .map((b) => `${b.book}（重新开启 ${b.enableCount} / 关回外来 ${b.disableCount}）`)
+        .join('、');
+      notes.push(`将改写的可编辑世界书：${bookSummary}。`);
+    } else {
+      notes.push('当前没有可直接改写的可编辑世界书开关（变动可能位于卡内嵌书或当前未挂载的基线书中）。');
+    }
+    if (plan.uneditableBooks.length > 0) {
+      const uneditableText = plan.uneditableBooks
+        .map((b) => `${b.book}（${b.changeCount} 条）`)
+        .join('、');
+      notes.push(`不可直接改写（已跳过）：${uneditableText}。`);
+    }
+    if (plan.missingBooks.length > 0) {
+      notes.push(`当前未挂载的基线世界书（需先在酒馆重新挂载）：${plan.missingBooks.join('、')}。`);
+    }
+    notes.push('恢复前会先为每本受影响的可编辑世界书自动下载 JSON 备份；若备份失败则立即中止，0 写入。');
+    const confirmDisabled = !plan.hasChanges || busy ? 'disabled' : '';
+    return `<div id="ce-ck-confirm" class="ce-ck-confirm" role="alertdialog" aria-modal="false" aria-labelledby="ce-ck-confirm-title">
+      <strong id="ce-ck-confirm-title" class="ce-ck-confirm-title">确认恢复本局世界书开关（先下载备份再写入）</strong>
+      <div class="ce-ck-confirm-counts">
+        <span>将重新开启 ${plan.totalEnable} 条</span>
+        <span>将关回外来 ${plan.totalDisable} 条</span>
+        <span>严格保持停用 ${plan.totalKeptDisabled} 条</span>
+        <span>跳过未记录 ${plan.totalSkippedUnrecorded} 条</span>
+      </div>
+      ${notes.map((line) => `<p class="ce-ck-confirm-note">${esc(line)}</p>`).join('')}
+      <div class="ce-ck-inline-actions">
+        <button type="button" class="ce-ck-primary" data-ck="swapRestoreConfirm" ${confirmDisabled}>下载备份并恢复开关</button>
+        <button type="button" data-ck="swapRestoreCancel" ${busy ? 'disabled' : ''}>取消</button>
+      </div>
+    </div>`;
   }
 
   function render() {
@@ -409,14 +590,17 @@ export async function openCheckup(host: StHost, engine: CanonEngine, deps: Check
     if (!lastScan) return;
     const topBlocks: string[] = [];
     if (applyError) {
-      topBlocks.push(
-        `<div class="ce-ck-full">${renderErrorCard(applyError, {
-          titlePrefix: '应用所选修复失败',
-          compact: true,
-          actions: [
+      const errActions = applyErrorRetryable
+        ? [
             { label: '重试应用修复', attr: 'data-ck="apply"', primary: true },
             { label: '重新体检', attr: 'data-ck="rescan"' },
-          ],
+          ]
+        : [{ label: '重新体检', attr: 'data-ck="rescan"', primary: true }];
+      topBlocks.push(
+        `<div class="ce-ck-full">${renderErrorCard(applyError, {
+          titlePrefix: applyErrorTitle,
+          compact: true,
+          actions: errActions,
         })}</div>`,
       );
     }
@@ -431,45 +615,107 @@ export async function openCheckup(host: StHost, engine: CanonEngine, deps: Check
     }
     const allOk = !applyError && !subsystemErrors.length && lastScan.items.every((it) => it.severity === 'ok');
     if (allOk) {
+      const allOkHeading =
+        lastScan.items.length === 6
+          ? '全部 6 项体检已通过'
+          : `全部 ${lastScan.items.length} 项体检已通过`;
+      const allOkDesc =
+        lastScan.items.length === 6
+          ? '当前聊天的正文方案、额外包裹标签、玩家身份、原卡变量桥接、SQL 资料库与世界书均已就绪。'
+          : '当前聊天的世界书基线、正文方案、额外包裹标签、玩家身份、原卡变量桥接、SQL 资料库与世界书均已就绪。';
       topBlocks.push(
         `<div class="ce-ck-all-ok" role="status">
           <span class="ce-ck-all-ok-badge">全部通过</span>
           <div>
-            <strong>全部 6 项体检已通过</strong>
-            <p>当前聊天的正文方案、额外包裹标签、玩家身份、原卡变量桥接、SQL 资料库与世界书均已就绪。</p>
+            <strong>${allOkHeading}</strong>
+            <p>${allOkDesc}</p>
           </div>
         </div>`,
       );
     }
-    listEl.innerHTML =
-      topBlocks.join('') +
-      lastScan.items
-        .map((it) => {
-          const icon = it.severity === 'ok' ? '已就绪' : it.severity === 'warn' ? '建议处理' : '可选优化';
-          const control = it.autoFixable
-            ? `<label class="ce-ck-pick"><input type="checkbox" data-pick="${it.id}" ${selected.has(it.id) ? 'checked' : ''} ${busy ? 'disabled' : ''}><span>${esc(it.actionLabel)}</span></label>`
-            : it.id === 'card_bridge' && it.severity !== 'ok'
-              ? `<button type="button" data-jump="bridge" ${busy ? 'disabled' : ''}>${esc(it.actionLabel)}</button>`
-              : it.id === 'sql_atlas_sync' && it.severity !== 'ok' && lastScan?.dbAtlas?.text
-                ? `<button type="button" class="ce-ck-primary" data-jump="sync" ${busy ? 'disabled' : ''}>${esc(it.actionLabel)}</button>`
-                : `<span class="ce-ck-done">${esc(it.actionLabel)}</span>`;
-          return `<article class="ce-ck-card ce-ck-${it.severity}" data-check-id="${it.id}">
+    const cardsHtml = lastScan.items
+      .map((it) => {
+        const isDrift = it.id === 'worldbook_drift';
+        const isSwap = isDrift && !!lastWorldDiff?.suspectedWorldSwap;
+        const icon = isSwap
+          ? '串台预警'
+          : it.severity === 'ok'
+            ? '已就绪'
+            : it.severity === 'warn'
+              ? '建议处理'
+              : '可选优化';
+        const cardClasses = [
+          'ce-ck-card',
+          `ce-ck-${it.severity}`,
+          ...(isDrift ? ['ce-ck-full'] : []),
+          ...(isSwap ? ['ce-ck-swap'] : []),
+        ].join(' ');
+
+        let control: string;
+        if (isDrift) {
+          if (isSwap) {
+            control = `<div class="ce-ck-inline-actions">
+              <button type="button" class="ce-ck-primary" data-ck="swapRestore" ${busy ? 'disabled' : ''}>一键恢复本局世界书开关</button>
+              <button type="button" data-ck="swapProfile" ${busy ? 'disabled' : ''}>新建 / 切换世界观档案</button>
+              <button type="button" data-ck="swapContinue" ${busy ? 'disabled' : ''}>确认本局有意大改，去增量同步</button>
+            </div>`;
+          } else if (lastWorldDiff && (lastWorldDiff.changeCount > 0 || lastWorldDiff.missingBooks.length > 0)) {
+            control = `<div class="ce-ck-inline-actions">
+              <button type="button" class="ce-ck-primary" data-ck="incrementalSync" ${busy ? 'disabled' : ''}>一键增量同步到本局</button>
+            </div>`;
+          } else {
+            control = `<span class="ce-ck-done">${esc(it.actionLabel || '已就绪')}</span>`;
+          }
+        } else if (it.autoFixable) {
+          control = `<label class="ce-ck-pick"><input type="checkbox" data-pick="${it.id}" ${selected.has(it.id) ? 'checked' : ''} ${busy ? 'disabled' : ''}><span>${esc(it.actionLabel)}</span></label>`;
+        } else if (it.id === 'card_bridge' && it.severity !== 'ok') {
+          control = `<button type="button" data-jump="bridge" ${busy ? 'disabled' : ''}>${esc(it.actionLabel)}</button>`;
+        } else if (it.id === 'sql_atlas_sync' && it.severity !== 'ok' && lastScan?.dbAtlas?.text) {
+          control = `<button type="button" class="ce-ck-primary" data-jump="sync" ${busy ? 'disabled' : ''}>${esc(it.actionLabel)}</button>`;
+        } else {
+          control = `<span class="ce-ck-done">${esc(it.actionLabel)}</span>`;
+        }
+
+        const confirmHtml = isSwap && pendingRestorePlan ? renderRestoreConfirm(pendingRestorePlan) : '';
+        return `<article class="${cardClasses}" data-check-id="${it.id}">
           <div class="ce-ck-head">
             <span class="ce-ck-badge">${icon}</span>
             <strong>${esc(it.title)}</strong>
           </div>
           <p>${esc(it.detail)}</p>
           <div class="ce-ck-foot">${control}</div>
+          ${confirmHtml}
         </article>`;
-        })
-        .join('');
+      })
+      .join('');
+
+    const curCamp = host.getCampaign();
+    const baselineHelperHtml =
+      curCamp && !lastBaseline && lastRawEntries.length > 0
+        ? `<div class="ce-ck-full ce-ck-baseline-bar">
+            <span>本局尚未记录世界书基线快照，捕获后可 0 费用追踪新增、改版与串台变动。</span>
+            <button type="button" data-ck="captureBaseline" ${busy ? 'disabled' : ''}>捕获基线快照（0 费用）</button>
+          </div>`
+        : '';
+
+    listEl.innerHTML = topBlocks.join('') + cardsHtml + baselineHelperHtml;
     syncApplyButton();
   }
 
   async function scan(preserveApplyStatus = false) {
     scanError = null;
     subsystemErrors = [];
-    if (!preserveApplyStatus) applyError = null;
+    pendingRestorePlan = null;
+    lastMounted = null;
+    lastRawEntries = [];
+    lastWorldDiff = null;
+    lastBaseline = undefined;
+    if (!preserveApplyStatus) {
+      applyError = null;
+      applyErrorTitle = '应用所选修复失败';
+      applyErrorRetryable = true;
+    }
+    syncProfilePill();
     setBusy(true, 'scan');
     renderLoadingSkeleton();
     setStatus('正在体检本局 6 项配置…');
@@ -535,7 +781,7 @@ export async function openCheckup(host: StHost, engine: CanonEngine, deps: Check
         }
       }
 
-      // Lorebook check
+      // Lorebook check (reuse single loadMountedLoreEntries read for both mute analysis & 0-cost M19 baseline diff)
       const loadedPack = (() => { try { return curCamp ? engine.pack() : null; } catch { return null; } })();
       let loreRows: ClassifiedLoreRow[] = [];
       try {
@@ -556,6 +802,25 @@ export async function openCheckup(host: StHost, engine: CanonEngine, deps: Check
           packSources: extractPackSources(loadedPack?.pack.sources),
           localOverrides: curCamp?.worldSettings?.overrides,
         });
+
+        const rawEntries: WorldbookRawEntryInput[] = loaded.items.map((row) => ({
+          book: row.book,
+          uid: row.uid,
+          title: row.title,
+          keys: row.keys,
+          content: row.content,
+          enabled: !row.sourceDisabled,
+        }));
+        lastMounted = loaded;
+        lastRawEntries = rawEntries;
+        const baseline = sanitizeWorldbookBaseline(curCamp?.worldBaseline);
+        lastBaseline = baseline;
+        lastWorldDiff = baseline
+          ? diffWorldbookBaseline(baseline, rawEntries, {
+              currentBooks: loaded.books.map((b) => b.name),
+              unreadableBooks: loaded.errors,
+            })
+          : null;
       } catch (err) {
         if (disposed || !d.isConnected || host.chatId() !== chatId) return;
         subsystemErrors.push({ title: '世界书读取失败', err });
@@ -575,6 +840,7 @@ export async function openCheckup(host: StHost, engine: CanonEngine, deps: Check
         campaignPackEntities: loadedPack?.pack.entities.length ?? 0,
         loreRows,
         loreAppliesOverrides: host.loreAppliesOverrides !== false && host.lore?.appliesOverrides !== false,
+        worldbookDiff: lastWorldDiff,
       });
 
       selected.clear();
@@ -589,7 +855,11 @@ export async function openCheckup(host: StHost, engine: CanonEngine, deps: Check
       } else if (warns || infos) {
         setStatus(`体检完成：发现 ${warns} 项建议处理、${infos} 项可选优化。`);
       } else {
-        setStatus('全部 6 项体检已通过，当前配置已就绪！');
+        setStatus(
+          items.length === 6
+            ? '全部 6 项体检已通过，当前配置已就绪！'
+            : `全部 ${items.length} 项体检已通过，当前配置已就绪！`,
+        );
       }
     } catch (e) {
       if (disposed || !d.isConnected) return;
@@ -661,6 +931,146 @@ export async function openCheckup(host: StHost, engine: CanonEngine, deps: Check
       await scan();
       return;
     }
+    if (act === 'captureBaseline') {
+      const curCamp = host.getCampaign();
+      if (host.chatId() !== chatId || !curCamp || !lastMounted || !lastRawEntries.length) {
+        setStatus('当前聊天已切换或暂无可捕获的世界书条目，请重新体检。', true);
+        return;
+      }
+      applyError = null;
+      applyErrorTitle = '捕获基线快照失败';
+      applyErrorRetryable = false;
+      setBusy(true, 'baseline');
+      setStatus('正在捕获本局世界书基线快照（0 费用）…');
+      try {
+        const errorBooks = new Set(lastMounted.errors);
+        const readableBooks = lastMounted.books
+          .map((b) => b.name)
+          .filter((name) => !errorBooks.has(name));
+        const profileInfo = resolveProfileInfo();
+        const baseline = buildWorldbookBaseline({
+          profileId: profileInfo.activeProfileId,
+          books: readableBooks.length ? readableBooks : lastMounted.books.map((b) => b.name),
+          includeDisabled: false,
+          extractInitVar: false,
+          entries: lastRawEntries,
+        });
+        await engine.setWorldBaseline(baseline);
+        if (disposed || !d.isConnected || host.chatId() !== chatId) return;
+        deps.onChanged();
+        if (disposed || !d.isConnected || host.chatId() !== chatId) return;
+        await scan(true);
+        if (!disposed && !scanError) {
+          setStatus(`已捕获世界书基线快照（${baseline.books.length} 本书 / ${baseline.entries.length} 条记录，0 费用）。`);
+        }
+      } catch (err) {
+        if (disposed || !d.isConnected) return;
+        applyError = err;
+        setStatus('捕获世界书基线快照失败，请查看原因。', true);
+        busy = false;
+        busyMode = '';
+        render();
+        setBusy(false);
+      }
+      return;
+    }
+    if (act === 'incrementalSync') {
+      if (host.chatId() !== chatId) {
+        setStatus('当前聊天已切换，请重新打开体检。', true);
+        return;
+      }
+      cleanup();
+      deps.openAtlasIncremental?.({ autoIncremental: true });
+      return;
+    }
+    if (act === 'swapRestore') {
+      if (host.chatId() !== chatId) {
+        setStatus('当前聊天已切换，请重新打开体检。', true);
+        return;
+      }
+      if (!lastBaseline || !lastMounted) {
+        setStatus('当前未加载基线数据，请点击「重新体检」。', true);
+        return;
+      }
+      const editableBooks = new Set(lastMounted.books.filter((b) => b.editable).map((b) => b.name));
+      const currentBooks = lastMounted.books.map((b) => b.name);
+      pendingRestorePlan = computeBaselineRestorePlan(lastBaseline, lastRawEntries, editableBooks, {
+        currentBooks,
+      });
+      applyError = null;
+      render();
+      setStatus(
+        pendingRestorePlan.hasChanges
+          ? '已生成恢复预览，请核对数量后点击「下载备份并恢复开关」。'
+          : '未发现可直接恢复的可编辑世界书开关，请查看上方说明。',
+      );
+      d.querySelector<HTMLButtonElement>('[data-ck="swapRestoreCancel"]')?.focus?.();
+      return;
+    }
+    if (act === 'swapRestoreCancel') {
+      pendingRestorePlan = null;
+      render();
+      setStatus('已取消恢复本局世界书开关。');
+      return;
+    }
+    if (act === 'swapRestoreConfirm') {
+      if (host.chatId() !== chatId) {
+        setStatus('当前聊天已切换，已中止恢复，请重新打开体检。', true);
+        return;
+      }
+      if (!pendingRestorePlan || !pendingRestorePlan.hasChanges) {
+        setStatus('当前没有可直接恢复的可编辑世界书开关。', true);
+        return;
+      }
+      const plan = pendingRestorePlan;
+      applyError = null;
+      applyErrorTitle = '恢复世界书开关失败';
+      applyErrorRetryable = false;
+      setBusy(true, 'restore');
+      setStatus('正在下载世界书备份并恢复本局开关，请稍候…');
+      try {
+        const res = await restoreBooksFromBaselinePlan(plan);
+        if (disposed || !d.isConnected || host.chatId() !== chatId) return;
+        pendingRestorePlan = null;
+        deps.onChanged();
+        if (disposed || !d.isConnected || host.chatId() !== chatId) return;
+        await scan(true);
+        if (!disposed && !scanError) {
+          setStatus(
+            res.totalUpdated > 0
+              ? `已先下载备份并恢复 ${res.restoredBooks.length} 本世界书共 ${res.totalUpdated} 条开关。`
+              : '世界书开关已与本局基线一致，未产生写入。',
+          );
+        }
+      } catch (err) {
+        if (disposed || !d.isConnected) return;
+        applyError = err;
+        setStatus('恢复世界书开关未能完成，请查看原因（已保护原书数据）。', true);
+        busy = false;
+        busyMode = '';
+        render();
+        setBusy(false);
+      }
+      return;
+    }
+    if (act === 'swapProfile') {
+      if (host.chatId() !== chatId) {
+        setStatus('当前聊天已切换，请重新打开体检。', true);
+        return;
+      }
+      cleanup();
+      deps.openProfiles?.();
+      return;
+    }
+    if (act === 'swapContinue') {
+      if (host.chatId() !== chatId) {
+        setStatus('当前聊天已切换，请重新打开体检。', true);
+        return;
+      }
+      cleanup();
+      deps.openAtlasIncremental?.({ autoIncremental: true });
+      return;
+    }
     if (act === 'apply' && lastScan) {
       const curCamp = host.getCampaign();
       if (host.chatId() !== chatId || !curCamp?.enabled) {
@@ -669,6 +1079,8 @@ export async function openCheckup(host: StHost, engine: CanonEngine, deps: Check
       }
       if (!selected.size) return;
       applyError = null;
+      applyErrorTitle = '应用所选修复失败';
+      applyErrorRetryable = true;
       setBusy(true, 'apply');
       setStatus('正在应用所选修复，请稍候…');
       const doneNotes: string[] = [];

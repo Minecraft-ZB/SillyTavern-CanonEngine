@@ -4,7 +4,7 @@ import type { CanonPack, FactDelta, FactValue, Id, LedgerRecord, NatureVersion, 
 export const STORAGE_VERSION = 1;
 /** Release version: shown to users, and written into campaigns and backups as the version that made them (kept equal
  *  to package.json/manifest.json by a unit test). */
-export const ENGINE_RELEASE = '1.99.0';
+export const ENGINE_RELEASE = '1.100.0';
 
 export type RecordDraft = Omit<LedgerRecord, 'sequence' | 'branchId' | 'commitId'>;
 
@@ -341,6 +341,10 @@ export interface CampaignData {
   /** Whether a person knows in advance about a canon event they take part in ("eventId|personId"): a judgement about
    *  the pack's story, asked once per pair (companions' next events). */
   foreknowledge?: Record<string, { knows: boolean; how: string }>;
+  /** M19 World Profile id bound to this chat (omitted or 'default' => baseCardKey). */
+  worldProfileId?: string;
+  /** M19 Worldbook baseline snapshot captured at bind / incremental sync for 0-cost drift & swap guard. */
+  worldBaseline?: import('./world-baseline').WorldbookBaseline;
 }
 
 export type TieBasis = 'persona_stated' | 'implied' | 'play' | 'ui';

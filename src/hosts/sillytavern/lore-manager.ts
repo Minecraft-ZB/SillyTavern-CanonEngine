@@ -1,5 +1,6 @@
 import {
   LOCAL_LORE_MUTE_REASON,
+  type BaselineRestorePlan,
   type CanonEngine,
   type OriginalEvent,
   type WorldOverride,
@@ -355,20 +356,29 @@ export async function loadMountedLoreEntries(): Promise<{
 export async function applySourceBookToggles(
   bookName: string,
   changes: ReadonlyMap<string, boolean>,
+  opts?: {
+    beforeSave?: (backupJson: string) => void | Promise<void>;
+    load?: (name: string) => Promise<any>;
+    save?: (name: string, data: any, immediate?: boolean) => Promise<unknown>;
+  },
 ): Promise<{ updated: number; backupJson: string }> {
-  const c = ctx();
-  let wi: any = {};
-  try {
-    const url = '/scripts/world-info.js';
-    wi = await import(/* @vite-ignore */ url);
-  } catch { /* fallback to ctx */ }
-  const load = c.loadWorldInfo || wi.loadWorldInfo;
-  const save = c.saveWorldInfo || wi.saveWorldInfo;
+  let load = opts?.load;
+  let save = opts?.save;
+  if (!load || !save) {
+    const c = ctx();
+    let wi: any = {};
+    try {
+      const url = '/scripts/world-info.js';
+      wi = await import(/* @vite-ignore */ url);
+    } catch { /* fallback to ctx */ }
+    load ??= c.loadWorldInfo || wi.loadWorldInfo;
+    save ??= c.saveWorldInfo || wi.saveWorldInfo;
+  }
   if (!load || !save) throw Error('当前酒馆未提供世界书写入接口（saveWorldInfo），无法直接修改原世界书。');
   const data = await load(bookName);
   if (!data || typeof data !== 'object' || !data.entries) throw Error(`无法读取世界书「${bookName}」。`);
   const backupJson = JSON.stringify(data, null, 2);
-  let updated = 0;
+  const pending: { entry: any; wantDisable: boolean }[] = [];
   for (const [k, raw] of Object.entries(data.entries)) {
     const e = raw as any;
     if (!e || typeof e !== 'object') continue;
@@ -377,24 +387,64 @@ export async function applySourceBookToggles(
     const wantDisable = !!changes.get(uid);
     const curDisabled = !!(e.disable || e.enabled === false);
     if (curDisabled !== wantDisable) {
-      e.disable = wantDisable;
-      if ('enabled' in e) e.enabled = !wantDisable;
-      updated++;
+      pending.push({ entry: e, wantDisable });
     }
   }
-  if (updated > 0) {
+  if (pending.length > 0) {
+    await opts?.beforeSave?.(backupJson);
+    for (const { entry, wantDisable } of pending) {
+      entry.disable = wantDisable;
+      if ('enabled' in entry) entry.enabled = !wantDisable;
+    }
     await save(bookName, data, true);
   }
-  return { updated, backupJson };
+  return { updated: pending.length, backupJson };
 }
 
-function downloadJson(filename: string, text: string) {
+export function downloadJson(filename: string, text: string): void {
   const blob = new Blob([text], { type: 'application/json;charset=utf-8' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = filename;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+/**
+ * Restore editable worldbooks to a BaselineRestorePlan with guaranteed backup-before-write per book.
+ * Only iterates `plan.editableBooks` with `changes.size > 0`; stops immediately if any backup or write fails.
+ */
+export async function restoreBooksFromBaselinePlan(
+  plan: BaselineRestorePlan,
+  opts?: {
+    onBackup?: (bookName: string, backupJson: string) => void | Promise<void>;
+    applyToggles?: typeof applySourceBookToggles;
+  },
+): Promise<{ restoredBooks: string[]; totalUpdated: number }> {
+  const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const onBackup =
+    opts?.onBackup ??
+    ((bookName: string, backupJson: string) => {
+      if (typeof document === 'undefined') {
+        throw new Error('当前环境不支持自动下载世界书备份，请显式提供备份回调（onBackup）后再改写原世界书。');
+      }
+      const safeName = bookName.replace(/[\\/:*?"<>|]+/g, '_');
+      downloadJson(`${safeName}.backup-${ts}.json`, backupJson);
+    });
+  const applyToggles = opts?.applyToggles ?? applySourceBookToggles;
+  const restoredBooks: string[] = [];
+  let totalUpdated = 0;
+  for (const b of plan.editableBooks) {
+    if (!b.changes.size) continue;
+    const res = await applyToggles(b.book, b.changes, {
+      beforeSave: (json) => onBackup(b.book, json),
+    });
+    if (res.updated > 0) {
+      restoredBooks.push(b.book);
+      totalUpdated += res.updated;
+    }
+  }
+  return { restoredBooks, totalUpdated };
 }
 
 function ensureLoreManagerStyle() {

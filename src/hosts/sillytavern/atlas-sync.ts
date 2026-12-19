@@ -1,7 +1,63 @@
+import {sha256} from '../../core';
 import {type AtlasRun,Pause,type Status} from './atlas-run';
 import {account,changedPanel} from './world-files';
 import {localCards,Mirror,offline,stale,type Parts,type Manifest} from './sync-store';
 import {clean} from './monitor-model';
+import {ctx} from './st';
+import {accountSettings} from './settings';
+import {deriveProfileCardKey,sanitizeWorldProfileRegistry,type CardWorldProfileRegistry} from './world-profiles';
+
+const SPACE_HEX_RE=/^[a-f0-9]{64}$/;
+
+/** Format a display label for a synced space without altering any storage/sync keys. */
+export function formatSyncSpaceLabel(
+  space:string,
+  currentSpace:string,
+  opts?:{
+    worldProfiles?:Record<string,CardWorldProfileRegistry>;
+    characters?:readonly {avatar?:string;name?:string}[];
+  },
+):string{
+  if(space==='user')return '当前账户';
+  let worldProfiles=opts?.worldProfiles;
+  let characters=opts?.characters;
+  if(worldProfiles===undefined||characters===undefined){
+    try{
+      const c=ctx();
+      if(worldProfiles===undefined&&c?.extensionSettings&&typeof c.extensionSettings==='object'){
+        worldProfiles=accountSettings(c.extensionSettings).worldProfiles;
+      }
+      if(characters===undefined&&Array.isArray(c?.characters)){
+        characters=c.characters;
+      }
+    }catch{/* headless or non-browser context */}
+  }
+  const baseLabel=space===currentSpace?'当前卡':'其他卡 '+space.slice(0,8);
+  if(!SPACE_HEX_RE.test(space)||!worldProfiles||typeof worldProfiles!=='object')return baseLabel;
+  const charNameByBase=new Map<string,string>();
+  if(Array.isArray(characters)){
+    for(const ch of characters){
+      if(typeof ch?.avatar==='string'&&ch.avatar){
+        const key=sha256('card/'+ch.avatar);
+        const name=typeof ch.name==='string'?ch.name.trim():'';
+        if(name&&!charNameByBase.has(key))charNameByBase.set(key,name);
+      }
+    }
+  }
+  for(const [baseCard,rawReg] of Object.entries(worldProfiles)){
+    if(!SPACE_HEX_RE.test(baseCard))continue;
+    const reg=sanitizeWorldProfileRegistry(rawReg);
+    if(!reg.profiles.length)continue;
+    const charName=charNameByBase.get(baseCard);
+    for(const p of reg.profiles){
+      if(deriveProfileCardKey(baseCard,p.id)===space){
+        const tag=charName?`${charName} · ${p.name}`:p.name;
+        return `${baseLabel}（${tag}）`;
+      }
+    }
+  }
+  return baseLabel;
+}
 
 let user:Mirror|undefined;
 let preferences=Promise.resolve();
@@ -131,10 +187,19 @@ export class AtlasSync{
     const {owner,space}=this.card;
     const cards=new Set([space,...await localCards(owner)]);
     const mirrors=[new Mirror(owner,'user',this.prefs.workshop),...[...cards].map(id=>new Mirror(owner,id))];
+    let worldProfiles:Record<string,CardWorldProfileRegistry>|undefined;
+    let characters:readonly {avatar?:string;name?:string}[]|undefined;
+    try{
+      const c=ctx();
+      if(c?.extensionSettings&&typeof c.extensionSettings==='object'){
+        worldProfiles=accountSettings(c.extensionSettings).worldProfiles;
+      }
+      if(Array.isArray(c?.characters))characters=c.characters;
+    }catch{/* headless */}
     const lines:string[]=[];
     for(const m of mirrors){
       await m.inspect();
-      const label=m.space==='user'?'当前账户':m.space===space?'当前卡':'其他卡 '+m.space.slice(0,8);
+      const label=formatSyncSpaceLabel(m.space,space,{worldProfiles,characters});
       lines.push(label+' · '+m.summary()+' · 已同步 '+Object.keys(m.base).length+' 项'+(m.manifest.busy?' · 运行中，本次跳过':''));
       if(m.conflicts.length)lines.push('冲突 '+m.conflicts.length+' 项，保留两边 · '+m.conflicts.slice(0,8).map(k=>k.slice(0,20)).join('、'));
       if(m.unsafe.length)lines.push('疑似凭据，跳过 '+m.unsafe.length+' 项。');

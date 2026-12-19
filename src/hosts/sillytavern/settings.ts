@@ -6,6 +6,7 @@ export interface StSettings extends EngineSettings {
   guideMuted?:string[];
   cardBridges?:Record<string,import('./card-map').Profile>;
   promptBook?: import('./prompt-book').PromptBook;
+  worldProfiles?: Record<string, import('./world-profiles').CardWorldProfileRegistry>;
   inspectorOpen: boolean;
   /** The main-branch commit the "not a release" warning was last shown for (channel.ts). */
   mainWarnedCommit?: string;

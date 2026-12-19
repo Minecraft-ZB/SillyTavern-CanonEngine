@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.100.0 — 2026-12-19
+
+- **多世界观档案槽位（World Profile）+ 动态世界书基线差分热增量同步 + 防串台恢复 + EJS 静态引用与通用分组（M19 · 全题材通用 · 100% 纯前端更新，`__CANON_ASSET_RULES__` 与 `__CANON_SERVER_RULES__` 均与 `1.96.0`–`1.99.0` 比特级一致，免重打 `--server`、免重启 Luker 容器、零 PG DDL、普通单世界卡零打扰、旧缓存与旧 SQL 资料零迁移）**：
+  - **单卡多世界观 / MOD 档案槽位隔离与跨端同步（新建 [world-profiles.ts](src/hosts/sillytavern/world-profiles.ts)，更新 [settings.ts](src/hosts/sillytavern/settings.ts)、[types.ts](src/core/runtime/types.ts)、[atlas-source.ts](src/hosts/sillytavern/atlas-source.ts)、[card-map.ts](src/hosts/sillytavern/card-map.ts)、[atlas-aliases.ts](src/hosts/sillytavern/atlas-aliases.ts)、[atlas-sync.ts](src/hosts/sillytavern/atlas-sync.ts)、[card-ui.ts](src/hosts/sillytavern/card-ui.ts)、[engine.ts](src/core/runtime/engine.ts)）**：
+    - 默认档严格保持 `effectiveCardKey === baseCardKey`（老缓存、SQL 与变量桥接 100% 同键零迁移）；非默认档派生不可变 64-hex 键 `sha256(baseCardKey + '/profile/' + profileId)`（重命名仅改显示名、零迁移），零改动直接复用现有服务端 `ce.world_atlas` / `ce.sync_part` / `ce.atlas_job` 且各世界观的 `409 atlas_downgrade` 判定天然隔离；
+    - 统一归口 [card-map.ts](src/hosts/sillytavern/card-map.ts) `mappingKey()` 至 `effectiveCardKey`，彻底隔离不同世界观的 `cardBridges`（变量桥接配置）；
+    - 档案注册表主存 `extensionSettings.canonEngine.worldProfiles[baseCardKey]`（纯同步零延迟，原版 ST 无 PG 亦生效），并安全镜像至 `baseCardKey` 空间 PG `focus.worldProfiles`，按不可变 `profile.id` 执行并集合并（同 `id` 取较新 `updatedAt`，绝不静默冲掉本地新建档案），带严格字段白名单、凭据正则过滤与 16 KB 体积封顶；
+    - `CampaignData` 新增可选 `worldProfileId`：已绑定聊天切回时严格认 `campaign.worldProfileId || 'default'`（绝不随 `lastSelectedId` 乱飘），新设备缺注册表亦可确定性还原 64-hex Key 并一键补录；删除永禁默认档、拦截已绑定聊天与运行/暂停中 PG 任务，且绝不删除 PG 已付费资料；单世界默认卡在 Hub / 体检 / 桥接中心 / 状态栏保持 0 额外噪音。
+  - **世界书基线快照、0 费用差分、幽灵清退与一键热增量同步（新建 [world-baseline.ts](src/core/runtime/world-baseline.ts)，更新 [engine.ts](src/core/runtime/engine.ts)、[workshop.ts](src/hosts/sillytavern/workshop.ts)、[atlas-ui.ts](src/hosts/sillytavern/atlas-ui.ts)、[ui.ts](src/hosts/sillytavern/ui.ts)）**：
+    - 在 `CampaignData.worldBaseline` 与 `CardPeriodState.worldBaseline` 双处落盘轻量基线快照（记录全量启/停条目与内容哈希，标题截断 `<= 80` 字、超 1,000 条自动省略单条冗余 `unitHashes`、凭据脱敏、1.5 MiB 硬封顶），实现 0 费用差分（`新增/新开启`、`内容修改`、`停用/移除`、`未变` 及整本卸载 `missingBooks`）；
+    - 修复 [workshop.ts](src/hosts/sillytavern/workshop.ts) 既有 `sqlSync` 硬编码 `includeDisabled: true` 悄悄复活停用条目幽灵的 BUG，改为严格遵循档案/基线开关；
+    - 一键增量同步仅对 `addedOrEnabled ∪ modified` 未命中缓存的差量单元计费解析（纯停用/删除或缓存命中 0 费用），为已确认 `modified` 条目显式绕过 `possibleRevisions()` / `heldBack()` 假暂停，从 `focus.pins` 与新世界包中彻底清退旧幽灵（底层保留 `cache.<oldHash>` 供重开 MOD 0 费用秒命中，严守不删 `line.*`），全新 `atlasDraft` 编译后经 `applyPackUpdate` 无损热更新本局（[ui.ts](src/hosts/sillytavern/ui.ts) 更新向导同步展示实体/关系增减预览）。
+  - **多存档「防串台保镖（`>= 45%`）」+ 先备份后写回 + 体检零回归与开局防呆（[lore-manager.ts](src/hosts/sillytavern/lore-manager.ts)、[checkup-ui.ts](src/hosts/sillytavern/checkup-ui.ts)、[ui.ts](src/hosts/sillytavern/ui.ts)、[guide.ts](src/hosts/sillytavern/guide.ts)、[style.css](style.css)）**：
+    - 当 `baselineActiveCount >= 6 && changeRatio >= 0.45 && disabledOrRemoved >= max(5, ceil(0.35 * active))` 时触发防串台预警（纯新增或原地改文案不误报），提供内联 3 选 1（零原生弹窗）：一键恢复本局世界书开关 / 新建或切换独立档案 / 确认大改继续同步；
+    - [lore-manager.ts](src/hosts/sillytavern/lore-manager.ts) 的 `applySourceBookToggles()` 新增 `beforeSave` 钩子，确保在序列化原始 JSON 备份之后、改动条目与 `saveWorldInfo()` 之前完成备份下载（备份失败真正 **0 写入中止**）；`computeBaselineRestorePlan()` 严格跳过基线原本 `enabled: false` 的条目与未记录 UID，绝不复活原书无关停用项；
+    - `#ce-checkup` 无基线时严格保留原 6 卡与 `'全部 6 项体检已通过'` 零回归；存在基线时顶部条件挂载跨列全宽第 7 项 `worldbook_drift` 卡片（顺带统一 `#ce-checkup` 亮色主题 `--ce-*` 对比度）；多世界卡在绑定向导与新手引导给出温和防呆提醒，单世界卡完全隐藏。
+  - **0-`eval` 静态 EJS 引用扫描 & 5 级通用标题分组（新建 [atlas-ejs-refs.ts](src/hosts/sillytavern/atlas-ejs-refs.ts)、[atlas-groups.ts](src/hosts/sillytavern/atlas-groups.ts)，更新 [atlas-source.ts](src/hosts/sillytavern/atlas-source.ts)、[atlas-ui.ts](src/hosts/sillytavern/atlas-ui.ts)、[style.css](style.css)）**：
+    - 在 `preprocess()` 之前用 O(n) 注释/字符串感知词法扫描识别 `getwi` / `getWorldInfo` / `getLore` / `getLorebookEntries` / `{{getwi::...}}`（含开场白/系统提示词 `seedTexts` 只读入口、有界传递深度 `<= 3` 防环与动态表达式温和提醒）；两遍 `scanBooks()` 确保普通启用条目哈希、顺序与 `refs[0]` 比特级不变，支持默认关闭的「包含脚本引用的停用条目」开关、「仅选脚本引用」与溯源徽标；
+    - 零作品硬编码的 5 级通用标题分组（前置括号 → 层级分隔符 → 后置括号 → 公共前缀 `>= 3` → 其他条目，中/日/英通用），单世界/少分组自动隐藏不撑高首屏，支持分组芯片一键勾选/取消且不改动缓存哈希，全视口覆盖 `1440×900` 暗/亮、`390×844` 与 `320×568` 零溢出。
+
 ## 1.99.0 — 2026-12-19
 
 - **日历对照「双侧均衡分布 + Focus+Context 局部手风琴展开」+ 风闻（Living World）8 项体验精修（100% 纯前端更新，`__CANON_ASSET_RULES__` 与 `__CANON_SERVER_RULES__` 均与 `1.96.0`–`1.98.0` 比特级一致，免重打 `--server`、免重启 Luker 容器、零 PG DDL、0 模型调用新增）**：

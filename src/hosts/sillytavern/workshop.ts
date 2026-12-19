@@ -1,4 +1,4 @@
-import {sha256,validatePackText,type AssetOperation,type CanonEngine,type EngineSettings} from '../../core';
+import {sanitizeWorldbookBaseline,sha256,validatePackText,type AssetOperation,type CanonEngine,type EngineSettings,type WorldbookBaseline} from '../../core';
 import {matches,memoryBinding,monitorCenter,post,syncSavedIndex,syncWarningFor,type AtlasCountSummary,type HttpError} from './checkpoint';
 import {type StHost} from './st';
 import {AnalysisNeeded,Session,type Preview} from './workshop-session';
@@ -158,6 +158,38 @@ export async function saveSqlAtlasPack(
     }
     throw err;
   }
+}
+
+export interface WorkshopSqlSyncScanOptions {
+  includeDisabled: boolean;
+  includeInitVar: boolean;
+  includeEjsReferenced?: boolean;
+}
+
+/** Determine deterministic scan options for Workshop SQL Sync without resurrecting disabled ghost entries. */
+export function resolveWorkshopSqlSyncScanOptions(
+  baseline: WorldbookBaseline | undefined,
+): WorkshopSqlSyncScanOptions {
+  const scanOpts: WorkshopSqlSyncScanOptions = {
+    includeDisabled: Boolean(baseline?.includeDisabled),
+    includeInitVar: Boolean(baseline?.extractInitVar),
+  };
+  if (baseline?.ejsIncludeReferenced) {
+    Object.assign(scanOpts, { includeEjsReferenced: true });
+  }
+  return scanOpts;
+}
+
+/** Scope mounted book selections to baseline.books when at least one baseline book is present. */
+export function scopeBooksToBaseline(
+  books: { name: string; selected: boolean }[],
+  baseline: WorldbookBaseline | undefined,
+): boolean {
+  if (!baseline?.books?.length) return false;
+  const allowed = new Set(baseline.books);
+  if (!books.some((b) => allowed.has(b.name))) return false;
+  for (const b of books) b.selected = allowed.has(b.name);
+  return true;
 }
 
 export function isLocalLedgerValidationError(err: unknown): boolean {
@@ -670,8 +702,12 @@ export function openWorkshop(host:StHost,engine:CanonEngine,global:()=>Partial<E
       pendingSqlPack='';pendingSqlSaveText='';pendingSqlDowngrade=null;
       try{
         const set=await booksForCard();
-        const scan=await scanBooks(set,signal,new Set(),undefined,{includeDisabled:true,includeInitVar:true});
         const ck=cardKey(),owner=account();
+        const periodState=await readCardPeriodState(owner,ck);
+        const baseline=sanitizeWorldbookBaseline(session.source.worldBaseline)??sanitizeWorldbookBaseline(periodState?.worldBaseline);
+        scopeBooksToBaseline(set.books,baseline);
+        const scanOpts=resolveWorkshopSqlSyncScanOptions(baseline);
+        const scan=await scanBooks(set,signal,new Set(),undefined,scanOpts);
         const localCache=await localRecord<Cache>(owner,'atlas-v1:'+owner+':'+ck,'read')||{};
         const approvedUnits=scan.units.filter(u=>localCache[u.hash]?.approved&&localCache[u.hash]?.reviewed&&!localCache[u.hash]?.omitted);
         let dbSummary='未在 PostgreSQL 资料库中找到已保存的资料包。';
@@ -699,7 +735,6 @@ export function openWorkshop(host:StHost,engine:CanonEngine,global:()=>Partial<E
         }
         let localSaveNote='';
         if(approvedUnits.length&&!dbReadErr){
-          const periodState=await readCardPeriodState(owner,ck);
           const draftPack=atlasDraft(set.title,approvedUnits,localCache,[],undefined,undefined,periodState?.aliases);
           const text=encodeWorld(draftPack);
           const parsed=validatePackText(text);
