@@ -20,6 +20,8 @@ import { leaveWorkshop } from './workshop';
 import { applyLocal } from './workshop-session';
 import { leaveCheckup } from './checkup-ui';
 import { leaveLoreManager } from './lore-manager';
+import { leaveTaskPreset } from './task-preset-ui';
+import { normalizeTaskPrePrompt } from './task-preset';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -71,6 +73,7 @@ export function closeChatDialogs() {
   vectorRecall?.dispatchEvent(new Event('ce-leave'));
   vectorRecall?.close?.();
   vectorRecall?.remove();
+  leaveTaskPreset();
   leaveWorkshop();
   leaveCheckpoint();
 }
@@ -240,6 +243,7 @@ async function init() {
   model.copilotProfileId = () => { const id = String(globalSettings().copilotProfileId || ''); return id === CHAT_PROFILE ? '' : id; };
   model.taskBackupExtraBody = () => String(globalSettings().taskBackupExtraBody || '');
   model.taskTemperature = () => { const t = Number(globalSettings().taskTemperature); return Number.isFinite(t) ? t : 0.2; };
+  model.taskPrePrompt = () => normalizeTaskPrePrompt(globalSettings().taskPrePrompt);
   engine = new CanonEngine(host, globalSettings());
   installCheckpoint(host, engine);
   host.recallForTurn = async (input) => {

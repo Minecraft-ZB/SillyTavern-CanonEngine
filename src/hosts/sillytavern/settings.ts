@@ -1,5 +1,6 @@
 // The extension's settings: the engine's own and the host's (stored together in SillyTavern's extension settings).
 import { DEFAULT_SETTINGS, type EngineSettings } from '../../core';
+import { normalizeTaskPrePrompt, type TaskPrePromptSettings } from './task-preset';
 
 export interface StSettings extends EngineSettings {
   guideOff?:boolean;
@@ -37,6 +38,8 @@ export interface StSettings extends EngineSettings {
   copilotProfileId: string;
   /** Optional semantic vector recall settings (non-secret; API keys stay local-only). */
   vectorRecall?: import('./vector-config').VectorRecallSettings;
+  /** Optional background-task pre-prompt preset (local-only in extensionSettings.canonEngine). */
+  taskPrePrompt?: TaskPrePromptSettings;
 }
 
 export const ST_DEFAULTS: StSettings = {
@@ -50,6 +53,10 @@ export function accountSettings(es:{canonEngine?:Partial<StSettings>}):StSetting
   migrateSettings(saved);
   for(const [key,value] of Object.entries(ST_DEFAULTS)){
     if(!Object.hasOwn(saved,key))Object.assign(saved,{[key]:value});
+  }
+  if (Object.hasOwn(saved, 'taskPrePrompt')) {
+    if (saved.taskPrePrompt == null) delete saved.taskPrePrompt;
+    else saved.taskPrePrompt = normalizeTaskPrePrompt(saved.taskPrePrompt);
   }
   return saved as StSettings;
 }

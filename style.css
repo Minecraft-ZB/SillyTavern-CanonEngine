@@ -1,5 +1,5 @@
 /* Canon Engine • shared palette, scoped to the extension. */
-:where(.canon-status,#canon-engine-settings,.canon-graph-panel,.canon-inspector,.ci-big,.canon-report,.canon-modal-backdrop,.canon-tip,#ce-guide,#ce-bridge,#ce-workshop,#ce-monitor,#ce-recall,#ce-overview,#ce-prompts,#ce-lore-manager,#ce-checkup,:is(#ce-studio,#ce-atlas),#ce-atlas,#ce-world-profiles,#ce-vector-recall){
+:where(.canon-status,#canon-engine-settings,.canon-graph-panel,.canon-inspector,.ci-big,.canon-report,.canon-modal-backdrop,.canon-tip,#ce-guide,#ce-bridge,#ce-workshop,#ce-monitor,#ce-recall,#ce-overview,#ce-prompts,#ce-lore-manager,#ce-checkup,:is(#ce-studio,#ce-atlas),#ce-atlas,#ce-world-profiles,#ce-vector-recall,#ce-task-preset){
   --ce-bg:#101116; --ce-panel:#181a22; --ce-card:#1d202b; --ce-raised:#282b39;
   --ce-line:#353947; --ce-border:#484c60; --ce-ink:#f4f5fa; --ce-muted:#b0b5c9;
   --ce-accent:#b8b5ff; --ce-on:#201b46; --ce-selected:#333251; --ce-control:#13151d;
@@ -7,10 +7,10 @@
   --ce-font:system-ui,"Segoe UI","Microsoft YaHei",sans-serif;
   font-family:var(--ce-font); color-scheme:dark; text-shadow:none; accent-color:var(--ce-accent);
 }
-:is(.canon-status,#canon-engine-settings,.canon-graph-panel,.canon-inspector,.canon-report,.canon-modal-backdrop,#ce-workshop,#ce-monitor,#ce-recall,#ce-overview,#ce-prompts,:is(#ce-studio,#ce-atlas),#ce-atlas,#ce-world-profiles,#ce-vector-recall) :is(button,summary,select,input,textarea,[tabindex]):focus-visible{
+:is(.canon-status,#canon-engine-settings,.canon-graph-panel,.canon-inspector,.canon-report,.canon-modal-backdrop,#ce-workshop,#ce-monitor,#ce-recall,#ce-overview,#ce-prompts,:is(#ce-studio,#ce-atlas),#ce-atlas,#ce-world-profiles,#ce-vector-recall,#ce-task-preset) :is(button,summary,select,input,textarea,[tabindex]):focus-visible{
   outline:2px solid var(--ce-accent);outline-offset:-2px;
 }
-:is(.canon-status,#canon-engine-settings,.canon-inspector,.canon-report,.canon-modal-backdrop,#ce-workshop,#ce-monitor,#ce-recall,#ce-overview,#ce-prompts,:is(#ce-studio,#ce-atlas),#ce-atlas,#ce-world-profiles,#ce-vector-recall) :is(button,summary,select){
+:is(.canon-status,#canon-engine-settings,.canon-inspector,.canon-report,.canon-modal-backdrop,#ce-workshop,#ce-monitor,#ce-recall,#ce-overview,#ce-prompts,:is(#ce-studio,#ce-atlas),#ce-atlas,#ce-world-profiles,#ce-vector-recall,#ce-task-preset) :is(button,summary,select){
   touch-action:manipulation;cursor:pointer;
 }
 .ce-symbol{display:block;flex:none;width:18px;height:18px;pointer-events:none}
@@ -7720,5 +7720,989 @@ dialog#ce-vector-recall:not(:has(> :is(main, .vr-main, .vr-content, .vr-scroll))
   .canon-graph-panel .cn-stage .cn-comm-pill {
     max-width: calc(100% - 12px);
     font-size: 11.5px;
+  }
+}
+
+/* === M22 Task Pre-Prompt & Any-Profile Recall === */
+/* 100% --ce-* CSS tokens + color-mix(in srgb, ...) for Dark & Light themes */
+
+/* Settings compact row matching .canon-vec-row */
+#canon-engine-settings .canon-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 6px 9px;
+  margin: 6px 0;
+  border-radius: 9px;
+  border: 1px solid var(--ce-line);
+  background: var(--ce-card);
+  transition: border-color .15s ease, background-color .15s ease;
+}
+#canon-engine-settings .canon-preset-row .canon-lbl,
+#canon-engine-settings .canon-preset-row .canon-preset-label {
+  display: block;
+  flex: 1 1 160px;
+  color: var(--ce-muted);
+  font-size: 13px;
+  line-height: 1.45;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#canon-engine-settings .canon-preset-row .canon-lbl b,
+#canon-engine-settings .canon-preset-row .canon-preset-label b,
+#canon-engine-settings .canon-preset-row [data-tp-summary] {
+  color: var(--ce-ink);
+}
+#canon-engine-settings .canon-preset-row.is-on {
+  border-color: color-mix(in srgb, var(--ce-accent) 52%, var(--ce-line));
+  background: color-mix(in srgb, var(--ce-selected) 52%, var(--ce-card));
+}
+#canon-engine-settings .canon-preset-row.is-on .canon-lbl,
+#canon-engine-settings .canon-preset-row.is-on .canon-preset-label {
+  color: var(--ce-ink);
+}
+#canon-engine-settings .canon-preset-row.is-on .canon-lbl b,
+#canon-engine-settings .canon-preset-row.is-on .canon-preset-label b,
+#canon-engine-settings .canon-preset-row.is-on [data-tp-summary],
+#canon-engine-settings .canon-preset-row.is-on .canon-preset-summary {
+  color: var(--ce-accent);
+}
+#canon-engine-settings .canon-preset-row .canon-preset-btn {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 12.5px;
+  flex: none;
+}
+
+/* Centered modal dialog: #ce-task-preset */
+dialog#ce-task-preset {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(620px, calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+  max-width: none;
+  height: fit-content;
+  max-height: min(88dvh, 780px, calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--ce-border);
+  border-radius: 16px;
+  background: var(--ce-panel);
+  box-shadow: 0 24px 80px color-mix(in srgb, var(--ce-bg) 72%, transparent);
+  color: var(--ce-ink);
+  font: 14px/1.55 var(--ce-font);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+#ce-task-preset::backdrop {
+  background: color-mix(in srgb, var(--ce-bg) 74%, transparent);
+  backdrop-filter: blur(4px);
+}
+#ce-task-preset[open] {
+  display: flex;
+  flex-direction: column;
+}
+#ce-task-preset,
+#ce-task-preset * {
+  box-sizing: border-box;
+  min-width: 0;
+  text-shadow: none;
+}
+#ce-task-preset [hidden] {
+  display: none !important;
+}
+
+/* Header */
+#ce-task-preset > header,
+#ce-task-preset .tp-header,
+#ce-task-preset .tp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px 12px 18px;
+  border-bottom: 1px solid var(--ce-line);
+  background: var(--ce-panel);
+  flex: none;
+}
+#ce-task-preset > header :is(strong, b, .tp-title),
+#ce-task-preset .tp-header :is(strong, b, .tp-title),
+#ce-task-preset .tp-head :is(strong, b, .tp-title) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  line-height: 1.35;
+  font-weight: 700;
+  color: var(--ce-ink);
+  min-width: 0;
+}
+#ce-task-preset > header svg,
+#ce-task-preset .tp-header svg,
+#ce-task-preset .tp-head svg {
+  color: var(--ce-accent);
+  flex: none;
+}
+#ce-task-preset .tp-close {
+  margin: 0 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ce-ink);
+  font: 500 20px/1 var(--ce-font);
+  box-shadow: none;
+  flex: none;
+  transition: border-color .14s ease, background-color .14s ease, color .14s ease;
+}
+#ce-task-preset .tp-close:hover:not(:disabled) {
+  border-color: var(--ce-accent);
+  background: var(--ce-raised);
+  color: var(--ce-ink);
+}
+
+/* Scrollable body & shared card shell */
+#ce-task-preset > main,
+#ce-task-preset .tp-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: 14px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  scrollbar-width: thin;
+}
+#ce-task-preset .tp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--ce-line);
+  background: var(--ce-card);
+}
+#ce-task-preset .tp-card :is(h3, h4) {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 700;
+  color: var(--ce-ink);
+}
+
+/* Master toggle card */
+#ce-task-preset .tp-master-card {
+  gap: 6px;
+  transition: border-color .15s ease, background-color .15s ease;
+}
+#ce-task-preset .tp-master-card:has(#tp-enabled:checked) {
+  border-color: color-mix(in srgb, var(--ce-accent) 58%, var(--ce-line));
+  background: color-mix(in srgb, var(--ce-selected) 56%, var(--ce-card));
+}
+#ce-task-preset .tp-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  cursor: pointer;
+  user-select: none;
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--ce-ink);
+}
+#ce-task-preset .tp-toggle input[type="checkbox"] {
+  flex: none;
+  width: 19px;
+  height: 19px;
+  min-width: 19px;
+  min-height: 19px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--ce-accent);
+  cursor: pointer;
+}
+#ce-task-preset .tp-subtext,
+#ce-task-preset .tp-sub {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ce-muted);
+}
+
+/* Scope card */
+#ce-task-preset .tp-scope-card .tp-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+#ce-task-preset .tp-safety-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ce-good) 40%, var(--ce-line));
+  background: color-mix(in srgb, var(--ce-ok) 64%, var(--ce-panel));
+  color: var(--ce-good);
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1.4;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#ce-task-preset .tp-scope-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+#ce-task-preset .tp-scope-opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  min-height: 40px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--ce-line);
+  background: var(--ce-control);
+  color: var(--ce-ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color .14s ease, background-color .14s ease;
+}
+#ce-task-preset .tp-scope-opt:hover {
+  border-color: var(--ce-border);
+  background: var(--ce-raised);
+}
+#ce-task-preset .tp-scope-opt:has(input:checked) {
+  border-color: color-mix(in srgb, var(--ce-accent) 62%, var(--ce-line));
+  background: color-mix(in srgb, var(--ce-selected) 60%, var(--ce-card));
+  color: var(--ce-ink);
+}
+#ce-task-preset .tp-scope-opt input[type="radio"] {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  min-width: 17px;
+  min-height: 17px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--ce-accent);
+  cursor: pointer;
+}
+#ce-task-preset .tp-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 2px;
+}
+#ce-task-preset .tp-group-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--ce-line);
+  background: var(--ce-control);
+  cursor: pointer;
+  user-select: none;
+  transition: border-color .14s ease, background-color .14s ease;
+}
+#ce-task-preset .tp-group-item:hover {
+  border-color: var(--ce-border);
+}
+#ce-task-preset .tp-group-item:has(input:checked) {
+  border-color: color-mix(in srgb, var(--ce-accent) 52%, var(--ce-line));
+  background: color-mix(in srgb, var(--ce-selected) 46%, var(--ce-control));
+}
+#ce-task-preset .tp-group-item input[type="checkbox"] {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  min-width: 17px;
+  min-height: 17px;
+  margin: 2px 0 0;
+  padding: 0;
+  accent-color: var(--ce-accent);
+  cursor: pointer;
+}
+#ce-task-preset .tp-group-text {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+#ce-task-preset .tp-group-text b {
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--ce-ink);
+  font-weight: 650;
+}
+#ce-task-preset .tp-group-text small {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ce-muted);
+}
+
+/* Import card & entry filter preview */
+#ce-task-preset .tp-import-card .tp-import-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+#ce-task-preset #tp-source-badge,
+#ce-task-preset .tp-source-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ce-accent) 44%, var(--ce-line));
+  background: color-mix(in srgb, var(--ce-selected) 56%, var(--ce-panel));
+  color: var(--ce-accent);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#ce-task-preset .tp-helper {
+  display: block;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ce-muted);
+}
+#ce-task-preset #tp-import-preview,
+#ce-task-preset .tp-import-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--ce-accent) 36%, var(--ce-line));
+  background: color-mix(in srgb, var(--ce-panel) 72%, var(--ce-control));
+}
+#ce-task-preset .tp-import-preview-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#ce-task-preset #tp-import-summary,
+#ce-task-preset .tp-import-summary {
+  flex: 1 1 200px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ce-ink);
+  font-weight: 600;
+}
+#ce-task-preset .tp-import-quick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+#ce-task-preset .tp-entry-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding-right: 2px;
+  scrollbar-width: thin;
+}
+#ce-task-preset .tp-entry-empty {
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px dashed var(--ce-border);
+  background: var(--ce-control);
+  color: var(--ce-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+  text-align: center;
+}
+#ce-task-preset .tp-entry-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--ce-line);
+  background: var(--ce-control);
+  cursor: pointer;
+  user-select: none;
+  transition: border-color .14s ease, background-color .14s ease;
+}
+#ce-task-preset .tp-entry-row:hover {
+  border-color: var(--ce-border);
+}
+#ce-task-preset .tp-entry-row:has(input:checked) {
+  border-color: color-mix(in srgb, var(--ce-accent) 52%, var(--ce-line));
+  background: color-mix(in srgb, var(--ce-selected) 36%, var(--ce-control));
+}
+#ce-task-preset .tp-entry-row input[type="checkbox"] {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  min-width: 17px;
+  min-height: 17px;
+  margin: 2px 0 0;
+  padding: 0;
+  accent-color: var(--ce-accent);
+  cursor: pointer;
+}
+#ce-task-preset .tp-entry-row.is-risky {
+  border-color: color-mix(in srgb, var(--ce-warn, var(--ce-caution)) 54%, var(--ce-line));
+  border-left: 3px solid var(--ce-warn, var(--ce-caution));
+  background: color-mix(in srgb, var(--ce-warn, var(--ce-caution)) 10%, var(--ce-control));
+}
+#ce-task-preset .tp-entry-row.is-risky:has(input:checked) {
+  border-color: color-mix(in srgb, var(--ce-bad) 56%, var(--ce-line));
+  border-left-color: var(--ce-bad);
+  background: color-mix(in srgb, var(--ce-error) 46%, var(--ce-control));
+}
+#ce-task-preset .tp-entry-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+#ce-task-preset .tp-entry-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 6px;
+  min-width: 0;
+}
+#ce-task-preset .tp-entry-name {
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--ce-ink);
+  overflow-wrap: anywhere;
+}
+#ce-task-preset .tp-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.45;
+  border: 1px solid var(--ce-line);
+  background: var(--ce-raised);
+  color: var(--ce-muted);
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#ce-task-preset .tp-role-pill,
+#ce-task-preset .tp-role-badge {
+  border-color: color-mix(in srgb, var(--ce-accent) 36%, var(--ce-line));
+  background: color-mix(in srgb, var(--ce-selected) 48%, var(--ce-raised));
+  color: var(--ce-accent);
+}
+#ce-task-preset .tp-chars-pill {
+  font-variant-numeric: tabular-nums;
+}
+#ce-task-preset .tp-disabled-pill,
+#ce-task-preset .tp-disabled-badge {
+  border-style: dashed;
+  border-color: var(--ce-border);
+  background: var(--ce-panel);
+  color: var(--ce-muted);
+}
+#ce-task-preset .tp-entry-risks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+#ce-task-preset .tp-risk-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.45;
+  border: 1px solid color-mix(in srgb, var(--ce-warn, var(--ce-caution)) 50%, var(--ce-bad));
+  background: color-mix(in srgb, var(--ce-warn, var(--ce-caution)) 16%, var(--ce-panel));
+  color: var(--ce-warn, var(--ce-caution));
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#ce-task-preset .tp-entry-row.is-risky:has(input:checked) .tp-risk-badge {
+  border-color: color-mix(in srgb, var(--ce-bad) 56%, var(--ce-line));
+  background: color-mix(in srgb, var(--ce-error) 70%, var(--ce-panel));
+  color: var(--ce-bad);
+}
+#ce-task-preset .tp-import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Editor card */
+#ce-task-preset .tp-editor-card .tp-editor-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+#ce-task-preset .tp-editor-head label {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--ce-ink);
+}
+#ce-task-preset #tp-char-count,
+#ce-task-preset .tp-char-count {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--ce-line);
+  background: var(--ce-control);
+  color: var(--ce-muted);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+#ce-task-preset #tp-char-count.is-warn,
+#ce-task-preset .tp-char-count.is-warn {
+  border-color: color-mix(in srgb, var(--ce-warn, var(--ce-caution)) 54%, var(--ce-line));
+  background: color-mix(in srgb, var(--ce-warn, var(--ce-caution)) 16%, var(--ce-panel));
+  color: var(--ce-warn, var(--ce-caution));
+}
+#ce-task-preset #tp-char-count.is-over,
+#ce-task-preset .tp-char-count.is-over {
+  border-color: color-mix(in srgb, var(--ce-bad) 58%, var(--ce-line));
+  background: color-mix(in srgb, var(--ce-error) 76%, var(--ce-panel));
+  color: var(--ce-bad);
+  font-weight: 700;
+}
+#ce-task-preset #tp-text {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-height: 160px;
+  padding: 10px 12px;
+  margin: 0;
+  border-radius: 10px;
+  border: 1px solid var(--ce-border);
+  background: var(--ce-control);
+  color: var(--ce-ink);
+  font: 400 13.5px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, "Microsoft YaHei", monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  resize: vertical;
+  overflow-y: auto;
+  overflow-x: hidden;
+  box-shadow: none;
+}
+#ce-task-preset #tp-text:focus {
+  border-color: var(--ce-accent);
+}
+#ce-task-preset #tp-text::placeholder {
+  color: var(--ce-muted);
+  opacity: .82;
+}
+#ce-task-preset .ce-field-invalid {
+  border-color: var(--ce-bad) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ce-bad) 24%, transparent) !important;
+  background-color: color-mix(in srgb, var(--ce-error) 44%, var(--ce-control)) !important;
+}
+#ce-task-preset #tp-error[role="alert"],
+#ce-task-preset .tp-error {
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--ce-bad) 50%, var(--ce-line));
+  border-left: 3.5px solid var(--ce-bad);
+  background: color-mix(in srgb, var(--ce-error) 74%, var(--ce-panel));
+  color: var(--ce-bad);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* 2-step inline reset card */
+#ce-task-preset .tp-reset-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+#ce-task-preset #tp-clear-confirm[role="alertdialog"],
+#ce-task-preset .tp-confirm {
+  display: grid;
+  gap: 9px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--ce-bad) 52%, var(--ce-line));
+  border-left: 3.5px solid var(--ce-bad);
+  background: color-mix(in srgb, var(--ce-error) 64%, var(--ce-panel));
+  color: var(--ce-ink);
+  font-size: 13px;
+  line-height: 1.5;
+}
+#ce-task-preset #tp-clear-confirm p,
+#ce-task-preset .tp-confirm p {
+  margin: 0;
+  color: var(--ce-ink);
+  font-weight: 500;
+}
+#ce-task-preset .tp-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Buttons & footer */
+#ce-task-preset .tp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: auto;
+  max-width: 100%;
+  margin: 0;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--ce-border);
+  background: var(--ce-raised);
+  color: var(--ce-ink);
+  font: 600 13px/1.35 var(--ce-font);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  box-shadow: none;
+  transition: border-color .14s ease, background-color .14s ease, color .14s ease;
+}
+#ce-task-preset .tp-btn:hover:not(:disabled) {
+  border-color: var(--ce-accent);
+  background: var(--ce-selected);
+}
+#ce-task-preset .tp-btn:disabled {
+  opacity: .55;
+  cursor: default;
+}
+#ce-task-preset .tp-btn-sm {
+  min-height: 30px;
+  padding: 4px 9px;
+  font-size: 12px;
+}
+#ce-task-preset .tp-btn.tp-primary,
+#ce-task-preset .tp-primary {
+  background: var(--ce-accent);
+  border-color: var(--ce-accent);
+  color: var(--ce-on);
+  font-weight: 700;
+}
+#ce-task-preset .tp-btn.tp-primary:hover:not(:disabled),
+#ce-task-preset .tp-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ce-accent) 88%, var(--ce-ink));
+  border-color: var(--ce-accent);
+  color: var(--ce-on);
+}
+#ce-task-preset .tp-btn.tp-primary:disabled,
+#ce-task-preset .tp-primary:disabled {
+  background: var(--ce-raised);
+  color: var(--ce-muted);
+  border-color: var(--ce-line);
+  opacity: .85;
+}
+#ce-task-preset .tp-btn.tp-danger,
+#ce-task-preset .tp-danger {
+  color: var(--ce-bad);
+  background: color-mix(in srgb, var(--ce-error) 76%, var(--ce-raised));
+  border-color: color-mix(in srgb, var(--ce-bad) 46%, var(--ce-border));
+}
+#ce-task-preset .tp-btn.tp-danger:hover:not(:disabled),
+#ce-task-preset .tp-danger:hover:not(:disabled) {
+  border-color: var(--ce-bad);
+  background: var(--ce-error);
+}
+#ce-task-preset > footer,
+#ce-task-preset .tp-footer,
+#ce-task-preset .tp-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 18px;
+  border-top: 1px solid var(--ce-line);
+  background: var(--ce-panel);
+  flex: none;
+}
+#ce-task-preset #tp-status,
+#ce-task-preset .tp-status {
+  flex: 1 1 180px;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ce-muted);
+  overflow-wrap: anywhere;
+}
+#ce-task-preset #tp-status:empty,
+#ce-task-preset .tp-status:empty {
+  display: none;
+}
+#ce-task-preset .tp-footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* #ce-recall Any-Profile connection hint & missing-profile indicator */
+#ce-recall [data-connection-hint] {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--ce-line);
+  background: color-mix(in srgb, var(--ce-card) 72%, var(--ce-control));
+  color: var(--ce-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+#ce-recall [data-connection-hint][data-state="profile"] {
+  border-color: color-mix(in srgb, var(--ce-accent) 40%, var(--ce-line));
+  background: color-mix(in srgb, var(--ce-selected) 36%, var(--ce-card));
+}
+#ce-recall [data-connection-hint][data-state="missing"] {
+  border-color: color-mix(in srgb, var(--ce-warn, var(--ce-caution)) 54%, var(--ce-line));
+  border-left: 3px solid var(--ce-warn, var(--ce-caution));
+  background: color-mix(in srgb, var(--ce-warn, var(--ce-caution)) 12%, var(--ce-card));
+  color: var(--ce-warn, var(--ce-caution));
+  font-weight: 600;
+}
+#ce-recall [data-missing="true"] {
+  color: var(--ce-warn, var(--ce-caution));
+  font-style: italic;
+}
+#ce-recall select[data-connection] optgroup {
+  background: var(--ce-panel);
+  color: var(--ce-muted);
+  font-weight: 700;
+}
+#ce-recall select[data-connection] option {
+  background: var(--ce-control);
+  color: var(--ce-ink);
+  font-weight: 400;
+}
+#ce-recall select[data-connection] option[data-missing="true"] {
+  color: var(--ce-warn, var(--ce-caution));
+}
+#ce-recall .ce-recall-state:not([data-aligned="yes"]) {
+  background: color-mix(in srgb, var(--ce-caution) 14%, var(--ce-panel));
+  border: 1px solid color-mix(in srgb, var(--ce-caution) 36%, var(--ce-line));
+}
+@media (min-width: 1060px) {
+  #ce-recall .ce-recall-content > .ce-recall-card {
+    margin: 0;
+  }
+  #ce-recall .ce-recall-content > .ce-recall-card:nth-child(2) {
+    grid-column: 1;
+    grid-row: 2 / span 2;
+  }
+  #ce-recall .ce-recall-content > .ce-recall-vector-card {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  #ce-recall .ce-recall-content > .ce-recall-card:nth-child(4) {
+    grid-column: 2;
+    grid-row: 3;
+  }
+  #ce-recall .ce-recall-content > h3 {
+    grid-column: 1 / -1;
+    margin: 2px 0 -8px;
+  }
+  #ce-recall .ce-recall-content > section {
+    grid-column: 1 / -1;
+  }
+}
+
+/* M22 Responsive Breakpoints (600px, 520px, 450px, short landscape max-height 450px & coarse pointer) */
+@media (max-width: 600px) {
+  dialog#ce-task-preset {
+    width: calc(100vw - 12px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+    max-height: calc(100dvh - 12px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    border-radius: 14px;
+  }
+  #ce-task-preset > header,
+  #ce-task-preset .tp-header,
+  #ce-task-preset .tp-head {
+    padding: 9px 10px 9px 12px;
+    gap: 8px;
+  }
+  #ce-task-preset .tp-close {
+    width: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  #ce-task-preset > main,
+  #ce-task-preset .tp-main {
+    padding: 10px 12px 14px;
+    gap: 10px;
+  }
+  #ce-task-preset .tp-btn,
+  #ce-task-preset .tp-btn-sm {
+    min-height: 44px;
+    padding: 7px 12px;
+  }
+  #ce-task-preset .tp-toggle,
+  #ce-task-preset .tp-scope-opt,
+  #ce-task-preset .tp-group-item,
+  #ce-task-preset .tp-entry-row {
+    min-height: 44px;
+  }
+  #ce-task-preset :is(input[type="checkbox"], input[type="radio"]) {
+    width: 20px;
+    height: 20px;
+    min-width: 20px;
+    min-height: 20px;
+  }
+  #ce-task-preset :is(#tp-text, textarea, input[type="text"], input[type="search"], select) {
+    font-size: 16px;
+  }
+  #ce-task-preset > footer,
+  #ce-task-preset .tp-footer,
+  #ce-task-preset .tp-foot {
+    padding: 8px 12px;
+  }
+  #canon-engine-settings .canon-preset-row .canon-preset-btn {
+    min-height: 44px;
+    padding: 6px 12px;
+  }
+  #ce-recall [data-connection-hint] {
+    padding: 6px 9px;
+    font-size: 12.5px;
+  }
+}
+@media (max-width: 520px) {
+  #ce-task-preset .tp-scope-options,
+  #ce-task-preset .tp-groups {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 450px) {
+  #ce-task-preset .tp-card {
+    padding: 11px;
+    gap: 9px;
+  }
+  #ce-task-preset .tp-import-card .tp-import-row > .tp-btn,
+  #ce-task-preset .tp-reset-row > .tp-btn {
+    width: 100%;
+  }
+  #ce-task-preset .tp-import-quick {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #ce-task-preset .tp-import-actions {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  #ce-task-preset .tp-import-actions > .tp-btn {
+    width: 100%;
+  }
+  #ce-task-preset .tp-confirm-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #ce-task-preset .tp-footer-actions {
+    width: 100%;
+    margin-left: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #ce-task-preset #tp-text {
+    min-height: 150px;
+  }
+}
+@media (max-height: 450px) {
+  dialog#ce-task-preset {
+    max-height: calc(100dvh - 10px);
+    border-radius: 12px;
+  }
+  #ce-task-preset > header,
+  #ce-task-preset .tp-header,
+  #ce-task-preset .tp-head {
+    padding: 7px 12px;
+  }
+  #ce-task-preset > main,
+  #ce-task-preset .tp-main {
+    padding: 10px 14px;
+    gap: 8px;
+  }
+  #ce-task-preset .tp-card {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  #ce-task-preset #tp-text {
+    min-height: 112px;
+  }
+  #ce-task-preset .tp-entry-list {
+    max-height: 150px;
+  }
+  #ce-task-preset > footer,
+  #ce-task-preset .tp-footer,
+  #ce-task-preset .tp-foot {
+    padding: 7px 14px;
+  }
+}
+@media (pointer: coarse) {
+  #ce-task-preset .tp-btn,
+  #ce-task-preset .tp-btn-sm,
+  #ce-task-preset .tp-close,
+  #ce-task-preset .tp-toggle,
+  #ce-task-preset .tp-scope-opt,
+  #ce-task-preset .tp-group-item,
+  #ce-task-preset .tp-entry-row,
+  #canon-engine-settings .canon-preset-row .canon-preset-btn {
+    min-height: 44px;
   }
 }

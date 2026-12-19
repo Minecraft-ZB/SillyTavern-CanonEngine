@@ -11,6 +11,17 @@ import { TASK_TAG, isTransient, newId, sha256, deepClone, EngineError, type Host
 import { HoraeAdapter } from './horae';
 import { narrativeIdentity, storyForRetainedReview, storyForReview } from './story';
 import { parseAffinity } from './affinity';
+import {
+  extractUsage,
+  parseResponsePayload,
+  sseToCompletion,
+  stripInlineThinking,
+  toolCallReply,
+  unpackDraftReply,
+  unpackJsonTaskReply,
+} from './protocol-unpack';
+import { applyTaskPrePrompt, type TaskPrePromptSettings } from './task-preset';
+export { sseToCompletion, toolCallReply } from './protocol-unpack';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 declare const SillyTavern: { getContext(): any };
@@ -37,8 +48,14 @@ export async function loadStModule(): Promise<StModule> {
   if (stModule) return stModule;
   // Same URL as ST's own module graph -> same module instance (versioned adapter dependency).
   const url = '/script.js';
-  stModule = (await import(/* @vite-ignore */ url)) as StModule;
-  return stModule;
+  try {
+    stModule = (await import(/* @vite-ignore */ url)) as StModule;
+    return stModule;
+  } catch (e) {
+    const c = ctx();
+    if (c?.extension_prompt_types && c?.extension_prompt_roles) return c as StModule;
+    throw e;
+  }
 }
 
 let reasoningModule: any = null;
@@ -539,78 +556,47 @@ function isStreamUnsupported(text: string): boolean {
   return /stream|sse|text\/event-stream/i.test(text) &&
     /unsupported|not\s+(?:supported|allowed)|does\s+not\s+support|invalid|unknown|unrecognized|disallowed/i.test(text);
 }
-/** Folds an OpenAI-style event stream back into one chat.completion object (null if the text is not a stream). */
-export function sseToCompletion(text: string): any {
-  let content = '', reasoning = '', finish: string | null = null, usage: any, id: any, model: any, seen = false, cost: any, unlid: any;
-  const calls: { id?: string; type: string; function: { name: string; arguments: string } }[] = [];
-  for (const line of text.split(/\r?\n/)) {
-    if (!line.startsWith('data:')) continue;
-    const data = line.slice(5).trim();
-    if (!data || data === '[DONE]') continue;
-    let o: any;
-    try { o = JSON.parse(data); } catch { continue; }
-    seen = true;
-    if (o.error) return { error: o.error };
-    id ??= o.id; model ??= o.model;
-    if (o.usage) usage = o.usage;
-    if (o.cost !== undefined) cost = o.cost; // Venice
-    if (o.unlid !== undefined) unlid = o.unlid; // unlid
-    const ch = o.choices?.[0];
-    if (!ch) continue;
-    const d = ch.delta || ch.message || {};
-    if (typeof d.content === 'string') content += d.content;
-    const r = d.reasoning_content ?? d.reasoning;
-    if (typeof r === 'string') reasoning += r;
-    // tool calls come in pieces: the first piece of each carries its id and name, the rest more of its arguments
-    for (const tc of Array.isArray(d.tool_calls) ? d.tool_calls : []) {
-      const i = Number.isInteger(tc?.index) ? tc.index : calls.length ? calls.length - 1 : 0;
-      const c = (calls[i] ??= { type: 'function', function: { name: '', arguments: '' } });
-      if (tc.id) c.id = tc.id;
-      if (tc.function?.name) c.function.name += tc.function.name;
-      if (typeof tc.function?.arguments === 'string') c.function.arguments += tc.function.arguments;
-    }
-    if (ch.finish_reason) finish = ch.finish_reason;
-  }
-  if (!seen) return null;
-  const message: any = { role: 'assistant', content };
-  if (reasoning) message.reasoning_content = reasoning;
-  if (calls.length) message.tool_calls = calls.filter(Boolean);
-  return { id, object: 'chat.completion', model, choices: [{ index: 0, message, finish_reason: finish }], ...(usage ? { usage } : {}), ...(cost !== undefined ? { cost } : {}), ...(unlid !== undefined ? { unlid } : {}) };
+
+const EMPTY_CONTENT_ERR_RE = /no message generated|empty response|empty content/i;
+const HTTP_OR_NETWORK_ERR_RE = /\b(?:http\s*[45]\d\d|[45]\d\d)\b|status\s*[45]\d\d|failed to fetch|networkerror|network error|fetch failed|econnreset|etimedout|socket hang up|enotfound|econnrefused/i;
+
+function isEmptyContentError(err: unknown): boolean {
+  const e = err as { message?: unknown; cause?: { message?: unknown } } | null | undefined;
+  const parts: string[] = [];
+  if (typeof e?.message === 'string' && e.message) parts.push(e.message);
+  if (typeof e?.cause?.message === 'string' && e.cause.message) parts.push(e.cause.message);
+  const msg = parts.length ? parts.join(' ') : String(err ?? '');
+  return EMPTY_CONTENT_ERR_RE.test(msg) && !HTTP_OR_NETWORK_ERR_RE.test(msg) && !isTransient(msg);
 }
 
-/** Fields of a reply tool that hold the model's thinking, not the reply. */
-const THINK_FIELDS = new Set(['think', 'thinking', 'thought', 'thoughts', 'reasoning', 'reasoning_content', 'analysis']);
-
-/** A story reply the model gave as tool calls instead of text. Some presets make the model answer through a tool
- *  (live, 2026-11-26: a preset's `mie_reply` with fields story_scene, status, think…, its own extension turning the
- *  call into text for ordinary replies); Canon's draft is a quiet generation that extension does not see, so the
- *  text was empty. The call's text fields in the order given: one field as it is, several each in a tag of its name
- *  (unless it already starts with that tag); thinking fields apart. Arguments cut off mid-way are read as far as
- *  they go. Null when the message has no tool call with any text. */
-export function toolCallReply(message: any): { text: string; reasoning: string } | null {
-  const calls = Array.isArray(message?.tool_calls) ? message.tool_calls : [];
-  const text: [string, string][] = [], think: string[] = [];
-  const unescape = (s: string) => { try { return JSON.parse(`"${s}"`) as string; } catch { return s.replace(/\\n/g, '\n').replace(/\\"/g, '"'); } };
-  for (const c of calls) {
-    const raw = c?.function?.arguments;
-    let args: any = raw;
-    if (typeof raw === 'string') {
-      try { args = JSON.parse(raw); } catch {
-        args = {};
-        for (const m of raw.matchAll(/"([^"\\]+)"\s*:\s*"((?:\\.|[^"\\])*)/g)) args[m[1]] = unescape(m[2].replace(/\\$/, ''));
+function extractRequestMessagesText(reqBody: any): string | null {
+  if (!reqBody || typeof reqBody !== 'object' || !Array.isArray(reqBody.messages)) return null;
+  const msgTexts: string[] = [];
+  for (const m of reqBody.messages) {
+    if (!m || typeof m !== 'object') continue;
+    if (typeof m.content === 'string') {
+      msgTexts.push(m.content);
+    } else if (Array.isArray(m.content)) {
+      let acc = '';
+      for (const p of m.content) {
+        if (typeof p === 'string') acc += p;
+        else if (p && typeof p === 'object') {
+          if (typeof p.text === 'string') acc += p.text;
+          else if (p.text && typeof p.text === 'object' && typeof p.text.value === 'string') acc += p.text.value;
+          else if (typeof p.content === 'string') acc += p.content;
+        }
       }
-    }
-    if (typeof args === 'string') { if (args.trim()) text.push(['', args]); continue; }
-    if (!args || typeof args !== 'object') continue;
-    for (const [k, v] of Object.entries(args)) {
-      const s = typeof v === 'string' ? v : Array.isArray(v) && v.every((x) => typeof x === 'string') ? v.join('\n') : v == null ? '' : JSON.stringify(v, null, 2);
-      if (!s.trim()) continue;
-      if (THINK_FIELDS.has(k.toLowerCase())) think.push(s.trim()); else text.push([k, s.trim()]);
+      if (acc) msgTexts.push(acc);
+    } else if (Array.isArray(m.parts)) {
+      let acc = '';
+      for (const p of m.parts) {
+        if (typeof p === 'string') acc += p;
+        else if (p && typeof p === 'object' && typeof p.text === 'string') acc += p.text;
+      }
+      if (acc) msgTexts.push(acc);
     }
   }
-  if (!text.length) return null;
-  const tagged = (k: string, s: string) => (!k || s.startsWith(`<${k}`) ? s : `<${k}>\n${s}\n</${k}>`);
-  return { text: text.length === 1 ? text[0][1] : text.map(([k, s]) => tagged(k, s)).join('\n\n'), reasoning: think.join('\n\n') };
+  return msgTexts.join('\n');
 }
 
 /** The request's cost as the provider reports it in the response, in USD (null when it reports none). */
@@ -709,7 +695,7 @@ function tapUsage() {
         }
       } catch (e) {
         complete?.({error:e instanceof StreamStall?'流式响应超时':ctrl.signal.aborted?'请求中止':'流式请求失败'});
-        if (e instanceof StreamStall && body0.includes('[CANON ENGINE CONTEXT')) lastDraftStall = e.message;
+        if (e instanceof StreamStall && body0.includes('[CANON ENGINE CONTEXT') && !body0.includes('[CANON_ENGINE_TASK:')) lastDraftStall = e.message;
         notifyFetch(url0, init, undefined, e);
         throw e;
       }
@@ -724,30 +710,35 @@ function tapUsage() {
       const body = body0;
       if (tracked) {
         usage.calls++;
-        res.clone().json().then((d) => {
-          const u = d?.usage;
-          const inp = Number(u?.prompt_tokens ?? u?.input_tokens), out = Number(u?.completion_tokens ?? u?.output_tokens);
+        const resp = res;
+        const ct = resp.headers?.get?.('content-type') || '';
+        resp.clone().text().then((raw) => {
+          const d = parseResponsePayload(raw, ct);
+          if (!d || typeof d !== 'object') throw new Error('unparseable');
+          const u = d.usage;
+          const nu = extractUsage(d);
+          const inp = nu.input, out = nu.output;
           const story = !body.includes('[CANON_ENGINE_TASK:');
-          const i = Number.isFinite(inp) ? inp : 0, o = Number.isFinite(out) ? out : 0;
-          if (Number.isFinite(inp) || Number.isFinite(out)) { usage.input += i; usage.output += o; if (story) { usage.storyInput! += i; usage.storyOutput! += o; } } else usage.unreported++;
+          const i = inp ?? 0, o = out ?? 0;
+          if (inp !== undefined || out !== undefined) { usage.input += i; usage.output += o; if (story) { usage.storyInput! += i; usage.storyOutput! += o; } } else usage.unreported++;
           const c = costOf(d);
           const estimated=c.usd===null;
           if (c.usd === null) {
             let b: any = null;
             try { b = JSON.parse(body); } catch { /* not JSON */ }
-            if (isDeepSeekOfficial(b)) c.usd = deepseekCost(String(d?.model || b?.model || ''), u, startedAt);
+            if (isDeepSeekOfficial(b)) c.usd = deepseekCost(String(nu.model || b?.model || ''), u, startedAt);
           }
           if (c.usd !== null) { usage.costUsd! += c.usd; if (story) usage.storyCostUsd! += c.usd; } else usage.costUnreported!++;
           usage.diem! += c.diem;
-          // per task, with the part of the input the provider's prompt cache served (DeepSeek, OpenAI-style)
+          // per task, with the part of the input the provider's prompt cache served (OpenAI, DeepSeek, Claude, Gemini, Responses)
           const task = story ? 'draft' : (/\[CANON_ENGINE_TASK:([A-Za-z_]+)\]/.exec(body)?.[1] || 'task');
           const tu = (usage.byTask![task] ||= { calls: 0, input: 0, cached: 0, output: 0, usd: 0 });
           tu.calls++; tu.input += i; tu.output += o; tu.usd += c.usd ?? 0;
-          const cached = Number(u?.prompt_cache_hit_tokens ?? u?.prompt_tokens_details?.cached_tokens);
-          tu.cached += cached || 0;
-          complete?.({model:typeof d?.model==='string'?d.model:undefined,input:inp,output:out,cached,usd:c.usd??undefined,estimated,
-            error:!res?.ok?'HTTP '+res?.status:d?.error?'服务商返回错误':undefined});
-        }).catch(() => { usage.unreported++; usage.costUnreported!++; complete?.({error:res?.ok?'响应无法解析':'HTTP '+res?.status}); });
+          const cached = nu.cached;
+          tu.cached += cached ?? 0;
+          complete?.({model:nu.model,input:inp,output:out,cached,usd:c.usd??undefined,estimated,
+            error:!resp?.ok?'HTTP '+resp?.status:d?.error?'服务商返回错误':undefined});
+        }).catch(() => { usage.unreported++; usage.costUnreported!++; complete?.({error:resp?.ok?'响应无法解析':'HTTP '+resp?.status}); });
       }
     } catch { complete?.({error:'无法读取响应统计'}); }
     notifyFetch(url0, init, res);
@@ -777,6 +768,8 @@ export class StModel implements ModelPort {
   /** Connection profile for 角色盘算 (the mind task; '' = the analysis connection). Its own preset's body parameters. */
   mindProfileId: () => string = () => '';
   copilotProfileId: () => string = () => '';
+  /** Optional custom pre-prompt injected into background tasks (never applied to story drafts). */
+  taskPrePrompt?: () => TaskPrePromptSettings | null | undefined;
   /** Tasks the backup answered since the last takeUsage(), with why. */
   private backupUses: string[] = [];
 
@@ -796,36 +789,102 @@ export class StModel implements ModelPort {
   }
 
   /** One internal-task completion, through the task profile when one is configured. */
-  private async complete(msgs: ChatMsg[], budget: number, signal?: AbortSignal, profileId = this.taskProfileId(), extraBody = this.taskExtraBody()): Promise<string> {
+  private async complete(
+    msgs: ChatMsg[],
+    budget: number,
+    signal?: AbortSignal,
+    profileId = this.taskProfileId(),
+    extraBody = this.taskExtraBody(),
+    task?: TaskName,
+  ): Promise<string> {
     const c = ctx();
-    if (profileId) {
-      const svc = (c as any).ConnectionManagerRequestService;
-      if (!svc) throw new Error('the analysis connection profile needs the SillyTavern Connection Manager (Connection Profiles), which is not available');
-      let profile: any;
-      try { profile = svc.getProfile(profileId); } catch { throw new Error('the connection profile chosen for 世界织机 analysis no longer exists; pick another one in the 世界织机 settings'); }
+    const taskTag = /\[CANON_ENGINE_TASK:[A-Za-z_]+\]/.exec(String(msgs[0]?.content ?? ''))?.[0] || '';
+    const lastContent = String(msgs[msgs.length - 1]?.content ?? '').trim();
+    const anchorHead = lastContent.slice(0, 80).trim();
+    const anchorTail = lastContent.slice(-80).trim();
+    const keepKeys = task === 'combat' ? new Set(['reasoning']) : undefined;
+    let capturedPayload: Promise<unknown> | null = null;
+    const stopObserve = observeFetch((url, init, res) => {
+      // Gate 1: OK response from chat-completions endpoint
+      if (!res || !res.ok || !url.includes('/api/backends/chat-completions/generate')) return;
+      // Gate 2: string body excluding story draft context
+      if (typeof init?.body !== 'string' || init.body.includes('[CANON ENGINE CONTEXT')) return;
+      // Gate 3: exact task tag gate (excludes live-recall, drafts, workshop-model, Horae)
+      if (taskTag && !init.body.includes(taskTag)) return;
+      if (!taskTag && !anchorHead && !anchorTail) return;
+      // Gate 4: payload anchor gate against parsed reqBody.messages text
+      let reqBody: any;
+      try { reqBody = JSON.parse(init.body); } catch { return; }
+      const combinedText = extractRequestMessagesText(reqBody);
+      if (combinedText === null) return;
+      if (anchorHead && !combinedText.includes(anchorHead)) return;
+      if (anchorTail && !combinedText.includes(anchorTail)) return;
+      const ct = res.headers?.get?.('content-type') || '';
       try {
-        // SillyTavern builds profile requests from the ACTIVE chat settings overlaid with the profile's
-        // preset, so "Include Body Parameters" (e.g. Venice's disable_thinking) would otherwise come
-        // from the story connection. taskExtraBody pins them for analysis requests.
-        const extra = extraBody.trim();
-        const res = await svc.sendRequest(profileId, msgs, budget, { stream: false, signal: signal || null, extractData: true, includePreset: true }, { temperature: this.taskTemperature(), ...(extra ? { custom_include_body: extra } : {}) });
-        const out = String((res as { content?: string })?.content ?? '').trim();
-        if (!out) throw new Error('No message generated');
+        capturedPayload = res
+          .clone()
+          .text()
+          .then((raw) => parseResponsePayload(raw, ct))
+          .catch(() => null);
+      } catch { /* ignore clone failures */ }
+    });
+    let attemptedRecovery = false;
+    const recoverFromCaptured = async (): Promise<string | null> => {
+      if (attemptedRecovery || !capturedPayload || signal?.aborted) return null;
+      attemptedRecovery = true;
+      const payload = await capturedPayload;
+      if (!payload) return null;
+      return unpackJsonTaskReply(payload, keepKeys ? { keepKeys } : undefined);
+    };
+    try {
+      if (profileId) {
+        const svc = (c as any).ConnectionManagerRequestService;
+        if (!svc) throw new Error('the analysis connection profile needs the SillyTavern Connection Manager (Connection Profiles), which is not available');
+        let profile: any;
+        try { profile = svc.getProfile(profileId); } catch { throw new Error('the connection profile chosen for 世界织机 analysis no longer exists; pick another one in the 世界织机 settings'); }
+        try {
+          // SillyTavern builds profile requests from the ACTIVE chat settings overlaid with the profile's
+          // preset, so "Include Body Parameters" (e.g. Venice's disable_thinking) would otherwise come
+          // from the story connection. taskExtraBody pins them for analysis requests.
+          const extra = extraBody.trim();
+          const res = await svc.sendRequest(profileId, msgs, budget, { stream: false, signal: signal || null, extractData: true, includePreset: true }, { temperature: this.taskTemperature(), ...(extra ? { custom_include_body: extra } : {}) });
+          const out = String((res as { content?: string })?.content ?? '').trim();
+          if (stripInlineThinking(out).text.trim()) return out;
+          const recovered = await recoverFromCaptured();
+          if (recovered !== null) return recovered;
+          if (out) return out;
+          throw new Error('No message generated');
+        } catch (e) {
+          if (!signal?.aborted && isEmptyContentError(e) && capturedPayload) {
+            const recovered = await recoverFromCaptured();
+            if (recovered !== null) return recovered;
+          }
+          const err = e as Error & { cause?: Error };
+          if (/No message generated/.test(err.message)) throw err;
+          throw new Error(`analysis profile "${profile?.name || profileId}": ${err.cause?.message || err.message}`);
+        }
+      }
+      // Same connection as the chat: ST's generateRaw, at a temporarily lowered temperature.
+      const cs = c.chatCompletionSettings as Record<string, unknown> | undefined;
+      const savedTemp = cs?.temp_openai;
+      if (cs && savedTemp !== undefined) cs.temp_openai = Math.min(Number(savedTemp), this.taskTemperature());
+      try {
+        const out = String((await c.generateRaw({ prompt: msgs, responseLength: budget, trimNames: false })) ?? '');
+        if (stripInlineThinking(out).text.trim()) return out;
+        const recovered = await recoverFromCaptured();
+        if (recovered !== null) return recovered;
         return out;
       } catch (e) {
-        const err = e as Error & { cause?: Error };
-        if (/No message generated/.test(err.message)) throw err;
-        throw new Error(`analysis profile "${profile?.name || profileId}": ${err.cause?.message || err.message}`);
+        if (!signal?.aborted && isEmptyContentError(e) && capturedPayload) {
+          const recovered = await recoverFromCaptured();
+          if (recovered !== null) return recovered;
+        }
+        throw e;
+      } finally {
+        if (cs && savedTemp !== undefined) cs.temp_openai = savedTemp;
       }
-    }
-    // Same connection as the chat: ST's generateRaw, at a temporarily lowered temperature.
-    const cs = c.chatCompletionSettings as Record<string, unknown> | undefined;
-    const savedTemp = cs?.temp_openai;
-    if (cs && savedTemp !== undefined) cs.temp_openai = Math.min(Number(savedTemp), this.taskTemperature());
-    try {
-      return String((await c.generateRaw({ prompt: msgs, responseLength: budget, trimNames: false })) ?? '');
     } finally {
-      if (cs && savedTemp !== undefined) cs.temp_openai = savedTemp;
+      stopObserve();
     }
   }
 
@@ -842,12 +901,13 @@ export class StModel implements ModelPort {
       if (opts.signal?.aborted) throw new Error('aborted');
       opts.onStart?.();
       const c = ctx();
-      observePrompt(task,messages);
-      const msgs = messages.map((m) => ({ ...m }));
+      const baseMsgs = applyTaskPrePrompt(task, messages, this.taskPrePrompt?.()) as ChatMsg[];
+      observePrompt(task, baseMsgs);
+      const msgs = baseMsgs.map((m) => ({ ...m }));
       // Horae fork convention: skip its context injection / vector recall for this internal request.
-      if (this.horaePresent) msgs[0].content += `\n[HORAE_INTERNAL:NO_CONTEXT_INJECTION:canon]\n[HORAE_INTERNAL:NO_VECTOR_RECALL:canon]`;
+      if (this.horaePresent && msgs.length) msgs[0].content += `\n[HORAE_INTERNAL:NO_CONTEXT_INJECTION:canon]\n[HORAE_INTERNAL:NO_VECTOR_RECALL:canon]`;
       const token = newId('raw');
-      gen.raw = { token, messages: messages.map((m) => ({ ...m })) };
+      gen.raw = { token, messages: baseMsgs.map((m) => ({ ...m })) };
       // generateRaw has no signal parameter; ST aborts raw generations on GENERATION_STOPPED.
       const stopRaw = () => { if (!this.taskProfileId()) try { (c as any).eventSource?.emit((c as any).eventTypes?.GENERATION_STOPPED ?? 'generation_stopped'); } catch { /* ignore */ } };
       opts.signal?.addEventListener('abort', stopRaw, { once: true });
@@ -863,7 +923,9 @@ export class StModel implements ModelPort {
         for (let attempt = 1; ; attempt++) {
           try {
             const own = task === 'mind' ? this.mindProfileId() : task === 'copilot' ? this.copilotProfileId() : '';
-            const out = own ? await this.complete(msgs, budget, opts.signal, own, '') : await this.complete(msgs, budget, opts.signal);
+            const out = own
+              ? await this.complete(msgs, budget, opts.signal, own, '', task)
+              : await this.complete(msgs, budget, opts.signal, undefined, undefined, task);
             if (!hasBackup || !looksRefused(out)) return out;
             why = `refused: "${out.replace(/\s+/g, ' ').slice(0, 120)}"`;
             break;
@@ -884,7 +946,7 @@ export class StModel implements ModelPort {
         if (opts.signal?.aborted) throw new Error('aborted');
         try {
           gen.observeRetry?.(task,true,why);
-          const out = await this.complete(msgs, opts.maxTokens || 4096, opts.signal, backupId, this.taskBackupExtraBody());
+          const out = await this.complete(msgs, opts.maxTokens || 4096, opts.signal, backupId, this.taskBackupExtraBody(), task);
           this.backupUses.push(`${task}: ${why}`);
           return out;
         } catch (e) {
@@ -907,9 +969,9 @@ export class StModel implements ModelPort {
       const rmod = await loadReasoningModule();
       gen.lastDraftReasoning = '';
       gen.lastDraftInfo = null;
-      // Quiet generations return only the text. Read the API's reasoning field from our own draft
-      // request's response (identified by the engine context in its body), as ST does for normal replies.
-      const capturedReply: { reasoning?: Promise<string>; tool?: Promise<ReturnType<typeof toolCallReply>> } = {};
+      // Quiet generations return only the text. Read the API's reasoning & tool-call payload from our own draft
+      // request's response (identified by the engine context in its body, excluding internal tasks), as ST does for normal replies.
+      const capturedDraft: { payload?: Promise<unknown>; hostReasoning?: Promise<string> } = {};
       c.setExtensionPrompt(EXT_PROMPT_KEY, req.engineContext, mod.extension_prompt_types.IN_CHAT, 1, false, mod.extension_prompt_roles.SYSTEM);
       // Depth 0: after the latest message, so nothing sits between the length instruction and the reply.
       c.setExtensionPrompt(EXT_LENGTH_KEY, req.lengthNote || '', mod.extension_prompt_types.IN_CHAT, 0, false, mod.extension_prompt_roles.SYSTEM);
@@ -924,15 +986,35 @@ export class StModel implements ModelPort {
       const onAbort = () => { try { c.stopGeneration?.(); } catch { /* ignore */ } };
       req.signal?.addEventListener('abort', onAbort, { once: true });
       const stopTap = observeFetch((url, init, res) => {
-        if (!res || !res.ok || !url.includes('/api/backends/chat-completions/generate') || typeof init?.body !== 'string' || !init.body.includes('[CANON ENGINE CONTEXT')) return;
+        if (
+          !res
+          || !res.ok
+          || !url.includes('/api/backends/chat-completions/generate')
+          || typeof init?.body !== 'string'
+          || !init.body.includes('[CANON ENGINE CONTEXT')
+          || init.body.includes('[CANON_ENGINE_TASK:')
+        ) return;
         let maxTokens: number | undefined;
-        try { const b = JSON.parse(init.body); maxTokens = Number(b.max_tokens ?? b.max_completion_tokens) || undefined; } catch { /* stats are optional */ }
-        const body = res.clone().json().catch(() => null);
-        capturedReply.tool = body.then((d) => toolCallReply(d?.choices?.[0]?.message)).catch(() => null);
-        capturedReply.reasoning = body.then((d) => {
-          const u = d?.usage || {};
-          gen.lastDraftInfo = { finish: d?.choices?.[0]?.finish_reason || undefined, outputTokens: u.completion_tokens, reasoningTokens: u.completion_tokens_details?.reasoning_tokens, maxTokens };
-          return String(rmod.extractReasoningFromData?.(d) || '');
+        try { const b = JSON.parse(init.body); maxTokens = Number(b.max_tokens ?? b.max_completion_tokens ?? b.maxOutputTokens) || undefined; } catch { /* stats are optional */ }
+        const ct = res.headers?.get?.('content-type') || '';
+        const body = res
+          .clone()
+          .text()
+          .then((raw) => parseResponsePayload(raw, ct))
+          .catch(() => null);
+        capturedDraft.payload = body;
+        capturedDraft.hostReasoning = body.then((d) => {
+          if (d && typeof d === 'object') {
+            const u = extractUsage(d);
+            gen.lastDraftInfo = {
+              finish: u.finish,
+              outputTokens: u.output,
+              reasoningTokens: u.reasoning,
+              maxTokens,
+            };
+            return String(rmod.extractReasoningFromData?.(d) || '');
+          }
+          return '';
         }).catch(() => '');
       });
       try {
@@ -950,16 +1032,38 @@ export class StModel implements ModelPort {
         if (captured && !captured.some((m: any) => typeof m.content === 'string' && m.content.includes('[CANON ENGINE CONTEXT'))) {
           throw new EngineError('capacity', 'SillyTavern dropped the 世界织机 context from the prompt because it did not fit the configured context size. Increase “Context Size (tokens)” in the API settings, or lower budgetChars in 世界织机 advanced settings.');
         }
-        // Reasoning inside the text (auto-parse templates such as <think>): split it off as ST would.
-        let text = String(out ?? '');
-        // a reply given as a tool call (no text): its text (toolCallReply)
-        const viaTool = !text.trim() && capturedReply.tool ? await capturedReply.tool : null;
-        if (viaTool) text = viaTool.text;
-        let parsed = '';
-        const stripped = typeof rmod.removeReasoningFromString === 'function' ? String(rmod.removeReasoningFromString(text)) : text;
-        if (stripped !== text) { parsed = String(rmod.parseReasoningFromString?.(text)?.reasoning || ''); text = stripped; }
-        gen.lastDraftReasoning = [(capturedReply.reasoning ? await capturedReply.reasoning : '') || parsed, viaTool?.reasoning || ''].filter(Boolean).join('\n\n');
-        return text;
+        // Unpack draft across OpenAI / Responses / Gemini / Claude while preventing double-unpacking and
+        // recovering tool-call stories even when content holds only <think>...</think>.
+        const draftPayload = capturedDraft.payload ? await capturedDraft.payload : null;
+        const hostReasoning = capturedDraft.hostReasoning ? (await capturedDraft.hostReasoning).trim() : '';
+        const stripFn = (s: string): { text: string; reasoning: string } => {
+          let cur = s;
+          let stReason = '';
+          if (typeof rmod.removeReasoningFromString === 'function') {
+            const stripped = String(rmod.removeReasoningFromString(cur) ?? '');
+            if (stripped !== cur) {
+              stReason = String(rmod.parseReasoningFromString?.(cur)?.reasoning || '').trim();
+              cur = stripped;
+            }
+          }
+          const inline = stripInlineThinking(cur);
+          const reasoning = stReason && inline.reasoning && stReason !== inline.reasoning
+            ? `${stReason}\n\n${inline.reasoning}`
+            : (stReason || inline.reasoning);
+          return { text: inline.text, reasoning };
+        };
+        const unpacked = unpackDraftReply(draftPayload, String(out ?? ''), stripFn);
+        const unpackedReasoning = unpacked.reasoning.trim();
+        if (!hostReasoning) {
+          gen.lastDraftReasoning = unpackedReasoning;
+        } else if (!unpackedReasoning || hostReasoning.includes(unpackedReasoning)) {
+          gen.lastDraftReasoning = hostReasoning;
+        } else if (unpackedReasoning.includes(hostReasoning)) {
+          gen.lastDraftReasoning = unpackedReasoning;
+        } else {
+          gen.lastDraftReasoning = `${hostReasoning}\n\n${unpackedReasoning}`;
+        }
+        return unpacked.text;
       } finally {
         stopTap();
         req.signal?.removeEventListener('abort', onAbort);

@@ -25,7 +25,7 @@ const labels:Record<string,string>={
   phase_adjudicate:'裁定剧情结果', retrieve:'查找引用与因果', assemble:'组装正文记忆包',
   world_update:'更新世界线与事件账本', post_commit:'检查回合影响', save:'保存并读回确认',
   db_read:'核对数据库与分支', db_sync:'同步数据库索引', terms:'识别人物与检索词', select:'按相关性和知情范围筛选',
-  credential:'核对协作密钥', lane_world:'本局事件检索', lane_memory:'人物记忆检索',lane_archive:'较早公开事件',
+  credential:'核对协作连接', lane_world:'本局事件检索', lane_memory:'人物记忆检索',lane_archive:'较早公开事件',
   protect:'保护重要记忆', reduce:'精简正文记忆包', review_reduce:'精简审核记忆包', delivery:'核对正文请求',
   recall:'记忆协作', probe:'专项试跑',local:'仅查数据库', skip:'专项模型召回', input:'读取本轮输入', operation:'执行回合',
   gate:'检查正文与剧情规则',stream_retry:'流式请求回退',review_lookup:'复查事件与因果',reconcile_save:'保存整理后的消息',
@@ -143,11 +143,11 @@ export function reasonHelp(s:Step){
   if(/schema|json|格式|编号/i.test(d))return '检查返回格式和字段约束，查看后续是否已经自动修正。';
   return '按时间顺序查看相邻步骤，区分最早的异常和最终停止原因。';
 }
-export const amount=(n?:number)=>n===undefined?'未返回':n.toLocaleString('zh-CN');
-export const money=(n?:number)=>n===undefined?'费用未返回':'$'+n.toFixed(6);
+export const amount=(n?:number)=>n==null||!Number.isFinite(n)?'未返回':n.toLocaleString('zh-CN');
+export const money=(n?:number)=>n==null||!Number.isFinite(n)?'费用未返回':'$'+n.toFixed(6);
 export function describeCall(c:Call) {
   return [c.model||'模型未返回',c.ms==null?'等待响应':duration(c.ms),
-    '输入 '+amount(c.input),'输出 '+amount(c.output),c.cached!=null?'缓存 '+amount(c.cached):'',(c.estimated?'估算 ':'')+money(c.usd),c.error].filter(Boolean).join(' · ');
+    '输入 '+amount(c.input),'输出 '+amount(c.output),c.cached!=null?'缓存 '+amount(c.cached):'',(c.estimated&&c.usd!=null&&Number.isFinite(c.usd)?'估算 ':'')+money(c.usd),c.error].filter(Boolean).join(' · ');
 }
 export function report(e:Entry){
   const first=firstIssue(e);
@@ -197,7 +197,7 @@ export class Recording implements MonitorSink {
       call.ms=Math.max(0,Date.now()-e.started-call.at);
       call.model=info.model?clean(info.model).slice(0,120):call.model;
       if(info.error)call.error=clean(info.error);
-      if(info.estimated&&info.usd!=null)call.estimated=true;
+      if(info.estimated&&info.usd!=null&&Number.isFinite(info.usd))call.estimated=true;
       for(const k of ['input','output','cached','usd'] as const)if(Number.isFinite(info[k]))call[k]=info[k];
       if(!e.ended&&info.error?.includes('转普通请求'))this.add('stream_retry','retry',info.error);
       this.changed();

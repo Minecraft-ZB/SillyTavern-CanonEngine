@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.103.0 — 2026-12-19
+
+- **全协议工具调用解包（OpenAI / 原生 Gemini / 原生 Claude）+ 后台任务自定义前置预设 + PG 记忆协作解除 DeepSeek 硬绑定（M22 · 全题材通用 · 100% 纯前端更新，`__CANON_ASSET_RULES__` 与 `__CANON_SERVER_RULES__` 均与 `1.96.0`–`1.102.0` 比特级一致，0 触碰 `atlas-channel.ts` 与全部 19 个服务端真源文件，免重打 `--server`、免重启 Luker 容器、零 PG DDL、旧存档与旧设置 0 迁移）**：
+  - **模块 A · 三协议流式/非流式工具调用解包与双路径后台 JSON 兜底（新建 [protocol-unpack.ts](src/hosts/sillytavern/protocol-unpack.ts)，更新 [st.ts](src/hosts/sillytavern/st.ts)）**：
+    - 统一支持 OpenAI Chat `tool_calls[]` / 旧 `function_call` / Responses API `output[].type === 'function_call'`、Google Gemini 原生 `candidates[0].content.parts[].functionCall`（含 SSE、JSON 数组分块流、`thought: true` 剥离与 `usageMetadata`）、Anthropic Claude 原生 `content[].type === 'tool_use'`（含 SSE `content_block_delta`/`input_json_delta`、`thinking`/`redacted_thinking` 剥离与 `cache_read_input_tokens`）；
+    - 根治 `sseToCompletion` 未校验方言即置 `seen = true` 导致非 OpenAI SSE 被静默折为空串的隐蔽缺陷，并以 `res.clone().text()` + `parseResponsePayload()` 抵御第三方 `Response.prototype.json` 劫持；保留 `st.ts` 原有 `sseToCompletion` 与 `toolCallReply` re-export 100% 向后兼容；
+    - 正文草稿先剥行内 `<think>` 再判断是否为空（修复 `<think>`-only 正文 + `tool_calls` 掉空草稿），当宿主或第三方桥接脚本已提供可见正文时严格零重复解包，绝不破坏 `hasPromptEvidence` 与 `[CANON ENGINE CONTEXT`；草稿 tap 排除 `[CANON_ENGINE_TASK:` 防串台；
+    - `StModel.complete()` 新增**双路径工具调用 JSON 兜底**（空/纯思考返回 **或** 非 HTTP/非网络 `No message generated` 异常且未中止时，通过局部作用域 `observeFetch` + 任务标签 + 末条消息首尾 80 字锚点零串台关联并解包，不注入随机数保护 KV 缓存）；针对全 24 份 Runtime Schema 唯一碰撞点（`combat.schema.json` 必填顶层 `"reasoning"`）按 `keepKeys` 精准保留，其余 23 类任务剔除思考键防破坏 JSON 校验。
+  - **模块 B · 后台内部任务自定义前置预设与安全 ST `.json` 导入（新建 [task-preset.ts](src/hosts/sillytavern/task-preset.ts)、[task-preset-ui.ts](src/hosts/sillytavern/task-preset-ui.ts)，更新 [settings.ts](src/hosts/sillytavern/settings.ts)、[st.ts](src/hosts/sillytavern/st.ts)、[ui.ts](src/hosts/sillytavern/ui.ts)、[index.ts](src/hosts/sillytavern/index.ts)、[style.css](style.css)）**：
+    - 默认关闭且不写字段（旧用户请求比特级不变），仅存于本机 `extensionSettings.canonEngine`（绝不写入 `CampaignData` 聊天 JSONL、`exportBackup`、`.canon.json` 或 PG 同步表）；支持总开关 + 单一前置文本（上限 `12,000` 字、`> 4,000` 字温和提示）+ `全部 24 类后台任务` / `按 6 大任务分组选择`；
+    - 在 `StModel.runTask()` `observePrompt` 与 `gen.raw` **之前**注入单 `system` 消息 `[CANON_ENGINE_TASK:*]\n` 之后（避开 `promptReadyLast` 洗除，重试零重复注入，WorldLoom `COMMON` + `SHAPE` 始终置底优先，正文草稿 0 污染）；
+    - 零 `eval` / 零第三方预设硬编码的 ST `.json` 预设导入器（`<= 2 MiB`，拒绝世界书/角色卡/脚本/`.canon.json` 误传），自动忽略 `extensions`/`scripts`/`tools`/凭据/`marker: true`/`assistant` 预填与纯 JSON 配置块，尊重 `prompt_order`（优先 `character_id === 100001`），对 6 类通用结构风险标示徽标并默认取消勾选；保存与注入双层清洗脚本/EJS/宏/伪造标记并拦截凭据；
+    - 设置页新增紧凑 `.canon-preset-row`（不重绘抢焦点，保持 `#canon-engine-status` 单按钮不变），弹出居中 `<dialog id="ce-task-preset">`（`.json` 勾选预审清单、实时字数、内联校验与两步内联 `role="alertdialog"` 清空重置、`Escape` 逐层关闭、0 原生弹窗，接入 `closeChatDialogs()`）。
+  - **模块 C · PG 记忆协作解除 DeepSeek 硬绑定与诚实计费（更新 [live-recall.ts](src/hosts/sillytavern/live-recall.ts)、[monitor-model.ts](src/hosts/sillytavern/monitor-model.ts)、[checkpoint.ts](src/hosts/sillytavern/checkpoint.ts)、[style.css](style.css)）**：
+    - 复用服务端白名单键 `connection` 存 `'profile:<id>'`（0 改 `sync.mjs`，老 DeepSeek 密钥 100% 兼容免迁移，顺手修复 `leaveCheckpoint()` 重置 `connection`）；无 DeepSeek 密钥也可直接选用酒馆任意 Connection Manager 连接配置（无锁双路并行 `sendRequest`、`maxTokens: 1024`、`extractData: false`、`includePreset: false`、解包 `err.cause` 保留 `401/429/5xx`）；
+    - `picks()` 升级先剥思考块（原始上限 `32,768`）、剥围栏与括号平衡提取 JSON 并回退模块 A 三协议工具解包；非 DeepSeek 连接如实展示连接显示名、三协议真实 Token 与「费用未知（按所选连接计费）」/「费用未返回」（绝不套用 DeepSeek 单价）；已删除配置明确报错停发绝不静默改道；
+    - `#ce-recall` 升级为双 `<optgroup>` 分组下拉（异步 `secrets/read` 仅刷新 DeepSeek 组，严守单复选框 `=== 1` 零回归），同步修复桌面端 `#ce-recall` 双列栅格对称排布与亮色主题警示横幅对比度，全部 M22 样式保持 0 `#hex` / 0 `rgb()`。
+
 ## 1.102.0 — 2026-12-19
 
 - **离线 0 费用 GraphRAG 势力社区聚簇 & 宏观格局卡（M21 · Offline Zero-Cost Community Clustering & Faction Overview · 全题材通用 · 100% 纯前端更新，`__CANON_ASSET_RULES__` 与 `__CANON_SERVER_RULES__` 均与 `1.96.0`–`1.101.0` 比特级一致，免重打 `--server`、免重启 Luker 容器、零 PG DDL、旧存档 0 迁移、0 额外 LLM 费用）**：

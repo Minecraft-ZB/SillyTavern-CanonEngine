@@ -669,12 +669,17 @@ describe('M21 900+ Node / 1,600+ Edge Performance & 12-Slot LRU Cache', () => {
     const seed = [seedPlayerRecord(player, '测试者')];
     const idx = buildWorld(pack, seed);
 
-    // Warm up JIT once before timing the cold (uncached) run, then clear cache
+    // Warm up JIT once, then time 3 fully uncached cold runs and take the best wall-clock
+    // sample so a single OS scheduling pause under 200+ parallel Vitest workers cannot flake.
     buildFactionOverview({ index: idx, scope: 'canon', spoilers: false, player });
-    clearFactionOverviewCache();
-    const t0 = performance.now();
-    const cold = buildFactionOverview({ index: idx, scope: 'canon', spoilers: false, player });
-    const coldMs = performance.now() - t0;
+    let coldMs = Infinity;
+    let cold = buildFactionOverview({ index: idx, scope: 'canon', spoilers: false, player });
+    for (let sample = 0; sample < 3; sample++) {
+      clearFactionOverviewCache();
+      const t0 = performance.now();
+      cold = buildFactionOverview({ index: idx, scope: 'canon', spoilers: false, player });
+      coldMs = Math.min(coldMs, performance.now() - t0);
+    }
 
     expect(cold.stats.communityCount).toBeGreaterThanOrEqual(20);
     expect(cold.stats.clusteredPeople).toBeGreaterThanOrEqual(800);

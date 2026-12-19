@@ -28,6 +28,8 @@ import { memoryBinding, recallLabel, showRecall, monitorCenter, setVectorRecallO
 import { openVectorRecallDialog } from './vector-recall-ui';
 import { getVectorPreset, normalizeVectorSettings } from './vector-config';
 import { getLastVectorTelemetry, subscribeVectorTelemetry } from './vector-recall';
+import { openTaskPresetDialog, taskPresetSummary } from './task-preset-ui';
+import { normalizeTaskPrePrompt, type TaskPrePromptSettings } from './task-preset';
 import {symbol} from './symbol';
 import {openWorkshop} from './workshop';
 import {openAtlas} from './atlas-ui';
@@ -527,6 +529,30 @@ function openVectorPanel(){
       refreshUi();
     },
   }).catch(e=>reportError('vector-recall',e));
+}
+function refreshTaskPresetRow(){
+  const row=document.querySelector<HTMLElement>('#canon-engine-settings .canon-preset-row');
+  if(!row)return;
+  const tp=taskPresetSummary(getSettings().taskPrePrompt);
+  row.classList.toggle('is-on',tp.enabled);
+  const summaryEl=row.querySelector<HTMLElement>('[data-tp-summary]');
+  if(summaryEl)summaryEl.textContent=tp.text;
+}
+function openTaskPresetPanel(){
+  openTaskPresetDialog({
+    read:()=>normalizeTaskPrePrompt(getSettings().taskPrePrompt),
+    write:(next:TaskPrePromptSettings)=>{
+      const cur=getSettings();
+      const norm=normalizeTaskPrePrompt(next);
+      if(!norm.enabled&&!norm.text.trim()){
+        delete cur.taskPrePrompt;
+      }else{
+        cur.taskPrePrompt=norm;
+      }
+      ctx().saveSettingsDebounced?.();
+      refreshTaskPresetRow();
+    },
+  });
 }
 function workshopOpts(){
   return {
@@ -1048,7 +1074,9 @@ function renderSettings() {
   const vecRow = `<div class="canon-frow canon-vec-row${vecCfg.enabled ? ' is-on' : ''}"><span class="canon-lbl">${vecCfg.enabled
     ? `语义向量辅助召回：<b class="canon-vec-model">${esc(vecModelLabel)}</b>`
     : '语义向量辅助召回（可选）：<b>已关闭</b>'}</span><button type="button" class="menu_button canon-btn canon-vec-btn" data-act="vector-recall">配置</button></div>`;
-  out.push(sectionCard('secModel', '', '<div class="canon-btns"><button class="menu_button canon-btn" type="button" data-act="prompts">提示词管理中心</button></div>' + vecRow + profileField(s.taskProfileId || '') +
+  const tp = taskPresetSummary(s.taskPrePrompt);
+  const presetRow = `<div class="canon-frow canon-preset-row${tp.enabled ? ' is-on' : ''}"><span class="canon-lbl canon-preset-label">后台分析前置预设（可选）：<b data-tp-summary>${esc(tp.text)}</b></span><button type="button" class="menu_button canon-btn canon-preset-btn" data-act="task-preset">配置</button></div>`;
+  out.push(sectionCard('secModel', '', '<div class="canon-btns"><button class="menu_button canon-btn" type="button" data-act="prompts">提示词管理中心</button></div>' + vecRow + presetRow + profileField(s.taskProfileId || '') +
     field(
       settingsEn ? 'Default narrative pacing (new chats)' : '新局默认叙事节奏',
       '',
@@ -1249,6 +1277,7 @@ async function onSettingsClick(ev: Event) {
     if (act === 'guide') { guide?.open(); return; }
     if (act === 'bridge') { openCardBridge(H,E,getSettings,refreshUi); return; }
     if (act === 'vector-recall') { openVectorPanel(); return; }
+    if (act === 'task-preset') { openTaskPresetPanel(); return; }
     if (act === 'copyValue') { if (await copyText(b.dataset.value || '')) b.textContent = t('copied'); return; }
     if (act === 'copilot-open') { showCopilot(); return; }
     if (act === 'enable' || act === 'import' || act === 'update') {
